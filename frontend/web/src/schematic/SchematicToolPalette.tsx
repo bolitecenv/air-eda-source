@@ -1,3 +1,4 @@
+import { useKeyBinding } from '../common/keyboard';
 import type { ToolMode } from './useCanvasInteraction';
 
 type Props = {
@@ -29,6 +30,7 @@ export function SchematicToolPalette({
   onOpenAddParts,
   onOpenExtraction,
 }: Props) {
+  const moveKey = useKeyBinding('schematic.move');
   return (
     <aside className="schematic-side-nav">
       <div className="schematic-tool-group">
@@ -47,7 +49,8 @@ export function SchematicToolPalette({
           type="button"
           className={`schematic-tool-button schematic-tool-button-icon ${toolMode === 'move' ? 'schematic-tool-button-active' : ''}`}
           aria-label="Move tool"
-          title="Move"
+          title={`Move (${moveKey.toUpperCase()})`}
+          aria-pressed={toolMode === 'move'}
           onClick={() => onActivateTool('move')}
           disabled={!canEditCircuit}
         >

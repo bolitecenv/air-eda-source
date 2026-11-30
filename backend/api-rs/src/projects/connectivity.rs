@@ -136,6 +136,66 @@ pub(super) fn wires_following_component_placements(
     changed.then_some(wires)
 }
 
+/// The selected lines move as rigid polylines. A branch ending on one of
+/// them follows at the junction, just as it would at a moving symbol pin.
+pub(super) fn move_selected_wires(
+    original: &[SchematicWire],
+    wires: &mut [SchematicWire],
+    origins: &BTreeMap<String, WirePoint>,
+) {
+    let moved = original
+        .iter()
+        .filter_map(|wire| {
+            let start = wire.points.first()?;
+            let target = origins.get(&wire.id)?;
+            Some((
+                wire,
+                Point {
+                    x: target.x - start.x,
+                    y: target.y - start.y,
+                },
+            ))
+        })
+        .collect::<Vec<_>>();
+    let junction_target = |p: WirePoint| {
+        let point = Point { x: p.x, y: p.y };
+        moved.iter().find_map(|(wire, delta)| {
+            ((delta.x != 0.0 || delta.y != 0.0) && crate::sheet::connectivity::on_wire(point, wire))
+                .then_some(Point {
+                    x: p.x + delta.x,
+                    y: p.y + delta.y,
+                })
+        })
+    };
+    for (wire, old) in wires.iter_mut().zip(original) {
+        if let Some(start) = old.points.first() {
+            if let Some(target) = origins.get(&wire.id) {
+                let dx = target.x - start.x;
+                let dy = target.y - start.y;
+                wire.points = old
+                    .points
+                    .iter()
+                    .map(|p| WirePoint {
+                        x: p.x + dx,
+                        y: p.y + dy,
+                    })
+                    .collect();
+            } else if old.points.len() >= 2 && wire.points.len() >= 2 {
+                if wire.points.first() == old.points.first() {
+                    if let Some(target) = junction_target(*start) {
+                        move_wire_start(&mut wire.points, target);
+                    }
+                }
+                if wire.points.last() == old.points.last() {
+                    if let Some(target) = junction_target(*old.points.last().unwrap()) {
+                        move_wire_end(&mut wire.points, target);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A named label sitting exactly on a physical pin follows that pin on arrange.
 /// Free labels elsewhere remain fixed, as do annotations.
 pub(super) fn labels_following_component_placements(

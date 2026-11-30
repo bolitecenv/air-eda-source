@@ -22,6 +22,7 @@ type Props = {
   id: string;
   annotation: SchematicAnnotationDto;
   selected: boolean;
+  wireOrigin?: SchematicPoint;
   /// Whether a press can reach it at all: the selection filter allows
   /// annotations, and a tool that picks things up is active.
   pickable: boolean;
@@ -49,7 +50,8 @@ export function SheetAnnotation(props: Props) {
     const d = points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
     const end = points[points.length - 1];
     return (
-      <g className="schematic-annotation" aria-label="Loose wire annotation">
+      <g className="schematic-annotation" aria-label="Loose wire annotation" data-loose-wire={id}
+        transform={props.wireOrigin ? `translate(${props.wireOrigin.x - points[0].x} ${props.wireOrigin.y - points[0].y})` : undefined}>
         <path
           d={d}
           className="schematic-annotation-hit"

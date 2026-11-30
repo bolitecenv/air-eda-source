@@ -6,6 +6,8 @@ import type { ToolMode } from './useCanvasInteraction';
 import type { SchematicSelectionFilter, SchematicWorkspaceProps } from './workspaceTypes';
 
 type Props = Pick<SchematicWorkspaceProps, 'canEditLayout'> & {
+  selectedWireKeys: string[];
+  wireOrigins?: Record<string, SchematicPoint>;
   annotationTools: Pick<ReturnType<typeof useSheetAnnotations>,
     'annotations' | 'selectedAnnotationId' | 'pickAnnotation' | 'beginAnnotationDrag' | 'editTextAnnotation'>;
   selectionFilter: Pick<SchematicSelectionFilter, 'annotations'>;
@@ -31,7 +33,8 @@ export function SchematicAnnotations(props: Props) {
         key={id}
         id={id}
         annotation={annotation}
-        selected={selectedAnnotationId === id}
+        wireOrigin={props.wireOrigins?.[id]}
+        selected={selectedAnnotationId === id || (selectionFilter.annotations && props.selectedWireKeys.includes(`loose:${id}`))}
         pickable={
           selectionFilter.annotations
           && (toolMode === 'select' || toolMode === 'move' || toolMode === 'delete')

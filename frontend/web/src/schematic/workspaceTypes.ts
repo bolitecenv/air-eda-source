@@ -4,7 +4,7 @@ export type { LayoutHistorySnapshot } from './schematicLayoutHistory';
 import type { StaleValueFix } from './StaleValuesModal';
 import type { SymbolGraphic } from './symbolGraphics';
 import type {
-  SchematicProjectDto, SchematicNetLine, SchematicPoint, HierarchySummaryDto,
+  SchematicProjectDto, SchematicNetLine, SchematicPoint, SchematicGroupMove, HierarchySummaryDto,
   ModuleInstancePlacementDto, ModulePortDto,
   SchematicLayoutDto, SchematicModuleDto,
 } from './types';
@@ -131,6 +131,7 @@ export type SchematicWorkspaceProps = {
   symbolGraphicsVersion: number;
   symbolIndex: SymbolIndexEntry[];
   onNudgeSelected: (dx: number, dy: number) => void;
+  onMoveGroup: (move: SchematicGroupMove) => Promise<void>;
   onMoveComponent: (id: string, x: number, y: number) => void;
   onMoveModuleInstance: (id: string, x: number, y: number) => void;
   onBeginComponentDrag: () => void;

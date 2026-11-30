@@ -53,6 +53,7 @@ type Params = {
 export function useSheetAnnotations(params: Params) {
   const [annotations, setAnnotations] = useState<Record<string, SchematicAnnotationDto>>({});
   const annotationsRef = useRef(annotations);
+  const writeGeneration = useRef(0);
   const baselineRef = useRef<Record<string, SchematicAnnotationDto>>({});
   const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
   const [annotationDrag, setAnnotationDrag] = useState<AnnotationDrag | null>(null);
@@ -77,6 +78,7 @@ export function useSheetAnnotations(params: Params) {
     annotationsRef.current = restored;
     setAnnotations(restored);
     if (switchedScope) {
+      writeGeneration.current++;
       setSelectedAnnotationId(null);
       setAnnotationDrag(null);
     }
@@ -85,6 +87,8 @@ export function useSheetAnnotations(params: Params) {
   /// Take a set of annotations as given, without writing them back — undo and
   /// redo restore a whole snapshot, and the caller posts it as one.
   function adopt(next: Record<string, SchematicAnnotationDto>) {
+    writeGeneration.current++;
+    baselineRef.current = next;
     annotationsRef.current = next;
     setAnnotations(next);
     setSelectedAnnotationId(null);
@@ -97,10 +101,15 @@ export function useSheetAnnotations(params: Params) {
     if (!params.canEditLayout || !params.layoutEndpoint) {
       return;
     }
+    const generation = ++writeGeneration.current;
     void fetch(params.layoutEndpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ annotations: next }),
+    }).then(response => {
+      // A subsequent label command can consume a saved loose wire. Keeping it
+      // dirty past acknowledgement would resurrect it on the next hydration.
+      if (response.ok && generation === writeGeneration.current) baselineRef.current = next;
     }).catch(() => {
       /* the drawing stays on screen; the next annotation write retries */
     });

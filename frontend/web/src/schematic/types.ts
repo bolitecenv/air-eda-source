@@ -261,6 +261,13 @@ export type SymbolPlacementDto = {
   rotation?: number;
 };
 
+export type SchematicGroupMove = {
+  components: Record<string, SymbolPlacementDto>;
+  loose_wire_origins: Record<string, SchematicPoint>;
+  wire_origins: Record<string, SchematicPoint>;
+  labels: Record<string, SchematicPoint>;
+};
+
 export type WirePointDto = { x: number; y: number };
 
 /// One authored schematic wire. Connectivity is derived from the polyline;

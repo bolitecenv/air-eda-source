@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 /// Ctrl/Cmd chords stay fixed: they mean the same thing in every editor, and
 /// rebinding them would only make the app disagree with the rest of the OS.
 export const KEY_BINDING_ACTIONS = [
+  { id: 'schematic.move', scope: 'Schematic', label: '移動ツール', defaultKey: 'm' },
   { id: 'schematic.rotate', scope: 'Schematic', label: '選択部品を90°回転', defaultKey: 'r' },
   { id: 'schematic.properties', scope: 'Schematic', label: '選択した部品/ラベルのプロパティ', defaultKey: 'p' },
   { id: 'schematic.mirrorLabel', scope: 'Schematic', label: '選択ラベルを左右反転', defaultKey: 'x' },

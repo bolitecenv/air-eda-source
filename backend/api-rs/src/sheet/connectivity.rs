@@ -79,7 +79,7 @@ fn on_segment(point: Point, a: Point, b: Point) -> bool {
     (point.x - closest.x).hypot(point.y - closest.y) <= TOUCH
 }
 
-fn on_wire(point: Point, wire: &SchematicWire) -> bool {
+pub(crate) fn on_wire(point: Point, wire: &SchematicWire) -> bool {
     wire.points.windows(2).any(|pair| {
         on_segment(
             point,

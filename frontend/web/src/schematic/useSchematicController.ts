@@ -1,7 +1,8 @@
-import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useState } from 'react';
+import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createSchematicPlacementCommands } from './schematicPlacementCommands';
 import { createSchematicWireCommands } from './schematicWireCommands';
 import type {
+  SchematicGroupMove,
   SchematicModuleDto,
   SchematicNetLine,
   SchematicProjectDto
@@ -64,13 +65,16 @@ export function useSchematicController({
     loadingLibrary, loadSymbolIndex, ensureSymbolIndexLoaded, searchSymbols,
     reloadSymbolData, searchKicadFootprints, loadLibraryParts, ensureSymbolGraphic,
   } = useSchematicLibrary({ projectId, project, setStatus });
+  const activeScope = useRef({ projectId, stateScopeKey });
+  activeScope.current = { projectId, stateScopeKey };
+  const groupWrite = useRef<Promise<void> | null>(null);
   const {
     pushHistory, adoptServerProject, undo, redo, registerLayoutHistoryAdapter, historyToken,
   } = useSchematicHistory({
     projectId, stateScopeKey, circuitModuleId, setProject, onChildCircuitCommitted, setBusy, setStatus,
     // Layout is composed below so history resets run before its hydration effect.
     forgetPendingWrite: () => forgetPendingWrite(),
-    flushLayoutWrite: () => flushLayoutWrite(),
+    flushLayoutWrite: async () => { await flushLayoutWrite(); await groupWrite.current; },
     onSheetChanged: () => setSheetRevision((previous) => previous + 1),
   });
 
@@ -237,6 +241,36 @@ export function useSchematicController({
     setShowAddPartsOverlay,
   });
 
+  function moveGroup(move: SchematicGroupMove) {
+    const previous = groupWrite.current;
+    const token = historyToken();
+    const write = async () => {
+      try {
+        await previous;
+        await flushLayoutWrite();
+        const response = await fetch(layoutEndpoint, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...move, merge: true, history_token: token }),
+        });
+        if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+        const updated: SchematicProjectDto = await response.json();
+        if (activeScope.current.projectId !== projectId) return;
+        if (activeScope.current.stateScopeKey === stateScopeKey) {
+          await adoptServerProject(updated);
+        } else {
+          setProject(updated);
+        }
+      } catch (error) {
+        setStatus(`回路の移動を保存できませんでした: ${(error as Error).message}`);
+      }
+    };
+    const request = write();
+    groupWrite.current = request;
+    return request.finally(() => {
+      if (groupWrite.current === request) groupWrite.current = null;
+    });
+  }
+
   /// Put a no-connect cross on a pin, or take it off. A pin that already has
   /// something wired to it is refused: the cross would contradict the wire,
   /// which is exactly what ERC would then complain about.
@@ -297,6 +331,7 @@ export function useSchematicController({
     endComponentDrag,
     notifySheetChanged,
     nudgeSelected,
+    moveGroup,
     moveComponentTo,
     moveModuleInstanceTo,
     rotateSelectedComponent,

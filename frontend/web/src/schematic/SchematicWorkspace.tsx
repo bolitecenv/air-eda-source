@@ -40,7 +40,7 @@ import { SchematicWireHandles } from './SchematicWireHandles';
 import { SchematicWires } from './SchematicWires';
 import { physicalComponentId } from './symbolUnits';
 import { ToolSettingsPanel } from './ToolSettingsPanel';
-import { SchematicPoint, type DesignCheckIssueDto } from './types';
+import { SchematicPoint, type SchematicGroupMove, type DesignCheckIssueDto } from './types';
 import { useCanvasInteraction } from './useCanvasInteraction';
 import { useDesignCheck } from './useDesignCheck';
 import { useFootprintMap } from './useFootprintMap';
@@ -74,6 +74,16 @@ const ZOOM_WHEEL_SENSITIVITY = 0.0015;
 export function SchematicWorkspace(props: Props) {
   const canvasRef = useRef<SVGSVGElement | null>(null);
   const { wireNameAtCursor, trackWireNameAtCursor, clearWireNameAtCursor } = useSchematicWireHover(rawCanvasPoint);
+  const [groupPreview, setGroupPreview] = useState<SchematicGroupMove | null>(null);
+  const componentPositions = useMemo(() => {
+    if (!groupPreview) return props.componentPositions;
+    const positions = { ...props.componentPositions, ...groupPreview.components };
+    for (const key of Object.keys(props.componentPositions)) {
+      const moved = groupPreview.components[key.replace(/#\d+$/, '')];
+      if (moved) positions[key] = moved;
+    }
+    return positions;
+  }, [props.componentPositions, groupPreview]);
   const [showNetlistOverlay, setShowNetlistOverlay] = useState(false);
   const [showDesignCheck, setShowDesignCheck] = useState(false);
   const [showModulePanel, setShowModulePanel] = useState(false);
@@ -230,7 +240,7 @@ export function SchematicWorkspace(props: Props) {
     symbolGraphics: props.symbolGraphics,
     symbolGraphicsVersion: props.symbolGraphicsVersion,
     symbolOf: props.symbolOf,
-    componentPositions: props.componentPositions,
+    componentPositions,
     componentRotations: props.componentRotations,
     serverPinAnchors: props.sheetPinAnchors,
   });
@@ -250,12 +260,13 @@ export function SchematicWorkspace(props: Props) {
       return { instances: [], terminals: [], labels: [], netLabels: [], boxes: [] };
     }
     const placed = applyLiveInstancePositions(props.hierarchySheet, props.instancePositions);
-    const ported = applyLiveInstancePortPlacements(placed, labelPositions);
-    const terminalled = applyLiveTerminalPlacements(ported, labelPositions);
-    const pinLabelled = applyLivePinLabelPlacements(terminalled, labelPositions);
-    const base = applyLiveNetLabelPlacements(pinLabelled, labelPositions);
+    const placements = groupPreview ? { ...labelPositions, ...groupPreview.labels } : labelPositions;
+    const ported = applyLiveInstancePortPlacements(placed, placements);
+    const terminalled = applyLiveTerminalPlacements(ported, placements);
+    const pinLabelled = applyLivePinLabelPlacements(terminalled, placements);
+    const base = applyLiveNetLabelPlacements(pinLabelled, placements);
     return { ...base, labels: base.pin_labels ?? [], netLabels: base.net_labels ?? [] };
-  }, [props.instancePositions, labelPositions, props.hierarchySheet]);
+  }, [props.instancePositions, labelPositions, props.hierarchySheet, groupPreview]);
 
   // Wire paths are the saved geometry. A local drag draft is the only
   // short-lived exception, and it becomes one polyline update on release.
@@ -269,10 +280,13 @@ export function SchematicWorkspace(props: Props) {
         if (!routed || routed.points.length < 2) {
           return [];
         }
-        const points = routed.points.map(([x, y]) => ({ x, y }));
+        const origin = groupPreview?.wire_origins[line.key];
+        const dx = origin ? origin.x - routed.points[0][0] : 0;
+        const dy = origin ? origin.y - routed.points[0][1] : 0;
+        const points = routed.points.map(([x, y]) => ({ x: x + dx, y: y + dy }));
         return [{ line, route: routeFromPoints(points) }];
       }),
-    [props.schematicNetLines, props.sheetWires, pinAnchors],
+    [props.schematicNetLines, props.sheetWires, groupPreview],
   );
 
   // A label's open/closed marker describes its own anchor, not a cached net
@@ -331,6 +345,7 @@ export function SchematicWorkspace(props: Props) {
     activateTool,
     consumeMarqueeGesture,
     consumeRouteDragGesture,
+    selectedWireKeys, clearWireGroup, consumeGroupClick,
     resetWireInteraction,
     beginWireAt,
     closeWireAt,
@@ -354,12 +369,30 @@ export function SchematicWorkspace(props: Props) {
     viewport,
     gridStepPx,
     project: props.project,
-    componentViews: componentRenderEntries,
+    componentViews: selectionFilter.components ? componentRenderEntries : [],
     componentPositions: props.componentPositions,
     componentRotations: props.componentRotations,
     symbolGraphics: props.symbolGraphics,
     symbolOf: props.symbolOf,
     selectedComponentIds: props.selectedComponentIds,
+    selectableWires: () => [
+      ...(selectionFilter.wires && props.canEditCircuit ? netRoutes.filter(r => r.line.authored)
+        .map(({ line, route }) => ({ key: `wire:${line.key}`, points: route.points })) : []),
+      ...(selectionFilter.annotations ? Object.entries(annotations).flatMap(([id, item]) =>
+        item.kind === 'wire' && item.points.length >= 2 ? [{ key: `loose:${id}`, points: item.points }] : []) : []),
+    ],
+    selectedLabelOrigins: Object.fromEntries([
+      ...hierarchyCanvas.netLabels, ...hierarchyCanvas.labels, ...hierarchyCanvas.terminals,
+    ].filter(label => selectionFilter.labels && sheetSelection.isSelected(label.key))
+      .map(label => [label.key, { x: label.x, y: label.y }])),
+    onPreviewGroupMove: setGroupPreview,
+    onCommitGroupMove: async (move) => {
+      try {
+        await props.onMoveGroup(move);
+      } finally {
+        setGroupPreview(current => current === move ? null : current);
+      }
+    },
     labelsInBox: (box) => labelsInBox(box),
     onSelectLabels: (keys) => sheetSelection.selectMany(keys),
     schematicNetLines: props.schematicNetLines,
@@ -604,6 +637,12 @@ export function SchematicWorkspace(props: Props) {
   /// Keep a line the operator drew, as a drawing rather than a connection.
   /// Returns whether it was long enough to be one — a run that never left where
   /// it started is a stray double-click, not a wire.
+  const moveToolKey = useKeyBinding('schematic.move');
+  useKeyShortcut({
+    enabled: props.canEditCircuit && toolMode !== 'move' && !placingSymbol && !props.placingModule,
+    key: moveToolKey,
+    onTrigger: () => activateTool('move'),
+  });
   const noConnectToolKey = useKeyBinding('schematic.noConnectTool');
   useKeyShortcut({
     enabled: props.canEditCircuit && toolMode !== 'noconnect',
@@ -911,6 +950,13 @@ export function SchematicWorkspace(props: Props) {
               role="img"
               aria-label="Schematic canvas"
               onWheel={onSchematicWheel}
+              onClickCapture={(event) => {
+                if (consumeGroupClick()) {
+                  event.stopPropagation();
+                } else if (!event.shiftKey && (event.target as Element).closest('.comp-box, [data-route-key], .schematic-annotation')) {
+                  clearWireGroup();
+                }
+              }}
               onClick={(event) => {
                 // The click that ends a selection box would otherwise clear
                 // what the box just caught: press and release both land on the
@@ -923,6 +969,7 @@ export function SchematicWorkspace(props: Props) {
                 props.onSelectComponents([]);
                 props.onSelectNetLine(null);
                 sheetSelection.clear();
+                clearWireGroup();
                 setSelectedAnnotationId(null);
               }}
               // A part or a module block in hand is dropped by the press,
@@ -938,6 +985,14 @@ export function SchematicWorkspace(props: Props) {
                 }
                 const inHand = placingSymbol ? 'symbol' : props.placingModule ? 'module' : null;
                 if (!inHand) {
+                  const target = event.target as Element;
+                  const key = target.closest('[data-route-key]')?.getAttribute('data-route-key');
+                  const loose = target.closest('[data-loose-wire]')?.getAttribute('data-loose-wire');
+                  const selected = (key && selectionFilter.wires && selectedWireKeys.includes(`wire:${key}`))
+                    || (loose && selectionFilter.annotations && selectedWireKeys.includes(`loose:${loose}`));
+                  if (selected && !event.shiftKey) {
+                    onStartDrag(null, event);
+                  }
                   return;
                 }
                 const point = canvasPoint(event);
@@ -1000,6 +1055,7 @@ export function SchematicWorkspace(props: Props) {
               />
 
               <SchematicWires
+                selectedWireKeys={selectionFilter.wires ? selectedWireKeys : []}
                 netRoutes={netRoutes}
                 labelPositions={labelPositions}
                 toolMode={toolMode}
@@ -1031,7 +1087,7 @@ export function SchematicWorkspace(props: Props) {
               />
 
               <SchematicSymbols
-                componentPositions={props.componentPositions}
+                componentPositions={componentPositions}
                 componentRotations={props.componentRotations}
                 selectedComponentIds={props.selectedComponentIds}
                 selectedComponentId={props.selectedComponentId}
@@ -1092,6 +1148,8 @@ export function SchematicWorkspace(props: Props) {
               />
 
               <SchematicAnnotations
+                selectedWireKeys={selectedWireKeys}
+                wireOrigins={groupPreview?.loose_wire_origins}
                 annotationTools={annotationTools}
                 selectionFilter={selectionFilter}
                 toolMode={toolMode}

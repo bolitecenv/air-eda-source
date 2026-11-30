@@ -462,6 +462,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
               symbolGraphicsVersion={schematic.symbolGraphicsVersion}
               symbolIndex={schematic.symbolIndex}
               onNudgeSelected={(dx, dy) => schematic.nudgeSelected(dx, dy)}
+              onMoveGroup={schematic.moveGroup}
               onMoveComponent={(id, x, y) => schematic.moveComponentTo(id, x, y)}
               onMoveModuleInstance={(id, x, y) => schematic.moveModuleInstanceTo(id, x, y)}
               onBeginComponentDrag={() => schematic.beginComponentDrag()}

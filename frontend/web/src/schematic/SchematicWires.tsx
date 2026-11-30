@@ -8,6 +8,7 @@ import type { useSheetSelection } from './useSheetSelection';
 import type { SchematicSelectionFilter, SchematicWorkspaceProps } from './workspaceTypes';
 
 type Props = Pick<SchematicWorkspaceProps, 'selectedNetLineKey' | 'canEditCircuit' | 'onDeleteNetLine'> & {
+  selectedWireKeys: string[];
   netRoutes: SchematicRenderRoute[];
   labelPositions: Record<string, SchematicPoint>;
   toolMode: ReturnType<typeof useCanvasInteraction>['toolMode'];
@@ -30,7 +31,7 @@ export function SchematicWires(props: Props) {
   } = props;
   return <>
     {netRoutes.map(({ line, route }) => {
-      const selectedWire = props.selectedNetLineKey === line.key;
+      const selectedWire = props.selectedNetLineKey === line.key || props.selectedWireKeys.includes(`wire:${line.key}`);
       const handleA = route.points[1];
       const handleB = route.points[2];
       // The common L-shaped authored line has three points. Its
@@ -39,7 +40,7 @@ export function SchematicWires(props: Props) {
       // corners, every selected *interior run* gets a handle:
       // dragging that run moves its pair of vertices together
       // and keeps the whole authored polyline orthogonal.
-      const editableAuthoredBend = line.authored
+      const editableAuthoredBend = selectionFilter.wires && line.authored
         && props.canEditCircuit
         && route.points.length === 3;
       return (

@@ -442,6 +442,11 @@ pub(crate) struct SchematicLayoutPatch {
     pub(crate) annotations: Option<std::collections::BTreeMap<String, SheetAnnotation>>,
     /// Authored wire polylines. Once present, these determine the netlist.
     pub(crate) wires: Option<Vec<SchematicWire>>,
+    /// Absolute first vertices of the authored polylines in a marquee move.
+    #[serde(default)]
+    pub(crate) wire_origins: std::collections::BTreeMap<String, WirePoint>,
+    #[serde(default)]
+    pub(crate) loose_wire_origins: std::collections::BTreeMap<String, WirePoint>,
     /// Present (even as null) to change the sheet size; omitted leaves it alone.
     /// The custom deserializer is what makes an explicit `null` mean "clear it"
     /// rather than "not supplied" — serde treats both as None otherwise.
@@ -467,10 +472,41 @@ fn prepare_layout_patch(
     module_id: &str,
     patch: &mut SchematicLayoutPatch,
     graphics: &HashMap<String, SymbolGraphic>,
-) {
+) -> Result<(), &'static str> {
     let Some(module) = project.schematic.modules.get(module_id) else {
-        return;
+        return Ok(());
     };
+    if !patch.wire_origins.is_empty()
+        && (patch.wires.is_some()
+            || patch.wire_origins.keys().any(|id| {
+                !module
+                    .layout
+                    .wires
+                    .iter()
+                    .any(|wire| &wire.id == id && wire.points.len() >= 2)
+            }))
+    {
+        return Err("selected wire no longer exists or conflicts with an explicit replacement");
+    }
+    if !patch.loose_wire_origins.is_empty() {
+        if patch.annotations.is_some() {
+            return Err("cannot move loose wires and replace annotations in the same request");
+        }
+        let mut annotations = module.layout.annotations.clone();
+        for (id, target) in &patch.loose_wire_origins {
+            let Some(SheetAnnotation::Wire { points, .. }) = annotations.get_mut(id) else {
+                return Err("selected loose wire no longer exists");
+            };
+            let Some(origin) = points.first().copied() else {
+                return Err("selected loose wire is empty");
+            };
+            for point in points {
+                point.x += target.x - origin.x;
+                point.y += target.y - origin.y;
+            }
+        }
+        patch.annotations = Some(annotations);
+    }
     if patch.merge {
         if let Some(entries) = patch.components.as_mut() {
             let mut merged = module.layout.components.clone();
@@ -504,6 +540,13 @@ fn prepare_layout_patch(
             *entries = merged;
         }
     }
+    if !patch.wire_origins.is_empty() {
+        let wires = patch
+            .wires
+            .get_or_insert_with(|| module.layout.wires.clone());
+        super::connectivity::move_selected_wires(&module.layout.wires, wires, &patch.wire_origins);
+    }
+    Ok(())
 }
 
 /// A layout PATCH may be a no-op (for example, a client can flush an already
@@ -537,7 +580,15 @@ pub(crate) async fn set_schematic_layout(
     let graphics = project_symbol_graphics(&state, project);
     migrate::freeze_wires(project, &graphics);
     let top_module_id = project.schematic.top_module_id.clone();
-    prepare_layout_patch(project, &top_module_id, &mut patch, &graphics);
+    if let Err(error) = prepare_layout_patch(project, &top_module_id, &mut patch, &graphics) {
+        return (
+            StatusCode::CONFLICT,
+            Json(ErrorResponse {
+                error: error.into(),
+            }),
+        )
+            .into_response();
+    }
     let before = project.clone();
     let changeset = ChangeSet {
         id: format!("schematic-layout-{}", top_module_id),
@@ -617,7 +668,15 @@ pub(crate) async fn set_module_layout(
 
     let graphics = project_symbol_graphics(&state, project);
     migrate::freeze_wires(project, &graphics);
-    prepare_layout_patch(project, &module_id, &mut patch, &graphics);
+    if let Err(error) = prepare_layout_patch(project, &module_id, &mut patch, &graphics) {
+        return (
+            StatusCode::CONFLICT,
+            Json(ErrorResponse {
+                error: error.into(),
+            }),
+        )
+            .into_response();
+    }
     let before = project.clone();
     let changeset = ChangeSet {
         id: format!("module-layout-{}", module_id),

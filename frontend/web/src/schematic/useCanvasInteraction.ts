@@ -7,7 +7,7 @@ import type { SymbolGraphic } from './symbolGraphics';
 import { normalizeRotation } from './pinGeometry';
 import { useWireRun } from './useWireRun';
 import type { SheetSymbol } from './useSchematicSheet';
-import type { SchematicNetLine, SchematicPoint } from './types';
+import type { SchematicGroupMove, SchematicNetLine, SchematicPoint } from './types';
 
 type ComponentDto = {
   id: string;
@@ -43,6 +43,7 @@ type DragState =
       startX: number;
       startY: number;
       origins: Record<string, SchematicPoint>;
+      group?: SchematicGroupMove;
     }
   | {
       mode: 'select';
@@ -80,6 +81,10 @@ type Params = {
   symbolOf: (componentId: string) => SheetSymbol;
   componentViews?: Array<{component: ComponentDto; instanceKey: string; layout: SheetSymbol}>;
   selectedComponentIds: string[];
+  selectableWires: () => { key: string; points: SchematicPoint[] }[];
+  selectedLabelOrigins: Record<string, SchematicPoint>;
+  onPreviewGroupMove: (move: SchematicGroupMove | null) => void;
+  onCommitGroupMove: (move: SchematicGroupMove) => Promise<void>;
   /// The labels a marquee covers, and where to put them: a marquee selects
   /// labels alongside parts.
   labelsInBox?: (box: { x1: number; y1: number; x2: number; y2: number }) => string[];
@@ -229,6 +234,18 @@ export function useCanvasInteraction(params: Params) {
   /// Set once a drag has actually moved a part. Releasing then flushes the
   /// pending layout write; a plain click, which moved nothing, must not post the
   /// sheet.
+  const [selectedWireKeys, setSelectedWireKeys] = useState<string[]>([]);
+  const pendingGroup = useRef<SchematicGroupMove | null>(null);
+  const groupMoved = useRef(false);
+  const groupHandlers = useRef(params);
+  groupHandlers.current = params;
+
+  useEffect(() => {
+    setSelectedWireKeys([]);
+    pendingGroup.current = null;
+    groupHandlers.current.onPreviewGroupMove(null);
+  }, [params.projectId, params.moduleId, params.readOnly]);
+
   const componentMovedRef = useRef(false);
   const onEndComponentDragRef = useRef(params.onEndComponentDrag);
   onEndComponentDragRef.current = params.onEndComponentDrag;
@@ -236,6 +253,13 @@ export function useCanvasInteraction(params: Params) {
   /// Every way a drag can end funnels through here — released over the canvas,
   /// released anywhere else in the window, or the pointer leaving the sheet.
   function endComponentDragGesture() {
+    if (pendingGroup.current) {
+      const move = pendingGroup.current;
+      pendingGroup.current = null;
+      groupMoved.current = true;
+      void groupHandlers.current.onCommitGroupMove(move);
+      return;
+    }
     if (!componentMovedRef.current) {
       return;
     }
@@ -471,7 +495,7 @@ export function useCanvasInteraction(params: Params) {
     onPinClick(pinId, event);
   }
 
-  function onStartDrag(componentId: string, event: MouseEvent<SVGGElement>) {
+  function onStartDrag(componentId: string | null, event: MouseEvent<SVGElement>) {
     if (event.button !== 0) {
       return;
     }
@@ -484,8 +508,7 @@ export function useCanvasInteraction(params: Params) {
     }
 
     const point = toCanvasPoint(event.clientX, event.clientY);
-    const base = params.componentPositions[componentId];
-    if (!point || !base) {
+    if (!point || (componentId && !params.componentPositions[componentId])) {
       return;
     }
 
@@ -494,8 +517,10 @@ export function useCanvasInteraction(params: Params) {
     params.onSelectNetLine(null);
     // Shift toggles the part in or out of the selection. An added part can be
     // dragged straight away and carries the group; a removed one stays put.
-    let movingIds = params.selectedComponentIds.includes(componentId) ? params.selectedComponentIds : [componentId];
-    if (event.shiftKey) {
+    const inGroup = componentId === null || params.selectedComponentIds.includes(componentId);
+    let movingIds = componentId && !inGroup ? [componentId] : params.selectedComponentIds;
+    if (!inGroup && !event.shiftKey) setSelectedWireKeys([]);
+    if (event.shiftKey && componentId) {
       const wasSelected = params.selectedComponentIds.includes(componentId);
       const next = wasSelected
         ? params.selectedComponentIds.filter((id) => id !== componentId)
@@ -514,10 +539,26 @@ export function useCanvasInteraction(params: Params) {
         origins[id] = origin;
       }
     }
+    const wires: Record<string, SchematicPoint> = {};
+    const looseWires: Record<string, SchematicPoint> = {};
+    const selectedWires = inGroup && selectedWireKeys.length
+      ? params.selectableWires().filter(wire => selectedWireKeys.includes(wire.key)) : [];
+    for (const { key, points } of selectedWires) {
+      if (key.startsWith('wire:')) wires[key.slice(5)] = points[0];
+      else looseWires[key.slice(6)] = points[0];
+    }
+    const group = selectedWires.length ? {
+      loose_wire_origins: looseWires,
+      components: Object.fromEntries(Object.entries(origins).map(([id, origin]) =>
+        [id.replace(/#\d+$/, ''), { ...origin, rotation: params.componentRotations[id] ?? 0 }])),
+      wire_origins: wires,
+      labels: params.selectedLabelOrigins,
+    } : undefined;
     params.onBeginComponentDrag();
     setDragState({
       mode: 'move',
       ids: movingIds,
+      group,
       startX: point.x,
       startY: point.y,
       origins,
@@ -530,6 +571,7 @@ export function useCanvasInteraction(params: Params) {
     // A new press starts a new gesture: never let a flag left over from a
     // marquee whose click was swallowed elsewhere suppress this one.
     marqueeJustEndedRef.current = false;
+    groupMoved.current = false;
 
     if (toolMode === 'rect') {
       if (event.button !== 0) {
@@ -665,6 +707,7 @@ export function useCanvasInteraction(params: Params) {
     setSelectionBox({ x1: point.x, y1: point.y, x2: point.x, y2: point.y });
     params.onSelectNetLine(null);
     if (!event.shiftKey) {
+      setSelectedWireKeys([]);
       params.onSelectComponent(null);
       params.onSelectComponents([]);
     }
@@ -677,6 +720,7 @@ export function useCanvasInteraction(params: Params) {
       return;
     }
 
+    setSelectedWireKeys([]);
     params.onSelectNetLine(netKey);
     params.onSelectComponent(null);
     params.onSelectComponents([]);
@@ -756,6 +800,20 @@ export function useCanvasInteraction(params: Params) {
 
     const dx = point.x - dragState.startX;
     const dy = point.y - dragState.startY;
+    if (dragState.group) {
+      const translate = <T extends SchematicPoint>(entries: Record<string, T>) => Object.fromEntries(
+        Object.entries(entries).map(([key, p]) => [key, { ...p, x: p.x + dx, y: p.y + dy }]),
+      );
+      const move = dx || dy ? {
+        components: translate(dragState.group.components),
+        loose_wire_origins: translate(dragState.group.loose_wire_origins),
+        wire_origins: translate(dragState.group.wire_origins),
+        labels: translate(dragState.group.labels),
+      } : null;
+      pendingGroup.current = move;
+      params.onPreviewGroupMove(move);
+      return;
+    }
     for (const id of dragState.ids) {
       const origin = dragState.origins[id];
       if (!origin) {
@@ -825,6 +883,10 @@ export function useCanvasInteraction(params: Params) {
     params.onSelectComponents(nextIds);
     params.onSelectComponent(nextIds.length === 1 ? nextIds[0] : null);
     if (marqueeJustEndedRef.current) {
+      const wireKeys = params.selectableWires().filter(({ points }) =>
+        points.every(p => p.x >= x1 && p.x <= x2 && p.y >= y1 && p.y <= y2)
+      ).map(wire => wire.key);
+      setSelectedWireKeys(previous => dragState.additive ? [...new Set([...previous, ...wireKeys])] : wireKeys);
       params.onSelectLabels?.(params.labelsInBox?.({ x1, y1, x2, y2 }) ?? []);
     }
     setSelectionBox(null);
@@ -963,6 +1025,13 @@ export function useCanvasInteraction(params: Params) {
     activateTool,
     consumeMarqueeGesture,
     consumeRouteDragGesture,
+    selectedWireKeys,
+    consumeGroupClick: () => {
+      const moved = groupMoved.current;
+      groupMoved.current = false;
+      return moved;
+    },
+    clearWireGroup: () => setSelectedWireKeys([]),
     resetWireInteraction: wireRun.end,
     beginWireAt: wireRun.beginAt,
     closeWireAt: wireRun.closeAt,
