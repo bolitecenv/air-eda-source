@@ -29,3 +29,23 @@ canvas{display:block;width:100%;height:auto}.preview figcaption{background:#223a
 .sample-download{display:flex;align-items:center;flex-wrap:wrap;gap:12px 22px;margin-top:20px}
 .sample-download .button{background:#21399a;color:white}
 .sample-download p{max-width:36em;font-size:.92rem}
+
+#rf-viewer{margin:26px 0 20px;border:1px solid #b8c4d9;border-radius:8px;overflow:hidden;background:white}
+.rf-view-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 22px;border-bottom:1px solid #d1d9e7}
+.rf-view-head h3{margin:0;font-size:1.1rem}.rf-view-head label{font-size:.9rem;font-weight:600}
+#rf-frequency{margin-left:6px;padding:6px 9px;border:1px solid #abb7cb;border-radius:4px;color:#15234e;background:white;font:inherit;font-variant-numeric:tabular-nums}
+#rf-frequency:focus-visible,#rf-chart:focus-visible{outline:3px solid #ef902a;outline-offset:2px}
+.rf-panels{display:grid;grid-template-columns:1fr 1.12fr}
+.rf-panels figure{min-width:0;padding:20px 22px}.rf-panels figcaption,.rf-scale{display:flex;align-items:baseline;gap:8px 18px;flex-wrap:wrap;font-size:.9rem;font-weight:600}
+.rf-key:before{content:"";display:inline-block;width:19px;margin-right:5px;vertical-align:middle;border-top:3px solid currentColor}
+.rf-reflect:before{border-top-style:dashed}.rf-transmit{color:#a54a0b}.rf-reflect{color:#24649a}
+.rf-key b{font-variant-numeric:tabular-nums;font-size:1.05rem;white-space:nowrap}
+#rf-chart{display:block;width:100%;height:auto;cursor:crosshair}.rf-gridline{stroke:#d7deea}.rf-cursor{stroke:#6b7791;stroke-dasharray:3 4}
+#rf-chart text{fill:#52617a;font:13px system-ui,sans-serif}#rf-chart polyline{stroke-width:2.5;stroke:currentColor}.rf-line-s11{color:#24649a}.rf-line-s11 polyline{stroke-dasharray:6 4}.rf-line-s21{color:#a54a0b}
+#rf-chart circle{fill:currentColor}#rf-chart .rf-marker{fill:white;stroke:currentColor;stroke-width:2.5}
+#rf-tip{font-size:.84rem;color:#435374;margin-top:8px}.rf-field{background:#13213b;color:#fff;display:grid;align-content:space-between;gap:20px}
+.rf-field figcaption span{color:#c5d0e6;font-size:.8rem}.rf-field canvas{border:1px solid #64718a;box-sizing:border-box}
+.rf-scale{justify-content:flex-end;align-items:center;gap:8px;color:#dce6fa;font: .8rem system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.rf-scale i{width:min(38%,170px);height:7px;border-radius:2px;background:linear-gradient(to right,hsl(240 83% 48%),hsl(180 83% 48%),hsl(120 83% 48%),hsl(60 83% 48%),hsl(0 83% 48%))}
+.rf-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:760px){.rf-panels{grid-template-columns:1fr}.rf-panels figure,.rf-view-head{padding:15px}.rf-field{gap:16px}}

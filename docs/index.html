@@ -62,6 +62,25 @@
     <section class="shell editors" id="rf-low-pass" aria-labelledby="rf-heading">
       <h2 id="rf-heading">1 GHz ローパスフィルター</h2>
       <p>配線の幅を変えて高周波を反射する基板です。左のポートから入力し、右の50 Ω終端まで届く信号を調べます。</p>
+      <div id="rf-viewer" data-results="./samples/rf-low-pass/filter-field.json" hidden>
+        <div class="rf-view-head"><h3>周波数応答と電界分布</h3>
+          <div><label for="rf-frequency">周波数</label> <select id="rf-frequency"></select></div>
+        </div>
+        <div class="rf-panels">
+          <figure class="rf-spectrum">
+            <figcaption><span class="rf-key rf-transmit">透過 S21 <b id="rf-s21"></b></span><span class="rf-key rf-reflect">反射 S11 <b id="rf-s11"></b></span></figcaption>
+            <svg id="rf-chart" viewBox="0 0 500 225" role="slider" tabindex="0" aria-label="グラフの周波数" aria-describedby="rf-tip"></svg>
+            <p id="rf-tip">グラフを押すか、左右の矢印キーで周波数を選択。</p>
+          </figure>
+          <figure class="rf-field">
+            <figcaption>基板内の垂直電界 |Ez| <span id="rf-depth"></span></figcaption>
+            <canvas id="rf-map" width="1000" height="320" role="img"></canvas>
+            <div class="rf-scale" aria-label="全周波数で共通の線形色尺度"><span>0</span><i></i><span id="rf-max"></span></div>
+          </figure>
+        </div>
+        <span id="rf-reading" class="rf-sr" role="status"></span>
+      </div>
+      <p id="rf-load-error" hidden>グラフを読み込めませんでした。下のCSVと編集画面で結果を確認できます。</p>
       <div class="sample-download"><a class="button" download href="./samples/rf-low-pass/filter.air-eda.zip">フィルターをダウンロード ↓</a>
         <a class="link" download href="./samples/rf-low-pass/through.air-eda.zip">比較用の50 Ω直線配線</a>
         <a class="link" href="./samples/rf-low-pass/response.csv" download>S11・S21の数値（CSV）</a>
@@ -85,6 +104,7 @@ npm run dev</code></pre></div>
     <section class="shell details"><div><h2>設計の保存と再開</h2><p>起動後、ブラウザで <code>127.0.0.1:5174</code> を開きます。プロジェクトに名前を付けて作成し、「保存版を開く」からコメント付きで履歴を残せます。次の起動時はプロジェクト一覧から再開できます。</p></div>
     <div><h2>利用条件</h2><p>個人は自身のために、商用を含めて利用・改変・再配布できます。企業の商用利用には別途許諾が必要です。派生版の配布・サービス提供時には、元がAIR-edaであることを表示してください。</p><a class="link" href="https://github.com/bolitecenv/air-eda-source/blob/main/LICENSE">利用許諾条件の全文 ↗</a></div></section>
   </main>
+  <script defer src="./rf-viewer.js"></script>
   <footer><div class="shell"><strong>AIR-eda</strong><a href="https://github.com/bolitecenv/air-eda-source">ソースコード ↗</a></div></footer>
 </body>
 </html>
