@@ -1,0 +1,586 @@
+/* ── BOM page ───────────────────────────────────────────────────────
+   Read top to bottom: what is left to decide, what the board needs, then one
+   compact row per part group. Status is a coloured dot plus the filter tabs,
+   so a long list of undecided rows stays quiet instead of repeating prose. */
+
+.bom-page {
+  --bom-toolbar-h: 52px;
+  display: grid;
+  gap: 16px;
+  padding: 4px 4px 32px;
+  min-width: 0;
+}
+
+.bom-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.bom-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.bom-lede {
+  margin: 4px 0 0;
+  max-width: 64ch;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.bom-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bom-quantity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.bom-quantity input {
+  width: 72px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-data);
+  font-size: 13px;
+  text-align: right;
+}
+
+.bom-quantity input:focus {
+  outline: none;
+  border-color: var(--copper);
+}
+
+.bom-unsaved {
+  font-size: 12px;
+  color: var(--copper-bright);
+}
+
+.bom-save {
+  padding: 8px 14px;
+  border: 1px solid var(--copper);
+  border-radius: var(--radius-input);
+  background: var(--copper);
+  color: var(--on-copper);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, opacity var(--motion-fast) ease;
+}
+
+.bom-save:hover:not(:disabled) {
+  background: var(--copper-bright);
+}
+
+/* Nothing to save reads as settled, not as a broken button. */
+.bom-save:disabled {
+  border-color: var(--line-strong);
+  background: transparent;
+  color: var(--ink-muted);
+  font-weight: 500;
+  cursor: default;
+}
+
+/* Summary band: progress, what the order needs, and the files to take away. */
+.bom-summary {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.3fr) auto auto;
+  align-items: center;
+  gap: 16px 32px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+}
+
+.bom-progress {
+  display: grid;
+  gap: 8px;
+}
+
+.bom-progress-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.bom-progress-text strong {
+  font-family: var(--font-data);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.bom-progress-detail {
+  font-size: 12px;
+}
+
+.bom-progress-bar {
+  display: flex;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--raised);
+  overflow: hidden;
+}
+
+.bom-progress-bar > span {
+  background: var(--color-ok);
+  transition: width var(--motion-mid) ease;
+}
+
+.bom-progress-bar > .bom-progress-hand {
+  background: var(--color-info);
+}
+
+.bom-facts {
+  display: flex;
+  gap: 24px;
+  margin: 0;
+}
+
+.bom-facts dt {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.bom-facts dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.bom-facts a {
+  color: var(--ink);
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.bom-fact-warn dd {
+  color: var(--color-warning);
+}
+
+.bom-exports {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.bom-exports-label {
+  margin-right: 2px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.bom-exports button {
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) ease;
+}
+
+.bom-exports button:hover:not(:disabled) {
+  border-color: var(--copper);
+}
+
+.bom-exports button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.bom-alert {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--color-ok);
+  border-radius: var(--radius-input);
+  background: var(--panel);
+  font-size: 13px;
+}
+
+.bom-alert-error {
+  border-left-color: var(--color-destructive);
+  color: #f3b1ab;
+}
+
+.bom-alert-warn {
+  border-left-color: var(--color-warning);
+}
+
+.bom-alert button,
+.bom-loading button {
+  margin-left: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bom-loading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+/* Filter tabs and search stay put while the list scrolls under them. */
+.bom-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--bom-toolbar-h);
+  margin: 0 -4px;
+  padding: 0 4px;
+  background: var(--bench);
+}
+
+.bom-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-right: auto;
+}
+
+.bom-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.bom-filter span {
+  font-family: var(--font-data);
+  font-size: 12px;
+}
+
+.bom-filter:hover {
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.bom-filter-active {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--copper);
+}
+
+.bom-search {
+  width: 220px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.bom-search:focus {
+  outline: none;
+  border-color: var(--copper);
+}
+
+.bom-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+}
+
+.bom-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.bom-table th {
+  position: sticky;
+  top: var(--bom-toolbar-h);
+  z-index: 1;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--raised);
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.bom-table th:first-child {
+  border-top-left-radius: var(--radius-panel);
+}
+
+.bom-table th:last-child {
+  border-top-right-radius: var(--radius-panel);
+}
+
+.bom-table td {
+  /* Anchors the cell's .sr-only text; unanchored it lands against the page
+     and stretches the document past the app shell. */
+  position: relative;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.bom-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.bom-table tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.bom-col-state {
+  width: 28px;
+  padding-right: 0 !important;
+}
+
+.bom-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 0 auto;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-muted);
+}
+
+.bom-row-candidates .bom-dot { border-color: var(--copper); }
+.bom-row-stale .bom-dot { border-color: var(--color-warning); background: var(--color-warning); }
+.bom-row-selected .bom-dot { border-color: var(--color-ok); background: var(--color-ok); }
+.bom-row-hand .bom-dot { border-color: var(--color-info); background: var(--color-info); }
+.bom-row-excluded .bom-dot { border-color: var(--ink-muted); background: transparent; }
+
+.bom-filter-candidates span { color: var(--copper-bright); }
+.bom-filter-stale span { color: var(--color-warning); }
+.bom-filter-selected span { color: var(--color-ok); }
+.bom-filter-hand span { color: var(--color-info); }
+
+.bom-refs {
+  min-width: 130px;
+  max-width: 300px;
+  font-family: var(--font-data);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.bom-refs-more {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--raised);
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+.bom-value {
+  min-width: 90px;
+  max-width: 200px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.bom-footprint {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-data);
+  font-size: 12px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.bom-pick {
+  min-width: 260px;
+}
+
+.bom-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bom-pick label {
+  flex: 0 1 220px;
+  min-width: 0;
+}
+
+.bom-pick select {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  background: var(--bench);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.bom-row-open .bom-pick select {
+  color: var(--ink-muted);
+}
+
+.bom-pick select:focus {
+  outline: none;
+  border-color: var(--copper);
+}
+
+.bom-pick a,
+.bom-spec a,
+.bom-footnote a {
+  color: var(--color-info);
+  font-size: 12px;
+  text-underline-offset: 3px;
+}
+
+.bom-pick a {
+  white-space: nowrap;
+}
+
+.bom-spec {
+  min-width: 140px;
+}
+
+.bom-spec > * + * {
+  margin-left: 8px;
+}
+
+.bom-tier {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(208, 140, 76, 0.16);
+  color: var(--copper-bright);
+  font-size: 11px;
+}
+
+.bom-tier-basic {
+  background: rgba(105, 191, 134, 0.14);
+  color: var(--color-ok);
+}
+
+.bom-muted {
+  color: var(--ink-muted);
+}
+
+.bom-reason {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.bom-reason input {
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.bom-reason input[aria-invalid] {
+  border-color: var(--color-warning);
+}
+
+.bom-warn-text {
+  color: var(--color-warning);
+  font-size: 12px;
+}
+
+.bom-col-qty {
+  width: 84px;
+  text-align: right !important;
+  white-space: nowrap;
+}
+
+td.bom-col-qty strong {
+  display: block;
+  font-family: var(--font-data);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+td.bom-col-qty small {
+  color: var(--ink-muted);
+  font-family: var(--font-data);
+  font-size: 11px;
+}
+
+.bom-empty {
+  margin: 0;
+  padding: 24px;
+  color: var(--ink-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.bom-footnote {
+  margin: 0;
+  max-width: 90ch;
+  color: var(--ink-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+@media (max-width: 1180px) {
+  .bom-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .bom-exports {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 900px) {
+  .bom-table-wrap {
+    overflow-x: auto;
+  }
+
+  .bom-table th {
+    position: static;
+  }
+
+  .bom-toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding-bottom: 8px;
+  }
+}

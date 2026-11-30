@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#20399c">
+  <title>AIR-eda ｜ 回路図とPCBのローカル設計</title>
+  <meta name="description" content="AIR-eda ソース公開版。ブラウザで回路図とPCBを設計し、基板と保存履歴を自分のPCに保管できます。">
+  <link rel="stylesheet" href="./site.css">
+  <script src="./board.js" defer></script>
+</head>
+<body>
+  <header><div class="shell nav">
+    <a class="wordmark" href="./" aria-label="AIR-eda ホーム"><i class="chip" aria-hidden="true"></i>AIR-eda</a>
+    <nav aria-label="メイン"><a href="#start">起動手順</a><a lang="en" href="https://github.com/bolitecenv/air-eda-source">GitHub ↗</a></nav>
+  </div></header>
+  <main>
+    <section class="hero"><div class="shell hero-grid">
+      <div class="intro"><p class="edition">AIR-eda ソース公開版</p>
+        <h1>手元で設計する<br>回路図と<span lang="en">PCB</span>。</h1>
+        <p class="lead">ブラウザで回路を描き、部品を配置して配線する。設計データと保存履歴は、自分のPCに残せます。</p>
+        <a class="button" href="#start">ローカルで起動する <span aria-hidden="true">↓</span></a>
+      </div>
+      <figure class="preview"><canvas id="board" width="960" height="710" aria-label="中央のICからコネクタへ配線したサンプル基板の俯瞰図">サンプル基板の配線図</canvas>
+        <figcaption><span>サンプル基板 <small>配線レイヤー</small></span><div role="group" aria-label="表示する銅箔層"><button type="button" data-side="front" aria-pressed="true">表面</button><button type="button" data-side="back" aria-pressed="false">裏面</button></div></figcaption>
+      </figure>
+    </div></section>
+    <section class="shell start" id="start"><div><h2>ローカルで起動</h2>
+      <p>Rust（Cargo・rustup）とNode.js（npm）を用意し、ソースを取得します。APIとWebエディタは別々のターミナルで起動します。</p>
+      <a class="link" href="https://github.com/bolitecenv/air-eda-source#起動">READMEで手順を見る ↗</a>
+      </div><div class="commands"><p>ソースを取得</p><pre><code>git clone https://github.com/bolitecenv/air-eda-source.git
+cd air-eda-source</code></pre><p>APIを起動</p><pre><code>cd backend
+cargo run --locked -p api-rs</code></pre><p>別のターミナルで、リポジトリのルートから</p><pre><code>rustup target add wasm32-unknown-unknown
+cd frontend/web
+npm ci
+npm run dev</code></pre></div>
+    </section>
+    <section class="shell details"><div><h2>設計の保存と再開</h2><p>起動後、ブラウザで <code>127.0.0.1:5174</code> を開きます。プロジェクトに名前を付けて作成し、「保存版を開く」からコメント付きで履歴を残せます。次の起動時はプロジェクト一覧から再開できます。</p></div>
+    <div><h2>利用条件</h2><p>個人は自身のために、商用を含めて利用・改変・再配布できます。企業の商用利用には別途許諾が必要です。派生版の配布・サービス提供時には、元がAIR-edaであることを表示してください。</p><a class="link" href="https://github.com/bolitecenv/air-eda-source/blob/main/LICENSE">利用許諾条件の全文 ↗</a></div></section>
+  </main>
+  <footer><div class="shell"><strong>AIR-eda</strong><a href="https://github.com/bolitecenv/air-eda-source">ソースコード ↗</a></div></footer>
+</body>
+</html>

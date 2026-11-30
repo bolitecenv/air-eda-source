@@ -1,0 +1,427 @@
+//! Clearance-aware string pulling of scalar copper after routing. Work on physical
+//! degree-two chains, never across a pad, via, branch, width or layer transition.
+use crate::common::{connectivity::board_connectivity, drc::*, footprint::*, geometry::*};
+use crate::ComponentFootprint;
+use core_rs::{BoardTrace, Project};
+use std::collections::{BTreeSet, HashMap};
+
+type Point = (f64, f64);
+type Key = (u64, u64);
+const EPS: f64 = 1e-6;
+fn key(p: Point) -> Key {
+    (
+        if p.0 == 0.0 { 0 } else { p.0.to_bits() },
+        if p.1 == 0.0 { 0 } else { p.1.to_bits() },
+    )
+}
+fn ends(t: &BoardTrace) -> [Point; 2] {
+    [(t.x1, t.y1), (t.x2, t.y2)]
+}
+fn length(points: &[Point]) -> f64 {
+    points
+        .windows(2)
+        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+        .sum()
+}
+fn copper(layer: &str) -> bool {
+    matches!(layer, "front_copper" | "back_copper")
+        || (layer.starts_with("in") && layer.ends_with("_copper"))
+}
+fn pad_on(p: &BoardPad, layer: &str) -> bool {
+    p.plated
+        || (p.side == "front" && layer == "front_copper")
+        || (p.side == "back" && layer == "back_copper")
+}
+
+/// Both orders of the shortest octilinear connection, plus orthogonal detours.
+/// No arbitrary-angle line-of-sight shortcut is ever emitted.
+pub(super) fn shortcuts(a: Point, b: Point) -> Vec<Vec<Point>> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    if dx.abs() < EPS || dy.abs() < EPS || (dx.abs() - dy.abs()).abs() < EPS {
+        return vec![vec![a, b]];
+    }
+    let d = dx.abs().min(dy.abs());
+    vec![
+        vec![a, (a.0 + dx.signum() * d, a.1 + dy.signum() * d), b],
+        vec![a, (b.0 - dx.signum() * d, b.1 - dy.signum() * d), b],
+        vec![a, (b.0, a.1), b],
+        vec![a, (a.0, b.1), b],
+    ]
+}
+
+fn pull(points: &[Point], clear: impl Fn(Point, Point) -> bool) -> Vec<Point> {
+    let n = points.len();
+    if n < 3 {
+        return points.to_vec();
+    }
+    let mut lengths = vec![0.0; n];
+    for i in 1..n {
+        lengths[i] = lengths[i - 1] + length(&points[i - 1..=i]);
+    }
+    let mut best: Vec<(usize, f64, usize, Vec<Point>)> =
+        vec![(usize::MAX, f64::INFINITY, 0, vec![]); n];
+    best[0] = (0, 0.0, 0, vec![]);
+    for j in 1..n {
+        // An unchanged edge is always a valid fallback, including a necessary
+        // fine-pitch neck. New shortcuts cannot introduce sub-0.3 mm fragments.
+        best[j] = (
+            best[j - 1].0 + 1,
+            best[j - 1].1 + length(&points[j - 1..=j]),
+            j - 1,
+            points[j - 1..=j].to_vec(),
+        );
+        for i in j.saturating_sub(64)..j - 1 {
+            for path in shortcuts(points[i], points[j]) {
+                let len = length(&path);
+                let cost = (best[i].0 + path.len() - 1, best[i].1 + len);
+                if len > lengths[j] - lengths[i] + EPS
+                    || cost.0 > best[j].0
+                    || (cost.0 == best[j].0 && cost.1 >= best[j].1 - EPS)
+                {
+                    continue;
+                }
+                if path
+                    .windows(2)
+                    .any(|w| length(w) < 3.0 - EPS || !clear(w[0], w[1]))
+                {
+                    continue;
+                }
+                best[j] = (cost.0, cost.1, i, path);
+            }
+        }
+    }
+    let mut chunks = vec![];
+    let mut j = n - 1;
+    while j > 0 {
+        chunks.push(best[j].3.clone());
+        j = best[j].2;
+    }
+    let mut result = vec![points[0]];
+    for chunk in chunks.into_iter().rev() {
+        result.extend_from_slice(&chunk[1..]);
+    }
+    // Never count retraced copper as useful routing or create a self-contact.
+    for i in 0..result.len() - 1 {
+        for j in i + 2..result.len() - 1 {
+            if segment_segment_distance(result[i], result[i + 1], result[j], result[j + 1]) < EPS {
+                return points.to_vec();
+            }
+        }
+    }
+    result
+}
+
+/// IDs explicitly identify newly generated copper; retained/manual tracks are
+/// obstacles only. Length-tuned nets and saved pair members are left intact.
+/// Return the original geometry unless whole-board DRC and connectivity agree.
+pub fn cleanup_routes(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    eligible: &BTreeSet<String>,
+    length_nets: &BTreeSet<String>,
+) -> Vec<BoardTrace> {
+    if project
+        .board
+        .parts
+        .iter()
+        .any(|p| resolve_part_geometry(&p.footprint_ref, library).is_none())
+    {
+        return project.board.traces.clone();
+    }
+    let pads = resolve_board_pads(project, library);
+    let regions = crate::common::pour_geometry::resolved_copper_regions(project, library);
+    let graphics = crate::common::copper_graphics::resolved(project, library);
+    let outline = board_outline_polygon(&project.board);
+    let mut excluded = length_nets.clone();
+    for pair in &project.board.diff_pair_constraints {
+        excluded.insert(pair.plus_net.clone());
+        excluded.insert(pair.minus_net.clone());
+    }
+    let original = &project.board.traces;
+    let mut traces = original.clone();
+    let mut adjacency: HashMap<(String, String, Key), Vec<usize>> = HashMap::new();
+    for (i, t) in original
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| copper(&t.layer) && t.net_name.is_some())
+    {
+        for p in ends(t) {
+            adjacency
+                .entry((t.net_name.clone().unwrap(), t.layer.clone(), key(p)))
+                .or_default()
+                .push(i);
+        }
+    }
+    let allowed = |i: usize| {
+        eligible.contains(&original[i].id)
+            && original[i]
+                .net_name
+                .as_ref()
+                .is_some_and(|n| !excluded.contains(n))
+            && copper(&original[i].layer)
+    };
+    let mut neighbors = vec![[None; 2]; original.len()];
+    for (i, t) in original.iter().enumerate().filter(|(i, _)| allowed(*i)) {
+        let net = t.net_name.as_ref().unwrap();
+        for (side, p) in ends(t).into_iter().enumerate() {
+            let incident = &adjacency[&(net.clone(), t.layer.clone(), key(p))];
+            if incident.len() != 2 {
+                continue;
+            }
+            let other = *incident.iter().find(|&&j| j != i).unwrap();
+            if !allowed(other) || original[other].width != t.width {
+                continue;
+            }
+            // Fix terminal contacts. Same-net body contacts are checked after
+            // extracting the chain, so a wide crank touching its own copper
+            // is not mistaken for a branch that must be kept.
+            let protected = |a: Point, b: Point| {
+                pads.iter().any(|pad| {
+                    pad.net == t.net_name
+                        && pad_on(pad, &t.layer)
+                        && pad.land().line_gap([a.0, a.1], [b.0, b.1], t.width) <= EPS
+                        && (pad.land().point_sdf(p.0, p.1) <= t.width / 2.0 + 0.6
+                            || (pad.land().point_sdf(a.0, a.1) > t.width / 2.0 + 0.6
+                                && pad.land().point_sdf(b.0, b.1) > t.width / 2.0 + 0.6))
+                }) || project.board.vias.iter().any(|v| {
+                    v.net_name == t.net_name
+                        && point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1)
+                            <= v.diameter / 2.0 + t.width / 2.0 + EPS
+                        // Anchor the actual layer-change point, not every bend
+                        // inside the annulus/track contact radius. Nearby bends
+                        // can move; the contact-witness and refill-aware gates
+                        // below still require the barrel to remain connected.
+                        && ((p.0 - v.x).hypot(p.1 - v.y) <= EPS
+                            || ends(t).iter().all(|q| {
+                                (q.0 - v.x).hypot(q.1 - v.y)
+                                    > v.diameter / 2.0 + t.width / 2.0 + EPS
+                            }))
+                })
+            };
+            if !protected(ends(t)[0], ends(t)[1]) {
+                neighbors[i][side] = Some(other);
+            }
+        }
+    }
+    // Links must be reciprocal; one side may detect a protected interior touch.
+    let links = neighbors.clone();
+    for (i, ns) in neighbors.iter_mut().enumerate() {
+        for n in ns {
+            if n.is_some_and(|j| !links[j].contains(&Some(i))) {
+                *n = None;
+            }
+        }
+    }
+    let mut visited = BTreeSet::new();
+    let mut removed = BTreeSet::new();
+    let mut used_ids: BTreeSet<_> = original
+        .iter()
+        .map(|t| t.id.clone())
+        .chain(project.board.vias.iter().map(|v| v.id.clone()))
+        .chain(project.board.zones.iter().map(|z| z.id.clone()))
+        .chain(project.board.parts.iter().map(|p| p.id.clone()))
+        .chain(project.board.copper_graphics.iter().map(|g| g.id.clone()))
+        .collect();
+    let mut serial = 0;
+    let baseline_connectivity = board_connectivity(project, library);
+    for start in 0..original.len() {
+        if !allowed(start)
+            || visited.contains(&start)
+            || neighbors[start].iter().all(Option::is_some)
+        {
+            continue;
+        }
+        let start_side = if neighbors[start][0].is_none() { 0 } else { 1 };
+        let mut points = vec![ends(&original[start])[start_side]];
+        let mut chain = vec![];
+        let (mut current, mut side) = (start, start_side);
+        loop {
+            if !visited.insert(current) {
+                break;
+            }
+            chain.push(current);
+            let end = ends(&original[current])[1 - side];
+            points.push(end);
+            let Some(next) = neighbors[current][1 - side] else {
+                break;
+            };
+            side = if key(ends(&original[next])[0]) == key(end) {
+                0
+            } else {
+                1
+            };
+            current = next;
+        }
+        if chain.len() < 2 {
+            continue;
+        }
+        let t = &original[start];
+        let rules = &project.design_rules;
+        let clear = |a: Point, b: Point| {
+            !pads.iter().any(|p| {
+                p.net != t.net_name
+                    && pad_on(p, &t.layer)
+                    && p.land().line_gap([a.0, a.1], [b.0, b.1], t.width)
+                        < rules.min_clearance - EPS
+            }) && !traces.iter().chain(graphics.iter()).any(|u| {
+                !removed.contains(&u.id)
+                    && u.layer == t.layer
+                    && u.net_name != t.net_name
+                    && segment_segment_distance(a, b, ends(u)[0], ends(u)[1])
+                        < t.width / 2.0 + u.width / 2.0 + rules.min_clearance - EPS
+            }) && !project.board.vias.iter().any(|v| {
+                v.net_name != t.net_name
+                    && point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1)
+                        < t.width / 2.0 + v.diameter / 2.0 + rules.min_via_track_clearance - EPS
+            }) && outline.as_ref().is_none_or(|o| {
+                point_in_polygon(a.0, a.1, o)
+                    && point_in_polygon(b.0, b.1, o)
+                    && segment_polygon_boundary_distance(a, b, o)
+                        >= t.width / 2.0 + rules.min_edge_clearance - EPS
+            })
+        };
+        let pulled = pull(&points, clear);
+        if pulled == points {
+            continue;
+        }
+        let replacement: Vec<_> = pulled
+            .windows(2)
+            .map(|w| BoardTrace {
+                x1: w[0].0,
+                y1: w[0].1,
+                x2: w[1].0,
+                y2: w[1].1,
+                ..t.clone()
+            })
+            .collect();
+        let old: Vec<_> = chain.iter().map(|&i| &original[i]).collect();
+        // Degree-two endpoints alone do not describe a poured net: a trace
+        // body can be the only bridge to a land, barrel, other track or island.
+        // Preserve every such contact witness before shortening this chain.
+        let loses_contact = |touch: &dyn Fn(&BoardTrace) -> bool| {
+            old.iter().any(|t| touch(t)) && !replacement.iter().any(touch)
+        };
+        let loses_pad = pads
+            .iter()
+            .filter(|p| p.net == t.net_name && pad_on(p, &t.layer))
+            .any(|p| {
+                loses_contact(&|u| p.land().line_gap([u.x1, u.y1], [u.x2, u.y2], u.width) <= EPS)
+            });
+        let loses_via = project
+            .board
+            .vias
+            .iter()
+            .filter(|v| v.net_name == t.net_name)
+            .any(|v| {
+                loses_contact(&|u| {
+                    point_segment_distance(v.x, v.y, u.x1, u.y1, u.x2, u.y2)
+                        <= (v.diameter + u.width) / 2.0 + EPS
+                        && (u.x1 - v.x)
+                            .hypot(u.y1 - v.y)
+                            .max((u.x2 - v.x).hypot(u.y2 - v.y))
+                            + u.width / 2.0
+                            >= v.drill / 2.0 - EPS
+                })
+            });
+        let changes_branch = traces
+            .iter()
+            .filter(|u| {
+                u.net_name == t.net_name
+                    && u.layer == t.layer
+                    && !removed.contains(&u.id)
+                    && !old.iter().any(|t| t.id == u.id)
+            })
+            .any(|u| {
+                let touch = |v: &BoardTrace| {
+                    segment_segment_distance(ends(u)[0], ends(u)[1], ends(v)[0], ends(v)[1])
+                        <= (u.width + v.width) / 2.0 + EPS
+                };
+                old.iter().any(|v| touch(v)) != replacement.iter().any(touch)
+            });
+        let loses_plane = regions
+            .iter()
+            .filter(|r| Some(&r.net_name) == t.net_name.as_ref() && r.layer == t.layer)
+            .any(|r| loses_contact(&|u| r.contacts_trace(u)));
+        if loses_pad || loses_via || changes_branch || loses_plane {
+            continue;
+        }
+        let mut replacement = replacement;
+        for trace in &mut replacement {
+            let id = loop {
+                serial += 1;
+                let id = format!("ar-clean-{serial}");
+                if used_ids.insert(id.clone()) {
+                    break id;
+                }
+            };
+            trace.id = id;
+        }
+        // Refill-aware connectivity is authoritative. Even shortening a foreign
+        // track can alter a thermal spoke/island when pours are regenerated;
+        // cached contact witnesses cannot prove those resulting connections.
+        let mut scratch = project.clone();
+        scratch.board.traces = traces
+            .iter()
+            .filter(|u| !removed.contains(&u.id) && !old.iter().any(|v| v.id == u.id))
+            .cloned()
+            .chain(replacement.iter().cloned())
+            .collect();
+        let progress = board_connectivity(&scratch, library);
+        if baseline_connectivity.nets.iter().any(|n| {
+            !progress.nets.iter().any(|m| {
+                m.net_name == n.net_name
+                    && m.required_segments == n.required_segments
+                    && m.connected_segments >= n.connected_segments
+            })
+        }) {
+            continue;
+        }
+        for i in chain {
+            removed.insert(original[i].id.clone());
+        }
+        traces.extend(replacement);
+    }
+    if removed.is_empty() {
+        return traces;
+    }
+    traces.retain(|t| !removed.contains(&t.id));
+    let mut candidate = project.clone();
+    candidate.board.traces = traces;
+    // Uncapped exact fingerprints, not counts: a hidden replacement clearance
+    // issue must not be mistaken for an improvement elsewhere on the board.
+    let before = routing_issue_fingerprints(project, library);
+    let after_issues = routing_issue_fingerprints(&candidate, library);
+    if !after_issues.is_subset(&before) {
+        return original.clone();
+    }
+    let before = board_connectivity(project, library);
+    let after = board_connectivity(&candidate, library);
+    if before.nets.iter().any(|n| {
+        !after.nets.iter().any(|m| {
+            m.net_name == n.net_name
+                && m.required_segments == n.required_segments
+                && m.connected_segments >= n.connected_segments
+        })
+    }) {
+        return original.clone();
+    }
+    candidate.board.traces
+}
+
+pub(super) fn routing_issue_fingerprints(
+    p: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+) -> BTreeSet<String> {
+    board_copper_drc_uncapped(p, library)
+        .into_iter()
+        .chain(board_manufacturing_drc(p, library))
+        .chain(design_intent_drc(p, library))
+        .chain(diff_pair_constraint_drc(p))
+        .chain(core_rs::run_board_drc(p).issues)
+        .chain(crate::common::reference_plane::reference_plane_issues(
+            p, library,
+        ))
+        .map(|i| serde_json::to_string(&i).unwrap())
+        .collect()
+}
+

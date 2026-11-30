@@ -1,0 +1,108 @@
+.ws-primary,
+.ws-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 8px 15px;
+  border-radius: 5px;
+  font-weight: 600 !important;
+  white-space: nowrap;
+}
+.ws-primary {
+  background: var(--ws-blue);
+  color: #fff;
+  border: 1px solid var(--ws-blue);
+}
+.ws-primary:hover:not(:disabled) {
+  background: #194da4;
+}
+.ws-secondary {
+  background: #fff;
+  color: #40536b;
+  border: 1px solid #ccd5e0;
+}
+.ws-secondary:hover:not(:disabled) {
+  background: #f1f5fa;
+}
+.ws-icon-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: #66758a;
+  background: transparent;
+  font-size: 24px !important;
+}
+.ws-icon-button:hover {
+  background: #edf1f6;
+}
+.ws-alert {
+  color: #9b3434;
+  background: #fff3f2;
+  border: 1px solid #f0ccca;
+  border-radius: 5px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.ws-alert button {
+  margin-left: 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+}
+.workspace-dialog {
+  /* Dialogs also open from the PCB workbench, outside .project-dashboard. */
+  --ws-bg: #f5f6f8;
+  --ws-paper: #fff;
+  --ws-line: #e1e5eb;
+  --ws-ink: #263345;
+  --ws-muted: #66758a;
+  --ws-blue: #245dbe;
+  --ws-blue-tint: #eaf1fc;
+  color-scheme: light;
+  color: var(--ws-ink);
+  background: #fff;
+  width: min(560px, calc(100vw - 32px));
+  border: 1px solid #dce2eb;
+  border-radius: 9px;
+  padding: 24px;
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  box-shadow: 0 20px 80px #152a4930;
+}
+.workspace-dialog-wide {
+  width: min(920px, calc(100vw - 32px));
+}
+.workspace-dialog::backdrop {
+  background: #1d2b4059;
+}
+.workspace-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+.workspace-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.ws-help {
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.8;
+  margin: 12px 0;
+}
+@media (max-width: 760px) {
+  .workspace-dialog {
+    padding: 20px;
+  }
+}

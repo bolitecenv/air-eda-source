@@ -1,0 +1,19 @@
+@import url('https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;500;600&display=swap');
+
+/* One file per area of the app. The order below is the cascade: later files
+   win ties, so keep shared tokens and shell first and the editors after. */
+@import './tokens.css';
+@import './shell.css';
+@import './tool-rail.css';
+@import './editor-toolbar.css';
+@import './bom.css';
+@import './library.css';
+@import './schematic.css';
+@import './schematic-panels.css';
+@import './schematic-sheet.css';
+@import './library-browser.css';
+@import './pcb.css';
+@import './pcb-panels.css';
+@import './pcb-board.css';
+@import './pcb-3d.css';
+@import './workspace-dialog.css';

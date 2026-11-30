@@ -1,0 +1,623 @@
+//! Board and footprint text read straight from the KiCad file.
+//!
+//! The attributes (shown text, layer, position, upright rotation, size, pen,
+//! justification, visibility, owner) follow KiCad's rules and match its SDK on
+//! the comparison corpus. The strokes are drawn with AIR-eda's stroke fonts
+//! (`stroke-text-rs`), not KiCad's font, so the glyph shapes differ; the
+//! import report says so.
+use super::{atom, num};
+use crate::kicad_symbol::{parse_sexpr, SExpr};
+use core_rs::{ArtworkStroke, BoardText, Project};
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Deserialize)]
+struct NativeOwner {
+    refdes: String,
+    position: [f64; 2],
+}
+#[derive(Deserialize)]
+struct NativeText {
+    text: String,
+    shown_text: String,
+    layer: String,
+    position: [f64; 2],
+    rotation: f64,
+    size: [f64; 2],
+    thickness: f64,
+    mirrored: bool,
+    bold: bool,
+    italic: bool,
+    hidden: bool,
+    horizontal_justify: i32,
+    vertical_justify: i32,
+    owner: Option<NativeOwner>,
+    role: String,
+    strokes: Vec<ArtworkStroke>,
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct NativeResult {
+    engine: String,
+    texts: Vec<NativeText>,
+}
+/// A KiCad length in millimetres as canvas units, exact to the nanometre.
+fn canvas(text: &str) -> f64 {
+    super::zones::nanometres(text).map_or(0., |nm| nm as f64 / 100_000.)
+}
+
+fn nanometres(text: &str) -> i64 {
+    super::zones::nanometres(text).unwrap_or(0)
+}
+
+fn child<'a>(n: &'a [SExpr], key: &str) -> Option<&'a [SExpr]> {
+    n.iter()
+        .filter_map(SExpr::as_list)
+        .find(|c| c.first().map(atom) == Some(key))
+}
+
+/// `(key)`, `(key yes)` or a bare `key` atom.
+fn flag(n: &[SExpr], key: &str) -> bool {
+    n.iter().any(|c| match c {
+        SExpr::Atom(a) => a == key,
+        SExpr::List(l) => {
+            l.first().map(atom) == Some(key) && l.get(1).is_none_or(|v| atom(v) == "yes")
+        }
+    })
+}
+
+/// KiCad's rotation of an integer offset (y down, counter-clockwise on screen).
+fn rotate(x: i64, y: i64, degrees: f64) -> (i64, i64) {
+    match degrees.rem_euclid(360.) {
+        a if a == 0. => (x, y),
+        a if a == 90. => (y, -x),
+        a if a == 180. => (-x, -y),
+        a if a == 270. => (-y, x),
+        a => {
+            let (s, c) = a.to_radians().sin_cos();
+            let (x, y) = (x as f64, y as f64);
+            (
+                (x * c + y * s).round() as i64,
+                (-x * s + y * c).round() as i64,
+            )
+        }
+    }
+}
+
+/// Values for `${...}` in shown text: footprint fields first, then the
+/// board's title block.
+struct Variables<'a> {
+    board: &'a BTreeMap<String, String>,
+    footprint: BTreeMap<String, String>,
+}
+
+impl Variables<'_> {
+    /// Resolve the variables KiCad resolves without its project file; unknown
+    /// ones are left as written and counted.
+    fn shown(&self, text: &str, layer: &str, unresolved: &mut usize) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(start) = rest.find("${") {
+            out.push_str(&rest[..start]);
+            let Some(len) = rest[start + 2..].find('}') else {
+                break;
+            };
+            let name = &rest[start + 2..start + 2 + len];
+            let key = name.to_uppercase();
+            let value = if key == "LAYER" {
+                Some(layer.to_owned())
+            } else {
+                self.footprint
+                    .get(&key)
+                    .or_else(|| self.board.get(&key))
+                    .cloned()
+            };
+            match value {
+                Some(v) => out.push_str(&v),
+                None => {
+                    *unresolved += 1;
+                    out.push_str(&rest[start..start + 3 + len]);
+                }
+            }
+            rest = &rest[start + 3 + len..];
+        }
+        out.push_str(rest);
+        out
+    }
+}
+
+/// The board-level variables of the title block.
+fn title_block(nodes: &[SExpr]) -> BTreeMap<String, String> {
+    let mut vars = BTreeMap::new();
+    if let Some(block) = child(nodes, "title_block") {
+        for item in block.iter().filter_map(SExpr::as_list) {
+            match (
+                item.first().map(atom),
+                item.get(1).map(atom),
+                item.get(2).map(atom),
+            ) {
+                (Some("title"), Some(v), _) => drop(vars.insert("TITLE".into(), v.into())),
+                (Some("date"), Some(v), _) => drop(vars.insert("ISSUE_DATE".into(), v.into())),
+                (Some("rev"), Some(v), _) => drop(vars.insert("REVISION".into(), v.into())),
+                (Some("company"), Some(v), _) => drop(vars.insert("COMPANY".into(), v.into())),
+                (Some("comment"), Some(n), Some(v)) => {
+                    drop(vars.insert(format!("COMMENT{n}"), v.into()))
+                }
+                _ => {}
+            }
+        }
+    }
+    vars
+}
+
+/// Counts of what the reader could not reproduce exactly.
+#[derive(Default)]
+struct Shortfalls {
+    unresolved_variables: usize,
+    replaced_characters: BTreeSet<char>,
+    replaced_texts: usize,
+}
+
+/// The attributes of one text node; `origin` is the owning footprint's
+/// position and angle (nanometres, degrees).
+fn text_record(
+    n: &[SExpr],
+    text: &str,
+    role: &str,
+    origin: Option<(i64, i64, f64)>,
+    owner: Option<NativeOwner>,
+    vars: &Variables,
+    shortfalls: &mut Shortfalls,
+) -> NativeText {
+    let at = child(n, "at");
+    let coordinate = |i: usize| at.and_then(|a| a.get(i)).map(atom).map_or(0, nanometres);
+    let angle = at
+        .and_then(|a| a.get(3))
+        .map(atom)
+        .and_then(|a| a.parse::<f64>().ok())
+        .unwrap_or(0.)
+        .rem_euclid(360.);
+    let unlocked = flag(n, "unlocked") || at.is_some_and(|a| flag(a, "unlocked"));
+    let (x, y) = match origin {
+        Some((fx, fy, fa)) => {
+            let (dx, dy) = rotate(coordinate(1), coordinate(2), fa);
+            (fx + dx, fy + dy)
+        }
+        None => (coordinate(1), coordinate(2)),
+    };
+    // Footprint text is kept upright unless unlocked.
+    let rotation = if origin.is_some() && !unlocked && angle > 90. && angle <= 270. {
+        angle - 180.
+    } else {
+        angle
+    };
+    let layer = child(n, "layer")
+        .and_then(|l| l.get(1))
+        .map(atom)
+        .unwrap_or("")
+        .to_owned();
+    let effects = child(n, "effects").unwrap_or(&[]);
+    let font = child(effects, "font").unwrap_or(&[]);
+    let size = child(font, "size");
+    let dimension = |i: usize| size.and_then(|s| s.get(i)).map(atom).map_or(10., canvas);
+    let (height, width) = (dimension(1), dimension(2));
+    let thickness = child(font, "thickness")
+        .and_then(|t| t.get(1))
+        .map(atom)
+        .map_or(0., canvas);
+    let justify = child(effects, "justify").unwrap_or(&[]);
+    let has = |word: &str| justify.iter().any(|j| atom(j) == word);
+    let bold = flag(font, "bold");
+    let italic = flag(font, "italic");
+    let hidden = flag(n, "hide") || flag(effects, "hide");
+    let shown_text = vars.shown(text, &layer, &mut shortfalls.unresolved_variables);
+    let mirrored = has("mirror");
+    let horizontal_justify = if has("left") {
+        -1
+    } else if has("right") {
+        1
+    } else {
+        0
+    };
+    let vertical_justify = if has("top") {
+        -1
+    } else if has("bottom") {
+        1
+    } else {
+        0
+    };
+    let position = [x as f64 / 100_000., y as f64 / 100_000.];
+    let mut strokes = Vec::new();
+    if !hidden && !shown_text.trim().is_empty() {
+        // KiCad's default pen when none is saved, at most a quarter of the size.
+        let pen = if thickness > 0. {
+            thickness
+        } else {
+            width / if bold { 5. } else { 8. }
+        }
+        .min(width.min(height) / 4.);
+        let style = stroke_text_rs::Style {
+            size: [width, height],
+            thickness: pen,
+            italic,
+            mirrored,
+            angle: rotation,
+            horizontal_justify,
+            vertical_justify,
+        };
+        let missing = stroke_text_rs::unsupported(&shown_text);
+        if !missing.is_empty() {
+            shortfalls.replaced_texts += 1;
+            shortfalls.replaced_characters.extend(missing);
+        }
+        strokes = stroke_text_rs::strokes_replacing(&shown_text, position, &style, '?')
+            .into_iter()
+            .map(|s| ArtworkStroke {
+                points: s.points,
+                width: s.width,
+            })
+            .collect();
+    }
+    NativeText {
+        text: text.into(),
+        shown_text,
+        layer,
+        position,
+        rotation,
+        size: [width, height],
+        thickness,
+        mirrored,
+        bold,
+        italic,
+        hidden,
+        horizontal_justify,
+        vertical_justify,
+        owner,
+        role: role.into(),
+        strokes,
+        error: None,
+    }
+}
+
+/// Every board text and footprint text field of the file, in KiCad's order:
+/// board texts, then per footprint its reference, value, other texts and
+/// other fields.
+fn read_texts(content: &str, shortfalls: &mut Shortfalls) -> Result<NativeResult, String> {
+    let root = parse_sexpr(content).ok_or("Invalid KiCad source")?;
+    let nodes = root.as_list().ok_or("Invalid KiCad source")?;
+    let board_vars = title_block(nodes);
+    let board_scope = Variables {
+        board: &board_vars,
+        footprint: BTreeMap::new(),
+    };
+    let mut texts = Vec::new();
+    for n in nodes.iter().filter_map(SExpr::as_list) {
+        if n.first().map(atom) == Some("gr_text") {
+            let text = n.get(1).map(atom).unwrap_or("");
+            texts.push(text_record(
+                n,
+                text,
+                "user",
+                None,
+                None,
+                &board_scope,
+                shortfalls,
+            ));
+        }
+    }
+    for fp in nodes
+        .iter()
+        .filter_map(SExpr::as_list)
+        .filter(|n| matches!(n.first().map(atom), Some("module" | "footprint")))
+    {
+        let at = child(fp, "at").unwrap_or(&[]);
+        let get = |i: usize| at.get(i).map(atom).unwrap_or("0");
+        let origin = (
+            nanometres(get(1)),
+            nanometres(get(2)),
+            get(3).parse::<f64>().unwrap_or(0.),
+        );
+        // Text-bearing children only: a property without a position (for
+        // example `ki_fp_filters`) is plain data.
+        let items: Vec<&[SExpr]> = fp
+            .iter()
+            .filter_map(SExpr::as_list)
+            .filter(|c| {
+                matches!(c.first().map(atom), Some("fp_text" | "property"))
+                    && child(c, "at").is_some()
+            })
+            .collect();
+        let kind = |c: &[SExpr]| match (c.first().map(atom), c.get(1).map(atom)) {
+            (Some("fp_text"), Some("reference")) | (Some("property"), Some("Reference")) => {
+                "reference"
+            }
+            (Some("fp_text"), Some("value")) | (Some("property"), Some("Value")) => "value",
+            (Some("fp_text"), _) => "text",
+            _ => "field",
+        };
+        let value_of = |role: &str| {
+            items
+                .iter()
+                .find(|c| kind(c) == role)
+                .and_then(|c| c.get(2))
+                .map(atom)
+                .unwrap_or("")
+                .to_owned()
+        };
+        let refdes = value_of("reference");
+        let mut footprint_vars = BTreeMap::new();
+        for c in fp
+            .iter()
+            .filter_map(SExpr::as_list)
+            .filter(|c| c.first().map(atom) == Some("property"))
+        {
+            if let (Some(name), Some(value)) = (c.get(1).map(atom), c.get(2).map(atom)) {
+                footprint_vars.insert(name.to_uppercase(), value.to_owned());
+            }
+        }
+        footprint_vars.insert("REFERENCE".into(), refdes.clone());
+        footprint_vars.insert("VALUE".into(), value_of("value"));
+        let name = fp.get(1).map(atom).unwrap_or("");
+        let (library, footprint) = name.split_once(':').unwrap_or(("", name));
+        footprint_vars.insert("FOOTPRINT_LIBRARY".into(), library.into());
+        footprint_vars.insert("FOOTPRINT_NAME".into(), footprint.into());
+        let vars = Variables {
+            board: &board_vars,
+            footprint: footprint_vars,
+        };
+        let owner = || {
+            Some(NativeOwner {
+                refdes: refdes.clone(),
+                position: [origin.0 as f64 / 100_000., origin.1 as f64 / 100_000.],
+            })
+        };
+        for (wanted, role) in [
+            ("reference", "reference"),
+            ("value", "value"),
+            ("text", "user"),
+            ("field", "user"),
+        ] {
+            for c in items.iter().filter(|c| kind(c) == wanted) {
+                let text = c.get(2).map(atom).unwrap_or("");
+                texts.push(text_record(
+                    c,
+                    text,
+                    role,
+                    Some(origin),
+                    owner(),
+                    &vars,
+                    shortfalls,
+                ));
+            }
+        }
+    }
+    Ok(NativeResult {
+        engine: stroke_text_rs::ENGINE.into(),
+        texts,
+    })
+}
+
+fn mapped_layer(s: &str) -> Option<String> {
+    Some(
+        match s {
+            "F.SilkS" | "F.Silkscreen" => "front_silkscreen",
+            "B.SilkS" | "B.Silkscreen" => "back_silkscreen",
+            "F.Mask" => "front_mask",
+            "B.Mask" => "back_mask",
+            "F.Fab" => "front_fab",
+            "B.Fab" => "back_fab",
+            "Cmts.User" | "User.Comments" => "user_comments",
+            "Dwgs.User" | "User.Drawings" => "user_drawings",
+            _ => return None,
+        }
+        .into(),
+    )
+}
+fn opposite(layer: String) -> String {
+    match layer.as_str() {
+        "front_silkscreen" => "back_silkscreen".into(),
+        "back_silkscreen" => "front_silkscreen".into(),
+        "front_mask" => "back_mask".into(),
+        "back_mask" => "front_mask".into(),
+        "front_fab" => "back_fab".into(),
+        "back_fab" => "front_fab".into(),
+        _ => layer,
+    }
+}
+pub(super) fn enrich(project: &mut Project, content: &str) {
+    let expected = project
+        .import_report
+        .as_ref()
+        .map(|r| {
+            r.source_counts.get("gr_text").copied().unwrap_or(0)
+                + r.source_counts
+                    .get("footprint:fp_text")
+                    .copied()
+                    .unwrap_or(0)
+                + r.source_counts
+                    .get("footprint:property")
+                    .copied()
+                    .unwrap_or(0)
+        })
+        .unwrap_or(0);
+    if expected == 0 {
+        return;
+    }
+    let mut shortfalls = Shortfalls::default();
+    let result = match read_texts(content, &mut shortfalls) {
+        Ok(r) => r,
+        Err(error) => {
+            project
+                .import_report
+                .as_mut()
+                .unwrap()
+                .findings
+                .push(core_rs::CadImportFinding {
+                    code: "TEXT_ENGINE_UNAVAILABLE".into(),
+                    count: expected,
+                    message: format!("文字を読み込めませんでした。{error}"),
+                    blocks_fabrication: true,
+                });
+            return;
+        }
+    };
+    let root = parse_sexpr(content).unwrap();
+    let nodes = root.as_list().unwrap();
+    let mut duplicates = BTreeMap::<String, usize>::new();
+    let mut texts = Vec::new();
+    let mut failures = 0;
+    for mut native in result.texts {
+        let Some(mut layer) = mapped_layer(&native.layer) else {
+            failures += 1;
+            continue;
+        };
+        let owner = if let Some(owner) = native.owner {
+            let found = nodes.iter().enumerate().find_map(|(idx, node)| {
+                let n = node.as_list()?;
+                if !matches!(n.first().map(atom), Some("module" | "footprint")) {
+                    return None;
+                }
+                let refdes = n
+                    .iter()
+                    .filter_map(SExpr::as_list)
+                    .find_map(|v| {
+                        if v.first().map(atom) == Some("fp_text")
+                            && v.get(1).map(atom) == Some("reference")
+                            || v.first().map(atom) == Some("property")
+                                && v.get(1).map(atom) == Some("Reference")
+                        {
+                            v.get(2).map(atom)
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or("");
+                (refdes == owner.refdes
+                    && (num(n, "at", 1) * 10. - owner.position[0]).abs() < 0.0001
+                    && (num(n, "at", 2) * 10. - owner.position[1]).abs() < 0.0001)
+                    .then(|| format!("ki-{idx}"))
+            });
+            let Some(id) = found else {
+                failures += 1;
+                continue;
+            };
+            let Some(part) = project.board.parts.iter().find(|p| p.id == id) else {
+                failures += 1;
+                continue;
+            };
+            for stroke in &mut native.strokes {
+                for p in &mut stroke.points {
+                    p[0] -= part.x;
+                    p[1] -= part.y;
+                }
+            }
+            native.position[0] -= part.x;
+            native.position[1] -= part.y;
+            if part.layer == "back" || part.flipped {
+                layer = opposite(layer);
+            }
+            Some(id)
+        } else {
+            None
+        };
+        if native.error.is_some()
+            || native.strokes.iter().any(|s| {
+                !s.width.is_finite()
+                    || s.width <= 0.
+                    || s.points.iter().flatten().any(|v| !v.is_finite())
+            })
+        {
+            failures += 1;
+            continue;
+        }
+        let identity = serde_json::json!([
+            owner,
+            native.role,
+            native.text,
+            layer,
+            native.position,
+            native.rotation,
+            native.size,
+            native.mirrored
+        ]);
+        let hash = crate::project_archive::hash(identity.to_string().as_bytes());
+        let occurrence = duplicates.entry(hash.clone()).or_default();
+        let id = format!("ki-text-{}-{}", &hash[..20], occurrence);
+        *occurrence += 1;
+        texts.push(BoardText {
+            id,
+            text: native.text,
+            shown_text: native.shown_text,
+            layer,
+            owner_part_id: owner,
+            position: native.position,
+            rotation: native.rotation,
+            size: native.size,
+            thickness: native.thickness,
+            mirrored: native.mirrored,
+            bold: native.bold,
+            italic: native.italic,
+            hidden: native.hidden,
+            horizontal_justify: native.horizontal_justify,
+            vertical_justify: native.vertical_justify,
+            role: native.role,
+            geometry_engine: result.engine.clone(),
+            strokes: native.strokes,
+        });
+    }
+    texts.sort_by(|a, b| a.id.cmp(&b.id));
+    let drawn = texts.iter().filter(|t| !t.strokes.is_empty()).count();
+    project.board.texts = texts;
+    let report = project.import_report.as_mut().unwrap();
+    if drawn > 0 {
+        report.findings.push(core_rs::CadImportFinding {
+            code: "TEXT_FONT_SUBSTITUTED".into(),
+            count: drawn,
+            message: "文字はKiCadのフォントではなく、AIR-edaの線フォント（Hershey・KST32B）で描き直しました。位置・大きさ・向き・寄せ方は元データどおりですが、字形は元の基板と異なります。シルク印刷の前に確認してください。".into(),
+            blocks_fabrication: false,
+        });
+    }
+    if shortfalls.replaced_texts > 0 {
+        report.findings.push(core_rs::CadImportFinding {
+            code: "TEXT_CHARACTERS_REPLACED".into(),
+            count: shortfalls.replaced_texts,
+            message: format!(
+                "線フォントにない文字を「?」で描きました: {}",
+                shortfalls.replaced_characters.iter().collect::<String>()
+            ),
+            blocks_fabrication: true,
+        });
+    }
+    if shortfalls.unresolved_variables > 0 {
+        report.findings.push(core_rs::CadImportFinding {
+            code: "TEXT_VARIABLES_UNRESOLVED".into(),
+            count: shortfalls.unresolved_variables,
+            message: "基板ファイルだけでは値が決まらない文字変数（${...}）を、そのまま表示しています。元のプロジェクトの設定を確認してください。".into(),
+            blocks_fabrication: true,
+        });
+    }
+    if failures == 0 {
+        project
+            .import_report
+            .as_mut()
+            .unwrap()
+            .findings
+            .retain(|f| {
+                !f.code.starts_with("FOOTPRINT_TEXT_NOT_IMPORTED:")
+                    && !f.code.starts_with("GRAPHIC_NOT_IMPORTED:gr_text:")
+            });
+    } else {
+        project
+            .import_report
+            .as_mut()
+            .unwrap()
+            .findings
+            .push(core_rs::CadImportFinding {
+                code: "TEXT_GEOMETRY_INCOMPLETE".into(),
+                count: failures,
+                message: "一部の文字を取り込めませんでした（未対応の層など）。".into(),
+                blocks_fabrication: true,
+            });
+    }
+}

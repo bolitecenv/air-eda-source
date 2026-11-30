@@ -1,0 +1,9 @@
+backend/data-local/
+backend/target/
+frontend/web/dist-oss/
+frontend/web/node_modules/
+frontend/web/src/pcb/compute/generated/
+frontend/web/src/simulation/generated/
+.env
+.env.*
+.DS_Store

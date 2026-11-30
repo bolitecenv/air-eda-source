@@ -1,0 +1,685 @@
+// Auto-router submodule: api.
+// Split from mod.rs; see mod.rs for the module graph and re-exports.
+// Items are moved verbatim; cross-module references resolve via
+// `pub(crate) use` re-exports in the parent module.
+use super::*;
+use crate::auth::State;
+use crate::common::drc::*;
+use crate::db::ProjectDb;
+use crate::{AppState, ComponentFootprint, ErrorResponse};
+use axum::{extract::Path, http::StatusCode, response::IntoResponse, Json};
+use core_rs::Project;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct AutorouteRequest {
+    /// Restrict routing to these net names; when omitted, every net is routed.
+    pub(crate) nets: Option<Vec<String>>,
+    /// Copper layer for the generated tracks (default "front_copper").
+    pub(crate) layer: Option<String>,
+    /// "astar" = rip-up & retry, multi-layer, via-aware router (recommended);
+    /// "direct" = naive straight pad-to-pad tracks.
+    pub(crate) mode: Option<String>,
+    /// Accepted for compatibility; the rip-up router always uses both layers.
+    pub(crate) multi_layer: Option<bool>,
+    /// Try alternative connection orderings; default true.
+    pub(crate) optimize: Option<bool>,
+    /// Number of ordering trials when optimizing, clamped to 1..8.
+    pub(crate) max_iterations: Option<usize>,
+    /// Length-specified routing: net name -> target length in canvas units
+    /// (10 = 1 mm). Each listed net is routed so its total copper length
+    /// reaches the target (distributed across its connections), detouring
+    /// through open space where the shortest path is too short. Nets without a
+    /// target route normally.
+    pub(crate) length_targets: Option<HashMap<String, f64>>,
+    /// When true, start the router in the background and return immediately
+    /// with { started: true }. Progress is read from GET .../autoroute/progress.
+    /// Default false: run synchronously and return the full result (MCP).
+    pub(crate) run_async: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct AutorouteResponse {
+    pub(crate) nets_routed: usize,
+    pub(crate) traces_created: usize,
+    pub(crate) total_traces: usize,
+    pub(crate) vias_created: usize,
+    pub(crate) total_vias: usize,
+    pub(crate) astar_fallbacks: usize,
+    pub(crate) unrouted_connections: Vec<UnroutedConnection>,
+    /// Total copper length of the chosen board (canvas units, 10 = 1 mm).
+    pub(crate) wirelength: f64,
+    /// Optimiser passes run before stopping.
+    pub(crate) iterations: usize,
+    /// Copper shorts left in the chosen board (0 = clean per P2 DRC).
+    pub(crate) remaining_shorts: usize,
+    pub(crate) unresolved_pins: Vec<String>,
+    pub(crate) skipped_parts: Vec<String>,
+}
+
+/// Cancel a running async auto-route or fix-shorts task for a project.
+/// Sets the cancel flag; the background task polls it and aborts cleanly.
+pub(crate) async fn cancel_autoroute_handler(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    if let Some(flag) = state.autoroute_cancel.lock().unwrap().get(&id) {
+        flag.store(true, Ordering::SeqCst);
+    }
+    let progress = {
+        let map = state.autoroute_progress.lock().unwrap();
+        map.get(&id).cloned()
+    };
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "cancelled": true,
+            "was_running": progress.is_some_and(|p| p.running),
+        })),
+    )
+}
+
+pub(crate) async fn autoroute_project_handler(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    admission: Option<axum::Extension<crate::server_load::SearchAdmission>>,
+    request: Option<Json<AutorouteRequest>>,
+) -> impl IntoResponse {
+    let (nets, layer, mode, multi_layer, optimize, max_iterations, length_targets, run_async) =
+        match request {
+            Some(Json(body)) => (
+                body.nets,
+                body.layer,
+                body.mode,
+                body.multi_layer.unwrap_or(false),
+                body.optimize.unwrap_or(true),
+                body.max_iterations.unwrap_or(2),
+                body.length_targets,
+                body.run_async.unwrap_or(false),
+            ),
+            None => (None, None, None, false, true, 2, None, false),
+        };
+    let layer = layer
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "front_copper".to_string());
+    let mode = match mode.as_deref().map(str::trim) {
+        Some("astar") => RouteMode::Astar,
+        _ => RouteMode::Direct,
+    };
+    let net_filter: Option<BTreeSet<String>> = nets.map(|values| {
+        values
+            .into_iter()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .collect()
+    });
+
+    let library = {
+        let mut projects = state.projects.write().await;
+        let Some(project) = projects.get_mut(&id) else {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(ErrorResponse {
+                    error: format!("project not found: {id}"),
+                }),
+            )
+                .into_response();
+        };
+        state.persist_project(project);
+        state.project_footprints(project).await
+    };
+
+    // Fresh progress slot for this run, so the editor can show "starting…".
+    {
+        let mut map = state.autoroute_progress.lock().unwrap();
+        map.insert(
+            id.clone(),
+            AutorouteProgress {
+                running: true,
+                status: "starting".to_string(),
+                ..AutorouteProgress::idle()
+            },
+        );
+    }
+
+    // The search runs on a blocking thread either way so a tokio worker is
+    // never parked on the rip-up & retry loop. async: return instantly and let
+    // the caller poll progress; sync (default, MCP): await the result.
+    // Each run gets its own flag, registered under its project, so a cancel
+    // stops only this project's search.
+    let cancel = Arc::new(AtomicBool::new(false));
+    state
+        .autoroute_cancel
+        .lock()
+        .unwrap()
+        .insert(id.clone(), cancel.clone());
+    // The search slot lives as long as the search, also after an async 202.
+    let admission = admission.and_then(|slot| slot.take());
+    let spawn = {
+        let projects = state.projects.clone();
+        let project_db = state.project_db.clone();
+        let progress_cell = state.autoroute_progress.clone();
+        let id2 = id.clone();
+        let context = crate::project_activity::capture_context();
+        tokio::task::spawn_blocking(move || {
+            let _admission = admission;
+            crate::project_activity::WRITE_CONTEXT.sync_scope(context, || {
+                run_autoroute_blocking(
+                    projects,
+                    library,
+                    project_db,
+                    id2,
+                    net_filter,
+                    layer,
+                    mode,
+                    multi_layer,
+                    optimize,
+                    max_iterations,
+                    None,
+                    length_targets,
+                    progress_cell,
+                    cancel,
+                )
+            })
+        })
+    };
+
+    if run_async {
+        return (
+            StatusCode::ACCEPTED,
+            Json(serde_json::json!({ "started": true })),
+        )
+            .into_response();
+    }
+
+    match spawn.await {
+        Ok(Ok((outcome, total_traces, total_vias))) => (
+            StatusCode::OK,
+            Json(AutorouteResponse {
+                nets_routed: outcome.nets_routed,
+                traces_created: outcome.traces_created,
+                total_traces,
+                vias_created: outcome.vias_created,
+                total_vias,
+                astar_fallbacks: outcome.astar_fallbacks,
+                unrouted_connections: outcome.unrouted_connections,
+                wirelength: (outcome.wirelength * 10.0).round() / 10.0,
+                iterations: outcome.iterations,
+                remaining_shorts: outcome.remaining_shorts,
+                unresolved_pins: outcome.unresolved_pins,
+                skipped_parts: outcome.skipped_parts,
+            }),
+        )
+            .into_response(),
+        Ok(Err((status, error))) => (status, Json(ErrorResponse { error })).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: format!("auto-route task failed: {}", error),
+            }),
+        )
+            .into_response(),
+    }
+}
+
+/// Read the live progress of the most recent auto-route run for a project.
+/// Returns an idle slot when nothing has run yet.
+pub(crate) async fn autoroute_progress_handler(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    let progress = {
+        let map = state.autoroute_progress.lock().unwrap();
+        map.get(&id)
+            .cloned()
+            .unwrap_or_else(AutorouteProgress::idle)
+    };
+    Json(progress)
+}
+
+/// Run one auto-route on a snapshot of the project — never holding the global
+/// projects write lock during the search — while reporting live progress. The
+/// routed board is written back under a brief lock and persisted once done.
+#[allow(clippy::too_many_arguments)]
+fn run_autoroute_blocking(
+    projects: Arc<tokio::sync::RwLock<HashMap<String, Project>>>,
+    library: HashMap<String, ComponentFootprint>,
+    project_db: Arc<ProjectDb>,
+    id: String,
+    net_filter: Option<BTreeSet<String>>,
+    layer: String,
+    mode: RouteMode,
+    multi_layer: bool,
+    optimize: bool,
+    max_iterations: usize,
+    layer_count: Option<usize>,
+    length_targets: Option<HashMap<String, f64>>,
+    progress_cell: Arc<std::sync::Mutex<HashMap<String, AutorouteProgress>>>,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(AutorouteOutcome, usize, usize), (StatusCode, String)> {
+    let reporter = ProgressReporter::new(Some(progress_cell), id.clone()).with_cancel(cancel);
+    reporter.report(|p| {
+        p.running = true;
+        p.status = "routing".to_string();
+        p.threads = rayon::current_num_threads();
+        p.message = "配線中…".to_string();
+        p.elapsed_ms = 0;
+    });
+    let started = std::time::Instant::now();
+
+    let snapshot = {
+        let projects = projects.blocking_read();
+        projects.get(&id).cloned()
+    };
+    let Some(mut snapshot) = snapshot else {
+        reporter.report(|p| {
+            p.running = false;
+            p.status = "error".to_string();
+            p.message = format!("project not found: {}", id);
+            p.elapsed_ms = started.elapsed().as_millis() as u64;
+        });
+        return Err((StatusCode::NOT_FOUND, format!("project not found: {id}")));
+    };
+
+    let baseline = snapshot.clone();
+    // A restore may have landed before this worker acquired its snapshot.
+    // Resolve the worker's exact pinned definitions, not the dispatch-time set.
+    let mut library = library;
+    crate::project_archive::overlay_footprints(&mut library, &snapshot);
+
+    let outcome = autoroute_project(
+        &mut snapshot,
+        &library,
+        net_filter.as_ref(),
+        &layer,
+        mode,
+        multi_layer,
+        optimize,
+        max_iterations,
+        layer_count,
+        length_targets.as_ref(),
+        &reporter,
+    );
+    let total_traces = snapshot.board.traces.len();
+    let total_vias = snapshot.board.vias.len();
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+
+    // A cancelled search is incomplete: discard it and leave the board as it was.
+    if reporter.is_cancelled() {
+        let error = "auto-route cancelled; board unchanged".to_string();
+        reporter.report(|p| {
+            p.running = false;
+            p.status = "cancelled".into();
+            p.message = error.clone();
+            p.elapsed_ms = elapsed_ms;
+            p.current_net = String::new();
+            p.partial_traces.clear();
+            p.partial_vias.clear();
+        });
+        return Err((StatusCode::CONFLICT, error));
+    }
+
+    let commit = {
+        let mut projects = projects.blocking_write();
+        match projects.get_mut(&id) {
+            Some(current) => commit_routed_snapshot(current, &baseline, snapshot, &project_db),
+            None => Err((
+                StatusCode::NOT_FOUND,
+                format!("project removed during routing: {id}"),
+            )),
+        }
+    };
+    if let Err((status, error)) = commit {
+        reporter.report(|p| {
+            p.running = false;
+            p.status = "error".into();
+            p.message = error.clone();
+            p.elapsed_ms = elapsed_ms;
+            p.partial_traces.clear();
+            p.partial_vias.clear();
+        });
+        return Err((status, error));
+    }
+
+    reporter.report(|p| {
+        p.running = false;
+        p.status = "done".to_string();
+        p.elapsed_ms = elapsed_ms;
+        p.current_net = String::new();
+        p.partial_traces = Vec::new();
+        p.partial_vias = Vec::new();
+        let warn = if outcome.remaining_shorts > 0 {
+            format!(" ⚠ {} shorts", outcome.remaining_shorts)
+        } else if outcome.astar_fallbacks > 0 {
+            format!(" ⚠ {} unrouted", outcome.astar_fallbacks)
+        } else {
+            String::new()
+        };
+        let patterns = if outcome.iterations > 1 {
+            format!(", {} patterns tried", outcome.iterations)
+        } else {
+            String::new()
+        };
+        p.message = format!(
+            "自動配線完了: {} nets, {} tracks, {} vias ({}s, {} threads{}){}",
+            outcome.nets_routed,
+            outcome.traces_created,
+            outcome.vias_created,
+            elapsed_ms / 1000,
+            p.threads,
+            patterns,
+            warn,
+        );
+    });
+
+    Ok((outcome, total_traces, total_vias))
+}
+
+/// Called under the project write lock: never overwrite edits made while the
+/// router worked on a clone. Include design rules/constraints, not just copper.
+fn commit_routed_snapshot(
+    current: &mut Project,
+    baseline: &Project,
+    routed: Project,
+    db: &ProjectDb,
+) -> Result<(), (StatusCode, String)> {
+    if serde_json::to_value(&*current).ok() != serde_json::to_value(baseline).ok() {
+        return Err((
+            StatusCode::CONFLICT,
+            "project changed during auto-route; candidate discarded, re-read before retrying"
+                .into(),
+        ));
+    }
+    db.upsert(&routed)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    *current = routed;
+    Ok(())
+}
+
+
+// ── Advanced fix: rip up the short cluster and re-route it jointly ────
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct FixShortsRequest {
+    pub(crate) max_iterations: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct FixShortsResponse {
+    pub(crate) before_shorts: usize,
+    pub(crate) after_shorts: usize,
+    /// Nets that were ripped up and re-routed together (the conflict cluster).
+    pub(crate) rerouted_nets: Vec<String>,
+    /// True if the re-route reduced shorts and was kept; false = reverted.
+    pub(crate) applied: bool,
+}
+
+// ── Equal-length (length-matching) routing ───────────────────────────
+
+pub(crate) async fn match_lengths_handler(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    request: Option<Json<LengthMatchRequest>>,
+) -> impl IntoResponse {
+    let req = request.map(|Json(r)| r);
+    let nets = req
+        .as_ref()
+        .and_then(|r| r.nets.clone())
+        .unwrap_or_default();
+    let target = req.as_ref().and_then(|r| r.target);
+    let tolerance = req.as_ref().and_then(|r| r.tolerance).unwrap_or(10.0);
+
+    let snapshot = {
+        let projects = state.projects.read().await;
+        projects.get(&id).cloned()
+    };
+    let Some(mut project) = snapshot else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {}", id),
+            }),
+        )
+            .into_response();
+    };
+    let library = state.project_footprints(&project).await;
+
+    let result = compute_match_lengths(&mut project, &library, &nets, target, tolerance);
+    state.persist_project(&mut project);
+    {
+        let mut projects = state.projects.write().await;
+        if let Some(current) = projects.get_mut(&id) {
+            *current = project;
+        }
+    }
+
+    Json(result).into_response()
+}
+
+/// One differential pair, resolved from the persisted net names.
+/// Match all automatically detected and manually named pairs in one atomic
+/// server command. The server owns pair discovery and target calculation.
+pub(crate) async fn match_diff_pairs_handler(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Json(request): Json<DiffPairMatchRequest>,
+) -> impl IntoResponse {
+    if !request.offset.is_finite() || !request.tolerance.is_finite() || request.tolerance < 0.0 {
+        return invalid_length_tune_response(
+            "offset must be finite and tolerance must be finite and non-negative".to_string(),
+        );
+    }
+    let mut projects = state.projects.write().await;
+    let Some(project) = projects.get_mut(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {id}"),
+            }),
+        )
+            .into_response();
+    };
+    let library = state.project_footprints(project).await;
+    let result = match compute_diff_pairs(project, &library, request) {
+        Ok(r) => r,
+        Err(e) => return invalid_length_tune_response(e),
+    };
+    state.persist_project(project);
+    Json(result).into_response()
+}
+
+/// Intent for an interactive length-tuning gesture.  The coordinates are only
+/// a pointer target; all copper properties are resolved from the saved board.
+fn invalid_length_tune_response(error: String) -> axum::response::Response {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(ErrorResponse { error }),
+    )
+        .into_response()
+}
+
+/// Resolve a persisted trace from a pointer intent, then calculate the
+/// short-lived display preview.  No board state is mutated by this endpoint.
+pub(crate) async fn preview_length_tune_handler(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Json(request): Json<LengthTunePreviewRequest>,
+) -> impl IntoResponse {
+    let projects = state.projects.read().await;
+    let Some(project) = projects.get(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {id}"),
+            }),
+        )
+            .into_response();
+    };
+    match preview_length_tune(
+        project,
+        (request.x, request.y),
+        request.trace_id.as_deref(),
+        request.visible_layers.as_deref(),
+        request.target,
+        request.tolerance,
+    ) {
+        Ok((run, geometry)) => Json(length_tune_response(run, geometry)).into_response(),
+        Err(error) => invalid_length_tune_response(error),
+    }
+}
+
+/// Recalculate and persist an interactive tune from the current board.  This
+/// deliberately does not trust a preview's points or client-generated IDs.
+pub(crate) async fn commit_length_tune_handler(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Json(request): Json<LengthTuneCommitRequest>,
+) -> impl IntoResponse {
+    let mut projects = state.projects.write().await;
+    let Some(project) = projects.get_mut(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {id}"),
+            }),
+        )
+            .into_response();
+    };
+    let (run, geometry) = match commit_length_tune(
+        project,
+        (request.x, request.y),
+        &request.trace_id,
+        request.target,
+        request.tolerance,
+    ) {
+        Ok(result) => result,
+        Err(error) => return invalid_length_tune_response(error),
+    };
+    let preview = length_tune_response(run, geometry);
+    let board = project.board.clone();
+    state.persist_project(project);
+    Json(LengthTuneCommitResponse { preview, board }).into_response()
+}
+
+/// Smarter than a per-net rip-up: find every net involved in a copper short,
+/// rip them ALL up, and re-route just that cluster jointly (other nets stay put
+/// as fixed obstacles) with the optimiser. Keep the result only if shorts drop.
+pub(crate) async fn fix_shorts_handler(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    request: Option<Json<FixShortsRequest>>,
+) -> impl IntoResponse {
+    let max_iterations = request.and_then(|Json(b)| b.max_iterations).unwrap_or(40);
+
+    // Like the autoroute handler, run the search on a snapshot so the projects
+    // write lock is never held for the whole (potentially slow) re-route.
+    let snapshot = {
+        let projects = state.projects.read().await;
+        projects.get(&id).cloned()
+    };
+    let Some(mut project) = snapshot else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {}", id),
+            }),
+        )
+            .into_response();
+    };
+    let library = state.project_footprints(&project).await;
+
+    let reporter = ProgressReporter::new(Some(state.autoroute_progress.clone()), id.clone());
+    reporter.report(|p| {
+        p.running = true;
+        p.status = "routing".to_string();
+        p.threads = rayon::current_num_threads();
+        p.message = "fix_shorts: 配線中…".to_string();
+        p.elapsed_ms = 0;
+    });
+
+    let count_shorts = |p: &Project| {
+        board_copper_drc(p, &library)
+            .iter()
+            .filter(|i| i.code == "BOARD_COPPER_SHORT")
+            .count()
+    };
+
+    let before_shorts = count_shorts(&project);
+    let cluster = collect_shorting_nets(&project, &library);
+    if cluster.is_empty() {
+        reporter.report(|p| {
+            p.running = false;
+            p.status = "done".to_string();
+            p.message = format!("fix_shorts: ショートなし ({})", before_shorts);
+        });
+        return (
+            StatusCode::OK,
+            Json(FixShortsResponse {
+                before_shorts,
+                after_shorts: before_shorts,
+                rerouted_nets: Vec::new(),
+                applied: false,
+            }),
+        )
+            .into_response();
+    }
+
+    let rerouted_nets: Vec<String> = cluster.iter().cloned().collect();
+    let original_board = project.board.clone();
+    let filter: BTreeSet<String> = cluster;
+    autoroute_project(
+        &mut project,
+        &library,
+        Some(&filter),
+        "front_copper",
+        RouteMode::Astar,
+        true,
+        true,
+        max_iterations,
+        None,
+        None,
+        &reporter,
+    );
+    let after_shorts = count_shorts(&project);
+
+    let applied = after_shorts < before_shorts;
+    if !applied {
+        project.board = original_board; // revert: don't make it worse
+    }
+    let final_shorts = if applied { after_shorts } else { before_shorts };
+
+    reporter.report(|p| {
+        p.running = false;
+        p.status = "done".to_string();
+        p.message = format!(
+            "fix_shorts: {} shorts → {} {}",
+            before_shorts,
+            final_shorts,
+            if applied { "(applied)" } else { "(reverted)" },
+        );
+    });
+
+    state.persist_project(&mut project);
+    {
+        let mut projects = state.projects.write().await;
+        if let Some(current) = projects.get_mut(&id) {
+            *current = project;
+        }
+    }
+
+    (
+        StatusCode::OK,
+        Json(FixShortsResponse {
+            before_shorts,
+            after_shorts: final_shorts,
+            rerouted_nets,
+            applied,
+        }),
+    )
+        .into_response()
+}
+

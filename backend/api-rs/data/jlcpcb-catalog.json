@@ -1,0 +1,2086 @@
+{
+  "revision": "jlcpcb-reviewed-2026-11-04-ecp5-som-stock-v15",
+  "mode": "reviewed_snapshot",
+  "inventory_status": "not_verified",
+  "api_status": "access_application_required",
+  "api_info_url": "https://jlcpcb.com/help/article/jlcpcb-online-api-available-now",
+  "items": [
+    {
+      "id": "C25100",
+      "mpn": "0402WGF270JTCE",
+      "manufacturer": "UNI-ROYAL",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "27"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "27Ω / ±1% / 62.5mW / 50V",
+      "source_url": "https://jlcpcb.com/partdetail/25843-0402WGF270JTCE/C25100",
+      "reviewed_on": "2026-10-01",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": ""
+    },
+    {
+      "id": "C11702",
+      "mpn": "0402WGF1001TCE",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "1k"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "-55℃~+155℃ 1kΩ 50V 62.5mW Thick Film Resistor ±1% ±100ppm/℃ 0402 Chip Resistor - Surface Mount",
+      "source_url": "https://jlcpcb.com/partdetail/C11702",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C25744",
+      "mpn": "0402WGF1002TCE",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "10k",
+        "10k 1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "-55℃~+155℃ 10kΩ 50V 62.5mW Thick Film Resistor ±1% ±100ppm/℃ 0402 Chip Resistor - Surface Mount",
+      "source_url": "https://jlcpcb.com/partdetail/C25744",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C1525",
+      "mpn": "CL05B104KO5NNNC",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "100nF"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0402_1005Metric"
+      ],
+      "specification": "100nF / 16V / X7R / ±10%",
+      "source_url": "https://jlcpcb.com/partdetail/CL05B104KO5NNNC/C1525",
+      "reviewed_on": "2026-10-01",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": ""
+    },
+    {
+      "id": "C29936",
+      "mpn": "CL10B105KA8NNNC",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "1uF",
+        "1uF 25V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "1uF 25V X7R ±10% 0603 Multilayer Ceramic Capacitors MLCC - SMD/SMT",
+      "source_url": "https://jlcpcb.com/partdetail/C29936",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C19702",
+      "mpn": "CL10A106KP8NNNC",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0603",
+      "tier": "Basic",
+      "values": [
+        "10uF"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "10µF / 10V / X5R / ±10%",
+      "source_url": "https://jlcpcb.com/partdetail/CL10A106KP8NNNC/C19702",
+      "reviewed_on": "2026-10-01",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "3.3V印加時の実効容量は未確認。"
+    },
+    {
+      "id": "C1548",
+      "mpn": "0402CG150J500NT",
+      "manufacturer": "FH (Guangdong Fenghua Advanced Tech)",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "15pF C0G"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0402_1005Metric"
+      ],
+      "specification": "15pF / 50V / C0G / ±5%",
+      "source_url": "https://jlcpcb.com/partdetail/1900-0402CG150J500NT/C1548",
+      "reviewed_on": "2026-10-01",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "ABM8-272-T3のCL=10pF用。寄生容量と発振は実機確認。"
+    },
+    {
+      "id": "C2040",
+      "mpn": "RP2040",
+      "manufacturer": "Raspberry Pi",
+      "package": "LQFN-56(7x7)",
+      "tier": "Extended",
+      "values": [
+        "RP2040"
+      ],
+      "footprint_refs": [
+        "Package_DFN_QFN:QFN-56-1EP_7x7mm_P0.4mm_EP3.2x3.2mm"
+      ],
+      "specification": "RP2040 / 7×7mm / 0.4mm pitch",
+      "source_url": "https://jlcpcb.com/partdetail/RaspberryPi-RP2040_RP2B2/C2040",
+      "reviewed_on": "2026-10-01",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "既存のメーカー資料レビューを維持。JLCPCBのパッド製造条件は別途確認。"
+    },
+    {
+      "id": "C115407",
+      "mpn": "W25Q16JVSNIQ",
+      "manufacturer": "Winbond",
+      "package": "SOIC-8 150mil",
+      "tier": "Extended",
+      "values": [
+        "W25Q16JVSNIQ (2MB)"
+      ],
+      "footprint_refs": [
+        "AIR_RP2040:Winbond_SOP8_150mil_AN0000009"
+      ],
+      "specification": "16Mbit / 2.7–3.6V / 150mil SOIC-8",
+      "source_url": "https://jlcpcb.com/partdetail/WinbondElec-W25Q16JVSNIQ/C115407",
+      "reviewed_on": "2026-10-01",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "SNパッケージを維持。SS (208mil) / ZP (WSON)は置換不可。"
+    },
+    {
+      "id": "C2456211",
+      "mpn": "W25Q16JVSNIQ",
+      "manufacturer": "Winbond",
+      "package": "SOIC-8 150mil",
+      "tier": "Extended",
+      "values": [
+        "W25Q16JVSNIQ (2MB)",
+        "W25Q16JVSNIQ"
+      ],
+      "footprint_refs": [
+        "AIR_RP2040:Winbond_SOP8_150mil_AN0000009"
+      ],
+      "specification": "16Mbit / 2.7–3.6V / 150mil SOIC-8",
+      "source_url": "https://jlcpcb.com/partdetail/WinbondElec-W25Q16JVSNIQ/C2456211",
+      "reviewed_on": "2026-10-01",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "同一MPNの別登録。梱包・在庫・価格は発注時に比較。"
+    },
+    {
+      "id": "C20625731",
+      "mpn": "ABM8-272-T3",
+      "manufacturer": "Abracon LLC",
+      "package": "SMD3225-4P",
+      "tier": "Extended",
+      "values": [
+        "ABM8-272-T3 12MHz"
+      ],
+      "footprint_refs": [
+        "AIR_RP2040:Abracon_ABM8_Recommended",
+        "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm"
+      ],
+      "specification": "-40℃~+85℃ 10pF 12MHz 50Ω Crystal Oscillator ±30ppm ±30ppm SMD3225-4P Crystals",
+      "source_url": "https://jlcpcb.com/partdetail/C20625731",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "ABM8-272-T3 primary drawing 456603 rev B: pins 1/3 crystal, 2/4 ground; terminal contact fits existing 3225-4 land. This is not a claim that the generic land is the manufacturer recommended pattern."
+    },
+    {
+      "id": "C110106",
+      "mpn": "B1100-13-F",
+      "manufacturer": "Diodes Incorporated",
+      "package": "SMA(DO-214AC)",
+      "tier": "Extended",
+      "values": [
+        "B1100"
+      ],
+      "footprint_refs": [
+        "Diode_SMD:D_SMA"
+      ],
+      "specification": "-65℃~+150℃ 1 Independent 100V 1A 30A 500uA@100V 790mV@1A SMA(DO-214AC) Schottky Diodes",
+      "source_url": "https://jlcpcb.com/partdetail/C110106",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C151266",
+      "mpn": "SMBJ54A",
+      "manufacturer": "Littelfuse",
+      "package": "DO-214AA",
+      "tier": "Extended",
+      "values": [
+        "SMBJ54A"
+      ],
+      "footprint_refs": [
+        "Diode_SMD:D_SMB"
+      ],
+      "specification": "-65℃~+150℃ 1uA 54V 6.9A@10/1000us 600W@10/1000us 66.3V 87.1V IEC 61000-4-2、IEC 61000-4-4 TVS Unidirectional DO-214AA ESD and Surge Protection (TVS/ESD)",
+      "source_url": "https://jlcpcb.com/partdetail/C151266",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C1547",
+      "mpn": "0402CG120J500NT",
+      "manufacturer": "FH (Guangdong Fenghua Advanced Tech)",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "12pF C0G"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0402_1005Metric"
+      ],
+      "specification": "12pF 50V C0G ±5% 0402 Multilayer Ceramic Capacitors MLCC - SMD/SMT",
+      "source_url": "https://jlcpcb.com/partdetail/C1547",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C15850",
+      "mpn": "CL21A106KAYNNNE",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0805",
+      "tier": "Basic",
+      "values": [
+        "10uF",
+        "10uF 25V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0805_2012Metric"
+      ],
+      "specification": "10uF 25V X5R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT",
+      "source_url": "https://jlcpcb.com/partdetail/C15850",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C160479",
+      "mpn": "LTST-C281KGKT",
+      "manufacturer": "Lite-On",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "PWR green",
+        "RUN green"
+      ],
+      "footprint_refs": [
+        "LED_SMD:LED_0402_1005Metric"
+      ],
+      "specification": "-30℃~+85℃ 130° 20mA 2V 35mcd 571nm 574nm 75mW Discrete Diode Water Clear Yellow Green 0402 LED Indication - Discrete",
+      "source_url": "https://jlcpcb.com/partdetail/C160479",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "0402 yellow-green status LED; low forward voltage supports the existing 3.3V indicator circuit."
+    },
+    {
+      "id": "C16772",
+      "mpn": "CL05B224KO5NNNC",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "0.22uF"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0402_1005Metric"
+      ],
+      "specification": "16V 220nF X7R ±10% 0402 Multilayer Ceramic Capacitors MLCC - SMD/SMT",
+      "source_url": "https://jlcpcb.com/partdetail/C16772",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C189896",
+      "mpn": "SM05B-GHS-TB(LF)(SN)",
+      "manufacturer": "JST",
+      "package": "SMD,P=1.25mm,Surface Mount，Right Angle",
+      "tier": "Extended",
+      "values": [
+        "SWLINK: GND/SWC/SWD/RX/TX"
+      ],
+      "footprint_refs": [
+        "Connector_JST:JST_GH_SM05B-GHS-TB_1x05-1MP_P1.25mm_Horizontal"
+      ],
+      "specification": "-25℃~+85℃ 1 1.25mm 1A 1x5P 4.13mm 4.25mm 5 50V 5P 9.5mm Auxiliary Solder Pin GH PA9T Phosphor bronze Surface Mount, Right Angle Tin UL94V-0 White SMD,P=1.25mm,卧贴 Wire To Board Connector",
+      "source_url": "https://jlcpcb.com/partdetail/C189896",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C191007",
+      "mpn": "TCAN332GDCNR",
+      "manufacturer": "Texas Instruments",
+      "package": "SOT-23-8",
+      "tier": "Extended",
+      "values": [
+        "TCAN332GDCNR"
+      ],
+      "footprint_refs": [
+        "AIR_Package:TI_DCN0008A_SOT-23-8"
+      ],
+      "specification": "-40℃~+125℃ 3.3V 55mA 5Mbps CAN FD Transceiver SOT-23-8 CAN Transceivers",
+      "source_url": "https://jlcpcb.com/partdetail/C191007",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C2044314",
+      "mpn": "SRN6045TA-220M",
+      "manufacturer": "BOURNS",
+      "package": "SMD,6x6mm",
+      "tier": "Extended",
+      "values": [
+        "22uH SRN6045TA-220M"
+      ],
+      "footprint_refs": [
+        "AIR_Inductor:L_Bourns_SRN6045TA"
+      ],
+      "specification": "2.3A 22uH 3.3A 96mΩ ±20% SMD,6x6mm Power Inductors",
+      "source_url": "https://jlcpcb.com/partdetail/C2044314",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C231329",
+      "mpn": "B3U-1000P",
+      "manufacturer": "Omron Electronics",
+      "package": "SMD,3x2.5mm",
+      "tier": "Extended",
+      "values": [
+        "BOOT (MD)",
+        "RESET"
+      ],
+      "footprint_refs": [
+        "Button_Switch_SMD:SW_SPST_B3U-1000P"
+      ],
+      "specification": "-25℃~+70℃ 1.53N 1.6mm 12V 2.5mm 3mm 50mA Round Button SMD(SMT) Tab SPST Surface Mount,Vertical SMD,3x2.5mm Tactile Switches",
+      "source_url": "https://jlcpcb.com/partdetail/C231329",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C25076",
+      "mpn": "0402WGF1000TCE",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "100"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "-55℃~+155℃ 100Ω 50V 62.5mW Thick Film Resistor ±1% ±100ppm/℃ 0402 Chip Resistor - Surface Mount",
+      "source_url": "https://jlcpcb.com/partdetail/C25076",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C25077",
+      "mpn": "0402WGF100JTCE",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "10"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "-55℃~+155℃ 10Ω 50V 62.5mW Thick Film Resistor ±1% ±200ppm/℃ 0402 Chip Resistor - Surface Mount",
+      "source_url": "https://jlcpcb.com/partdetail/C25077",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C25079",
+      "mpn": "0402WGF1200TCE",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "120"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "-55℃~+155℃ 120Ω 50V 62.5mW Thick Film Resistor ±1% ±100ppm/℃ 0402 Chip Resistor - Surface Mount",
+      "source_url": "https://jlcpcb.com/partdetail/C25079",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C25503345",
+      "mpn": "XL-1005SURC",
+      "manufacturer": "XINGLIGHT",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "ERR red"
+      ],
+      "footprint_refs": [
+        "LED_SMD:LED_0402_1005Metric"
+      ],
+      "specification": "-40℃~+85℃ 1.8V~2.4V 120° 1mm x 0.5mm square LED 200mcd 20mA 50mW 615nm~630nm 625nm Discrete Diode Red Water Clear 0402 LED Indication - Discrete",
+      "source_url": "https://jlcpcb.com/partdetail/C25503345",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C25741",
+      "mpn": "0402WGF1003TCE",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "100k"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "-55℃~+155℃ 100kΩ 50V 62.5mW Thick Film Resistor ±1% ±100ppm/℃ 0402 Chip Resistor - Surface Mount",
+      "source_url": "https://jlcpcb.com/partdetail/C25741",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C25750",
+      "mpn": "0402WGF1203TCE",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "120k 1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "-55℃~+155℃ 120kΩ 50V 62.5mW Thick Film Resistor ±1% ±100ppm/℃ 0402 Chip Resistor - Surface Mount",
+      "source_url": "https://jlcpcb.com/partdetail/C25750",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C25779",
+      "mpn": "0402WGF3302TCE",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "33k 1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "-55℃~+155℃ 33kΩ 50V 62.5mW Thick Film Resistor ±1% ±100ppm/℃ 0402 Chip Resistor - Surface Mount",
+      "source_url": "https://jlcpcb.com/partdetail/C25779",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C25803",
+      "mpn": "0603WAF1003T5E",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0603",
+      "tier": "Basic",
+      "values": [
+        "100k",
+        "100k 1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0603_1608Metric"
+      ],
+      "specification": "-55℃~+155℃ 100kΩ 100mW 75V Thick Film Resistor ±1% ±100ppm/℃ 0603 Chip Resistor - Surface Mount",
+      "source_url": "https://jlcpcb.com/partdetail/C25803",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C25879",
+      "mpn": "0402WGF2201TCE",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "2.2k"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "-55℃~+155℃ 2.2kΩ 50V 62.5mW Thick Film Resistor ±1% ±100ppm/℃ 0402 Chip Resistor - Surface Mount",
+      "source_url": "https://jlcpcb.com/partdetail/C25879",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C25915",
+      "mpn": "0402WGF6201TCE",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "6.2k 1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "-55℃~+155℃ 50V 6.2kΩ 62.5mW Thick Film Resistor ±1% ±100ppm/℃ 0402 Chip Resistor - Surface Mount",
+      "source_url": "https://jlcpcb.com/partdetail/C25915",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C2856764",
+      "mpn": "MT6701CT-STD",
+      "manufacturer": "NOVOSENSE",
+      "package": "SOP-8",
+      "tier": "Extended",
+      "values": [
+        "MT6701CT-STD"
+      ],
+      "footprint_refs": [
+        "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
+      ],
+      "specification": "-40℃~+125℃ 0°~360° 1.75mm 10mA 3.3V~5V 3.9mm 5mm I2C、SSI Magnetic rotary position sensor No Programmable transmission、Zero position programming、Fault diagnosis SOP-8 Position Sensors",
+      "source_url": "https://jlcpcb.com/partdetail/C2856764",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C2889041",
+      "mpn": "CMFX 103F3950",
+      "manufacturer": "Nanjing Shiheng Elec",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "10k NTC B3950"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "-40℃~+125℃ 0.5mm 0.5mm 100mW 10kΩ 1mW/℃ 1mm 310uA 3900K 3950K 3s ±1% 0402 NTC Thermistors",
+      "source_url": "https://jlcpcb.com/partdetail/C2889041",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "10kOhm 1%, B=3950K 0402. Use this exact B convention/calibration in firmware."
+    },
+    {
+      "id": "C3036056",
+      "mpn": "DRV8300DPWR",
+      "manufacturer": "Texas Instruments",
+      "package": "TSSOP-20",
+      "tier": "Extended",
+      "values": [
+        "DRV8300DPWR"
+      ],
+      "footprint_refs": [
+        "Package_SO:TSSOP-20_4.4x6.5mm_P0.65mm"
+      ],
+      "specification": "-40℃~+125℃ 1.5A 3 5V~20V 750mA、1.5A 800uA Three Phase TSSOP-20 Brushless DC (BLDC) Motor Driver",
+      "source_url": "https://jlcpcb.com/partdetail/C3036056",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C307331",
+      "mpn": "CL05B104KB54PNC",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "100nF",
+        "100nF 25V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0402_1005Metric"
+      ],
+      "specification": "100nF 50V X7R ±10% 0402 Multilayer Ceramic Capacitors MLCC - SMD/SMT",
+      "source_url": "https://jlcpcb.com/partdetail/C307331",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "50V X7R selected for 100nF and 100nF 25V requirements, common 0402 part."
+    },
+    {
+      "id": "C307349",
+      "mpn": "CL10B104KC8VPNC",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "100nF 100V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "100V 100nF X7R ±10% 0603 Multilayer Ceramic Capacitors MLCC - SMD/SMT",
+      "source_url": "https://jlcpcb.com/partdetail/C307349",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C316345",
+      "mpn": "SZ1005K601TF",
+      "manufacturer": "Sunlord",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "600R@100MHz"
+      ],
+      "footprint_refs": [
+        "Inductor_SMD:L_0402_1005Metric"
+      ],
+      "specification": "-55℃~+125℃ 1 1.1Ω 100mA 600Ω@100MHz ±25% 0402 Ferrite Beads",
+      "source_url": "https://jlcpcb.com/partdetail/C316345",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "600Ohm at 100MHz, 100mA, DCR 1.1Ohm. AVCC filter; not a motor-current path."
+    },
+    {
+      "id": "C45783",
+      "mpn": "CL21A226MAQNNNE",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0805",
+      "tier": "Basic",
+      "values": [
+        "22uF 10V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0805_2012Metric"
+      ],
+      "specification": "22uF 25V X5R ±20% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT",
+      "source_url": "https://jlcpcb.com/partdetail/C45783",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "25V X5R selected for minimum 10V 22uF requirement, same 0805 footprint."
+    },
+    {
+      "id": "C514175",
+      "mpn": "SM03B-GHS-TB(LF)(SN)",
+      "manufacturer": "JST",
+      "package": "SMD,P=1.25mm,Surface Mount，Right Angle",
+      "tier": "Extended",
+      "values": [
+        "CAN: CANH/CANL/GND"
+      ],
+      "footprint_refs": [
+        "Connector_JST:JST_GH_SM03B-GHS-TB_1x03-1MP_P1.25mm_Horizontal"
+      ],
+      "specification": "-25℃~+85℃ 1 1.25mm 1A 1x3P 3 3P 4.13mm 4.25mm 50V 7mm Auxiliary Solder Pin GH PA9T Phosphor bronze Surface Mount, Right Angle Tin UL94V-0 White SMD,P=1.25mm,卧贴 Wire To Board Connector",
+      "source_url": "https://jlcpcb.com/partdetail/C514175",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C5151734",
+      "mpn": "SRN6045TA-470M",
+      "manufacturer": "BOURNS",
+      "package": "SMD,6x6mm",
+      "tier": "Extended",
+      "values": [
+        "47uH SRN6045TA-470M"
+      ],
+      "footprint_refs": [
+        "AIR_Inductor:L_Bourns_SRN6045TA"
+      ],
+      "specification": "1.6A 200mΩ 2A 47uH ±20% SMD,6x6mm Power Inductors",
+      "source_url": "https://jlcpcb.com/partdetail/C5151734",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C52923",
+      "mpn": "CL05A105KA5NQNC",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0402",
+      "tier": "Basic",
+      "values": [
+        "1uF 10V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0402_1005Metric"
+      ],
+      "specification": "1uF 25V X5R ±10% 0402 Multilayer Ceramic Capacitors MLCC - SMD/SMT",
+      "source_url": "https://jlcpcb.com/partdetail/C52923",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "25V X5R selected for minimum 10V 1uF requirement, same 0402 footprint."
+    },
+    {
+      "id": "C534364",
+      "mpn": "BSC070N10NS5",
+      "manufacturer": "Infineon Technologies",
+      "package": "TDSON-8(5x6)",
+      "tier": "Extended",
+      "values": [
+        "BSC070N10NS5"
+      ],
+      "footprint_refs": [
+        "Package_SON:Infineon_PG-TDSON-8_6.15x5.15mm"
+      ],
+      "specification": "-55℃~+150℃ 1 N-channel 100V 2.7nF 28pF 3.8V 38nC@10V 7mΩ@10V 80A 83W TDSON-8(5x6) MOSFETs",
+      "source_url": "https://jlcpcb.com/partdetail/C534364",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C53547",
+      "mpn": "0402CG102J500NT",
+      "manufacturer": "FH (Guangdong Fenghua Advanced Tech)",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "1nF"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0402_1005Metric"
+      ],
+      "specification": "1nF 50V C0G ±5% 0402 Multilayer Ceramic Capacitors MLCC - SMD/SMT",
+      "source_url": "https://jlcpcb.com/partdetail/C53547",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C5449052",
+      "mpn": "TCC1210X7R225K101MT",
+      "manufacturer": "CCTC",
+      "package": "1210",
+      "tier": "Extended",
+      "values": [
+        "2.2uF 100V X7R"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_1210_3225Metric"
+      ],
+      "specification": "100V 2.2uF X7R ±10% 1210 Multilayer Ceramic Capacitors MLCC - SMD/SMT",
+      "source_url": "https://jlcpcb.com/partdetail/C5449052",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "2.2uF 100V X7R selected instead of X7S; same 1210 size, tighter temperature coefficient. Effective capacitance at actual VIN still requires DC-bias review."
+    },
+    {
+      "id": "C6051860",
+      "mpn": "INA241A3IDDFR",
+      "manufacturer": "Texas Instruments",
+      "package": "SOT-23-8",
+      "tier": "Extended",
+      "values": [
+        "INA241A3IDDFR"
+      ],
+      "footprint_refs": [
+        "AIR_Package:TI_DDF0008A_SOT-23-THIN-8"
+      ],
+      "specification": "-40℃~+125℃ -5V~110V 1 1.1MHz 100nV/℃ 166dB 2.5mA 2.7V~20V 35uA 39nV/√Hz@1kHz 3uV 50V/V 8V/us Bidirectional detection、Zero drift / auto-zero、Programmable output reference level ±30V SOT-23-8 Current Sense Amplifiers",
+      "source_url": "https://jlcpcb.com/partdetail/C6051860",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C7037634",
+      "mpn": "R7FA6T2BD3CFL#AA1",
+      "manufacturer": "RENESAS",
+      "package": "LFQFP-48(7x7)",
+      "tier": "Extended",
+      "values": [
+        "R7FA6T2BD3CFL#AA1"
+      ],
+      "footprint_refs": [
+        "Package_QFP:LQFP-48_7x7mm_P0.5mm",
+        "AIR_Renesas:PLQP0048KB-B_Fig0009e_0.25x1.20mm"
+      ],
+      "specification": "-40℃~+105℃ 12bit 16KB 16bit 2.7V~3.6V 240MHz 32 Bit 35 512KB 64KB ARM Cortex-M33 Built-in FLASH LFQFP-48(7x7) Microcontrollers (MCU/MPU/SOC)",
+      "source_url": "https://jlcpcb.com/partdetail/C7037634",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C844909",
+      "mpn": "WSLP12065L000FEA",
+      "manufacturer": "Vishay Intertech",
+      "package": "1206",
+      "tier": "Extended",
+      "values": [
+        "5mR 1W WSLP12065L000FEA"
+      ],
+      "footprint_refs": [
+        "AIR_Resistor:R_Vishay_WSLP1206_0m002-0m0059"
+      ],
+      "specification": "-65℃~+170℃ 1W 5mΩ ±1% ±110ppm/℃ 1206 Chip Resistor - Surface Mount",
+      "source_url": "https://jlcpcb.com/partdetail/C844909",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Vishay 30122 rev 09-Sep-2024: 5mR land a=1.78, b=1.93, gap=1.55 mm matches live custom footprint. 5 A gives 0.125 W; verify thermal derating in operation."
+    },
+    {
+      "id": "C8598",
+      "mpn": "B5819W SL",
+      "manufacturer": "Jiangsu Changjing Electronics Technology Co., Ltd.",
+      "package": "SOD-123",
+      "tier": "Basic",
+      "values": [
+        "B5819W"
+      ],
+      "footprint_refs": [
+        "Diode_SMD:D_SOD-123"
+      ],
+      "specification": "1A 40V 600mV@1A 9A Independent SOD-123 Schottky Diodes",
+      "source_url": "https://jlcpcb.com/partdetail/C8598",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C87080",
+      "mpn": "LMR16006XDDCR",
+      "manufacturer": "Texas Instruments",
+      "package": "SOT-6",
+      "tier": "Extended",
+      "values": [
+        "LMR16006XDDCR"
+      ],
+      "footprint_refs": [
+        "Package_TO_SOT_SMD:TSOT-23-6"
+      ],
+      "specification": "-40℃~+125℃@(TJ) 1 28uA 4V~60V 600mA 700kHz 765mV~55V Adjustable Buck Buck Built-in No SOT-6 DC-DC Converters",
+      "source_url": "https://jlcpcb.com/partdetail/C87080",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Public JLCPCB listing reviewed 2026-10-05; exact package and electrical value checked. Inventory and assembly rotation remain unverified."
+    },
+    {
+      "id": "C89632",
+      "mpn": "CL31B106KBHNNNE",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "1206",
+      "tier": "Extended",
+      "values": [
+        "10uF 25V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_1206_3216Metric"
+      ],
+      "specification": "10uF 50V X7R ±10% 1206 Multilayer Ceramic Capacitors MLCC - SMD/SMT",
+      "source_url": "https://jlcpcb.com/partdetail/C89632",
+      "reviewed_on": "2026-10-05",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "50V X7R selected for minimum 25V 10uF requirement; same 1206 footprint."
+    },
+    {
+      "id": "C25804",
+      "mpn": "0603WAF1002T5E",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0603",
+      "tier": "Basic",
+      "values": [
+        "10k",
+        "10k 1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0603_1608Metric"
+      ],
+      "specification": "-55℃~+155℃ 100mW 10kΩ 75V Thick Film Resistor ±1% ±100ppm/℃ 0603 Chip Resistor - Surface Mount ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C25804",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN, package, resistance, 1% tolerance and 100mW rating checked against JLCPCB public component-detail response. Stock/price not asserted or reserved; assembly orientation pending. Evidence in ecp5-som/2026-10-29-manufacturing-fixes/jlc-C25804.json"
+    },
+    {
+      "id": "C21190",
+      "mpn": "0603WAF1001T5E",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0603",
+      "tier": "Basic",
+      "values": [
+        "1k",
+        "1k 1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0603_1608Metric"
+      ],
+      "specification": "-55℃~+155℃ 100mW 1kΩ 75V Thick Film Resistor ±1% ±100ppm/℃ 0603 Chip Resistor - Surface Mount ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C21190",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN, package, resistance, 1% tolerance and 100mW rating checked against JLCPCB public component-detail response. Stock/price not asserted or reserved; assembly orientation pending. Evidence in ecp5-som/2026-10-29-manufacturing-fixes/jlc-C21190.json"
+    },
+    {
+      "id": "C23140",
+      "mpn": "0603WAF330JT5E",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0603",
+      "tier": "Basic",
+      "values": [
+        "33R",
+        "33R 1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0603_1608Metric"
+      ],
+      "specification": "-55℃~+155℃ 100mW 33Ω 75V Thick Film Resistor ±1% ±100ppm/℃ 0603 Chip Resistor - Surface Mount ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C23140",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN, package, resistance, 1% tolerance and 100mW rating checked against JLCPCB public component-detail response. Stock/price not asserted or reserved; assembly orientation pending. Evidence in ecp5-som/2026-10-29-manufacturing-fixes/jlc-C23140.json"
+    },
+    {
+      "id": "C2673443",
+      "mpn": "TMUX1574PWR",
+      "manufacturer": "Texas Instruments",
+      "package": "TSSOP-16",
+      "tier": "Extended",
+      "values": [
+        "TMUX1574PWR USB / carrier JTAG mux"
+      ],
+      "footprint_refs": [
+        "Package_SO:TSSOP-16_4.4x5mm_P0.65mm",
+        "AIR_TI:PW0016A_Land_4220204B_R005"
+      ],
+      "specification": "-40℃~+125℃ 1.5V~5.5V 2:1 2GHz 2Ω 3.5pC 35ns 4 7.5pF 95ns 95ps Bidirectional analog channel、Fault protection、Power-off isolation、Fail-safe disconnect TSSOP-16 Analog Switches, Multiplexers ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C2673443",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C2866750",
+      "mpn": "TMUX1511PWR",
+      "manufacturer": "Texas Instruments",
+      "package": "TSSOP-14",
+      "tier": "Extended",
+      "values": [
+        "TMUX1511PWR JTAG configuration control isolation",
+        "TMUX1511PWR USB unpowered isolation"
+      ],
+      "footprint_refs": [
+        "Package_SO:TSSOP-14_4.4x5mm_P0.65mm",
+        "AIR_TI:PW0014A_Land_4220202B_R005"
+      ],
+      "specification": "-40℃~+125℃ 1.5V~5.5V 1:1 3.3pF 3GHz 4 4.5Ω 4us 60us Bidirectional analog channel、Power-off isolation、Fail-safe disconnect TSSOP-14 Analog Switches, Multiplexers ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C2866750",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C404027",
+      "mpn": "TLV75533PDBVR",
+      "manufacturer": "Texas Instruments",
+      "package": "SOT-23-5",
+      "tier": "Extended",
+      "values": [
+        "TLV75533PDBVR"
+      ],
+      "footprint_refs": [
+        "Package_TO_SOT_SMD:SOT-23-5",
+        "AIR_TI:DBV0005A_Land_R005_Crt375"
+      ],
+      "specification": "-40℃~+125℃@(Tj) 1 238mV@(500mA) 25uA 3.3V 46dB@(100kHz) 5.5V 500mA 71.5uVrms Fixed Over Current Protection、Thermal Shutdown、Input undervoltage protection Positive SOT-23-5 Voltage Regulators - Linear, Low Drop Out (LDO) Regulators ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C404027",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C27882",
+      "mpn": "FT2232HL-REEL",
+      "manufacturer": "FTDI",
+      "package": "LQFP-64(10x10)",
+      "tier": "Extended",
+      "values": [
+        "FT2232HL-REEL"
+      ],
+      "footprint_refs": [
+        "Package_QFP:LQFP-64_10x10mm_P0.5mm",
+        "AIR_FTDI:FT2232HL_LQFP64_TN166_v1p0"
+      ],
+      "specification": "-40℃~+85℃ 2 480Mbps USB 2.0 USB to UART、USB to FIFO LQFP-64(10x10) USB Converters ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C27882",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C10428",
+      "mpn": "SN74LVC2G04DBVR",
+      "manufacturer": "Texas Instruments",
+      "package": "SOT-23-6",
+      "tier": "Extended",
+      "values": [
+        "SN74LVC2G04DBVR PWREN# inverter"
+      ],
+      "footprint_refs": [
+        "Package_TO_SOT_SMD:SOT-23-6",
+        "AIR_TI:DBV0006A_Land_R005_Crt375"
+      ],
+      "specification": "-40℃~+85℃ 1.65V~5.5V 1.7V~2V 10uA 2 2 2.4V 3.2ns@5V,50pF 32mA 32mA 550mV 700mV~800mV 74LVC 电源关断保护 SOT-23-6 Inverters ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C10428",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C37708",
+      "mpn": "SN74LVC2G07DBVR",
+      "manufacturer": "Texas Instruments",
+      "package": "SOT-23-6",
+      "tier": "Extended",
+      "values": [
+        "SN74LVC2G07DBVR open-drain SS_N / CRESET_N"
+      ],
+      "footprint_refs": [
+        "Package_TO_SOT_SMD:SOT-23-6",
+        "AIR_TI:DBV0006A_Land_R005_Crt375"
+      ],
+      "specification": "-40℃~+125℃ 1 1.65V~5.5V 10uA 2 3.7ns@3.3V,50pF 32mA 74LVC Open-drain Unidirectional SOT-23-6 Buffers, Drivers, Receivers, Transceivers ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C37708",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C7666",
+      "mpn": "SN74LVC1G08DBVR",
+      "manufacturer": "Texas Instruments",
+      "package": "SOT-23-5",
+      "tier": "Extended",
+      "values": [
+        "SN74LVC1G08DBVR USB ownership interlock"
+      ],
+      "footprint_refs": [
+        "Package_TO_SOT_SMD:SOT-23-5",
+        "AIR_TI:DBV0005A_Land_R005_Crt375"
+      ],
+      "specification": "-40℃~+125℃ 1 1.2V、1.9V、2.3V、3.8V 1.65V~5.5V 1.7V、2V 10uA 2 300mV、450mV、550mV 32mA 32mA 4ns@5V,50pF 700mV、800mV 74LVC Series AND Gate Overvoltage-tolerant input、Rear drive protection、Level shifting、Local shutdown mode、Live insertion protection SOT-23-5 Logic Gates ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C7666",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C81563",
+      "mpn": "TPS62132RGTR",
+      "manufacturer": "Texas Instruments",
+      "package": "VQFN-16-EP(3x3)",
+      "tier": "Extended",
+      "values": [
+        "TPS62132RGTR"
+      ],
+      "footprint_refs": [
+        "AIR_TI:RGT0016C_Land_r0",
+        "AIR_TI:RGT0016C_Land_4222419E_R005"
+      ],
+      "specification": "-40℃~+85℃@(TA) 1 17uA 2.5MHz 3.3V 3A 3V~17V Buck Built-in Fixed Overcurrent Protection、Light load efficient mode、Adjustable soft-start、Operating status indication、Output voltage tracking Step-down type Yes VQFN-16-EP(3x3) DC-DC Converters ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C81563",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C43698",
+      "mpn": "TPS3808G33DBVR",
+      "manufacturer": "Texas Instruments",
+      "package": "SOT-23-6",
+      "tier": "Extended",
+      "values": [
+        "TPS3808G33DBVR"
+      ],
+      "footprint_refs": [
+        "Package_TO_SOT_SMD:SOT-23-6",
+        "AIR_TI:DBV0006A_Land_R005_Crt375"
+      ],
+      "specification": "-40℃~+125℃@(Tj) 1 1.7V~6.5V 2.4uA 20ms 3.07V Active Low Open Drain Voltage Monitor Yes SOT-23-6 Supervisor and Reset ICs ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C43698",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C1348862",
+      "mpn": "93LC46B-I/SN",
+      "manufacturer": "Microchip Tech",
+      "package": "SOIC-8",
+      "tier": "Extended",
+      "values": [
+        "93LC46B-I/SN"
+      ],
+      "footprint_refs": [
+        "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
+        "AIR_Microchip:SN_SOIC8_C04-2057A"
+      ],
+      "specification": "-40℃~+85℃ 1,000,000 cycles 1Kbit 1uA 2.5V~5.5V 200 Years 2mA 3MHz 6ms SPI Software write protection function、Power-down/Power-up protection circuit SOIC-8 EEPROM ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C1348862",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Stock was zero at lookup; procurement/pre-order/consignment required. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C337502",
+      "mpn": "TPS62130ARGTR",
+      "manufacturer": "Texas Instruments",
+      "package": "QFN-16-EP(3x3)",
+      "tier": "Extended",
+      "values": [
+        "TPS62130ARGTR"
+      ],
+      "footprint_refs": [
+        "AIR_TI:RGT0016C_Land_r0",
+        "AIR_TI:RGT0016C_Land_4222419E_R005"
+      ],
+      "specification": "-40℃~+85℃@(TA) 1 17uA 2.5MHz 3A 3V~17V 900mV~6V Adjustable Buck Buck Built-in Yes QFN-16-EP(3x3) DC-DC Converters ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C337502",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C3653465",
+      "mpn": "ERM8-050-05.0-S-DV-TR",
+      "manufacturer": "Samtec",
+      "package": "SMD,P=0.8mm",
+      "tier": "Extended",
+      "values": [
+        "ERM8-050-05.0-S-DV-TR"
+      ],
+      "footprint_refs": [
+        "AIR_Samtec:ERM8-050-DV_Manufacturer_Land",
+        "AIR_Samtec:ERM8_050_DV_RevL_Rectangular_Land"
+      ],
+      "specification": "0.8mm 2 Gold Surface Mount,Vertical SMD,P=0.8mm Board-to-Board and Backplane Connector ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C3653465",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Stock was zero at lookup; procurement/pre-order/consignment required. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C596993",
+      "mpn": "ASV-25.000MHZ-EJ-T",
+      "manufacturer": "Abracon LLC",
+      "package": "SMD7050-4P",
+      "tier": "Extended",
+      "values": [
+        "ASV-25.000MHZ-EJ-T"
+      ],
+      "footprint_refs": [
+        "Oscillator:Oscillator_SMD_Abracon_ASV-4Pin_7.0x5.1mm",
+        "AIR_Abracon:ASV_7x5p08_Land_20140902"
+      ],
+      "specification": "SMD7050-4P Crystal Oscillators ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C596993",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Stock was zero at lookup; procurement/pre-order/consignment required. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C3702980",
+      "mpn": "TPD1E05U06DYAR",
+      "manufacturer": "Texas Instruments",
+      "package": "SOT-5X3",
+      "tier": "Extended",
+      "values": [
+        "TPD1E05U06DYAR"
+      ],
+      "footprint_refs": [
+        "Diode_SMD:D_SOD-523",
+        "AIR_TI:DYA0002A_Land_4224978B"
+      ],
+      "specification": "-40℃~+125℃ 0.42pF 1 10V 10nA 2.5A@8/20us 40W@8/20us 5.5V 8.5V IEC 61000-4-2、IEC 61000-4-5、IEC 61000-4-4 TVS Unidirectional SOT-5X3 ESD and Surge Protection (TVS/ESD) ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C3702980",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C3272314",
+      "mpn": "T13F256C3",
+      "manufacturer": "Efinix",
+      "package": "FBGA-256(13x13)",
+      "tier": "Extended",
+      "values": [
+        "T13F256C3"
+      ],
+      "footprint_refs": [
+        "AIR_Efinix:T13_F256_13x13_P0.8_NSMD0.35_UG5.3"
+      ],
+      "specification": "0℃~+85℃ 1.15V~1.25V 12828 195 744489bit Trion FBGA-256(13x13) Programmable Logic Device (CPLDs/FPGAs) ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C3272314",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact manufacturer, MPN and package checked against public JLCPCB component-detail snapshot in ecp5-som/2026-10-29-manufacturing-fixes/parts-detail/. Inventory is not reserved. Stock was zero at lookup; procurement/pre-order/consignment required. Land-pattern provenance and CPL rotation remain separate release gates."
+    },
+    {
+      "id": "C111738",
+      "mpn": "TPS2553DBVR-1",
+      "manufacturer": "Texas Instruments",
+      "package": "SOT-23-6",
+      "tier": "Extended",
+      "values": [
+        "TPS2553DBVR-1 USB FPGA power gate"
+      ],
+      "footprint_refs": [
+        "Package_TO_SOT_SMD:SOT-23-6",
+        "AIR_TI:DBV0006A_Land_R005_Crt375"
+      ],
+      "specification": "-40℃~+150℃ 1 1.5A 2.5V~6.5V 85mΩ Active High High Side Switch 过压保护、软启动、欠压锁定、反向电压保护、集成电荷泵、Overcurrent Protection、Over temperature protection、锁存保护、Short-Circuit  Protection、反向电流阻断 SOT-23-6 Power Distribution Switches ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C111738",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact TI manufacturer/MPN/package checked against public JLCPCB component detail in manufacturing-fixes/parts-detail/C111738.json. Inventory not reserved. Package-land provenance and CPL rotation remain separate gates."
+    },
+    {
+      "id": "C130063",
+      "mpn": "TPS3808G12DBVR",
+      "manufacturer": "Texas Instruments",
+      "package": "SOT-23-6",
+      "tier": "Extended",
+      "values": [
+        "TPS3808G12DBVR"
+      ],
+      "footprint_refs": [
+        "Package_TO_SOT_SMD:SOT-23-6",
+        "AIR_TI:DBV0006A_Land_R005_Crt375"
+      ],
+      "specification": "-40℃~+125℃ 1 1.12V 1.7V~6.5V 2.4uA 20ms Active Low Manual reset input Open Drain Voltage monitor SOT-23-6 Supervisor and Reset ICs ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C130063",
+      "reviewed_on": "2026-10-30",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact TI manufacturer/MPN/package checked against public JLCPCB component detail in manufacturing-fixes/parts-detail/C130063.json. Inventory not reserved. Package-land provenance and CPL rotation remain separate gates."
+    },
+    {
+      "id": "C122538",
+      "mpn": "RT0603BRD07100KL",
+      "manufacturer": "YAGEO",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "100k 0.1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0603_1608Metric"
+      ],
+      "specification": "-55℃~+155℃ 100kΩ 100mW 75V Thin Film Resistor ±0.1% ±25ppm/℃ 0603 Chip Resistor - Surface Mount ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C122538",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C71629",
+      "mpn": "GRM155R71C104KA88D",
+      "manufacturer": "Murata Electronics",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "100nF 10V X7R",
+        "100nF 16V X7R",
+        "100nF 16V",
+        "100nF X7R 16V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0402_1005Metric"
+      ],
+      "specification": "100nF 16V X7R ±10% 0402",
+      "source_url": "https://jlcpcb.com/partdetail/C71629",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C1591",
+      "mpn": "CL10B104KB8NNNC",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "100nF 10V X7R",
+        "100nF 16V X7R"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "100nF 50V X7R ±10% 0603 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C1591",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C138066",
+      "mpn": "RC0402FR-0710RL",
+      "manufacturer": "YAGEO",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "10R 1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "10Ω ±1% 62.5mW 50V 0402",
+      "source_url": "https://jlcpcb.com/partdetail/C138066",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C15195",
+      "mpn": "CL05B103KB5NNNC",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "10nF 16V",
+        "10nF X7R 16V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0402_1005Metric"
+      ],
+      "specification": "10nF 50V X7R ±10% 0402 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C15195",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C1517789",
+      "mpn": "GCM1885C1H103JA16D",
+      "manufacturer": "Murata Electronics",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "10nF C0G 50V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "10nF 50V C0G ±5% 0603 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C1517789",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C408142",
+      "mpn": "GRM21BR71C106KE51L",
+      "manufacturer": "Murata Electronics",
+      "package": "0805",
+      "tier": "Extended",
+      "values": [
+        "10uF 10V X7R (DC bias review pending)",
+        "10uF 10V X7R (effective >=3.3uF at1.8V required)",
+        "10uF 16V X7R"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0805_2012Metric"
+      ],
+      "specification": "10uF 16V X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C408142",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C79382",
+      "mpn": "BLM21PG121SN1D",
+      "manufacturer": "Murata Electronics",
+      "package": "0805",
+      "tier": "Extended",
+      "values": [
+        "120R @100MHz (MPN/current/DCR pending)",
+        "120R@100MHz; DCR/current/MPN pending"
+      ],
+      "footprint_refs": [
+        "Inductor_SMD:L_0805_2012Metric"
+      ],
+      "specification": "1 120Ω@100MHz 30mΩ 3A ±25% 0805 Ferrite Beads ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C79382",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C22790",
+      "mpn": "0603WAF1202T5E",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "12k 1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0603_1608Metric"
+      ],
+      "specification": "-55℃~+155℃ 100mW 12kΩ 75V Thick Film Resistor ±1% ±100ppm/℃ 0603 Chip Resistor - Surface Mount ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C22790",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C273788",
+      "mpn": "RC0603FR-07133KL",
+      "manufacturer": "YAGEO",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "133k 1% (201.5mA typ / 233.9mA max)"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0603_1608Metric"
+      ],
+      "specification": "-55℃~+155℃ 100mW 133kΩ 75V Thick Film Resistor ±1% ±100ppm/℃ 0603 Chip Resistor - Surface Mount ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C273788",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C28323",
+      "mpn": "CL21B105KBFNNNE",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0805",
+      "tier": "Extended",
+      "values": [
+        "1uF 10V X7R (DC bias review pending)"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0805_2012Metric"
+      ],
+      "specification": "1uF 50V X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C28323",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C97890",
+      "mpn": "GRM188R71C105KA12D",
+      "manufacturer": "Murata Electronics",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "1uF 10V X7R (effective capacitance review pending)",
+        "1uF 16V X7R"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "1uF 16V X7R ±10% 0603",
+      "source_url": "https://jlcpcb.com/partdetail/C97890",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C7500381",
+      "mpn": "CC0402KRX7R6BB105",
+      "manufacturer": "YAGEO",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "1uF X7R 10V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0402_1005Metric"
+      ],
+      "specification": "10V 1uF X7R ±10% 0402 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C7500381",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C4190",
+      "mpn": "0603WAF2201T5E",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "2.2k"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0603_1608Metric"
+      ],
+      "specification": "-55℃~+155℃ 100mW 2.2kΩ 75V Thick Film Resistor ±1% ±100ppm/℃ 0603 Chip Resistor - Surface Mount ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C4190",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C728585",
+      "mpn": "RT0603BRD07200KL",
+      "manufacturer": "YAGEO",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "200k 0.1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0603_1608Metric"
+      ],
+      "specification": "-55℃~+155℃ 100mW 200kΩ 75V Thin Film Resistor ±0.1% ±25ppm/℃ 0603 Chip Resistor - Surface Mount ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C728585",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C907991",
+      "mpn": "GRM21BZ71A226ME15L",
+      "manufacturer": "Murata Electronics",
+      "package": "0805",
+      "tier": "Extended",
+      "values": [
+        "22uF 10V X7R effective capacitance review pending"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0805_2012Metric"
+      ],
+      "specification": "10V 22uF X7R ±20% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C907991",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C55395",
+      "mpn": "CL10C332JB8NNNC",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "3.3nF C0G 50V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "3.3nF 50V C0G ±5% 0603 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C55395",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C1647",
+      "mpn": "CL10C180JB8NNNC",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "18pF C0G 50V (CL12pF; trim pending)"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "18pF 50V C0G ±5% 0603",
+      "source_url": "https://jlcpcb.com/partdetail/C1647",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C25105",
+      "mpn": "0402WGF330JTCE",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "33R 1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0402_1005Metric"
+      ],
+      "specification": "-55℃~+155℃ 33Ω 50V 62.5mW Thick Film Resistor ±1% ±100ppm/℃ 0402 Chip Resistor - Surface Mount ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C25105",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C913474",
+      "mpn": "GRM188Z71A475KE15D",
+      "manufacturer": "Murata Electronics",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "4.7uF 10V X7R (DC bias review pending)"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "10V 4.7uF X7R ±10% 0603 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C913474",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C23186",
+      "mpn": "0603WAF5101T5E",
+      "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "5.1k 1%"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0603_1608Metric"
+      ],
+      "specification": "-55℃~+155℃ 100mW 5.1kΩ 75V Thick Film Resistor ±1% ±100ppm/℃ 0603 Chip Resistor - Surface Mount ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C23186",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C527977",
+      "mpn": "GRM1885C1H681FA01D",
+      "manufacturer": "Murata Electronics",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "680pF 5% C0G 50V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "50V 680pF C0G ±1% 0603",
+      "source_url": "https://jlcpcb.com/partdetail/C527977",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C1986854",
+      "mpn": "ABM8-12.000MHZ-12-B1U-T",
+      "manufacturer": "Abracon LLC",
+      "package": "SMD3225-4P",
+      "tier": "Extended",
+      "values": [
+        "ABM8-12.000MHZ-12-B1U-T"
+      ],
+      "footprint_refs": [
+        "AIR_RP2040:Abracon_ABM8_Recommended"
+      ],
+      "specification": "-20℃~+70℃ 120Ω 12MHz 12pF ±10ppm ±10ppm SMD3225-4P Crystals ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C1986854",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C125094",
+      "mpn": "LTST-C190KGKT",
+      "manufacturer": "LITEON",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "Green PWR_3V3, Vf~2V, exact MPN pending"
+      ],
+      "footprint_refs": [
+        "LED_SMD:LED_0603_1608Metric"
+      ],
+      "specification": "Yellow-green 0603 LED, typical Vf 2.0V at20mA; 130 degree view",
+      "source_url": "https://jlcpcb.com/partdetail/C125094",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C492402",
+      "mpn": "PZ254V-11-03P",
+      "manufacturer": "XFCN",
+      "package": "Through Hole,P=2.54mm",
+      "tier": "Extended",
+      "values": [
+        "JTAG_SELECT:1=USB(GND) 2=SEL 3=CARRIER(3V3); one shunt",
+        "PWR_SELECT:1=USB 2=BOARD 3=CARRIER; one shunt; power-off switching"
+      ],
+      "footprint_refs": [
+        "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical"
+      ],
+      "specification": "-40℃~+105℃ 1 1x3P 2.54mm 2.5mm 250V 3A 3P 3mm 6mm Black Brass Pin Header Through Hole 插件,P=2.54mm Pin Headers ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C492402",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C3020560",
+      "mpn": "USB4105-GF-A",
+      "manufacturer": "GCT",
+      "package": "USB-C SMD/TH shell",
+      "tier": "Extended",
+      "values": [
+        "USB4105-GF-A USB2 programming / 5V input"
+      ],
+      "footprint_refs": [
+        "AIR_GCT:USB4105_GF_A_B4_UnnumberedNPTH"
+      ],
+      "specification": "USB Type-C USB2 receptacle; exact base MPN, B4 drawing; SMT/through-hole shell",
+      "source_url": "https://jlcpcb.com/partdetail/C3020560",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C5122399",
+      "mpn": "XFL4020-102MEB",
+      "manufacturer": "Coilcraft",
+      "package": "SMD,4x4mm",
+      "tier": "Extended",
+      "values": [
+        "XFL4020-102MEB 1uH"
+      ],
+      "footprint_refs": [
+        "AIR_Coilcraft:XFL4020_Manufacturer_Land_r0"
+      ],
+      "specification": "10.8mΩ 11A 1uH 5.4A Magnetic Shielded Inductor ±20% SMD,4x4mm Power Inductors ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C5122399",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C5361188",
+      "mpn": "XFL4020-222MEB",
+      "manufacturer": "Coilcraft",
+      "package": "SMD,4x4mm",
+      "tier": "Extended",
+      "values": [
+        "XFL4020-222MEB 2.2uH"
+      ],
+      "footprint_refs": [
+        "AIR_Coilcraft:XFL4020_Manufacturer_Land_r0"
+      ],
+      "specification": "2.2uH 21.35mΩ 3.7A 8A ±20% SMD,4x4mm Power Inductors ROHS",
+      "source_url": "https://jlcpcb.com/partdetail/C5361188",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C162430",
+      "mpn": "GRM21BZ71C106KE15L",
+      "manufacturer": "Murata Electronics",
+      "package": "0805",
+      "tier": "Extended",
+      "values": [
+        "10uF 10V X7R (DC bias review pending)",
+        "10uF 10V X7R (effective >=3.3uF at1.8V required)",
+        "10uF 16V X7R"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0805_2012Metric"
+      ],
+      "specification": "10uF 16V X7R ±10% 0805; current SimSurfing model available",
+      "source_url": "https://jlcpcb.com/partdetail/C162430",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "Exact MPN/package and nominal electrical specifications reviewed. Inventory, supplier orientation and prototype qualification remain separate."
+    },
+    {
+      "id": "C2484234",
+      "mpn": "RMCF0603FT133K",
+      "manufacturer": "Stackpole Electronics",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "133k 1% (201.5mA typ / 233.9mA max)"
+      ],
+      "footprint_refs": [
+        "Resistor_SMD:R_0603_1608Metric"
+      ],
+      "specification": "133kΩ ±1% 100mW75V ±100ppm/°C",
+      "source_url": "https://jlcpcb.com/partdetail/C2484234",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "JLC quote UI stock observed2026-11-04: 3225. Not reserved; spares/order recheck required. Nominal same-spec selection; do not infer bias/assembly/process qualification."
+    },
+    {
+      "id": "C108463",
+      "mpn": "0603B105K160CT",
+      "manufacturer": "Walsin Technology",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "1uF 10V X7R (effective capacitance review pending)",
+        "1uF 16V X7R"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "1uF 16V X7R ±10%; C148 effective capacitance qualification remains pending",
+      "source_url": "https://jlcpcb.com/partdetail/C108463",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "JLC quote UI stock observed2026-11-04: 68166. Not reserved; spares/order recheck required. Nominal same-spec selection; do not infer bias/assembly/process qualification."
+    },
+    {
+      "id": "C49247060",
+      "mpn": "CSA0402X7R105K100GT",
+      "manufacturer": "HRE",
+      "package": "0402",
+      "tier": "Extended",
+      "values": [
+        "1uF X7R 10V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0402_1005Metric"
+      ],
+      "specification": "1uF 10V X7R ±10%; bias qualification separate",
+      "source_url": "https://jlcpcb.com/partdetail/C49247060",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "JLC quote UI stock observed2026-11-04: 70662. Not reserved; spares/order recheck required. Nominal same-spec selection; do not infer bias/assembly/process qualification."
+    },
+    {
+      "id": "C77036",
+      "mpn": "GRM1885C1H332JA01D",
+      "manufacturer": "Murata",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "3.3nF C0G 50V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "3.3nF 50V C0G ±5%",
+      "source_url": "https://jlcpcb.com/partdetail/C77036",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "JLC quote UI stock observed2026-11-04: 56521. Not reserved; spares/order recheck required. Nominal same-spec selection; do not infer bias/assembly/process qualification."
+    },
+    {
+      "id": "C30816",
+      "mpn": "CL10C681JB8NNNC",
+      "manufacturer": "Samsung Electro-Mechanics",
+      "package": "0603",
+      "tier": "Extended",
+      "values": [
+        "680pF 5% C0G 50V"
+      ],
+      "footprint_refs": [
+        "Capacitor_SMD:C_0603_1608Metric"
+      ],
+      "specification": "680pF 50V C0G ±5%",
+      "source_url": "https://jlcpcb.com/partdetail/C30816",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "JLC quote UI stock observed2026-11-04: 69328. Not reserved; spares/order recheck required. Nominal same-spec selection; do not infer bias/assembly/process qualification."
+    },
+    {
+      "id": "C16253",
+      "mpn": "93LC46BT-I/SN",
+      "manufacturer": "Microchip",
+      "package": "SOIC8-150mil",
+      "tier": "Extended",
+      "values": [
+        "93LC46BT-I/SN"
+      ],
+      "footprint_refs": [
+        "AIR_Microchip:SN_SOIC8_C04-2057A"
+      ],
+      "specification": "1Kbit fixed64x16,2.5..5.5V,Igrade,standard SN. T=Tape&Reel only perDS20001749K p35.",
+      "source_url": "https://jlcpcb.com/partdetail/C16253",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "JLC quote UI stock observed2026-11-04: 5195. Not reserved; spares/order recheck required. Nominal same-spec selection; do not infer bias/assembly/process qualification."
+    },
+    {
+      "id": "C5355380",
+      "mpn": "XFL4020-102MEC",
+      "manufacturer": "Coilcraft",
+      "package": "SMD4x4mm",
+      "tier": "Extended",
+      "values": [
+        "XFL4020-102MEC 1uH"
+      ],
+      "footprint_refs": [
+        "AIR_Coilcraft:XFL4020_Manufacturer_Land_r0"
+      ],
+      "specification": "1uH ±20%; DCR10.8mΩtyp/11.9mΩmax. Packaging B→C only per manufacturer745-1 note1.",
+      "source_url": "https://jlcpcb.com/partdetail/C5355380",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "JLC quote UI stock observed2026-11-04: 12467. Not reserved; spares/order recheck required. Nominal same-spec selection; do not infer bias/assembly/process qualification."
+    },
+    {
+      "id": "C5355646",
+      "mpn": "M20-9990346",
+      "manufacturer": "Harwin",
+      "package": "THT1x3P2.54mm",
+      "tier": "Extended",
+      "values": [
+        "JTAG_SELECT:1=USB(GND) 2=SEL 3=CARRIER(3V3); one shunt",
+        "PWR_SELECT:1=USB 2=BOARD 3=CARRIER; one shunt; power-off switching"
+      ],
+      "footprint_refs": [
+        "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical"
+      ],
+      "specification": "1x3,2.54mm pitch,0.64±0.02mm square pins,3mm tails,6.1mm mating pins,3A max/contact. Harwin drawing23 17.12.18 recommended hole1.02±.05mm; existing nominal1.00mm is in range. Assembly insertion tolerance requires production CAM review.",
+      "source_url": "https://jlcpcb.com/partdetail/HARWIN-M209990346/C5355646",
+      "reviewed_on": "2026-11-04",
+      "stock": null,
+      "unit_price_usd": null,
+      "note": "JLC quote stock1242 observed; not reserved. Manufacturer bag packaging, THT assembly handling remains JLC quote/process review. Primary drawing saved in pcba-review/sources/M20-999.pdf."
+    }
+  ]
+}

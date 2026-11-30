@@ -1,0 +1,1084 @@
+import { usePcbPlacementRepair } from './placement/usePcbPlacementRepair';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { snapToGrid } from '../common/canvas';
+import {
+  buildPolylineSegments,
+  resolvePolylineRoutingClick
+} from '../common/routing';
+import type { BoardDto } from './boardSync';
+import {
+  getFootprintGeometry,
+  transformedFootprintAabb
+} from './footprints';
+import { resolveEffectiveRouteMode } from './pcbGeometry';
+import { isBackSidePart } from './pcbHelpers';
+import { createPcbSelectionCommands } from './pcbSelectionCommands';
+import type {
+  DrcIssue,
+  PcbControllerParams,
+  PcbLayerId,
+  PcbNetSetting,
+  PcbPart,
+  PcbProjectInput,
+  PcbSelected,
+  PcbSelectionFilterKind
+} from './types';
+import { copperStackup, isCopperLayer, layerLongLabel } from './types';
+import { usePcbAutoRoute } from './routing/usePcbAutoRoute';
+import { usePcbBoardState } from './usePcbBoardState';
+import { usePcbConnectivityGeometry, type NetAnchor } from './usePcbConnectivityGeometry';
+import { usePcbDesignRules } from './usePcbDesignRules';
+import { usePcbEditorPreferences } from './usePcbEditorPreferences';
+import { usePcbFootprintGeometry } from './usePcbFootprintGeometry';
+import { usePcbHistory } from './usePcbHistory';
+import { usePcbLengthMatching } from './routing/usePcbLengthMatching';
+import { usePcbLengthTuning } from './routing/usePcbLengthTuning';
+import { usePcbOutlineTool } from './usePcbOutlineTool';
+import { usePcbRouteInteraction } from './routing/usePcbRouteInteraction';
+import { usePcbRoutingGestures } from './routing/usePcbRoutingGestures';
+import { usePcbSchematicSync } from './usePcbSchematicSync';
+import { usePcbSelectionDetails } from './usePcbSelectionDetails';
+import { usePcbSelectionInteraction } from './usePcbSelectionInteraction';
+import { usePcbTextTool } from './usePcbTextTool';
+import { pickZone, usePcbZoneTool } from './usePcbZoneTool';
+import { VIA_DISPLAY_DEFAULTS, isViaShown, loadViaDisplay, type ViaDisplaySettings } from './viaDisplay';
+
+const PART_SIDES_KEY = 'air-eda:pcb:part-sides';
+const VIA_DISPLAY_KEY = 'air-eda:pcb:via-display';
+/// Screen-pixel tolerance around a zone outline for picking the zone.
+const ZONE_PICK_SLACK_PX = 5;
+
+export function usePcbController({ projectId, project, libraryParts, setProject, autoSyncEnabled = true }: PcbControllerParams) {
+  const {
+    hydrated,
+    layers,
+    setLayers,
+    layerCount,
+    setLayerCount,
+    activeLayer,
+    setActiveLayer,
+    activeTool,
+    setActiveTool,
+    routeMode,
+    setRouteMode,
+    traceWidth,
+    setTraceWidth,
+    viaDiameter,
+    setViaDiameter,
+    viaDrill,
+    setViaDrill,
+    gridSize,
+    setGridSize,
+    snapGridOverride,
+    setSnapGridOverride,
+    gridSnapEnabled,
+    setGridSnapEnabled,
+    gridVisible,
+    setGridVisible,
+    autoViaEnabled,
+    setAutoViaEnabled,
+    pourEntryMarkers,
+    setPourEntryMarkers,
+    solidActivePours,
+    setSolidActivePours,
+    selectionFilter,
+    setSelectionFilter,
+  } = usePcbEditorPreferences(projectId);
+  const designRules = usePcbDesignRules(projectId);
+  const idRef = useRef(1);
+  const [pendingDrawStart, setPendingDrawStart] = useState<{ x: number; y: number } | null>(null);
+  const [drawChainStart, setDrawChainStart] = useState<{ x: number; y: number } | null>(null);
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+  const [status, setStatus] = useState('PCB editor ready');
+  const [drcIssues, setDrcIssues] = useState<DrcIssue[]>([]);
+  const [drcHasRun, setDrcHasRun] = useState(false);
+  // The routing gesture is initialized before the current server-derived
+  // anchors are calculated below. Keep its callback identity stable so a
+  // preview response render does not schedule the same request again.
+  const nearestAnchorRef = useRef<(x: number, y: number, radius?: number) => NetAnchor | null>(() => null);
+  const findNearestAnchor = useCallback(
+    (x: number, y: number, radius?: number) => nearestAnchorRef.current(x, y, radius),
+    [],
+  );
+
+  function clearDrcResults() {
+    setDrcIssues([]);
+    setDrcHasRun(false);
+  }
+
+  const boardState = usePcbBoardState({
+    projectId,
+    project,
+    hydrated,
+    layerCount,
+    setLayerCount,
+    clearDrcResults,
+    setStatus,
+  });
+  const {
+    parts,
+    setParts,
+    traces,
+    setTraces,
+    drawings,
+    setDrawings,
+    texts,
+    setTexts,
+    vias,
+    setVias,
+    zones,
+    unfilledZones,
+    netSettings,
+    setNetSettings,
+    applyServerBoard,
+    mergeServerBoardParts,
+    translateSelectedItem,
+    moveSegmentEndpoint,
+    loadFromProjectBoard,
+    persistCurrentBoard,
+    flushPendingWrite,
+    saveToProjectBoard,
+    boardRevision,
+    serverBoardPartCount,
+    connection,
+    boardPads,
+    pourRender,
+    pourEntries,
+    silkRender,
+    silkRenderLive,
+    copperGraphicsLive,
+    maskRender,
+    boardOutline,
+    outlinePath,
+  } = boardState;
+  const outlineTool=usePcbOutlineTool({projectId,enabled:activeTool==='outline',savedOutline:project?.board?.outline,
+    flush:flushPendingWrite,onApplied:(next)=>{setProject?.(next);applyServerBoard(next.board ?? {},'基板外形を更新しました',false);}});
+  const {
+    cancelLengthMatching,
+    matchLengths,
+    lengthMatchBusy,
+    lengthMatchNets,
+    setLengthMatchNets,
+    lengthMatchTarget,
+    setLengthMatchTarget,
+    lengthMatchTolerance,
+    setLengthMatchTolerance,
+    lengthMatchResult,
+    diffPairs,
+    setDiffPairs,
+    diffPairManual,
+    setDiffPairManual,
+    diffPairOffset,
+    setDiffPairOffset,
+    diffPairTolerance,
+    setDiffPairTolerance,
+    diffPairBusy,
+    diffPairResult,
+    detectDiffPairs,
+    matchDiffPairs,
+  } = usePcbLengthMatching({
+    projectId,
+    routingRevision: boardRevision,
+    persistCurrentBoard,
+    applyServerBoard,
+    setStatus,
+  });
+  const {
+    autoPlace,
+    autoRoute,
+    cancelAutoRoute,
+    autoRouteMode,
+    setAutoRouteMode,
+    autoRouteMultiLayer,
+    setAutoRouteMultiLayer,
+    autoRouteOptimize,
+    setAutoRouteOptimize,
+    autoRouteTrials,
+    setAutoRouteTrials,
+    autoRouteRunning,
+    autoRouteProgress,
+    autoRoutePartial,
+    lengthTarget,
+    setLengthTarget,
+    lengthTargetNets,
+    setLengthTargetNets,
+  } = usePcbAutoRoute({
+    projectId,
+    project,
+    traces,
+    activeLayer,
+    persistCurrentBoard,
+    applyServerBoard,
+    setStatus,
+  });
+
+  /// Mark the start of an edit: the DRC result no longer describes the board,
+  /// and the editor has diverged from what the server holds until the debounced
+  /// board push lands.
+  const { pushHistory, undo, redo } = usePcbHistory({
+    projectId, setProject, markDirty: boardState.markDirty, flushPendingWrite, applyServerBoard, setStatus,
+  });
+
+  const effectiveGridSize = snapGridOverride ?? gridSize;
+
+  const snappedCursor = useMemo(
+    () =>
+      cursor
+        ? {
+            x: gridSnapEnabled ? snapToGrid(cursor.x, effectiveGridSize) : cursor.x,
+            y: gridSnapEnabled ? snapToGrid(cursor.y, effectiveGridSize) : cursor.y,
+          }
+        : null,
+    [cursor, effectiveGridSize, gridSnapEnabled],
+  );
+
+  const visibleLayers = useMemo(
+    () => new Set(layers.filter((layer) => layer.visible).map((layer) => layer.id)),
+    [layers],
+  );
+  // Any copper layer is visible (vias are drawn when at least one copper layer
+  // is shown, and are selectable then too).
+  const copperVisible = useMemo(
+    () => layers.some((layer) => layer.visible && isCopperLayer(layer.id)),
+    [layers],
+  );
+  // Which sides' parts are drawn (and pickable), KiCad's Footprints
+  // Front/Back. A viewer preference, kept per browser.
+  const [partSides, setPartSides] = useState<{ front: boolean; back: boolean }>(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(PART_SIDES_KEY) ?? '{}') as Partial<{ front: boolean; back: boolean }>;
+      return { front: stored.front !== false, back: stored.back !== false };
+    } catch {
+      return { front: true, back: true };
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(PART_SIDES_KEY, JSON.stringify(partSides));
+    } catch {
+      // Storage blocked: the choice lasts for this session.
+    }
+  }, [partSides]);
+  const togglePartSide = (side: 'front' | 'back') =>
+    setPartSides((previous) => ({ ...previous, [side]: !previous[side] }));
+  const isPartShown = (part: PcbPart) => (isBackSidePart(part) ? partSides.back : partSides.front);
+  // Which via kinds are drawn, and whether vias off the working layer dim.
+  // A viewer preference, kept per browser like the part sides.
+  const [viaDisplay, setViaDisplay] = useState<ViaDisplaySettings>(() => {
+    try {
+      return loadViaDisplay(localStorage.getItem(VIA_DISPLAY_KEY));
+    } catch {
+      return VIA_DISPLAY_DEFAULTS;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIA_DISPLAY_KEY, JSON.stringify(viaDisplay));
+    } catch {
+      // Storage blocked: the choice lasts for this session.
+    }
+  }, [viaDisplay]);
+  // The vias drawn and pickable: their kind is shown and they reach a
+  // visible copper layer. A microvia between two hidden inner layers is gone.
+  const shownVias = useMemo(
+    () => vias.filter((via) => isViaShown(via, visibleLayers, viaDisplay)),
+    [vias, visibleLayers, viaDisplay],
+  );
+
+  const {
+    selected,
+    selectedPartIds,
+    selectedItems,
+    selectionBox,
+    clearSelection,
+    clearPrimarySelection,
+    selectOnly,
+    retainSelectedPart,
+    beginPointerSelection,
+    hitTest: hitTestSelection,
+    beginSegmentEndpointDrag,
+    selectItems,
+    movePointerSelection,
+    finishPointerSelection,
+    cancelPointerSelection,
+  } = usePcbSelectionInteraction({
+    parts,
+    traces,
+    drawings,
+    texts,
+    vias: shownVias,
+    visibleLayers,
+    activeLayer,
+    copperVisible,
+    selectionFilter,
+    partBounds: partWorldBounds,
+    isPartShown,
+    markDirty: boardState.markDirty,
+    finishBoardGesture: boardState.finishBoardGesture,
+    translateSelectedItem,
+    moveSegmentEndpoint,
+  });
+  const textTool = usePcbTextTool({
+    projectId, activeTool, setActiveTool, activeLayer, setActiveLayer, texts, selected, setTexts, selectOnly,
+    markDirty: boardState.markDirty,
+    showLayer: (id) => setLayers((all)=>all.map((layer)=>layer.id===id ? {...layer,visible:true} : layer)),
+  });
+  const {
+    beginLengthTune,
+    updateLengthTune,
+    finishLengthTune,
+    clearLengthTune,
+    lengthTuneTarget,
+    setLengthTuneTarget,
+    lengthTuneTolerance,
+    setLengthTuneTolerance,
+    tuneRun,
+    tunePreview,
+    tuneHud,
+  } = usePcbLengthTuning({
+    routingRevision: boardRevision,
+    projectId,
+    visibleLayers,
+    applyServerBoard,
+    clearSelection,
+    setStatus,
+  });
+  const routingRevision = useMemo(() => ({}), [
+    project, boardState.boardRevision, parts, traces, vias, netSettings, layerCount, designRules.config, libraryParts, boardPads.pads, boardOutline,
+  ]);
+  const routeInteraction = usePcbRouteInteraction({
+    routingRevision,
+    projectId,
+    previewCursor: snappedCursor,
+    activeLayer,
+    setActiveLayer,
+    autoViaEnabled,
+    layerCount,
+    // Connectivity is derived below from the route start. This indirection is
+    // evaluated only for a pointer gesture, after the current render has built
+    // the anchor list.
+    nearestAnchor: findNearestAnchor,
+    vias,
+    traces,
+    applyServerBoard,
+    setStatus,
+  });
+
+  // Every zone the operator can pick and edit, filled or outline-only.
+  const allZones = useMemo(() => [...zones, ...unfilledZones], [zones, unfilledZones]);
+  const zoneTool = usePcbZoneTool({
+    projectId,
+    zones: allZones,
+    applyServerBoard,
+    setStatus,
+    onDrawingFinished: () => setActiveTool('move'),
+  });
+  // A zone draft belongs to the active tool only.
+  useEffect(() => {
+    if (activeTool !== 'zone') zoneTool.cancel();
+    else if (!zoneTool.draft) setActiveTool('move');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTool]);
+
+  // Net names available to pour (schematic nets + any already on tracks).
+  const netNames = useMemo(() => {
+    const set = new Set<string>();
+    for (const net of project?.schematic?.nets ?? []) set.add(net.name);
+    for (const trace of traces) if (trace.netName) set.add(trace.netName);
+    return Array.from(set).sort();
+  }, [project, traces]);
+  const {
+    footprintModelMap,
+    missingGeometryRefs,
+    geometryErrors,
+    retryGeometry,
+  } = usePcbFootprintGeometry(parts, libraryParts, projectId, project?.library?.footprints);
+
+  // The project design rules own the default trace and via geometry, so a
+  // change there reaches the next trace and via the editor creates. Only the
+  // defaults that actually moved are pushed, leaving a width picked for the
+  // route in hand alone when some unrelated rule is edited.
+  const appliedDefaultsRef = useRef<{
+    traceWidth: number;
+    viaDiameter: number;
+    viaDrill: number;
+  } | null>(null);
+  useEffect(() => {
+    const config = designRules.config;
+    if (!config) return;
+    const previous = appliedDefaultsRef.current;
+    const next = {
+      traceWidth: config.default_track_width,
+      viaDiameter: config.default_via_diameter,
+      viaDrill: config.default_via_drill,
+    };
+    appliedDefaultsRef.current = next;
+    if (!previous || previous.traceWidth !== next.traceWidth) setTraceWidth(next.traceWidth);
+    if (!previous || previous.viaDiameter !== next.viaDiameter) setViaDiameter(next.viaDiameter);
+    if (!previous || previous.viaDrill !== next.viaDrill) setViaDrill(next.viaDrill);
+    // Only a new config should move the working values; the setters are stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [designRules.config]);
+
+  function nextId(prefix: string): string {
+    const id = `${prefix}-${idRef.current}`;
+    idRef.current += 1;
+    return id;
+  }
+
+  // The counter behind nextId restarts at 1 with every session, while a board
+  // loaded from the server arrives carrying `via-7` and friends. Raise it past
+  // what the board already uses, or the next placed object takes an id another
+  // one holds — and selection, deletion and the board write can no longer tell
+  // the two apart.
+  useEffect(() => {
+    const board = project?.board;
+    if (!board) return;
+    const ids = [
+      ...(board.parts ?? []),
+      ...(board.traces ?? []),
+      ...(board.vias ?? []),
+      ...(board.zones ?? []),
+    ].map((item) => item.id);
+    let highest = 0;
+    for (const id of ids) {
+      const match = /-(\d+)$/.exec(id);
+      if (match) highest = Math.max(highest, Number(match[1]));
+    }
+    if (idRef.current <= highest) idRef.current = highest + 1;
+  }, [project?.board]);
+
+  function toggleLayer(id: PcbLayerId) {
+    setLayers((previous) => previous.map((layer) => (layer.id === id ? { ...layer, visible: !layer.visible } : layer)));
+  }
+
+  function toggleSelectionFilter(kind: PcbSelectionFilterKind) {
+    setSelectionFilter((previous) => ({ ...previous, [kind]: !previous[kind] }));
+  }
+
+  function setAllSelectionFilter(value: boolean) {
+    setSelectionFilter({ footprints: value, tracks: value, vias: value, graphics: value });
+  }
+
+  // Reconciling the board against the schematic is a design decision — which
+  // components become parts, whose placement survives, what copper is left
+  // dangling — so the server does it and the editor adopts what comes back.
+  // `apply: false` asks the same question without writing, which is how the
+  // board on screen shows parts that are on the sheet but not yet placed.
+  const { syncPartsFromSchematic } = usePcbSchematicSync({
+    projectId, project, hydrated, applyServerBoard, mergeServerBoardParts, retainSelectedPart, setStatus, enabled: autoSyncEnabled
+  });
+
+  const {
+    livePads,
+    netAnchors,
+    routingNetName,
+    routingAnchors,
+    ratsnestLines,
+    ratsnestLabels,
+    nearestAnchor,
+  } = usePcbConnectivityGeometry({
+    pads: boardPads.pads,
+    parts,
+    padTransforms: boardPads.partTransforms,
+    connectionTransforms: connection.partTransforms,
+    openConnections: connection.openConnections,
+    pendingStart: routeInteraction.pendingStart,
+    pendingRouteNetName: routeInteraction.pendingRouteNetName,
+  });
+  nearestAnchorRef.current = nearestAnchor;
+  // Each placed pad's net, keyed as the part render names a pad, for the
+  // net names KiCad writes inside pads.
+  const padNets = useMemo(() => new Map(
+    boardPads.pads.flatMap((pad) => (pad.net ? [[`${pad.component_path ?? pad.component_id}:${pad.pin.trim()}` as string, pad.net] as const] : [])),
+  ), [boardPads.pads]);
+  const {
+    selectedPartNetNames, selectionFocus, selectConnected, selectedSegmentEndpoints, selectedPart,
+    selectedPartPinPadMap,
+  } = usePcbSelectionDetails({
+    selected, selectedItems, selectedPartIds, selectItems, parts, traces, drawings, vias, livePads,
+    activeTool, footprintModelMap, libraryParts, setStatus,
+  });
+
+  const netRouteProgress = connection.netProgress;
+
+  // Routing draws copper, so the Route tool needs a copper layer active. If the
+  // active layer is anything else (e.g. a mask/silk layer restored from a past
+  // session), every routing click would be blocked with "Routing is available on
+  // Front/Back Copper layers" — switch to the front copper layer automatically
+  // so routing just works.
+  useEffect(() => {
+    if (activeTool === 'route' && !isCopperLayer(activeLayer)) {
+      setActiveLayer('front_copper');
+    }
+  }, [activeTool, activeLayer]);
+
+  /** Copper pours, including outline construction and clearance decisions, are
+   * a server operation. The editor only submits the user's requested options. */
+  async function applyPour(
+    netName: string,
+    layer: PcbLayerId,
+    clearance: number,
+    thermalRelief = true,
+    spokeWidth = 2.5,
+    edgeClearance = 2.5,
+  ): Promise<boolean> {
+    if (!netName) {
+      setStatus('ベタを入れるネットを選んでください');
+      return false;
+    }
+    try {
+      const response = await fetch(`/api/v1/projects/${projectId}/board/pour`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          net: netName,
+          layer,
+          clearance,
+          thermal_relief: thermalRelief,
+          spoke_width: spokeWidth,
+          edge_clearance: edgeClearance,
+        }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const projectResponse = await fetch(`/api/v1/projects/${projectId}`);
+      if (!projectResponse.ok) throw new Error(`project reload ${projectResponse.status}`);
+      const projectData = await projectResponse.json() as PcbProjectInput;
+      const board = projectData?.board;
+      if (!board) throw new Error('server returned no board');
+      applyServerBoard(board, `Poured ${netName} on ${layerLongLabel(layer)}`);
+      return true;
+    } catch (error) {
+      setStatus(`ベタを作成できませんでした: ${(error as Error).message}`);
+      return false;
+    }
+  }
+
+  async function removePour(zoneId: string) {
+    const zone = zones.find((candidate) => candidate.id === zoneId);
+    if (!zone) return;
+    try {
+      const response = await fetch(`/api/v1/projects/${projectId}/board/pour/remove`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ net: zone.netName, layer: zone.layer }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const projectResponse = await fetch(`/api/v1/projects/${projectId}`);
+      if (!projectResponse.ok) throw new Error(`project reload ${projectResponse.status}`);
+      const projectData = await projectResponse.json() as PcbProjectInput;
+      const board = projectData?.board;
+      if (!board) throw new Error('server returned no board');
+      applyServerBoard(board, 'Removed copper pour');
+    } catch (error) {
+      setStatus(`ベタを削除できませんでした: ${(error as Error).message}`);
+    }
+  }
+
+  // Pressing U again on the selection U made widens it to the whole net.
+  // World-space AABB of a placed part, honouring rotation/flip.
+  function partWorldBounds(part: PcbPart): { x1: number; y1: number; x2: number; y2: number } {
+    const geometry = getFootprintGeometry(part.footprint, footprintModelMap);
+    if (!geometry) {
+      // Geometry not loaded yet: report a degenerate box at the part origin so
+      // overlap/selection heuristics stay well-defined without inventing a size.
+      return { x1: part.x, y1: part.y, x2: part.x, y2: part.y };
+    }
+    const box = transformedFootprintAabb(geometry, part);
+    return {
+      x1: part.x + box.minX,
+      y1: part.y + box.minY,
+      x2: part.x + box.maxX,
+      y2: part.y + box.maxY,
+    };
+  }
+
+  const {
+    deleteSelectedItem, setSelectedPartLock, rotateSelectedParts, flipSelectedParts,
+  } = createPcbSelectionCommands({
+    projectId, setProject, parts, selected, selectedPartIds, selectedItems, setParts, setTraces,
+    setDrawings, setTexts, setVias, clearSelection, zoneTool, textTool, pushHistory, flushPendingWrite,
+    applyServerBoard, setStatus,
+  });
+
+  function setNetSetting(netName: string, patch: Partial<PcbNetSetting>) {
+    setNetSettings((previous) => {
+      const merged: PcbNetSetting = { ...previous[netName], ...patch };
+      // Drop empty/zeroed fields so a cleared input falls back to the default.
+      const cleaned: PcbNetSetting = {};
+      if (merged.traceWidth && merged.traceWidth > 0) {
+        cleaned.traceWidth = merged.traceWidth;
+      }
+      if (merged.viaDiameter && merged.viaDiameter > 0) {
+        cleaned.viaDiameter = merged.viaDiameter;
+      }
+      if (merged.viaDrill && merged.viaDrill > 0) {
+        cleaned.viaDrill = merged.viaDrill;
+      }
+      const next = { ...previous };
+      if (Object.keys(cleaned).length === 0) {
+        delete next[netName];
+      } else {
+        next[netName] = cleaned;
+      }
+      return next;
+    });
+  }
+
+  const routingGestures = usePcbRoutingGestures({
+    routingRevision, projectId, activeTool, activeLayer, setActiveLayer,
+    netSettings, traceWidth, netAnchors, snappedCursor,
+    traces, vias, livePads, visibleLayers,
+    selectedItems, selectItems, routeInteraction, flushPendingWrite,
+    applyServerBoard, setStatus,
+  });
+  const placementRepair = usePcbPlacementRepair({ projectId, revision: boardRevision, parts, selectedPartIds, persistCurrentBoard, applyServerBoard, setStatus });
+  const { routeDragPreview, routeDragRemovedIds, busAnchors, busPreview } = routingGestures;
+
+  /// `unitsPerPixel` is board units per screen pixel at the current zoom, so
+  /// picking can allow a few pixels of slack whatever the zoom.
+  /// `additive` is Shift held at the press: toggle-select / add-to marquee.
+  function startPointerAction(x: number, y: number, clickCount = 1, unitsPerPixel = 1, additive = false) {
+    const point = {
+      x: gridSnapEnabled ? snapToGrid(x, effectiveGridSize) : x,
+      y: gridSnapEnabled ? snapToGrid(y, effectiveGridSize) : y,
+    };
+    setCursor(point);
+
+    if (activeTool === 'zone') {
+      zoneTool.point(point.x, point.y, clickCount);
+      return;
+    }
+    if (activeTool === 'outline') {outlineTool.point(point.x,point.y,clickCount);return;}
+    if (activeTool === 'text') {
+      textTool.place(point.x,point.y);
+      return;
+    }
+
+    if (activeTool === 'length_match') {
+      // Interactive length tuning: pick an axis-aligned run, then drag to grow a
+      // meander (preview + live length/delta HUD), commit on mouse-up.
+      beginLengthTune(x, y);
+      return;
+    }
+
+    if (activeTool === 'move') {
+      // Hit-test with the raw cursor, not the grid-snapped point: thin traces and
+      // vias would otherwise fall outside the snapped location and never get picked.
+      // A zone is picked only where no track, via, part or graphic is: on
+      // its outline, or anywhere inside it on a double-click.
+      // A full-board pour's edge lies on the board outline; the outline has
+      // its own tool, so there the zone is what a click picks.
+      const itemHit = hitTestSelection(x, y, unitsPerPixel);
+      const blocksZone = itemHit !== null && !(itemHit.kind === 'drawing'
+        && drawings.find((drawing) => drawing.id === itemHit.id)?.layer === 'board_outline');
+      const zoneHit = additive || blocksZone
+        ? null
+        : pickZone({
+          zones: allZones,
+          point: { x, y },
+          visibleLayers,
+          activeLayer,
+          slack: ZONE_PICK_SLACK_PX * unitsPerPixel,
+          inside: clickCount >= 2,
+        });
+      if (zoneHit) {
+        clearSelection();
+        zoneTool.setEditingZoneId(zoneHit);
+        return;
+      }
+      if (zoneTool.editingZoneId) zoneTool.setEditingZoneId(null);
+      beginPointerSelection(x, y, point, unitsPerPixel, additive);
+      return;
+    }
+
+    if (activeTool === 'route') {
+      routingGestures.start(point, { x, y }, unitsPerPixel, additive, clickCount);
+      return;
+    }
+
+    if (activeTool === 'via_place') {
+      if (!isCopperLayer(activeLayer)) {
+        setStatus(`ビアは銅層で配置します（現在の層: ${layerLongLabel(activeLayer)}）`);
+        return;
+      }
+      void (async () => {
+        try {
+          const response = await fetch(`/api/v1/projects/${projectId}/board/via`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ x: point.x, y: point.y }),
+          });
+          if (!response.ok) throw new Error(`${response.status}`);
+          const result = await response.json() as { board: BoardDto };
+          applyServerBoard(result.board, 'ビアを配置しました', false);
+          clearPrimarySelection();
+          routeInteraction.cancelRoute();
+          setPendingDrawStart(null);
+          setDrawChainStart(null);
+        } catch (error) {
+          setStatus(`ビアを配置できませんでした: ${(error as Error).message}`);
+        }
+      })();
+      return;
+    }
+
+    if (activeTool === 'autoroute') {
+      // Auto-Route is configured and launched from its panel, not by canvas gestures.
+      setStatus('右のパネルで自動配線の設定を選び、Run Auto-Route を押してください');
+      return;
+    }
+
+    if (activeLayer === 'board_outline' && project?.board?.outline) {
+      setStatus('基板外形ツールで外形を編集してください');setActiveTool('outline');return;
+    }
+    const effectiveMode = pendingDrawStart ? resolveEffectiveRouteMode(pendingDrawStart, point, routeMode) : routeMode;
+    const clickResult = resolvePolylineRoutingClick({
+      pendingStart: pendingDrawStart,
+      drawChainStart,
+      clickPoint: point,
+      clickCount,
+      mode: effectiveMode,
+    });
+
+    if (clickResult.segments.length === 0) {
+      setPendingDrawStart(clickResult.pendingStart);
+      setDrawChainStart(clickResult.drawChainStart);
+      return;
+    }
+
+    const segmentDrafts = clickResult.segments;
+    pushHistory();
+    setDrawings((previous) => [
+      ...previous,
+      ...segmentDrafts.map((segment) => ({ id: nextId('draw'), layer: activeLayer, width: 2, ...segment })),
+    ]);
+
+    if (clickResult.closed) {
+      setPendingDrawStart(clickResult.pendingStart);
+      setDrawChainStart(clickResult.drawChainStart);
+      setStatus('線を閉じました');
+      return;
+    }
+
+    setPendingDrawStart(clickResult.pendingStart);
+    setDrawChainStart(clickResult.drawChainStart);
+  }
+
+  function movePointer(x: number, y: number, unitsPerPixel = 1) {
+    const point = {
+      x: gridSnapEnabled ? snapToGrid(x, effectiveGridSize) : x,
+      y: gridSnapEnabled ? snapToGrid(y, effectiveGridSize) : y,
+    };
+    setCursor(point);
+    if (routingGestures.move(point, { x, y }, unitsPerPixel)) return;
+
+    if (zoneTool.isVertexDragging()) {
+      zoneTool.dragVertex(point.x, point.y);
+      return;
+    }
+    if (tuneRun) {
+      updateLengthTune(point.x, point.y);
+      return;
+    }
+    movePointerSelection(point);
+  }
+
+  function endPointerAction() {
+    if (routingGestures.finish()) return;
+    if (zoneTool.isVertexDragging()) {
+      void zoneTool.endVertexDrag();
+      return;
+    }
+    if (activeTool === 'length_match' && tuneRun) {
+      finishLengthTune();
+      return;
+    }
+    finishPointerSelection();
+  }
+
+  function cancelPending() {
+    routingGestures.cancel();
+    setPendingDrawStart(null);
+    setDrawChainStart(null);
+    routeInteraction.abortRoute();
+    cancelPointerSelection();
+    clearLengthTune();
+    zoneTool.cancel();
+  }
+
+  /// A layer button. With a routed bus in hand it takes the whole bus to that
+  /// layer through a row of vias; the layer key only reaches the next layer,
+  /// which is not enough on a board with inner layers.
+  function selectLayer(layer: PcbLayerId) {
+    if (activeTool === 'route' && layer !== activeLayer && isCopperLayer(layer)
+      && busAnchors.length >= 2 && busAnchors.every((anchor) => anchor.tipTraceId && !anchor.viaId)) {
+      void routingGestures.busLayerChange(layer);
+      return;
+    }
+    setActiveLayer(layer);
+  }
+
+  function toggleRouteLayer() {
+    if (activeTool === 'route' && busAnchors.length >= 2) {
+      // A bus in hand changes layer together, through a row of vias.
+      const stackup = copperStackup(layerCount);
+      const nextLayer = stackup[(stackup.indexOf(activeLayer) + 1) % stackup.length] ?? 'front_copper';
+      void routingGestures.busLayerChange(nextLayer);
+      return;
+    }
+    routeInteraction.toggleRouteLayer(activeTool === 'route');
+  }
+
+  const previewSegments = useMemo(
+    () => {
+      if (activeTool === 'autoroute') return placementRepair.repairPreviewTraces;
+      if (!snappedCursor) return [];
+      if (activeTool === 'route') {
+        if (routeDragPreview.length) return routeDragPreview;
+        if (busAnchors.length >= 2) return (busPreview?.traces ?? []).map(t=>({...t,netName:t.net_name}));
+        return routeInteraction.routePreview();
+      }
+      if (activeTool !== 'draw_line' || !pendingDrawStart) return [];
+      return buildPolylineSegments(
+        pendingDrawStart,
+        snappedCursor,
+        resolveEffectiveRouteMode(pendingDrawStart, snappedCursor, routeMode),
+      );
+    },
+    [routeInteraction.routePreview, pendingDrawStart, snappedCursor, activeTool, routeMode, routeDragPreview, busAnchors, busPreview, placementRepair.repairPreviewTraces],
+  );
+
+  /// A line from where the routed candidate ends (or the leg's start, before
+  /// there is one) to the cursor. It follows the pointer at once, while the
+  /// server's candidate trails by a round trip, and turns red when the server
+  /// found no clear route. It marks intent only and is never committed.
+  const routeRubberBand = useMemo(() => {
+    const start = routeInteraction.pendingStart;
+    if (activeTool !== 'route' || !start || !snappedCursor) return null;
+    const preview = routeInteraction.routePreview();
+    const last = preview[preview.length - 1];
+    const from = last ? { x: last.x2, y: last.y2 } : start;
+    if (Math.abs(from.x - snappedCursor.x) < 1e-6 && Math.abs(from.y - snappedCursor.y) < 1e-6) return null;
+    return { x1: from.x, y1: from.y, x2: snappedCursor.x, y2: snappedCursor.y, blocked: routeInteraction.previewBlocked };
+  }, [activeTool, routeInteraction.pendingStart, routeInteraction.routePreview, routeInteraction.previewBlocked, snappedCursor]);
+
+  // Stable across renders, so the workspace's memoised board layer is only
+  // rebuilt when the footprint models change.
+  const getPartFootprintGeometry = useCallback(
+    (footprintRef: string) => getFootprintGeometry(footprintRef, footprintModelMap),
+    [footprintModelMap],
+  );
+
+  /// Run the board design check. Every rule lives in the backend, over the
+  /// board it has stored, so the editor and an agent driving the project get
+  /// the same verdict.
+  async function runDrc() {
+    if (!projectId) {
+      return;
+    }
+    setStatus('DRC実行中...');
+    try {
+      const response = await fetch(`/api/v1/projects/${projectId}/board/design-check`);
+      if (!response.ok) {
+        throw new Error(`${response.status}`);
+      }
+      const data = (await response.json()) as { report: { issues: DrcIssue[] } };
+      setDrcIssues(data.report.issues);
+      setDrcHasRun(true);
+      setStatus(
+        data.report.issues.length === 0
+          ? 'DRC passed: no issues'
+          : `DRC found ${data.report.issues.length} issue(s)`,
+      );
+    } catch (error) {
+      setDrcIssues([]);
+      setDrcHasRun(false);
+      setStatus(`DRCを実行できませんでした: ${(error as Error).message}`);
+    }
+  }
+
+  function selectDrcIssue(issue: DrcIssue) {
+    const location = issue.location;
+    if (location?.trace_id) {
+      const target: Exclude<PcbSelected, null> = { kind: 'trace', id: location.trace_id };
+      selectOnly(target);
+      return;
+    }
+    if (location?.part_id) {
+      const target: Exclude<PcbSelected, null> = { kind: 'part', id: location.part_id };
+      selectOnly(target);
+    }
+  }
+
+  return {
+    ...placementRepair,
+    busAnchors,
+    routeDragRemovedIds,
+    zoneTool,
+    unfilledZones,
+    allZones,
+    setStatus,
+    flushPendingWrite,
+    designRules,
+    layers,
+    layerCount,
+    setLayerCount,
+    activeLayer,
+    setActiveLayer,
+    activeTool,
+    setActiveTool,
+    routeMode,
+    setRouteMode,
+    traceWidth,
+    setTraceWidth,
+    viaDiameter,
+    setViaDiameter,
+    viaDrill,
+    setViaDrill,
+    netSettings,
+    setNetSetting,
+    gridSize,
+    setGridSize,
+    snapGridOverride,
+    setSnapGridOverride,
+    gridSnapEnabled,
+    setGridSnapEnabled,
+    gridVisible,
+    setGridVisible,
+    autoViaEnabled,
+    setAutoViaEnabled,
+    pourEntryMarkers,
+    setPourEntryMarkers,
+    solidActivePours,
+    setSolidActivePours,
+    visibleLayers,
+    parts,
+    traces,
+    drawings,
+    texts,
+    outlineTool,
+    textTool,
+    vias,
+    zones,
+    netNames,
+    applyPour,
+    removePour,
+    selected,
+    selectedItems,
+    selectedSegmentEndpoints,
+    selectedPartIds,
+    selectionBox,
+    pendingStart: routeInteraction.pendingStart,
+    cursor: snappedCursor,
+    previewSegments,
+    routeRubberBand,
+    routingNetName,
+    routingAnchors,
+    ratsnestLines,
+    ratsnestLabels,
+    selectedPartNetNames,
+    netRouteProgress,
+    status,
+    toggleLayer,
+    selectionFilter,
+    toggleSelectionFilter,
+    setAllSelectionFilter,
+    undo,
+    redo,
+    drcIssues,
+    drcHasRun,
+    runDrc,
+    selectDrcIssue,
+    deleteSelectedItem,
+    selectConnected,
+    selectItems,
+    partSides,
+    togglePartSide,
+    viaDisplay,
+    setViaDisplay,
+    shownVias,
+    isPartShown,
+    partWorldBounds,
+    selectionFocus,
+    padNets,
+    rotateSelectedParts,
+    flipSelectedParts,
+    setSelectedPartLock,
+    startSegmentEndpointDrag: beginSegmentEndpointDrag,
+    startPointerAction,
+    movePointer,
+    endPointerAction,
+    cancelPending,
+    toggleRouteLayer,
+    selectLayer,
+    routeInProgress: routeInteraction.pendingStart !== null,
+    routeViaUndoable: routeInteraction.viaUndoable,
+    syncPartsFromSchematic,
+    loadFromProjectBoard,
+    saveToProjectBoard,
+    serverBoardPartCount,
+    autoPlace,
+    autoRoute,
+    cancelAutoRoute,
+    autoRouteMode,
+    setAutoRouteMode,
+    autoRouteMultiLayer,
+    setAutoRouteMultiLayer,
+    autoRouteOptimize,
+    setAutoRouteOptimize,
+    autoRouteTrials,
+    setAutoRouteTrials,
+    autoRouteRunning,
+    autoRouteProgress,
+    autoRoutePartial,
+    cancelLengthMatching,
+    matchLengths,
+    lengthMatchBusy,
+    lengthMatchNets,
+    setLengthMatchNets,
+    lengthMatchTarget,
+    setLengthMatchTarget,
+    lengthMatchTolerance,
+    setLengthMatchTolerance,
+    lengthMatchResult,
+    diffPairs,
+    setDiffPairs,
+    diffPairManual,
+    setDiffPairManual,
+    diffPairOffset,
+    setDiffPairOffset,
+    diffPairTolerance,
+    setDiffPairTolerance,
+    diffPairBusy,
+    diffPairResult,
+    detectDiffPairs,
+    matchDiffPairs,
+    lengthTuneTarget,
+    setLengthTuneTarget,
+    lengthTuneTolerance,
+    setLengthTuneTolerance,
+    tuneRun,
+    tunePreview,
+    tuneHud,
+    lengthTarget,
+    setLengthTarget,
+    lengthTargetNets,
+    setLengthTargetNets,
+    ratsnestConnectionCount: ratsnestLines.length,
+    getPartFootprintGeometry,
+    projectId,
+    missingGeometryRefs,
+    geometryErrors,
+    retryGeometry,
+    pourRender,
+    pourEntries,
+    silkRender,
+    silkRenderLive,
+    copperGraphicsLive,
+    maskRender,
+    boardOutline,
+    outlinePath,
+    selectedPart,
+    selectedPartPinPadMap,
+  };
+}

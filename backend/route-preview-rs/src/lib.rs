@@ -1,0 +1,328 @@
+//! Existing manual-route geometry and grid search, shared by native API and WASM.
+//! No I/O, project mutations, threads or browser-specific geometry implementation.
+use serde::{Deserialize, Serialize};
+pub mod astar;
+pub mod bus;
+pub mod copper;
+pub mod drag;
+pub mod endpoints;
+pub mod geometry;
+pub mod grid;
+pub mod interactive;
+pub mod land;
+pub mod layers;
+use geometry::*;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
+pub const ENGINE_BUILD: &str = env!("ROUTE_PREVIEW_BUILD");
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Segment {
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OwnCopper {
+    pub a: (f64, f64),
+    pub b: (f64, f64),
+    pub radius: f64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Scene {
+    pub keepouts: Vec<(CopperShape, f64)>,
+    pub outline: Option<Vec<[f64; 2]>>,
+    pub edge: f64,
+    pub own_copper: Vec<OwnCopper>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub engine_build: String,
+    pub start: (f64, f64),
+    pub start_pad_rect: Option<(f64, f64, f64, f64)>,
+    pub scene: Scene,
+    /// Same-net pads in native resolver order (including virtual anchors).
+    #[serde(default)]
+    pub pads: Vec<endpoints::Pad>,
+    #[serde(default)]
+    pub layer: String,
+    /// Same-net vias and active-layer traces for local endpoint resolution.
+    #[serde(default)]
+    pub copper: endpoints::Copper,
+}
+impl Snapshot {
+    pub fn preview(&self, x: f64, y: f64) -> Option<Vec<Segment>> {
+        if self.engine_build != ENGINE_BUILD || !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        let pad = endpoints::nearest_pad(self.pads.iter(), x, y, |p| (p.x, p.y));
+        // Select the closest same-net pad first. Never skip a wrong-layer pad
+        // in favour of a more distant valid one.
+        if pad.is_some_and(|p| !endpoints::supports_layer(&p.side, p.plated, &self.layer)) {
+            return Some(vec![]);
+        }
+        let copper = if pad.is_none() {
+            self.copper.snap(self.start, (x, y))
+        } else {
+            None
+        };
+        let end = pad
+            .map(|p| (p.x, p.y))
+            .or_else(|| copper.as_ref().map(|(point, _)| *point))
+            .unwrap_or((x, y));
+        // Native keepouts exempt pads at physical endpoints. Traces and vias are capsules.
+        let mut scene = std::borrow::Cow::Borrowed(&self.scene);
+        if let Some(pad) = pad.filter(|p| p.physical) {
+            let excluded = |shape: &CopperShape| match *shape {
+                CopperShape::Triangle(l) => (l.x - pad.x).hypot(l.y - pad.y) < 1e-6,
+                CopperShape::Rect { cx, cy, .. } => (cx - pad.x).hypot(cy - pad.y) < 1e-6,
+                CopperShape::Capsule { .. } => false,
+            };
+            if scene.keepouts.iter().any(|(shape, _)| excluded(shape)) {
+                scene
+                    .to_mut()
+                    .keepouts
+                    .retain(|(shape, _)| !excluded(shape));
+            }
+        }
+        if let Some(path) = quick_leg(&scene, self.start, end) {
+            return Some(path);
+        }
+        let mut leg = interactive::Leg {
+            start: interactive::Point {
+                x: self.start.0,
+                y: self.start.1,
+            },
+            end: interactive::Point { x: end.0, y: end.1 },
+            start_pad_rect: self.start_pad_rect,
+            start_is_pad: self.start_pad_rect.is_some(),
+            end_is_pad: pad.is_some(),
+            end_on_copper: copper.is_some(),
+        };
+        // Keep the native grid resolution; an oversized browser search goes
+        // to the API rather than silently changing its geometry or precision.
+        let grid = interactive::empty_interactive_grid(&scene, &leg);
+        if grid.cols.saturating_mul(grid.rows) > 500_000 {
+            return None;
+        }
+        drop(grid);
+        // An exhausted search is a handled, empty preview, not a reason to
+        // repeat the same expensive search on the server.
+        Some(interactive::route_leg(&scene, &mut leg).unwrap_or_default())
+    }
+}
+
+pub fn quick_leg(scene: &Scene, start: (f64, f64), end: (f64, f64)) -> Option<Vec<Segment>> {
+    let (dx, dy) = (end.0 - start.0, end.1 - start.1);
+    if dx.hypot(dy) < 1e-6 {
+        return None;
+    }
+    let diagonal = dx.abs().min(dy.abs());
+    let corners = [
+        (
+            start.0 + dx.signum() * diagonal,
+            start.1 + dy.signum() * diagonal,
+        ),
+        (
+            end.0 - dx.signum() * diagonal,
+            end.1 - dy.signum() * diagonal,
+        ),
+        (end.0, start.1),
+        (start.0, end.1),
+    ];
+    leg_through(
+        scene,
+        start,
+        end,
+        corners
+            .iter()
+            .map(|corner| vec![start, *corner, end])
+            .collect(),
+    )
+}
+
+pub fn leg_through(
+    scene: &Scene,
+    start: (f64, f64),
+    end: (f64, f64),
+    candidates: Vec<Vec<(f64, f64)>>,
+) -> Option<Vec<Segment>> {
+    for mut points in candidates {
+        points.dedup_by(|a, b| (a.0 - b.0).hypot(a.1 - b.1) < 1e-6);
+        if points.len() > 2
+            && points
+                .windows(2)
+                .any(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1) <= 1.0 + 1e-9)
+        {
+            continue;
+        }
+        let valid = points.windows(2).all(|pair| {
+            let (a, b) = (pair[0], pair[1]);
+            if !scene
+                .keepouts
+                .iter()
+                .all(|(shape, gap)| shape.distance_to_segment(a, b) >= gap - 1e-6)
+            {
+                return false;
+            }
+            if let Some(poly) = &scene.outline {
+                if !point_in_polygon(a.0, a.1, poly) || !point_in_polygon(b.0, b.1, poly) {
+                    return false;
+                }
+                for i in 0..poly.len() {
+                    let p = poly[i];
+                    let q = poly[(i + 1) % poly.len()];
+                    if segment_segment_distance(a, b, (p[0], p[1]), (q[0], q[1]))
+                        < scene.edge - 1e-6
+                    {
+                        return false;
+                    }
+                }
+            }
+            let length = (b.0 - a.0).hypot(b.1 - a.1);
+            for old in &scene.own_copper {
+                let radius = old.radius;
+                let other_a = old.a;
+                let other_b = old.b;
+                if segment_segment_distance(a, b, other_a, other_b) >= radius - 1e-6 {
+                    continue;
+                }
+                let trim = (2.0 * radius + 1.0).min(length);
+                let from = if (a.0 - start.0).hypot(a.1 - start.1) < 1e-6
+                    || (a.0 - end.0).hypot(a.1 - end.1) < 1e-6
+                {
+                    trim
+                } else {
+                    0.0
+                };
+                let to = if (b.0 - start.0).hypot(b.1 - start.1) < 1e-6
+                    || (b.0 - end.0).hypot(b.1 - end.1) < 1e-6
+                {
+                    trim
+                } else {
+                    0.0
+                };
+                if from + to >= length {
+                    return false;
+                }
+                let p = (
+                    a.0 + (b.0 - a.0) * from / length,
+                    a.1 + (b.1 - a.1) * from / length,
+                );
+                let q = (
+                    b.0 - (b.0 - a.0) * to / length,
+                    b.1 - (b.1 - a.1) * to / length,
+                );
+                if segment_segment_distance(p, q, other_a, other_b) < radius - 1e-6 {
+                    return false;
+                }
+            }
+            true
+        });
+        if valid {
+            return Some(
+                points
+                    .windows(2)
+                    .map(|pair| Segment {
+                        x1: pair[0].0,
+                        y1: pair[0].1,
+                        x2: pair[1].0,
+                        y2: pair[1].1,
+                    })
+                    .collect(),
+            );
+        }
+    }
+    None
+}
+
+/// One piece of foreign copper, as its real outline.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub enum CopperShape {
+    Triangle(land::Land),
+    /// Axis-aligned rectangle: centre and half extents.
+    Rect { cx: f64, cy: f64, hw: f64, hh: f64 },
+    /// A segment swept by a radius: a track or a via (zero length).
+    Capsule {
+        a: (f64, f64),
+        b: (f64, f64),
+        r: f64,
+    },
+}
+
+impl CopperShape {
+    pub fn pad(land: land::Land, w: f64, h: f64) -> Self {
+        if land.right_triangle {
+            Self::Triangle(land)
+        } else {
+            Self::Rect {
+                cx: land.x,
+                cy: land.y,
+                hw: w / 2.,
+                hh: h / 2.,
+            }
+        }
+    }
+
+    /// Distance from a point to the copper's edge (0 inside it).
+    pub fn distance_to_point(&self, p: (f64, f64)) -> f64 {
+        match *self {
+            CopperShape::Triangle(l) => l.point_sdf(p.0, p.1).max(0.),
+            CopperShape::Rect { cx, cy, hw, hh } => {
+                let dx = ((p.0 - cx).abs() - hw).max(0.0);
+                let dy = ((p.1 - cy).abs() - hh).max(0.0);
+                dx.hypot(dy)
+            }
+            CopperShape::Capsule { a, b, r } => {
+                (geometry::point_segment_distance(p.0, p.1, a.0, a.1, b.0, b.1) - r).max(0.0)
+            }
+        }
+    }
+
+    /// Distance from a segment to the copper's edge (0 if they touch).
+    pub fn distance_to_segment(&self, p: (f64, f64), q: (f64, f64)) -> f64 {
+        match *self {
+            CopperShape::Triangle(l) => {
+                let (p, q) = (l.local(p), l.local(q));
+                if l.inside_triangle(p.0, p.1) || l.inside_triangle(q.0, q.1) {
+                    return 0.;
+                }
+                let v = l.triangle_vertices();
+                (0..3)
+                    .map(|i| segment_segment_distance(p, q, v[i], v[(i + 1) % 3]))
+                    .fold(f64::INFINITY, f64::min)
+            }
+            CopperShape::Rect { cx, cy, hw, hh } => segment_rect_distance(p, q, cx, cy, hw, hh),
+            CopperShape::Capsule { a, b, r } => (segment_segment_distance(p, q, a, b) - r).max(0.0),
+        }
+    }
+
+    pub fn bounds(&self) -> (f64, f64, f64, f64) {
+        match *self {
+            CopperShape::Triangle(l) => {
+                let (sin, cos) = l.angle.to_radians().sin_cos();
+                let (hw, hh) = (
+                    cos.abs() * l.hx + sin.abs() * l.hy,
+                    sin.abs() * l.hx + cos.abs() * l.hy,
+                );
+                (l.x - hw, l.y - hh, l.x + hw, l.y + hh)
+            }
+            CopperShape::Rect { cx, cy, hw, hh } => (cx - hw, cy - hh, cx + hw, cy + hh),
+            CopperShape::Capsule { a, b, r } => (
+                a.0.min(b.0) - r,
+                a.1.min(b.1) - r,
+                a.0.max(b.0) + r,
+                a.1.max(b.1) + r,
+            ),
+        }
+    }
+}
+
+impl Scene {
+    pub fn segment_is_clear(&self, p: (f64, f64), q: (f64, f64)) -> bool {
+        self.keepouts
+            .iter()
+            .all(|(shape, gap)| shape.distance_to_segment(p, q) >= gap - 1e-6)
+    }
+}

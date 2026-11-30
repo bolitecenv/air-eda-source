@@ -1,0 +1,107 @@
+import { useSyncExternalStore } from 'react';
+
+/// The single-key commands an operator may rebind. Escape, Delete and the
+/// Ctrl/Cmd chords stay fixed: they mean the same thing in every editor, and
+/// rebinding them would only make the app disagree with the rest of the OS.
+export const KEY_BINDING_ACTIONS = [
+  { id: 'schematic.rotate', scope: 'Schematic', label: '選択部品を90°回転', defaultKey: 'r' },
+  { id: 'schematic.properties', scope: 'Schematic', label: '選択した部品/ラベルのプロパティ', defaultKey: 'p' },
+  { id: 'schematic.mirrorLabel', scope: 'Schematic', label: '選択ラベルを左右反転', defaultKey: 'x' },
+  { id: 'schematic.showInPcb', scope: 'Schematic', label: '選択部品を PCB で表示', defaultKey: 's' },
+  { id: 'schematic.noConnectTool', scope: 'Schematic', label: 'No Connect ツール', defaultKey: 'q' },
+  { id: 'pcb.rotate', scope: 'PCB', label: '選択フットプリントを90°回転', defaultKey: 'r' },
+  { id: 'pcb.flip', scope: 'PCB', label: '選択フットプリントを裏返す', defaultKey: 'f' },
+  { id: 'pcb.toggleRouteLayer', scope: 'PCB', label: '配線中のレイヤ切替', defaultKey: 'v' },
+  { id: 'pcb.showInSchematic', scope: 'PCB', label: '選択パーツを回路図で表示', defaultKey: 's' },
+  { id: 'pcb.toggleSeeThrough', scope: 'PCB', label: '透過表示の切替（KiCad の不透明度）', defaultKey: 'h' },
+  { id: 'pcb.selectConnected', scope: 'PCB', label: 'つながった配線を選択（もう一度でネット全体）', defaultKey: 'u' },
+  { id: 'pcb.refillZones', scope: 'PCB', label: 'すべてのベタ（ゾーン）を再充填', defaultKey: 'b' },
+] as const;
+
+export type KeyBindingAction = (typeof KEY_BINDING_ACTIONS)[number];
+export type KeyBindingId = KeyBindingAction['id'];
+export type KeyBindings = Record<KeyBindingId, string>;
+
+/// Per browser, not per project: key bindings belong to the operator's hands.
+const STORAGE_KEY = 'air-eda.keyBindings';
+
+export const DEFAULT_KEY_BINDINGS = Object.fromEntries(
+  KEY_BINDING_ACTIONS.map((action) => [action.id, action.defaultKey]),
+) as KeyBindings;
+
+/// A key an operator can bind: one printable character, not a space. Stored
+/// lowercased, so Shift does not make a second binding of the same key.
+export function normalizeBindableKey(key: string): string | null {
+  if (key.length !== 1 || key.trim() === '') {
+    return null;
+  }
+  return key.toLowerCase();
+}
+
+function read(): KeyBindings {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return DEFAULT_KEY_BINDINGS;
+    }
+    const stored = JSON.parse(raw) as Record<string, unknown>;
+    const merged = { ...DEFAULT_KEY_BINDINGS };
+    for (const action of KEY_BINDING_ACTIONS) {
+      const value = stored[action.id];
+      const key = typeof value === 'string' ? normalizeBindableKey(value) : null;
+      if (key) {
+        merged[action.id] = key;
+      }
+    }
+    return merged;
+  } catch {
+    return DEFAULT_KEY_BINDINGS;
+  }
+}
+
+let current: KeyBindings | null = null;
+const listeners = new Set<() => void>();
+
+function snapshot(): KeyBindings {
+  current ??= read();
+  return current;
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function saveKeyBindings(next: KeyBindings) {
+  current = { ...next };
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+  } catch {
+    /* the bindings still hold for this session */
+  }
+  listeners.forEach((listener) => listener());
+}
+
+/// Actions in the same scope bound to the same key. Both would fire on one
+/// press, so the settings dialog refuses to save while any remain.
+export function keyBindingConflicts(bindings: KeyBindings): Set<KeyBindingId> {
+  const conflicts = new Set<KeyBindingId>();
+  for (const a of KEY_BINDING_ACTIONS) {
+    for (const b of KEY_BINDING_ACTIONS) {
+      if (a.id !== b.id && a.scope === b.scope && bindings[a.id] === bindings[b.id]) {
+        conflicts.add(a.id);
+      }
+    }
+  }
+  return conflicts;
+}
+
+export function useKeyBindings(): KeyBindings {
+  return useSyncExternalStore(subscribe, snapshot, () => DEFAULT_KEY_BINDINGS);
+}
+
+export function useKeyBinding(id: KeyBindingId): string {
+  return useKeyBindings()[id];
+}

@@ -1,0 +1,195 @@
+use super::*;
+use crate::ComponentFootprint;
+use core_rs::Project;
+use std::collections::{BTreeSet, HashMap};
+pub struct AutorouteOutcome {
+    pub nets_routed: usize,
+    pub traces_created: usize,
+    pub vias_created: usize,
+    pub astar_fallbacks: usize,
+    pub unrouted_connections: Vec<UnroutedConnection>,
+    /// Total copper length of the winning candidate (canvas units).
+    pub wirelength: f64,
+    /// Optimiser passes actually run before stopping.
+    pub iterations: usize,
+    /// Copper shorts remaining in the winning candidate (0 = clean).
+    pub remaining_shorts: usize,
+    pub unresolved_pins: Vec<String>,
+    pub skipped_parts: Vec<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum RouteMode {
+    /// Straight point-to-point tracks (fast, may overlap other copper).
+    Direct,
+    /// Grid A* that steers around pads and already-placed tracks (single layer).
+    Astar,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn autoroute_project(
+    project: &mut Project,
+    library: &HashMap<String, ComponentFootprint>,
+    net_filter: Option<&BTreeSet<String>>,
+    layer: &str,
+    mode: RouteMode,
+    multi_layer: bool,
+    optimize: bool,
+    max_iterations: usize,
+    layer_count: Option<usize>,
+    length_targets: Option<&HashMap<String, f64>>,
+    progress: &ProgressReporter,
+) -> AutorouteOutcome {
+    // Plane stitching is fixed copper for all remaining nets. Materialize it
+    // before grid construction so signal routes keep clearance from the final
+    // GND stubs and vias rather than discovering those conflicts afterwards.
+    stitch_pour_vias(project, library);
+    let (routes, unresolved_pins, skipped_parts) = collect_net_routes(project, library, net_filter);
+
+    // Copper stackup size: request override, else the board's layer_count
+    // (which the editor Setup panel writes), else the 2-layer default.
+    let layers = layer_count
+        .or(Some(project.board.layer_count))
+        .map(|n| n.clamp(2, 20))
+        .unwrap_or(2);
+    project.board.layer_count = layers;
+
+    let _ = multi_layer; // the rip-up router always uses both layers when needed
+    let use_grid = mode == RouteMode::Astar && !routes.is_empty();
+    // `max_iterations` now maps to the number of routing patterns (connection
+    // orderings) tried by the optimizer; the best-scoring one is kept.
+    let trials = if optimize {
+        max_iterations.clamp(1, 8)
+    } else {
+        1
+    };
+
+    let kept_traces = collect_kept_traces(project, net_filter);
+    let kept_vias = collect_kept_vias(project, net_filter);
+
+    // Astar mode uses the rip-up & retry router (multi-layer, via-aware, never
+    // shorts); direct mode lays straight pad-to-pad tracks.
+    let (best, iterations, remaining_shorts) = {
+        let mut cand = if use_grid {
+            rip_up_retry_route(
+                project,
+                library,
+                &routes,
+                net_filter,
+                crate::auto_router::RetryOptions {
+                    optimize,
+                    max_trials: trials,
+                    layer_count: layers,
+                },
+                length_targets,
+                progress,
+            )
+        } else {
+            progress.report(|p| {
+                p.running = true;
+                p.status = "routing".to_string();
+                p.threads = super::parallel::threads();
+                p.total_conns = routes.len();
+            });
+            direct_route_pass(&routes, layer)
+        };
+        if use_grid {
+            let eligible = cand.traces.iter().map(|t| t.id.clone()).collect();
+            let length_nets = length_targets
+                .into_iter()
+                .flat_map(|m| m.keys().cloned())
+                .collect();
+            let mut scratch = project.clone();
+            scratch.board.traces = kept_traces.iter().chain(&cand.traces).cloned().collect();
+            scratch.board.vias = kept_vias.iter().chain(&cand.vias).cloned().collect();
+            let cleaned =
+                super::cleanup::cleanup_routes(&scratch, library, &eligible, &length_nets);
+            scratch.board.traces = cleaned;
+            let kept_ids: BTreeSet<_> = kept_traces.iter().map(|t| t.id.as_str()).collect();
+            let eligible = scratch
+                .board
+                .traces
+                .iter()
+                .filter(|t| !kept_ids.contains(t.id.as_str()))
+                .map(|t| t.id.clone())
+                .collect();
+            let eligible_vias = cand.vias.iter().map(|v| v.id.clone()).collect();
+            super::terminal_opt::optimize_terminals(
+                &mut scratch,
+                library,
+                &eligible,
+                &eligible_vias,
+                &length_nets,
+            );
+            let kept_via_ids: BTreeSet<_> = kept_vias.iter().map(|v| v.id.as_str()).collect();
+            cand.vias = scratch
+                .board
+                .vias
+                .into_iter()
+                .filter(|v| !kept_via_ids.contains(v.id.as_str()))
+                .collect();
+            cand.traces = scratch
+                .board
+                .traces
+                .into_iter()
+                .filter(|t| !kept_ids.contains(t.id.as_str()))
+                .collect();
+            cand.wirelength = cand
+                .traces
+                .iter()
+                .map(|t| (t.x2 - t.x1).hypot(t.y2 - t.y1))
+                .sum();
+        }
+        let shorts = score_candidate(project, library, &kept_traces, &kept_vias, &cand).1;
+        (cand, trials, shorts)
+    };
+
+    // Apply the winning candidate: replace routed-net traces/vias, keep the rest.
+    let RouteCandidate {
+        traces,
+        vias,
+        fallbacks,
+        unrouted_connections,
+        wirelength,
+        nets_routed: attempted_net_count,
+    } = best;
+    let traces_created = traces.len();
+    let mut vias_created = vias.len();
+    project.board.traces = kept_traces;
+    project.board.traces.extend(traces);
+    project.board.vias = kept_vias;
+    project.board.vias.extend(vias);
+
+    // Stitch poured-net pads that sit on the opposite layer from their plane
+    // (e.g. a front SMD GND pad over a back GND plane) down to the plane with a
+    // via — otherwise the plane never reaches them.
+    vias_created += stitch_pour_vias(project, library);
+
+    // A candidate's counter is the number attempted, even if the final
+    // clearance guard dropped every connection. Report actual endpoint
+    // connectivity of the selected nets after all copper has been applied.
+    let attempted: BTreeSet<_> = routes.iter().map(|route| route.name.as_str()).collect();
+    let nets_routed = crate::common::connectivity::board_connectivity(project, library)
+        .nets
+        .iter()
+        .filter(|net| {
+            attempted.contains(net.net_name.as_str())
+                && net.required_segments > 0
+                && net.connected_segments == net.required_segments
+        })
+        .count();
+    debug_assert!(nets_routed <= attempted_net_count);
+
+    AutorouteOutcome {
+        nets_routed,
+        traces_created,
+        vias_created,
+        astar_fallbacks: fallbacks,
+        unrouted_connections,
+        wirelength,
+        iterations,
+        remaining_shorts,
+        unresolved_pins,
+        skipped_parts,
+    }
+}

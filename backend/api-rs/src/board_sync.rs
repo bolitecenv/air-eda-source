@@ -1,0 +1,278 @@
+//! Turning "here is the board I have now" into the operations that produce it.
+//!
+//! The PCB editor pushes its whole board, but the project's edit history and
+//! its rules are expressed as ChangeSet operations — the same ones an agent
+//! uses over MCP. Rather than let the editor bypass that by assigning the board
+//! wholesale, the write is compared against what is stored and applied as the
+//! operations that close the gap. One editing path, one set of rules.
+
+use core_rs::{
+    Board, BoardNetSetting, BoardPart, BoardTerritory, BoardTrace, BoardVia, BoardZone,
+    ChangeSetOperation,
+};
+
+/// Territory membership is a schematic projection, and the auto-placed bounds
+/// describe its placement envelope. An editor returning these unchanged is not
+/// asking to edit either. Refresh that projection and extend its envelope for
+/// the user's new placements, in the same atomic board change. Explicit region
+/// edits still go through the strict membership/bounds checks in the handler.
+pub(crate) fn reconcile_unchanged_territories(
+    schematic: &core_rs::Schematic,
+    current: &Board,
+    incoming: &mut Board,
+) {
+    if serde_json::to_value(&current.territories).ok()
+        != serde_json::to_value(&incoming.territories).ok()
+    {
+        return;
+    }
+    if current.territories.is_empty() {
+        return;
+    }
+    incoming.territories = core_rs::project_pcb_territories(schematic)
+        .into_iter()
+        .map(|mut territory| {
+            territory.bounds = current
+                .territories
+                .iter()
+                .find(|saved| saved.path == territory.path)
+                .and_then(|saved| saved.bounds);
+            if let Some(mut bounds) = territory.bounds {
+                for part in &incoming.parts {
+                    let Ok(path) = core_rs::board_part_component_path(part) else {
+                        continue;
+                    };
+                    if !territory.member_component_paths.contains(&path) {
+                        continue;
+                    }
+                    let max_x = (bounds.x + bounds.width).max(part.x);
+                    let max_y = (bounds.y + bounds.height).max(part.y);
+                    bounds.x = bounds.x.min(part.x);
+                    bounds.y = bounds.y.min(part.y);
+                    bounds.width = max_x - bounds.x;
+                    bounds.height = max_y - bounds.y;
+                }
+                territory.bounds = Some(bounds);
+            }
+            territory
+        })
+        .collect();
+}
+
+fn part_moved_only(current: &BoardPart, incoming: &BoardPart) -> bool {
+    current.component_id == incoming.component_id
+        && current.component_path == incoming.component_path
+        && current.refdes == incoming.refdes
+        && current.footprint_ref == incoming.footprint_ref
+}
+
+fn part_placement_differs(current: &BoardPart, incoming: &BoardPart) -> bool {
+    current.x != incoming.x
+        || current.y != incoming.y
+        || current.rotation != incoming.rotation
+        || current.flipped != incoming.flipped
+        || current.layer != incoming.layer
+}
+
+fn trace_differs(current: &BoardTrace, incoming: &BoardTrace) -> bool {
+    current.layer != incoming.layer
+        || current.width != incoming.width
+        || current.net_name != incoming.net_name
+        || current.x1 != incoming.x1
+        || current.y1 != incoming.y1
+        || current.x2 != incoming.x2
+        || current.y2 != incoming.y2
+}
+
+fn via_differs(current: &BoardVia, incoming: &BoardVia) -> bool {
+    current.x != incoming.x
+        || current.y != incoming.y
+        || current.diameter != incoming.diameter
+        || current.drill != incoming.drill
+        || current.net_name != incoming.net_name
+}
+
+fn net_setting_differs(current: &BoardNetSetting, incoming: &BoardNetSetting) -> bool {
+    current.trace_width != incoming.trace_width
+        || current.via_diameter != incoming.via_diameter
+        || current.via_drill != incoming.via_drill
+}
+
+fn zone_differs(current: &BoardZone, incoming: &BoardZone) -> bool {
+    current.layer != incoming.layer
+        || current.net_name != incoming.net_name
+        || current.outline != incoming.outline
+        || current.clearance != incoming.clearance
+        || current.edge_clearance != incoming.edge_clearance
+        || current.thermal_relief != incoming.thermal_relief
+        || current.spoke_width != incoming.spoke_width
+}
+
+fn territory_differs(current: &BoardTerritory, incoming: &BoardTerritory) -> bool {
+    current.name != incoming.name
+        || current.refdes_chain != incoming.refdes_chain
+        || current.member_component_paths != incoming.member_component_paths
+        || match (current.bounds, incoming.bounds) {
+            (None, None) => false,
+            (Some(left), Some(right)) => {
+                left.x != right.x
+                    || left.y != right.y
+                    || left.width != right.width
+                    || left.height != right.height
+            }
+            _ => true,
+        }
+}
+
+/// Operations that take `current` to `incoming`. Removals come first so an id
+/// reused for something else cannot collide with its old meaning.
+///
+/// Every editable board property is represented by an operation. This keeps a
+/// whole-board web write under the same validation and undo rules as a narrow
+/// MCP ChangeSet.
+pub(crate) fn board_sync_operations(current: &Board, incoming: &Board) -> Vec<ChangeSetOperation> {
+    // Silkscreen policy is edited through its explicit, previewable ChangeSet.
+    // Older web snapshots omit it; never interpret omission as clearing it.
+    let mut operations = Vec::new();
+    if current.texts != incoming.texts {
+        operations.push(ChangeSetOperation::SetBoardTexts {
+            texts: incoming.texts.clone(),
+        });
+    }
+
+    for part in &current.parts {
+        if !incoming.parts.iter().any(|other| other.id == part.id) {
+            operations.push(ChangeSetOperation::RemoveBoardPart {
+                part_id: part.id.clone(),
+            });
+        }
+    }
+    for trace in &current.traces {
+        if !incoming.traces.iter().any(|other| other.id == trace.id) {
+            operations.push(ChangeSetOperation::RemoveTrace {
+                trace_id: trace.id.clone(),
+            });
+        }
+    }
+    for via in &current.vias {
+        if !incoming.vias.iter().any(|other| other.id == via.id) {
+            operations.push(ChangeSetOperation::RemoveVia {
+                via_id: via.id.clone(),
+            });
+        }
+    }
+    for zone in &current.zones {
+        if !incoming.zones.iter().any(|other| other.id == zone.id) {
+            operations.push(ChangeSetOperation::RemoveBoardZone {
+                zone_id: zone.id.clone(),
+            });
+        }
+    }
+    for territory in &current.territories {
+        if !incoming
+            .territories
+            .iter()
+            .any(|other| other.path == territory.path)
+        {
+            operations.push(ChangeSetOperation::RemoveBoardTerritory {
+                territory_path: territory.path.clone(),
+            });
+        }
+    }
+
+    for part in &incoming.parts {
+        match current.parts.iter().find(|other| other.id == part.id) {
+            None => operations.push(ChangeSetOperation::PlacePart { part: part.clone() }),
+            Some(existing) => {
+                // A part that only moved says so, which is what an agent would
+                // have written and what a reviewer wants to read.
+                if part_moved_only(existing, part) {
+                    if part_placement_differs(existing, part) {
+                        operations.push(ChangeSetOperation::MovePart {
+                            part_id: part.id.clone(),
+                            x: Some(part.x),
+                            y: Some(part.y),
+                            rotation: Some(part.rotation),
+                            flipped: Some(part.flipped),
+                            layer: Some(part.layer.clone()),
+                        });
+                    }
+                } else {
+                    operations.push(ChangeSetOperation::PlacePart { part: part.clone() });
+                }
+            }
+        }
+    }
+
+    for trace in &incoming.traces {
+        let changed = match current.traces.iter().find(|other| other.id == trace.id) {
+            None => true,
+            Some(existing) => trace_differs(existing, trace),
+        };
+        if changed {
+            operations.push(ChangeSetOperation::AddTrace {
+                trace: trace.clone(),
+            });
+        }
+    }
+
+    for via in &incoming.vias {
+        let changed = match current.vias.iter().find(|other| other.id == via.id) {
+            None => true,
+            Some(existing) => via_differs(existing, via),
+        };
+        if changed {
+            operations.push(ChangeSetOperation::AddVia { via: via.clone() });
+        }
+    }
+
+    for setting in &incoming.net_settings {
+        let changed = match current
+            .net_settings
+            .iter()
+            .find(|other| other.net_name == setting.net_name)
+        {
+            None => true,
+            Some(existing) => net_setting_differs(existing, setting),
+        };
+        if changed {
+            operations.push(ChangeSetOperation::SetNetSetting {
+                setting: setting.clone(),
+            });
+        }
+    }
+
+    for zone in &incoming.zones {
+        let changed = match current.zones.iter().find(|other| other.id == zone.id) {
+            None => true,
+            Some(existing) => zone_differs(existing, zone),
+        };
+        if changed {
+            operations.push(ChangeSetOperation::AddBoardZone { zone: zone.clone() });
+        }
+    }
+
+    for territory in &incoming.territories {
+        let changed = match current
+            .territories
+            .iter()
+            .find(|other| other.path == territory.path)
+        {
+            None => true,
+            Some(existing) => territory_differs(existing, territory),
+        };
+        if changed {
+            operations.push(ChangeSetOperation::SetBoardTerritory {
+                territory: territory.clone(),
+            });
+        }
+    }
+
+    let layer_count = incoming.layer_count.clamp(2, 20);
+    if current.layer_count != layer_count {
+        operations.push(ChangeSetOperation::SetBoardLayerCount { layer_count });
+    }
+
+    operations
+}
+

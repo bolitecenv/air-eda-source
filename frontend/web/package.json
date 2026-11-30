@@ -1,0 +1,32 @@
+{
+  "name": "air-eda-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "predev": "npm run build:wasm",
+    "dev": "vite --mode oss",
+    "prebuild": "npm run build:wasm",
+    "build": "tsc -p tsconfig.oss.json && vite build --mode oss",
+    "build:wasm": "node scripts/build-route-wasm.mjs",
+    "preview": "vite preview --mode oss"
+  },
+  "dependencies": {
+    "occt-import-js": "^0.0.23",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.185.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.62.1",
+    "@types/node": "^22.20.5",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@types/three": "^0.185.1",
+    "@vitejs/plugin-react": "^4.3.2",
+    "typescript": "^5.5.4",
+    "vite": "^5.4.0",
+    "vitest": "^2.1.9"
+  },
+  "license": "SEE LICENSE IN public/LICENSE.txt"
+}

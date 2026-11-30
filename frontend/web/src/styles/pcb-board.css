@@ -1,0 +1,413 @@
+.pcb-editor-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: none;
+  /* A drag on the board is a marquee, never a text selection: otherwise the
+     browser selects the canvas's SVG text as the pointer sweeps and paints
+     it all in the system highlight colour, flickering under the marquee. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Every label on the board — refdes, footprint, pad numbers, net names —
+   in one narrow face. */
+.pcb-editor-canvas text {
+  font-family: var(--font-canvas);
+}
+
+.pcb-editor-canvas * {
+  cursor: none !important;
+}
+
+.pcb-text-input {
+  width: 100%;
+  border: 1px solid #334155;
+  border-radius: 7px;
+  background: #0b1220;
+  color: #dbeafe;
+  padding: 4px 6px;
+  font-size: 11px;
+}
+
+.pcb-via-label {
+  fill: #86efac;
+  font-family: var(--font-canvas);
+  paint-order: stroke;
+  stroke: #05080f;
+  stroke-width: 0.6px;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Live auto-route overlay: copper being laid down while the router runs. */
+.pcb-live-route line {
+  filter: drop-shadow(0 0 2px #a78bfa) drop-shadow(0 0 4px #a78bfa);
+  opacity: 0.95;
+}
+
+.pcb-live-route-via-ring {
+  fill: #c4b5fd;
+  stroke: #7c3aed;
+  stroke-width: 0.8px;
+  filter: drop-shadow(0 0 2px #a78bfa);
+}
+
+.pcb-layer-text {
+  fill: #dbeafe;
+  font-size: 11px;
+  /* A label sits on its part; the part, not the text, is what a click is for.
+     The Japanese UI face's tall glyph box covers most of a 0603 body. */
+  pointer-events: none;
+}
+
+.pcb-net-label {
+  fill: #cbd5e1;
+  font-size: 10px;
+  font-family: var(--font-canvas);
+  pointer-events: none;
+}
+
+.pcb-part-body {
+  fill: rgba(15, 23, 42, 0.55);
+  stroke: #a3b8d9;
+  /* Outlines are a screen hairline at any zoom (dashes too), as KiCad
+     draws them, not board units that thicken as you zoom in. */
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Placeholder shown when real footprint geometry has not loaded yet. */
+.pcb-part-missing {
+  fill: rgba(30, 41, 59, 0.5);
+  stroke: #64748b;
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+}
+
+.pcb-part-missing-failed {
+  stroke: #f0a020;
+}
+
+.pcb-part-missing-icon {
+  fill: #cbd5e1;
+  font-size: 10px;
+}
+
+.pcb-part-pad {
+  stroke-width: 1;
+}
+
+.pcb-part-pad-smd {
+  fill: #d4a13a;
+  stroke: #8b6218;
+}
+
+.pcb-part-pad-through {
+  fill: #c8942f;
+  stroke: #7b5515;
+}
+
+.pcb-part-pad-hole {
+  fill: #05080f;
+  stroke: #0f172a;
+  stroke-width: 0.45;
+}
+
+.pcb-part-pad-hovered {
+  fill: #fef08a;
+  stroke: #f59e0b;
+  stroke-width: 1.4;
+}
+
+.pcb-pad-pin-label {
+  fill: #cbd5e1;
+  font-weight: 600;
+  stroke: rgba(11, 18, 32, 0.9);
+  stroke-width: 0.8;
+  paint-order: stroke;
+  pointer-events: none;
+}
+
+/* While a route is in hand, every pad off its net fades back. */
+.pcb-part-pad-dimmed {
+  opacity: 0.16;
+}
+
+/* Net names, KiCad-style: inside each pad under its number, and along each
+   track inside its copper. World-unit sizes, so they read once zoomed in. */
+.pcb-pad-net-label {
+  fill: #f8fafc;
+  font-family: var(--font-canvas);
+  font-weight: 500;
+  stroke: rgba(11, 18, 32, 0.85);
+  stroke-width: 0.4;
+  paint-order: stroke;
+  pointer-events: none;
+}
+
+.pcb-track-net-label {
+  fill: rgba(248, 250, 252, 0.85);
+  font-family: var(--font-canvas);
+  pointer-events: none;
+}
+
+.pcb-pin1-mark {
+  fill: #f43f5e;
+}
+
+/* A part on the back of the board is drawn in blue throughout, as KiCad
+   draws B.Cu / B.Fab: body, SMD pads and text alike, so which side a part is
+   on reads at a glance. Through-hole pads go through both sides and keep
+   their pad colour. */
+.pcb-part-back .pcb-part-body {
+  fill: rgba(37, 99, 235, 0.18);
+  stroke: #4d7fc4;
+  stroke-dasharray: 5 3;
+}
+
+.pcb-part-back .pcb-part-pad-smd {
+  fill: #4d7fc4;
+  stroke: #2b5491;
+}
+
+.pcb-part-back .pcb-layer-text {
+  fill: #9dbcf0;
+}
+
+.pcb-part-back .pcb-layer-subtext {
+  fill: #6f93cf;
+}
+
+.pcb-part-back .pcb-pin1-mark {
+  fill: #93c5fd;
+}
+
+/* KiCad-style via: filled copper annular ring with a drilled hole. */
+.pcb-via-ring {
+  fill: #2dd4bf;
+  stroke: #99f6e4;
+  stroke-width: 1;
+}
+
+/* Selection brightens the footprint itself; no bounding rectangle obscures
+   nearby pads or airwires. Back-side SMD pads retain their layer colour. */
+.pcb-part-selected .pcb-part-body {
+  fill: rgba(214, 229, 240, 0.12);
+  stroke: #e7edf3;
+  stroke-width: 1.4;
+}
+
+.pcb-part-selected .pcb-part-pad:not(.pcb-part-pad-hovered) {
+  fill: #f4d578;
+  stroke: #ffe7a3;
+}
+
+.pcb-part-back.pcb-part-selected .pcb-part-pad-smd:not(.pcb-part-pad-hovered) {
+  fill: #8db5f5;
+  stroke: #c4dbff;
+}
+
+.pcb-part-selected .pcb-layer-text,
+.pcb-part-selected .pcb-layer-subtext,
+.pcb-part-selected .pcb-part-missing-icon {
+  fill: #f1f5f9;
+}
+
+.pcb-part-selected .pcb-part-missing {
+  stroke: #e7edf3;
+}
+
+/* A locked part retains its mechanical-position marker independently of
+   the footprint's selected state. */
+.pcb-part-locked-outline {
+  fill: none;
+  stroke: #f59e0b;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
+.pcb-keepout {
+  fill: rgba(239, 68, 68, 0.06);
+  stroke: #ef4444;
+  stroke-width: 1.2;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.pcb-segment-selected {
+  filter: drop-shadow(0 0 2px rgba(56, 189, 248, 0.9));
+}
+
+/* White silk must change hue as well as brightness when selected. Apply this
+   to both line-authored legends and editable text, including marquee groups. */
+.pcb-graphic-selected,
+.pcb-graphic-selected polyline {
+  stroke: #ffd080;
+  opacity: 1;
+}
+
+.pcb-graphic-selected {
+  filter: drop-shadow(0 0 1px #05080f) drop-shadow(0 0 3px rgba(255, 190, 88, 0.8));
+}
+
+.pcb-route-anchor-ring {
+  fill: none;
+  stroke: #f0abfc;
+  filter: drop-shadow(0 0 2px rgba(240, 171, 252, 0.9));
+  animation: pcb-route-anchor-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes pcb-route-anchor-pulse {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.pcb-segment-handle {
+  fill: #f8fafc;
+  stroke: #38bdf8;
+  cursor: pointer;
+}
+
+.pcb-segment-handle:hover {
+  fill: #dbeafe;
+}
+
+.pcb-marquee-box {
+  fill: rgba(56, 189, 248, 0.08);
+  stroke: #38bdf8;
+  stroke-width: 1.2;
+  stroke-dasharray: 4 4;
+}
+
+.pcb-snap-cursor line,
+.pcb-snap-cursor circle {
+  stroke: #e2e8f0;
+  stroke-width: 1;
+  fill: #e2e8f0;
+  opacity: 0.8;
+}
+
+.pcb-snap-cursor-move line,
+.pcb-snap-cursor-move circle {
+  opacity: 0.72;
+}
+
+.pcb-snap-cursor-route line,
+.pcb-snap-cursor-route circle,
+.pcb-snap-cursor-draw_line line,
+.pcb-snap-cursor-draw_line circle {
+  stroke: #f59e0b;
+  fill: #f59e0b;
+  stroke-width: 1.35;
+  opacity: 0.98;
+}
+
+.pcb-snap-cursor-via_place line,
+.pcb-snap-cursor-via_place circle {
+  stroke: #22c55e;
+  fill: #22c55e;
+  stroke-width: 1.25;
+  opacity: 0.96;
+}
+
+.pcb-text {
+  fill: #d6f2ff;
+  font-size: 11px;
+}
+
+.pcb-subtext {
+  fill: #8bc2de;
+  font-size: 10px;
+}
+
+/* Rubber band from the routed candidate's end to the cursor: immediate
+   feedback while the server's candidate is a round trip behind. */
+.pcb-route-rubberband {
+  stroke: #e2e8f0;
+  stroke-opacity: 0.7;
+  stroke-linecap: round;
+}
+
+.pcb-route-rubberband-blocked {
+  stroke: #f87171;
+  stroke-opacity: 0.9;
+}
+
+/* Cross-probe from the schematic: two rings pulse out from each part. */
+.pcb-crossprobe-ring {
+  fill: none;
+  stroke: #f59e0b;
+  stroke-width: 2.5px;
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pcb-crossprobe-pulse 0.9s ease-out 2;
+  opacity: 0;
+}
+
+@keyframes pcb-crossprobe-pulse {
+  0% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.6); }
+}
+
+/* A trace end that connects only through its pour: a small light diamond
+   with a dark hairline, so the end reads as landed rather than cut off. */
+.pcb-pour-entry {
+  fill: #f2f6ff;
+  fill-opacity: 0.9;
+  stroke: #05080f;
+  stroke-linejoin: round;
+}
+
+.pcb-pour-entry[data-inactive] {
+  fill-opacity: 0.45;
+}
+
+.pcb-see-through .pcb-pour-entries {
+  opacity: var(--pcb-see-tracks);
+}
+
+/* See-through view (KiCad's object opacity). The opacities are custom
+   properties set on the canvas, so a slider restyles without a re-render.
+   Group opacity multiplies with each element's own (route/selection fade),
+   and anything off the active layer or side fades by the inactive factor. */
+.pcb-see-through .pcb-trace-layer {
+  opacity: var(--pcb-see-tracks);
+}
+
+.pcb-see-through .pcb-trace-layer[data-inactive] {
+  opacity: calc(var(--pcb-see-tracks) * var(--pcb-see-inactive));
+}
+
+.pcb-see-through .pcb-pour {
+  opacity: var(--pcb-see-zones);
+}
+
+.pcb-see-through .pcb-pour[data-inactive] {
+  opacity: calc(var(--pcb-see-zones) * var(--pcb-see-inactive));
+}
+
+.pcb-see-through .pcb-part[data-inactive] {
+  opacity: var(--pcb-see-inactive);
+}
+
+.pcb-see-through .pcb-part-pads {
+  opacity: var(--pcb-see-pads);
+}
+
+/* Only the body's fill thins: its outline stays, so a part on top still
+   shows where it is while the part under it reads through. */
+.pcb-see-through .pcb-part-body {
+  fill-opacity: var(--pcb-see-bodies);
+}
+
+.pcb-see-through .pcb-via-ring,
+.pcb-see-through .pcb-via-land {
+  opacity: var(--pcb-see-vias);
+}

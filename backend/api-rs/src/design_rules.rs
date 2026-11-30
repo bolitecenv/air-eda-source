@@ -1,0 +1,519 @@
+// House design rules: the single place an AI agent (or a human) looks up how a
+// schematic and board are expected to be drawn in AIR-eda.
+//
+// The rules live here rather than in a doc file so the API can serve them
+// without depending on the working directory, and so every client — MCP
+// server, web UI, tests — sees the same text. Project-specific additions come
+// from `project.constraints.rules` and are merged in by the project endpoint.
+use crate::auth::State;
+use axum::{extract::Path, http::StatusCode, response::IntoResponse, Json};
+use core_rs::{DesignRulesConfig, DesignRulesViolation};
+use serde::{Deserialize, Serialize};
+
+use crate::{AppState, ErrorResponse};
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct DesignRule {
+    /// Stable id, so an agent (or a review) can cite a rule.
+    pub id: &'static str,
+    pub category: &'static str,
+    /// `must` rules are checked by ERC/DRC or break fabrication; `should` rules
+    /// are readability conventions that an agent may trade off deliberately.
+    pub level: &'static str,
+    pub rule: &'static str,
+    pub why: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub example: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct DesignRulesResponse {
+    pub version: u32,
+    /// One-paragraph brief: read this first, then the rules.
+    pub summary: &'static str,
+    pub rules: Vec<DesignRule>,
+    /// Rules added to this project via the `UpdateConstraint` changeset op.
+    /// Empty for the global endpoint.
+    pub project_rules: Vec<String>,
+}
+
+const RULES_VERSION: u32 = 2;
+
+const SUMMARY: &str = "Draw a schematic the way a person reads one: split the circuit into territories \
+(power entry, MCU core, each peripheral, connectors), lay each territory out as its own block, and \
+wire inside a territory with real wires. Use net labels only to cross between territories or when a \
+wire would have to travel far enough to become noise. Everything-by-label is as unreadable as \
+everything-by-wire; the point of the split is that a reader can follow one block without scanning \
+the whole sheet. Plan functional module pages before adding parts to a large design; connect pages \
+through typed ports and explicit parent wiring, never by matching labels alone.";
+
+const RULES: &[DesignRule] = &[
+    DesignRule {
+        id: "SCH-FUNCTIONAL-PAGES",
+        category: "layout",
+        level: "should",
+        rule: "Plan pages before adding parts or wiring. A simple circuit can use one sheet; for a \
+larger design, use a top-level overview and child module pages for power, control and each interface. \
+Keep an IC with its local decoupling, clock, reset and termination parts. Supply named functional \
+blocks to arrange_schematic/arrange_module_schematic within each page. Review a sheet above 40 \
+components or 200 pins, or one extending outside its paper; split by function, not arbitrary counts. \
+A coherent single-block exception may be documented. Do not hide complexity with labels or bigger paper.",
+        why: "Pages should make a circuit reviewable one function at a time. Existing module extraction \
+previews drawing migration and preserves physical-pin connectivity and PCB geometry; apply only the exact fingerprinted preview. Cross-page nets require \
+typed ports and explicit instance/module endpoints, including supplies and ground.",
+        example: Some("Overview → Power, MCU core, USB interface, sensor interface; validate each module sheet and the whole project"),
+    },
+    // ── territory / layout ──
+    DesignRule {
+        id: "SCH-TERRITORY",
+        category: "layout",
+        level: "should",
+        rule: "Group components into territories — power entry/regulation, MCU core (decoupling, \
+crystal, reset, boot), each peripheral, and connectors — and place each territory in its own \
+region of the sheet.",
+        why: "A reader (and an autorouter's placement seed) follows one functional block at a time. \
+Territories also map onto PCB placement, so a good schematic layout is a head start on the board.",
+        example: Some("power entry top-left, MCU centre, connectors along the right edge"),
+    },
+    DesignRule {
+        id: "SCH-SIGNAL-FLOW",
+        category: "layout",
+        level: "should",
+        rule: "Inside a territory, run signal flow left to right and power top to bottom.",
+        why: "Consistent direction lets a reader tell inputs from outputs without tracing every wire.",
+        example: None,
+    },
+    DesignRule {
+        id: "SCH-NO-OVERLAP",
+        category: "layout",
+        level: "must",
+        rule: "Symbols must not overlap, and wires must not run through a symbol body.",
+        why: "Overlapping graphics hide pins and make the connectivity ambiguous on paper.",
+        example: None,
+    },
+
+    // ── wires vs labels ──
+    DesignRule {
+        id: "SCH-WIRE-IN-TERRITORY",
+        category: "connectivity",
+        level: "should",
+        rule: "Connect pins inside one territory with drawn wires, not net labels.",
+        why: "Within a block the connection is the point of the drawing; a label there forces the \
+reader to search the sheet for the other end of a connection that is two centimetres away.",
+        example: Some("MCU VDD to its decoupling cap: draw the wire, do not label both pins +3V3"),
+    },
+    DesignRule {
+        id: "SCH-LABEL-ACROSS-TERRITORY",
+        category: "connectivity",
+        level: "should",
+        rule: "Use a net label when a connection leaves its territory, and name it after the signal \
+(LED_CTL, SWIO, UART_TX) rather than after the pins it joins.",
+        why: "A long wire across the sheet is harder to follow than a name, and signal names survive \
+re-placement.",
+        example: None,
+    },
+    DesignRule {
+        id: "SCH-POWER-WIRED-LOCALLY",
+        category: "power",
+        level: "should",
+        rule: "Power and ground inside a territory are wired: run a local rail (or a short stub to \
+each pin) and connect the decoupling caps to it with wires. Labels alone carry a rail between \
+territories, not within one.",
+        why: "Decoupling is a loop, and the loop has to be visible to be reviewed. A schematic where \
+every VDD and GND pin is only a floating label hides whether a cap is actually next to the pin.",
+        example: Some("U1.VDD — C1 — U1.VSS drawn as a loop, with +3V3/GND labels only where the \
+rail enters the block"),
+    },
+    DesignRule {
+        id: "SCH-GLOBAL-RAILS",
+        category: "power",
+        level: "should",
+        rule: "Reserve label-only connection for the true global rails (+3V3, +5V, GND, VBUS) and \
+keep their names identical everywhere.",
+        why: "Rails reach every territory, so drawing them all would bury the signal wiring. \
+Consistent names are what makes the label safe.",
+        example: None,
+    },
+    DesignRule {
+        id: "SCH-JUNCTION-DOTS",
+        category: "connectivity",
+        level: "must",
+        rule: "Put a junction dot where wires of the same net meet or where a wire ends on another \
+wire. Wires of different nets may cross, and must never carry a dot.",
+        why: "The dot is the only thing distinguishing a connection from a crossing.",
+        example: None,
+    },
+    DesignRule {
+        id: "SCH-NO-STUBS",
+        category: "connectivity",
+        level: "must",
+        rule: "Every wire ends on a pin, a label, or another wire — no wire that stops in empty space.",
+        why: "A dangling wire reads as a connection that was meant to exist; ERC cannot tell it from \
+an oversight.",
+        example: None,
+    },
+    DesignRule {
+        id: "SCH-NO-SINGLE-PIN-NET",
+        category: "connectivity",
+        level: "must",
+        rule: "A net has at least two pins. Deliberately unconnected pins are left unconnected, not \
+given a net of their own.",
+        why: "A one-pin net is almost always a typo in a label, and it silently drops the connection.",
+        example: None,
+    },
+
+    // ── parts ──
+    DesignRule {
+        id: "SCH-REFDES",
+        category: "parts",
+        level: "must",
+        rule: "Every component has a unique refdes with the conventional prefix (R, C, L, D, Q, U, \
+J, Y) and a value or MPN.",
+        why: "BOM, netlist and board placement all key off the refdes.",
+        example: None,
+    },
+    DesignRule {
+        id: "SCH-FOOTPRINT",
+        category: "parts",
+        level: "must",
+        rule: "Assign a footprint to every component before touching the board.",
+        why: "A part with no footprint cannot be placed, routed, or ordered; auto-place silently \
+skips it.",
+        example: None,
+    },
+    DesignRule {
+        id: "SCH-DECOUPLING",
+        category: "power",
+        level: "should",
+        rule: "Give every IC power pin a decoupling capacitor (100 nF is the default) drawn beside \
+that pin, and add a bulk cap per rail.",
+        why: "It is the most common omission, and on the board the cap has to sit next to the pin — \
+which only happens if the schematic already shows it there.",
+        example: None,
+    },
+
+    // ── board ──
+    DesignRule {
+        id: "PCB-TERRITORY-PLACEMENT",
+        category: "board",
+        level: "should",
+        rule: "Place the board the way the schematic is grouped: parts of one territory stay \
+together, decoupling caps sit against their IC pin.",
+        why: "Placement decides routing quality far more than the router does.",
+        example: None,
+    },
+    DesignRule {
+        id: "PCB-ROUTE-ANGLES",
+        category: "board",
+        level: "must",
+        rule: "Route with horizontal, vertical, or 45° segments only, and no sub-0.3 mm fragments.",
+        why: "Arbitrary angles are hard to inspect and to manufacture consistently; stray fragments \
+are router artefacts, not connections.",
+        example: None,
+    },
+    DesignRule {
+        id: "PCB-VIA-SPACING",
+        category: "board",
+        level: "must",
+        rule: "Vias must not overlap each other, and must keep clearance from foreign copper.",
+        why: "Overlapping vias are a short and a drilling defect.",
+        example: None,
+    },
+    DesignRule {
+        id: "PCB-GROUND-POUR",
+        category: "board",
+        level: "should",
+        rule: "Pour ground on at least one layer, stitch it with vias, and connect pads to it \
+through thermal reliefs rather than solid copper.",
+        why: "The return path is what keeps the design quiet, and thermals keep the pad solderable.",
+        example: None,
+    },
+    DesignRule {
+        id: "PCB-EDGE-CLEARANCE",
+        category: "board",
+        level: "must",
+        rule: "Keep copper at least 0.25 mm inside the board outline.",
+        why: "Copper at the edge is exposed by routing/V-scoring and can short on the panel.",
+        example: None,
+    },
+];
+
+fn base_response() -> DesignRulesResponse {
+    DesignRulesResponse {
+        version: RULES_VERSION,
+        summary: SUMMARY,
+        rules: RULES.to_vec(),
+        project_rules: Vec::new(),
+    }
+}
+
+/// House rules, independent of any project.
+pub(crate) async fn get_design_rules() -> impl IntoResponse {
+    Json(base_response())
+}
+
+/// House rules plus the rules this project has accumulated through
+/// `UpdateConstraint`. Project rules are additive: they never drop a house rule,
+/// so an agent should read both lists.
+pub(crate) async fn get_project_design_rules(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    let projects = state.projects.read().await;
+    let Some(project) = projects.get(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project {id} not found"),
+            }),
+        )
+            .into_response();
+    };
+
+    let mut response = base_response();
+    response.project_rules = project.constraints.rules.clone();
+    Json(response).into_response()
+}
+
+// ── Design Rules Configuration (JLCPCB preset) ──────────────────────
+
+/// Available manufacturing presets.
+#[derive(Debug, Clone, Serialize)]
+struct PresetInfo {
+    name: &'static str,
+    description: &'static str,
+}
+
+const PRESETS: &[PresetInfo] = &[
+    PresetInfo {
+        name: "JLCPCB 2-layer",
+        description:
+            "JLCPCB standard 2-layer capability (3.5/3.5 mil track/space, 0.3 mm min drill)",
+    },
+    PresetInfo {
+        name: "JLCPCB 4-layer",
+        description:
+            "JLCPCB 4-layer capability (0.09 mm track/space, 0.1 mm track-pad, 0.28 mm track-PTH)",
+    },
+    PresetInfo {
+        name: "Custom",
+        description: "User-defined design rules",
+    },
+];
+
+/// List available design-rule presets.
+pub(crate) async fn get_design_rule_presets() -> impl IntoResponse {
+    Json(PRESETS)
+}
+
+/// Get the current design-rule configuration for a project.
+pub(crate) async fn get_project_design_rules_config(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    let projects = state.projects.read().await;
+    let Some(project) = projects.get(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {}", id),
+            }),
+        )
+            .into_response();
+    };
+    Json(project.design_rules.clone()).into_response()
+}
+
+/// A partial design-rules update.  Omitted fields retain the project's current
+/// value, which lets clients safely edit one control at a time.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct DesignRulesConfigPatch {
+    pub jlcdfm_assembly_checks: Option<bool>,
+    pub dfm_process_approvals: Option<Vec<core_rs::DfmProcessApproval>>,
+    pub dfm_owner_process_acceptances: Option<Vec<core_rs::DfmOwnerProcessAcceptance>>,
+    pub preset: Option<String>,
+    pub min_clearance: Option<f64>,
+    pub min_edge_clearance: Option<f64>,
+    pub min_via_clearance: Option<f64>,
+    pub min_via_hole_clearance: Option<f64>,
+    pub min_via_track_clearance: Option<f64>,
+    pub min_via_pad_clearance: Option<f64>,
+    pub min_pad_track_clearance: Option<f64>,
+    pub min_pth_track_clearance: Option<f64>,
+    pub default_via_diameter: Option<f64>,
+    pub default_via_drill: Option<f64>,
+    pub min_via_diameter: Option<f64>,
+    pub min_via_drill: Option<f64>,
+    pub min_track_width: Option<f64>,
+    pub default_track_width: Option<f64>,
+    pub default_pour_clearance: Option<f64>,
+}
+
+impl DesignRulesConfigPatch {
+    fn apply_to(self, rules: &mut DesignRulesConfig) {
+        if let Some(value) = self.dfm_owner_process_acceptances {
+            rules.dfm_owner_process_acceptances = value;
+        }
+        if let Some(value) = self.dfm_process_approvals {
+            rules.dfm_process_approvals = value;
+        }
+        if let Some(value) = self.jlcdfm_assembly_checks {
+            rules.jlcdfm_assembly_checks = value;
+        }
+        if let Some(value) = self.preset {
+            rules.preset = value;
+        }
+        if let Some(value) = self.min_clearance {
+            rules.min_clearance = value;
+        }
+        if let Some(value) = self.min_edge_clearance {
+            rules.min_edge_clearance = value;
+        }
+        if let Some(value) = self.min_via_clearance {
+            rules.min_via_clearance = value;
+        }
+        if let Some(value) = self.min_via_hole_clearance {
+            rules.min_via_hole_clearance = value;
+        }
+        if let Some(value) = self.min_via_track_clearance {
+            rules.min_via_track_clearance = value;
+        }
+        if let Some(value) = self.min_via_pad_clearance {
+            rules.min_via_pad_clearance = value;
+        }
+        if let Some(value) = self.min_pad_track_clearance {
+            rules.min_pad_track_clearance = Some(value);
+        }
+        if let Some(value) = self.min_pth_track_clearance {
+            rules.min_pth_track_clearance = Some(value);
+        }
+        if let Some(value) = self.default_via_diameter {
+            rules.default_via_diameter = value;
+        }
+        if let Some(value) = self.default_via_drill {
+            rules.default_via_drill = value;
+        }
+        if let Some(value) = self.min_via_diameter {
+            rules.min_via_diameter = value;
+        }
+        if let Some(value) = self.min_via_drill {
+            rules.min_via_drill = value;
+        }
+        if let Some(value) = self.min_track_width {
+            rules.min_track_width = value;
+        }
+        if let Some(value) = self.default_track_width {
+            rules.default_track_width = value;
+        }
+        if let Some(value) = self.default_pour_clearance {
+            rules.default_pour_clearance = value;
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct DesignRulesValidationResponse {
+    error: &'static str,
+    violations: Vec<DesignRulesViolation>,
+}
+
+fn invalid_design_rules_response(
+    violations: Vec<DesignRulesViolation>,
+) -> axum::response::Response {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(DesignRulesValidationResponse {
+            error: "invalid design rules configuration",
+            violations,
+        }),
+    )
+        .into_response()
+}
+
+/// Update the design-rule configuration for a project.  The submitted fields
+/// are merged into the current configuration, then the entire result is
+/// validated before either memory or durable storage is changed.
+pub(crate) async fn update_project_design_rules_config(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<DesignRulesConfigPatch>,
+) -> impl IntoResponse {
+    let mut projects = state.projects.write().await;
+    let Some(project) = projects.get_mut(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {}", id),
+            }),
+        )
+            .into_response();
+    };
+    let mut candidate = project.design_rules.clone();
+    body.apply_to(&mut candidate);
+    if let Err(error) = candidate.validate() {
+        return invalid_design_rules_response(error.violations);
+    }
+
+    project.design_rules = candidate;
+    state.persist_project(project);
+    Json(project.design_rules.clone()).into_response()
+}
+
+/// Apply a named preset to a project's design rules.
+#[derive(Debug, Deserialize)]
+pub(crate) struct ApplyPresetRequest {
+    pub preset: String,
+}
+
+pub(crate) async fn apply_design_rules_preset(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<ApplyPresetRequest>,
+) -> impl IntoResponse {
+    let mut projects = state.projects.write().await;
+    let Some(project) = projects.get_mut(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {}", id),
+            }),
+        )
+            .into_response();
+    };
+
+    let mut new_rules = match body.preset.as_str() {
+        "JLCPCB 2-layer" => DesignRulesConfig::jlcpcb_default(),
+        "JLCPCB 4-layer" => DesignRulesConfig::jlcpcb_four_layer(),
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorResponse {
+                    error: format!("unknown preset: {}", body.preset),
+                }),
+            )
+                .into_response();
+        }
+    };
+
+    // Assembly qualification is independent of the copper capability preset.
+    new_rules.jlcdfm_assembly_checks = project.design_rules.jlcdfm_assembly_checks;
+    new_rules.dfm_process_approvals = project.design_rules.dfm_process_approvals.clone();
+    new_rules.dfm_owner_process_acceptances =
+        project.design_rules.dfm_owner_process_acceptances.clone();
+    // Net classes and imported source-CAD rules are design intent, not part
+    // of a copper capability profile; a preset never silently drops them.
+    new_rules.net_classes = project.design_rules.net_classes.clone();
+    new_rules.net_class_assignments = project.design_rules.net_class_assignments.clone();
+    new_rules.via_size_rules = project.design_rules.via_size_rules.clone();
+    new_rules.min_hole_clearance = project.design_rules.min_hole_clearance;
+    new_rules.min_pth_annular_width = project.design_rules.min_pth_annular_width;
+    if let Err(error) = new_rules.validate() {
+        return invalid_design_rules_response(error.violations);
+    }
+
+    project.design_rules = new_rules;
+    state.persist_project(project);
+    Json(project.design_rules.clone()).into_response()
+}
+

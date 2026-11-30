@@ -1,0 +1,41 @@
+[package]
+name = "api-rs"
+version = "0.1.0"
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[dependencies]
+stroke-text-rs = { path = "../stroke-text-rs" }
+board-engine-rs = { path = "../board-engine-rs" }
+route-preview-rs = { path = "../route-preview-rs" }
+axum.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+core-rs = { path = "../core-rs" }
+sim-netlist-rs = { path = "../sim-netlist-rs" }
+ureq = "2"
+rusqlite = { version = "0.31", features = ["bundled"] }
+rayon = "1"
+i_overlay = "9.0.0"
+emc-fdtd-rs = { path = "../emc-fdtd-rs" }
+sha2 = "0.10"
+zip = { version = "8.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+earcutr = "0.5"
+libc = "0.2"
+getrandom = "0.2"
+base64 = "0.22"
+url = "2"
+
+[dev-dependencies]
+tower = "0.5"
+
+[build-dependencies]
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_Security", "Win32_System_Threading"] }

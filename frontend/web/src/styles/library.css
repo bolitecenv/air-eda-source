@@ -1,0 +1,649 @@
+/* ── Symbol / footprint editor ──────────────────────────────────────
+   List | toolbar + canvas | properties. The canvas draws only what the
+   server's render model returns; these rules give each `data-kind` its look.
+   Strokes do not scale with zoom, text does (it is sized in drawing units). */
+
+.libed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 264px;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  background: var(--bench);
+  color: var(--ink);
+}
+
+/* Nothing open: the empty state takes the whole editor. */
+.libed-nodoc {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.libed-nodoc .libed-props {
+  display: none;
+}
+
+.libed-canvas-wrap {
+  grid-row: 1;
+}
+
+/* Top bar: open / new, then what is open */
+.libed-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--color-nav-bg);
+}
+
+.libed-bar-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.libed-bar-button,
+.libed-primary,
+.libed-delete {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) ease, background var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.libed-bar-button {
+  padding: 6px 11px;
+}
+
+.libed-bar-button:hover {
+  border-color: var(--copper);
+}
+
+.libed-bar-button kbd {
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  font-family: var(--font-data);
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+
+.libed-primary {
+  padding: 7px 14px;
+  border-color: var(--copper);
+  background: var(--copper);
+  color: var(--on-copper);
+  font-weight: 600;
+}
+
+.libed-primary:hover:enabled {
+  background: var(--copper-bright);
+}
+
+.libed-primary:disabled {
+  border-color: var(--line-strong);
+  background: transparent;
+  color: var(--ink-muted);
+  font-weight: 500;
+  cursor: default;
+}
+
+.libed-title-placeholder {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+/* Inputs in the new-item dialog and the properties panel */
+.libed-create input,
+.libed-field input,
+.libed-field select {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  background: var(--bench);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.libed-create input:focus,
+.libed-field input:focus,
+.libed-field select:focus {
+  outline: none;
+  border-color: var(--copper);
+}
+
+.libed-create #libed-new-id {
+  font-family: var(--font-data);
+}
+
+/* New item dialog */
+.libed-create-panel {
+  width: min(460px, calc(100vw - 32px));
+}
+
+.libed-create {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+}
+
+.libed-create-field {
+  display: grid;
+  gap: 5px;
+}
+
+.libed-create-field label {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.libed-create small {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.libed-create-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-muted);
+}
+
+.libed-create-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Main: title, toolbar, canvas */
+.libed-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.libed-title {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* A long KiCad name gives way before the save controls do. */
+.libed-bar-actions,
+.libed-bar-save {
+  flex: none;
+}
+
+.libed-title h3 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.libed-title-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-data);
+  font-size: 12px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.libed-canvas-wrap {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  /* An SVG with a viewBox has an intrinsic width from its aspect ratio; left
+     unclipped it widened this column over the properties panel. */
+  overflow: hidden;
+  background: #0f1513;
+}
+
+.libed-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.libed-canvas:focus {
+  outline: none;
+}
+
+.libed-canvas-select { cursor: default; }
+.libed-canvas-move { cursor: move; }
+.libed-canvas-delete { cursor: not-allowed; }
+
+.libed-grid-dot {
+  fill: #33403c;
+}
+
+.libed-origin line {
+  stroke: #4f5d58;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Server-rendered items, by kind */
+.libed-canvas [data-kind] {
+  vector-effect: non-scaling-stroke;
+}
+
+.libed-canvas [data-kind='rect'],
+.libed-canvas [data-kind='circle'],
+.libed-canvas [data-kind='polyline'],
+.libed-canvas [data-kind='arc'],
+.libed-canvas [data-kind='line'] {
+  fill: rgba(226, 231, 227, 0.04);
+  stroke: #c9d2ce;
+  stroke-width: 1.5;
+}
+
+.libed-canvas [data-kind='polyline'],
+.libed-canvas [data-kind='arc'],
+.libed-canvas [data-kind='line'] {
+  fill: none;
+}
+
+.libed-canvas [data-kind='pin'] {
+  stroke: #e2c26a;
+  stroke-width: 2;
+}
+
+.libed-canvas [data-kind='pin-end'] {
+  fill: none;
+  stroke: #e2c26a;
+  stroke-width: 1.25;
+  pointer-events: none;
+}
+
+.libed-canvas [data-kind='pad'] {
+  fill: rgba(208, 140, 76, 0.55);
+  stroke: var(--copper-bright);
+  stroke-width: 1;
+}
+
+.libed-canvas [data-kind='pad-hole'] {
+  fill: #0f1513;
+  stroke: none;
+  pointer-events: none;
+}
+
+.libed-canvas text {
+  fill: #d7dedb;
+  font-family: var(--font-data);
+  pointer-events: none;
+  user-select: none;
+}
+
+.libed-canvas [data-kind='pin-number'] {
+  fill: #a8b4b0;
+}
+
+/* Light text with a dark halo reads on copper and over a drill hole alike. */
+.libed-canvas [data-kind='pad-number'] {
+  fill: #fff3e3;
+  stroke: rgba(15, 21, 19, 0.85);
+  stroke-width: 3px;
+  paint-order: stroke;
+  vector-effect: non-scaling-stroke;
+  font-weight: 600;
+}
+
+.libed-canvas [data-kind][data-selected='true'] {
+  stroke: #7fd0ff;
+  stroke-width: 2.5;
+}
+
+.libed-canvas [data-kind='pad'][data-selected='true'] {
+  fill: rgba(127, 208, 255, 0.35);
+}
+
+.libed-empty {
+  display: grid;
+  place-content: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: 14px;
+}
+
+.libed-empty p {
+  margin: 0;
+}
+
+.libed-empty-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.libed-status {
+  margin: 0;
+  padding: 6px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--bench);
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+.libed-status-ok {
+  color: var(--color-ok);
+}
+
+.libed-status-error {
+  color: #f3b1ab;
+}
+
+/* Properties */
+.libed-props {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 12px;
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.libed-props-section + .libed-props-section {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.libed-props-section h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.libed-props-number {
+  font-family: var(--font-data);
+  font-size: 13px;
+  color: var(--copper-bright);
+}
+
+.libed-fields {
+  display: grid;
+  gap: 8px;
+}
+
+.libed-field {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.libed-field-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.libed-field input {
+  font-family: var(--font-data);
+  font-size: 12px;
+}
+
+.libed-field select {
+  font-size: 12px;
+}
+
+.libed-unit {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.libed-delete {
+  margin-top: 12px;
+  padding: 6px 10px;
+  color: #f3b1ab;
+}
+
+.libed-delete:hover {
+  border-color: var(--color-destructive);
+}
+
+.libed-muted {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-muted);
+}
+
+.libed-ok {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-ok);
+}
+
+.libed-issues {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.libed-issues button {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--color-warning);
+  border-radius: var(--radius-input);
+  background: var(--bench);
+  color: var(--ink);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.libed-issues button:disabled {
+  cursor: default;
+}
+
+@media (max-width: 1180px) {
+  .libed {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .libed-props {
+    grid-column: 1 / -1;
+    max-height: 260px;
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 850px) {
+  .libed {
+    grid-template-rows: auto minmax(420px, 1fr) auto;
+  }
+
+}
+
+/* Save, undo, redo: the right end of the top bar */
+.libed-bar-save {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.libed-save-state {
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.libed-save-state-dirty {
+  color: var(--copper-bright);
+}
+
+.libed-save-state-dirty::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--copper);
+  vertical-align: 1px;
+}
+
+.libed-bar-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.libed-bar-button:disabled:hover {
+  border-color: var(--line-strong);
+}
+
+.libed-primary kbd {
+  padding: 0 4px;
+  border: 1px solid rgba(27, 18, 9, 0.35);
+  border-radius: 3px;
+  font-family: var(--font-data);
+  font-size: 10px;
+  color: inherit;
+}
+
+.libed-danger {
+  color: #f3b1ab;
+}
+
+.libed-danger:hover {
+  border-color: var(--color-destructive);
+}
+
+/* Tool groups and the placement options for the active tool */
+
+.libed-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding-left: 4px;
+}
+
+.libed-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.libed-option input,
+.libed-option select {
+  padding: 4px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  background: var(--bench);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.libed-option input {
+  width: 56px;
+  font-family: var(--font-data);
+  text-align: right;
+}
+
+.libed-option .libed-option-text {
+  width: 90px;
+  text-align: left;
+}
+
+.libed-option input:focus,
+.libed-option select:focus {
+  outline: none;
+  border-color: var(--copper);
+}
+
+.libed-segmented {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  overflow: hidden;
+}
+
+.libed-segmented button {
+  padding: 4px 9px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.libed-segmented .libed-segment-active {
+  background: var(--raised);
+  color: var(--copper-bright);
+}
+
+.libed-props-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.libed-props-actions .libed-delete {
+  margin-top: 0;
+}
+
+/* Footprint silk: drawn the way the board will print it */
+.libed-canvas-footprints [data-kind='polyline'] {
+  stroke: #e9ecea;
+}
+
+/* The active tool's placement options, beside the tool rail. Empty for tools
+   without options, and then not drawn at all. */
+.libed-options-card {
+  position: absolute;
+  left: 68px;
+  top: 12px;
+  z-index: 7;
+}
+
+.libed-options-card:empty {
+  display: none;
+}
+
+.libed-options-card .libed-options {
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgba(10, 13, 12, 0.92);
+}

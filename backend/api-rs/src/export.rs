@@ -1,0 +1,2010 @@
+// BOM / netlist / Gerber + Excellon export handlers and helpers.
+use crate::auth::State;
+use crate::auto_router::{copper_layers, layer_index};
+use crate::board::build_board_render_model;
+use crate::common::footprint::*;
+use crate::common::geometry::*;
+use crate::common::pour_geometry::{contour_area2, filled_pour_shapes, output_coord};
+use crate::{AppState, ComponentFootprint, ErrorResponse};
+use axum::{
+    extract::{Path, Query},
+    http::{header, StatusCode},
+    response::IntoResponse,
+    Json,
+};
+use core_rs::*;
+use i_overlay::{
+    core::{fill_rule::FillRule, overlay::Overlay, overlay_rule::OverlayRule},
+    i_float::int::point::IntPoint,
+    i_shape::int::shape::{IntShape, IntShapes},
+};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Debug, Serialize)]
+pub(crate) struct BomRow {
+    pub(crate) value: String,
+    pub(crate) footprint: String,
+    pub(crate) quantity: usize,
+    pub(crate) references: Vec<String>,
+}
+
+fn hierarchy_export_view(project: &Project) -> Project {
+    let mut project = project.clone();
+    // A hierarchy-native project may deliberately have an empty legacy top
+    // projection while its top module contains instances. Only fold a populated
+    // legacy view back into the module; otherwise it would erase that module.
+    if !project.schematic.components.is_empty() || !project.schematic.nets.is_empty() {
+        project.schematic.synchronize_top_module_from_legacy_view();
+    }
+    project
+}
+
+fn occurrence_refdes_chain(component: &ExpandedComponent) -> String {
+    let mut chain: Vec<&str> = component
+        .instance_chain
+        .iter()
+        .map(|instance| instance.refdes.as_str())
+        .collect();
+    chain.push(component.refdes.as_str());
+    chain.join("/")
+}
+
+fn occurrence_reference(component: &ExpandedComponent) -> String {
+    format!(
+        "{} ({})",
+        occurrence_refdes_chain(component),
+        component.component_path
+    )
+}
+
+/// Group components by (value, footprint) into BOM lines, sorted for stable output.
+pub(crate) fn build_bom_rows(project: &Project) -> Vec<BomRow> {
+    use std::collections::BTreeMap;
+    let project = hierarchy_export_view(project);
+    let mut grouped: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    for component in expand_components(&project.schematic).components {
+        let value = if component.value.trim().is_empty() {
+            "N/A".to_string()
+        } else {
+            component.value.trim().to_string()
+        };
+        let footprint = component
+            .footprint_ref
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("N/A")
+            .to_string();
+        grouped
+            .entry((value, footprint))
+            .or_default()
+            .push(occurrence_reference(&component));
+    }
+    grouped
+        .into_iter()
+        .map(|((value, footprint), mut references)| {
+            references.sort();
+            BomRow {
+                quantity: references.len(),
+                references,
+                value,
+                footprint,
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn csv_escape(field: &str) -> String {
+    if field.contains(',') || field.contains('"') || field.contains('\n') {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_string()
+    }
+}
+
+pub(crate) fn generate_bom_csv(project: &Project) -> String {
+    let mut out = String::from("References,Value,Footprint,Quantity\n");
+    for row in build_bom_rows(project) {
+        let references = row.references.join(" ");
+        out.push_str(&format!(
+            "{},{},{},{}\n",
+            csv_escape(&references),
+            csv_escape(&row.value),
+            csv_escape(&row.footprint),
+            row.quantity
+        ));
+    }
+    out
+}
+
+/// One placed part in the exact Gerber coordinate frame (mm, Y up).
+#[derive(Debug, Clone)]
+pub(crate) struct PlacementRow {
+    pub(crate) refdes: String,
+    pub(crate) value: String,
+    pub(crate) footprint_ref: String,
+    pub(crate) component_path: Option<ComponentInstancePath>,
+    /// Footprint body centre.
+    pub(crate) x_mm: f64,
+    pub(crate) y_mm: f64,
+    pub(crate) bottom: bool,
+    /// CCW in the Gerber frame, on both sides.
+    pub(crate) rotation: f64,
+    pub(crate) mirrored: bool,
+    /// Pad "1" (or the first pad when none is numbered 1), same frame.
+    pub(crate) pin1_mm: Option<(String, f64, f64)>,
+}
+
+/// Footprint body centres in the exact Gerber coordinate frame (mm, Y up).
+/// Rotation is CCW in that frame; `mirrored` separately records local X flip.
+/// Bottom-side XY stays in the common top view: it is not reflected again.
+pub(crate) fn placement_rows(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+) -> Result<Vec<PlacementRow>, String> {
+    use std::collections::BTreeMap;
+
+    let project = hierarchy_export_view(project);
+    let components: BTreeMap<_, _> = expand_components(&project.schematic)
+        .components
+        .into_iter()
+        .map(|component| (component.component_path.clone(), component))
+        .collect();
+    let mut parts: Vec<_> = project.board.parts.iter().collect();
+    parts.sort_by(|left, right| left.refdes.cmp(&right.refdes).then(left.id.cmp(&right.id)));
+
+    let bounds = export_bounds(
+        &crate::common::copper_graphics::physical_board(&project, library),
+        &collect_part_pad_flashes(&project, library),
+    );
+    let to_mm = |x: f64, y: f64| {
+        (
+            (x - bounds.min_x + 50.0) / 10.0,
+            (bounds.max_y + 50.0 - y) / 10.0,
+        )
+    };
+    let mut rows = Vec::new();
+    for part in parts {
+        let component_path = board_part_component_path(part).ok();
+        let component = component_path
+            .as_ref()
+            .and_then(|path| components.get(path));
+        let value = component
+            .map(|component| component.value.as_str())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or("N/A");
+        let refdes = component
+            .map(occurrence_refdes_chain)
+            .unwrap_or_else(|| part.refdes.clone());
+        let is_bottom = part.layer == "back" || part.flipped;
+        let geometry = resolve_part_geometry(&part.footprint_ref, library).ok_or_else(|| {
+            format!(
+                "Unresolved placement footprint {} ({})",
+                part.footprint_ref, part.refdes
+            )
+        })?;
+        let body = &geometry.body;
+        if ![
+            part.x,
+            part.y,
+            part.rotation,
+            geometry.width,
+            geometry.height,
+            body.x,
+            body.y,
+            body.width,
+            body.height,
+        ]
+        .iter()
+        .all(|v| v.is_finite())
+            || geometry.width <= 0.0
+            || geometry.height <= 0.0
+            || body.width <= 0.0
+            || body.height <= 0.0
+        {
+            return Err(format!("Invalid placement geometry for {}", part.refdes));
+        }
+        let (cx, cy) = transform_footprint_point(
+            geometry.width,
+            geometry.height,
+            part.rotation,
+            part.flipped,
+            body.x + body.width / 2.0,
+            body.y + body.height / 2.0,
+        );
+        let (x_mm, y_mm) = to_mm(part.x + cx, part.y + cy);
+        let pin1 = geometry
+            .pads
+            .iter()
+            .find(|pad| pad.pin.trim() == "1")
+            .or_else(|| geometry.pads.first())
+            .map(|pad| {
+                let (px, py) = transform_footprint_point(
+                    geometry.width,
+                    geometry.height,
+                    part.rotation,
+                    part.flipped,
+                    pad.cx,
+                    pad.cy,
+                );
+                let (x, y) = to_mm(part.x + px, part.y + py);
+                (pad.pin.clone(), x, y)
+            });
+        rows.push(PlacementRow {
+            refdes,
+            value: value.to_string(),
+            footprint_ref: part.footprint_ref.clone(),
+            component_path,
+            x_mm,
+            y_mm,
+            bottom: is_bottom,
+            rotation: (-part.rotation).rem_euclid(360.0),
+            mirrored: part.flipped,
+            pin1_mm: pin1,
+        });
+    }
+    Ok(rows)
+}
+
+/// Generic assembly-review CSV over `placement_rows`; not machine feeder data.
+pub(crate) fn generate_placement_csv(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+) -> Result<String, String> {
+    let mut out =
+        String::from("refdes,value,footprint,x_mm,y_mm,side,rotation,component_path,mirrored\n");
+    for row in placement_rows(project, library)? {
+        out.push_str(&format!(
+            "{},{},{},{:.4},{:.4},{},{:.4},{},{}\n",
+            csv_escape(&row.refdes),
+            csv_escape(&row.value),
+            csv_escape(&row.footprint_ref),
+            row.x_mm,
+            row.y_mm,
+            if row.bottom { "bottom" } else { "top" },
+            row.rotation,
+            csv_escape(
+                &row.component_path
+                    .map(|path| path.to_string())
+                    .unwrap_or_default()
+            ),
+            row.mirrored,
+        ));
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct PlacementExportResponse {
+    pub(crate) filename: String,
+    pub(crate) content: String,
+    pub(crate) schema_version: u32,
+    pub(crate) coordinate_system: serde_json::Value,
+}
+
+pub(crate) async fn export_placement(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    let projects = state.projects.read().await;
+    let Some(project) = projects.get(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {}", id),
+            }),
+        )
+            .into_response();
+    };
+    let library = state.project_footprints(project).await;
+
+    let content = match generate_placement_csv(project, &library) {
+        Ok(content) => content,
+        Err(error) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ErrorResponse { error }),
+            )
+                .into_response()
+        }
+    };
+    let bounds = export_bounds(
+        &crate::common::copper_graphics::physical_board(project, &library),
+        &collect_part_pad_flashes(project, &library),
+    );
+    (
+        StatusCode::OK,
+        Json(PlacementExportResponse {
+            filename: format!("{}-placement.csv", project.id),
+            content,
+            schema_version: 2,
+            coordinate_system: serde_json::json!({
+                "units": "mm", "frame": "same as Gerber export", "x_axis": "right", "y_axis": "up",
+                "origin_canvas": [bounds.min_x-50.0, bounds.max_y+50.0],
+                "centre": "resolved footprint body centre after mirror and rotation",
+                "rotation": "CCW in common Gerber XY, -canvas_rotation modulo 360, on both sides",
+                "mirrored": "local X reflection before rotation; separately recorded in CSV",
+                "bottom_xy": "common top-view frame; not reflected a second time",
+                "machine_ready": false, "note": "Verify each package zero angle and machine/fabricator convention before assembly",
+            }),
+        }),
+    )
+        .into_response()
+}
+
+fn svg_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+/// Deterministic assembly-review drawing. It intentionally contains no release
+/// claim: it is a placement review aid, not a fabrication or assembly approval.
+pub(crate) fn generate_assembly_svg(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+) -> String {
+    use std::collections::BTreeMap;
+
+    let project = hierarchy_export_view(project);
+    let components: BTreeMap<_, _> = expand_components(&project.schematic)
+        .components
+        .into_iter()
+        .map(|component| (component.component_path.clone(), component))
+        .collect();
+    let mut parts: Vec<_> = project.board.parts.iter().collect();
+    parts.sort_by(|left, right| {
+        let left_key = board_part_component_path(left)
+            .ok()
+            .and_then(|path| components.get(&path))
+            .map(occurrence_refdes_chain)
+            .unwrap_or_else(|| left.refdes.clone());
+        let right_key = board_part_component_path(right)
+            .ok()
+            .and_then(|path| components.get(&path))
+            .map(occurrence_refdes_chain)
+            .unwrap_or_else(|| right.refdes.clone());
+        left_key.cmp(&right_key).then(left.id.cmp(&right.id))
+    });
+
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut add_bounds = |x: f64, y: f64| {
+        min_x = min_x.min(x);
+        min_y = min_y.min(y);
+        max_x = max_x.max(x);
+        max_y = max_y.max(y);
+    };
+    if let Some(profile) = &project.board.outline {
+        for point in profile.polygon().unwrap_or_default() {
+            add_bounds(point[0], point[1]);
+        }
+    }
+    for trace in project
+        .board
+        .traces
+        .iter()
+        .filter(|trace| trace.layer == "board_outline")
+    {
+        add_bounds(trace.x1, trace.y1);
+        add_bounds(trace.x2, trace.y2);
+    }
+    for part in &parts {
+        let (x0, y0, x1, y1) = part_world_bbox(part, library).unwrap_or((
+            part.x,
+            part.y,
+            part.x + 20.0,
+            part.y + 20.0,
+        ));
+        add_bounds(x0, y0);
+        add_bounds(x1, y1);
+    }
+    if !min_x.is_finite() {
+        min_x = 0.0;
+        min_y = 0.0;
+        max_x = 100.0;
+        max_y = 100.0;
+    }
+    let margin = 40.0;
+    let view_x = min_x - margin;
+    let view_y = min_y - margin;
+    let view_w = (max_x - min_x).max(1.0) + margin * 2.0;
+    let view_h = (max_y - min_y).max(1.0) + margin * 2.0 + 26.0;
+    let mut svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{view_x:.2} {view_y:.2} {view_w:.2} {view_h:.2}\">\n<style>.outline{{fill:none;stroke:#111;stroke-width:2}}.top{{fill:#dbeafe;stroke:#2563eb;stroke-width:1}}.bottom{{fill:#ffedd5;stroke:#ea580c;stroke-width:1;stroke-dasharray:3 2}}text{{font-family:monospace;font-size:7px;fill:#111}}.legend{{font-size:8px}}</style>\n"
+    );
+    svg.push_str("<g id=\"board-outline\">\n");
+    if let Some(profile) = &project.board.outline {
+        if let Ok(path) = profile.svg_path() {
+            svg.push_str(&format!("<path class=\"outline\" d=\"{path}\"/>\n"));
+        }
+    }
+
+    let mut outline: Vec<_> = project
+        .board
+        .traces
+        .iter()
+        .filter(|trace| trace.layer == "board_outline")
+        .collect();
+    outline.sort_by(|left, right| left.id.cmp(&right.id));
+    for trace in outline {
+        svg.push_str(&format!(
+            "<line class=\"outline\" x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\"/>\n",
+            trace.x1, trace.y1, trace.x2, trace.y2
+        ));
+    }
+    svg.push_str("</g>\n<g id=\"parts\">\n");
+    for part in parts {
+        let path = board_part_component_path(part).ok();
+        let component = path.as_ref().and_then(|path| components.get(path));
+        let refdes = component
+            .map(occurrence_refdes_chain)
+            .unwrap_or_else(|| part.refdes.clone());
+        let path = path.map(|path| path.to_string()).unwrap_or_default();
+        let (x0, y0, x1, y1) = part_world_bbox(part, library).unwrap_or((
+            part.x,
+            part.y,
+            part.x + 20.0,
+            part.y + 20.0,
+        ));
+        let (width, height) = (x1 - x0, y1 - y0);
+        let bottom = part.layer == "back" || part.flipped;
+        let side = if bottom { "bottom" } else { "top" };
+        svg.push_str(&format!(
+            "<g class=\"{side}\" data-refdes=\"{}\" data-component-path=\"{}\" data-side=\"{side}\"><rect x=\"{:.2}\" y=\"{:.2}\" width=\"{width:.2}\" height=\"{height:.2}\"/><circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"1.5\"/><text x=\"{:.2}\" y=\"{:.2}\">{}</text></g>\n",
+            svg_escape(&refdes), svg_escape(&path), x0, y0, x0 + width / 2.0,
+            y0 + height / 2.0, x0, y0 - 2.0, svg_escape(&refdes)
+        ));
+    }
+    svg.push_str("</g>\n");
+    svg.push_str(&format!(
+        "<g id=\"legend\"><text class=\"legend\" x=\"{:.2}\" y=\"{:.2}\">Assembly review only — units: canvas (10 = 1 mm); X right, Y down; blue=top, orange dashed=bottom; labels are hierarchical refdes chains.</text></g>\n</svg>\n",
+        view_x, max_y + margin + 16.0
+    ));
+    svg
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct AssemblyExportResponse {
+    pub(crate) filename: String,
+    pub(crate) svg: String,
+}
+
+pub(crate) async fn export_assembly(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    let projects = state.projects.read().await;
+    let Some(project) = projects.get(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {id}"),
+            }),
+        )
+            .into_response();
+    };
+    let library = state.project_footprints(project).await;
+    (
+        StatusCode::OK,
+        Json(AssemblyExportResponse {
+            filename: format!("{}-assembly.svg", project.id),
+            svg: generate_assembly_svg(project, &library),
+        }),
+    )
+        .into_response()
+}
+
+/// A readable text netlist: component list plus every net with its resolved pins.
+pub(crate) fn generate_netlist_text(project: &Project) -> String {
+    let project = hierarchy_export_view(project);
+    let components = expand_components(&project.schematic).components;
+    let entries = build_netlist_json(&project);
+
+    let mut out = String::new();
+    out.push_str(&format!(
+        "AIR-eda Netlist\nProject: {} ({})\n\n",
+        project.name, project.id
+    ));
+
+    out.push_str(&format!("Components ({}):\n", components.len()));
+    let mut components: Vec<_> = components.iter().collect();
+    components.sort_by_key(|a| occurrence_reference(a));
+    for component in components {
+        let value = if component.value.trim().is_empty() {
+            "-"
+        } else {
+            component.value.trim()
+        };
+        let footprint = component
+            .footprint_ref
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("-");
+        out.push_str(&format!(
+            "  {}\t{}\t{}\n",
+            occurrence_reference(component),
+            value,
+            footprint
+        ));
+    }
+    out.push('\n');
+
+    out.push_str(&format!("Nets ({}):\n", entries.len()));
+    for net in entries {
+        out.push_str(&format!("  {}:\n", net.name));
+        for pin in net.resolved_pins {
+            out.push_str(&format!("    {}\t({})\n", pin.label, pin.token));
+        }
+    }
+    out
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct BomExportQuery {
+    pub(crate) format: Option<String>,
+}
+
+pub(crate) async fn export_bom(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Query(query): Query<BomExportQuery>,
+) -> impl IntoResponse {
+    let projects = state.projects.read().await;
+    let Some(project) = projects.get(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {}", id),
+            }),
+        )
+            .into_response();
+    };
+
+    if query.format.as_deref() == Some("json") {
+        return (StatusCode::OK, Json(build_bom_rows(project))).into_response();
+    }
+
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"bom.csv\"",
+            ),
+        ],
+        generate_bom_csv(project),
+    )
+        .into_response()
+}
+
+pub(crate) async fn export_netlist(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Query(query): Query<BomExportQuery>,
+) -> impl IntoResponse {
+    let projects = state.projects.read().await;
+    let Some(project) = projects.get(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {}", id),
+            }),
+        )
+            .into_response();
+    };
+
+    if query.format.as_deref() == Some("json") {
+        return (StatusCode::OK, Json(build_netlist_json(project))).into_response();
+    }
+
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"netlist.txt\"",
+            ),
+        ],
+        generate_netlist_text(project),
+    )
+        .into_response()
+}
+
+/// Structured netlist for the web editor's Netlist panel. The editor no longer
+/// re-derives the list from the schematic; it draws exactly what the backend
+/// stores, so the on-screen list and the exported file always agree.
+#[derive(Debug, Serialize)]
+pub(crate) struct NetlistPinDto {
+    pub(crate) token: String,
+    pub(crate) component_id: String,
+    pub(crate) refdes: String,
+    pub(crate) value: String,
+    pub(crate) pin_number: String,
+    pub(crate) label: String,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct NetlistEntryDto {
+    pub(crate) name: String,
+    pub(crate) pin_count: usize,
+    pub(crate) resolved_pins: Vec<NetlistPinDto>,
+    pub(crate) connections: Vec<NetlistConnectionDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct NetlistConnectionDto {
+    pub(crate) from: String,
+    pub(crate) to: String,
+}
+
+pub(crate) fn build_netlist_json(project: &Project) -> Vec<NetlistEntryDto> {
+    let project = hierarchy_export_view(project);
+    let components: HashMap<_, _> = expand_components(&project.schematic)
+        .components
+        .into_iter()
+        .map(|component| (component.component_path.clone(), component))
+        .collect();
+    let mut nets: std::collections::BTreeMap<String, Vec<(ComponentInstancePath, String)>> =
+        std::collections::BTreeMap::new();
+    for (token, net) in resolve_schematic_pin_nets(&project) {
+        let Some((path, pin)) = token.rsplit_once(':') else {
+            continue;
+        };
+        let Ok(path) = ComponentInstancePath::parse(path) else {
+            continue;
+        };
+        nets.entry(net).or_default().push((path, pin.to_string()));
+    }
+
+    nets.into_iter()
+        .map(|(name, mut pins)| {
+            pins.sort();
+            let resolved_pins: Vec<_> = pins
+                .into_iter()
+                .map(|(path, pin_number)| {
+                    let component = components.get(&path);
+                    let refdes = component
+                        .map(occurrence_reference)
+                        .unwrap_or_else(|| format!("UNKNOWN ({path})"));
+                    let value = component
+                        .map(|component| component.value.clone())
+                        .unwrap_or_default();
+                    NetlistPinDto {
+                        token: format!("{path}:{pin_number}"),
+                        component_id: path.to_string(),
+                        refdes: refdes.clone(),
+                        value,
+                        pin_number: pin_number.clone(),
+                        label: format!("{refdes}.pin{pin_number}"),
+                    }
+                })
+                .collect();
+            let connections = resolved_pins
+                .windows(2)
+                .map(|pair| NetlistConnectionDto {
+                    from: pair[0].label.clone(),
+                    to: pair[1].label.clone(),
+                })
+                .collect();
+            NetlistEntryDto {
+                name,
+                pin_count: resolved_pins.len(),
+                resolved_pins,
+                connections,
+            }
+        })
+        .collect()
+}
+
+// ── Export: Gerber (RS-274X) + Excellon drill ────────────────────────
+//
+// A minimal but structurally valid fabrication output: every copper layer
+// (traces + pours + part pads + vias), masks, silkscreens, board outline, and
+// a plated drill file (vias + PTH pads) plus an NPTH drill file for
+// non-plated holes, which carry no copper. Canvas units (10 px = 1 mm) are
+// converted to mm; Y is flipped so the output is right-side up. Files carry
+// X2 attributes and Protel extensions so fabs identify every layer.
+// Limitation: pad-level rotation is approximated by swapping w/h for 90/270
+// part rotation.
+
+pub(crate) struct GerberLine {
+    pub(crate) x1: f64,
+    pub(crate) y1: f64,
+    pub(crate) x2: f64,
+    pub(crate) y2: f64,
+    pub(crate) width: f64,
+}
+
+/// Aperture-dictionary + command accumulator for one Gerber layer.
+pub(crate) struct GerberLayerBuilder {
+    pub(crate) aperture_defs: Vec<String>,
+    pub(crate) aperture_codes: HashMap<String, usize>,
+    pub(crate) body: String,
+    macro_defs: Vec<String>,
+    aperture_function: Option<&'static str>,
+}
+
+impl GerberLayerBuilder {
+    pub(crate) fn new() -> Self {
+        Self {
+            aperture_defs: Vec::new(),
+            aperture_codes: HashMap::new(),
+            body: String::new(),
+            macro_defs: Vec::new(),
+            aperture_function: None,
+        }
+    }
+
+    pub(crate) fn aperture(&mut self, def: &str) -> usize {
+        // Equal geometry with different manufacturing functions MUST NOT share
+        // an aperture (Gerber 2026.05, section 5.6.10).
+        let key = format!("{}|{}", self.aperture_function.unwrap_or(""), def);
+        if let Some(code) = self.aperture_codes.get(&key) {
+            return *code;
+        }
+        let code = 10 + self.aperture_codes.len();
+        self.aperture_codes.insert(key, code);
+        // Materialize rounded rectangles before writing the file. Some CAM
+        // readers render the parameterized RoundRect template differently from
+        // a standards-based parser. Use unique names and literal primitive
+        // dimensions so the receiving CAM need not evaluate macro expressions
+        // or recognize a vendor's named-template parameter convention.
+        let materialized;
+        let def = if let Some(dimensions) = def.strip_prefix("RoundRect,") {
+            let values: Vec<f64> = dimensions
+                .split('X')
+                .map(|v| v.parse().expect("internal rounded rectangle dimension"))
+                .collect();
+            let (w, h, r) = (values[0], values[1], values[2]);
+            let name = format!("AIR_RR{}", code);
+            let mut definition = format!("%AM{}*\n", name);
+            definition.push_str(&format!("21,1,{:.5},{:.5},0,0,0*\n", w - 2.0 * r, h));
+            definition.push_str(&format!("21,1,{:.5},{:.5},0,0,0*\n", w, h - 2.0 * r));
+            for (sx, sy) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
+                definition.push_str(&format!(
+                    "1,1,{:.5},{:.5},{:.5},0*\n",
+                    2.0 * r,
+                    sx * (w / 2.0 - r),
+                    sy * (h / 2.0 - r)
+                ));
+            }
+            definition.push('%');
+            self.macro_defs.push(definition);
+            materialized = name;
+            materialized.as_str()
+        } else {
+            def
+        };
+        self.aperture_defs.push(match self.aperture_function {
+            Some(function) => format!(
+                "%TA.AperFunction,{}*%\n%ADD{}{}*%\n%TD.AperFunction*%",
+                function, code, def
+            ),
+            None => format!("%ADD{}{}*%", code, def),
+        });
+        code
+    }
+
+    fn copper_metadata(
+        &mut self,
+        function: Option<&'static str>,
+        net: Option<&str>,
+        pin: Option<(&str, &str)>,
+    ) {
+        // Clear both object and region attributes between physical objects.
+        // In particular, never let a component pin leak onto a later via.
+        self.body.push_str("%TD*%\n");
+        self.aperture_function = function;
+        if let Some(function) = function {
+            self.body
+                .push_str(&format!("%TA.AperFunction,{}*%\n", function));
+        }
+        if let Some(net) = net {
+            self.body
+                .push_str(&format!("%TO.N,{}*%\n", gerber_field(net)));
+        }
+        if let Some((refdes, pin)) = pin {
+            self.body.push_str(&format!(
+                "%TO.P,{},{}*%\n",
+                gerber_field(refdes),
+                gerber_field(pin)
+            ));
+        }
+    }
+
+    /// `file_function`/`polarity` are the Gerber X2 `.FileFunction` and
+    /// `.FilePolarity` values. Fabs (JLCPCB included) identify each file's
+    /// layer from them; without them inner layers get dropped or misordered.
+    pub(crate) fn render(&self, layer_name: &str, file_function: &str, polarity: &str) -> String {
+        let mut out = String::new();
+        out.push_str(&format!("G04 AIR-eda {} *\n", layer_name));
+        out.push_str(concat!(
+            "%TF.GenerationSoftware,AIR-eda,AIR-eda,",
+            env!("CARGO_PKG_VERSION"),
+            "*%\n"
+        ));
+        out.push_str("%TF.SameCoordinates,Original*%\n");
+        out.push_str(&format!("%TF.FileFunction,{}*%\n", file_function));
+        out.push_str(&format!("%TF.FilePolarity,{}*%\n", polarity));
+        out.push_str("%FSLAX34Y34*%\n%MOMM*%\n%LPD*%\n");
+        for definition in &self.macro_defs {
+            out.push_str(definition);
+            out.push('\n');
+        }
+        for def in &self.aperture_defs {
+            out.push_str(def);
+            out.push('\n');
+        }
+        out.push_str("G01*\n");
+        out.push_str(&self.body);
+        out.push_str("M02*\n");
+        out
+    }
+}
+
+/// Attribute field escaping, Gerber 2026.05 section 3.4. Printable ASCII also
+/// keeps comment attributes safe in legacy Excellon readers.
+fn gerber_field(value: &str) -> String {
+    let mut out = String::new();
+    for ch in value.chars() {
+        if ch.is_ascii_graphic() && !matches!(ch, '%' | '*' | ',' | '\\') || ch == ' ' {
+            out.push(ch);
+        } else if (ch as u32) <= 0xffff {
+            out.push_str(&format!("\\u{:04X}", ch as u32));
+        } else {
+            out.push_str(&format!("\\U{:08X}", ch as u32));
+        }
+    }
+    out
+}
+
+/// An explicit export option, never inferred from free-form project notes or
+/// from a via overlapping a pad. Applies to BoardVia objects only, not PTH pads.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum GerberViaProcess {
+    EpoxyFilledCapped,
+}
+
+pub(crate) fn gerber_coord(mm: f64) -> i64 {
+    output_coord(mm)
+}
+
+/// Preserve the stored land shape; equal width/height does not imply a circle.
+/// Expansion grows both the bounding box and the corner radius, so mask windows
+/// follow the land contour instead of replacing rounded lands with rectangles.
+fn pad_aperture(flash: &GerberFlash, expansion: f64) -> String {
+    let w = (flash.w + 2.0 * expansion) / 10.0;
+    let h = (flash.h + 2.0 * expansion) / 10.0;
+    match flash.shape.as_str() {
+        "circle" => format!("C,{:.4}", w.min(h)),
+        "oval" => {
+            if (w - h).abs() < 1e-9 {
+                format!("C,{:.4}", w)
+            } else {
+                format!("O,{:.4}X{:.4}", w, h)
+            }
+        }
+        "roundrect" => {
+            let r = (flash.w.min(flash.h) * flash.roundrect_rratio + expansion) / 10.0;
+            if r < 0.00005 {
+                format!("R,{:.4}X{:.4}", w, h)
+            } else if (2.0 * r - w.min(h)).abs() < 0.00005 {
+                if (w - h).abs() < 1e-9 {
+                    format!("C,{:.4}", w)
+                } else {
+                    format!("O,{:.4}X{:.4}", w, h)
+                }
+            } else {
+                format!("RoundRect,{:.4}X{:.4}X{:.4}", w, h, r)
+            }
+        }
+        _ => format!("R,{:.4}X{:.4}", w, h),
+    }
+}
+
+
+fn validate_pth_drills(flashes: &[(GerberFlash, bool)]) -> Result<(), String> {
+    for (flash, _) in flashes.iter().filter(|(flash, _)| flash.plated) {
+        if !flash.hole_width.is_finite()
+            || !flash.hole_height.is_finite()
+            || flash.hole_width <= 0.0
+            || flash.hole_height <= 0.0
+        {
+            return Err("plated through-hole pad has no valid drill metadata".to_string());
+        }
+        let cardinal = (flash.hole_angle / 90.0).round() * 90.0;
+        if (flash.hole_width - flash.hole_height).abs() > 0.01
+            && (flash.hole_angle - cardinal).abs() > 0.01
+        {
+            return Err(format!(
+                "oval plated through-hole drill angle {:.3} is not supported (only 0/90/180/270)",
+                flash.hole_angle
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Gerber file-name stem for a copper layer name ("front_copper" → "F_Cu",
+/// "in1_copper" → "In1_Cu", "back_copper" → "B_Cu").
+fn copper_layer_stem(name: &str) -> String {
+    match name {
+        "front_copper" => "F_Cu".to_string(),
+        "back_copper" => "B_Cu".to_string(),
+        _ => {
+            let num = name.trim_start_matches("in").trim_end_matches("_copper");
+            format!("In{}_Cu", num)
+        }
+    }
+}
+
+/// Human-readable copper layer label ("front_copper" → "F.Cu", …).
+fn copper_layer_label(name: &str) -> String {
+    match name {
+        "front_copper" => "F.Cu".to_string(),
+        "back_copper" => "B.Cu".to_string(),
+        _ => {
+            let num = name.trim_start_matches("in").trim_end_matches("_copper");
+            format!("In{}.Cu", num)
+        }
+    }
+}
+
+/// Protel extension for a copper layer ("gtl", "g1" … "gbl"), as KiCad writes
+/// with "Use Protel filename extensions". Fab upload tools sort layers by it.
+fn copper_layer_extension(name: &str) -> String {
+    match name {
+        "front_copper" => "gtl".to_string(),
+        "back_copper" => "gbl".to_string(),
+        _ => format!(
+            "g{}",
+            name.trim_start_matches("in").trim_end_matches("_copper")
+        ),
+    }
+}
+
+/// X2 `.FileFunction` for copper layer `index` of `count` (1-based Ln).
+fn copper_file_function(index: usize, count: usize) -> String {
+    let position = if index == 0 {
+        "Top"
+    } else if index + 1 == count {
+        "Bot"
+    } else {
+        "Inr"
+    };
+    format!("Copper,L{},{}", index + 1, position)
+}
+
+fn emit_integer_region(builder: &mut GerberLayerBuilder, points: &[IntPoint<i64>]) {
+    if points.len() < 3 {
+        return;
+    }
+    builder.body.push_str("G36*\n");
+    for (i, p) in points.iter().chain(points.first()).enumerate() {
+        builder.body.push_str(&format!(
+            "X{}Y{}D0{}*\n",
+            p.x,
+            p.y,
+            if i == 0 { 2 } else { 1 }
+        ));
+    }
+    builder.body.push_str("G37*\n");
+}
+
+// Compound physical pads (for example a MOSFET drain and its fingers) may
+// overlap in the library. Unite their mask windows without joining unrelated
+// pins or changing the copper. Ordinary isolated windows retain exact flashes.
+pub(crate) fn compound_mask_shapes(
+    pads: &[&GerberFlash],
+    expansion: f64,
+    tx: &impl Fn(f64) -> f64,
+    ty: &impl Fn(f64) -> f64,
+) -> IntShapes<i64> {
+    let contours: Vec<Vec<IntPoint<i64>>> = pads
+        .iter()
+        .map(|f| {
+            let mut points = crate::common::pad_geometry::Land::from_pad(f)
+                .contour(expansion)
+                .into_iter()
+                .map(|p| IntPoint::new(output_coord(tx(p[0])), output_coord(ty(p[1]))))
+                .collect::<Vec<_>>();
+            points.dedup();
+            if contour_area2(&points) < 0 {
+                points.reverse();
+            }
+            points
+        })
+        .collect();
+    let mut overlay = Overlay::from_subj(&contours);
+    overlay.options.ogc = true;
+    overlay.overlay(OverlayRule::Subject, FillRule::NonZero)
+}
+
+// Shared Gerber/placement frame. Keep existing Gerber coordinates byte-stable.
+fn export_bounds(board: &Board, pad_flashes: &[(GerberFlash, bool)]) -> GerberBounds {
+    // Collect bounds across every feature so we can offset to positive, Y-up mm.
+    let mut bounds = GerberBounds::default();
+    if let Some(outline) = &board.outline {
+        for point in outline.polygon().unwrap_or_default() {
+            bounds.add(point[0], point[1]);
+        }
+    }
+    for trace in &board.traces {
+        bounds.add(trace.x1, trace.y1);
+        bounds.add(trace.x2, trace.y2);
+    }
+    for via in &board.vias {
+        let r = via.diameter.max(via.drill).max(1.0) / 2.0;
+        bounds.add(via.x - r, via.y - r);
+        bounds.add(via.x + r, via.y + r);
+    }
+    for (flash, _) in pad_flashes {
+        let (s, c) = flash.angle.to_radians().sin_cos();
+        let (w, h) = (
+            (flash.w * c.abs() + flash.h * s.abs()) / 2.,
+            (flash.w * s.abs() + flash.h * c.abs()) / 2.,
+        );
+        bounds.add(flash.cx - w, flash.cy - h);
+        bounds.add(flash.cx + w, flash.cy + h);
+    }
+    if !bounds.seen {
+        bounds.add(0.0, 0.0);
+        bounds.add(400.0, 300.0);
+    }
+    bounds
+}
+
+
+pub(crate) fn generate_gerber_files_with_process(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    via_process: Option<GerberViaProcess>,
+) -> std::collections::BTreeMap<String, String> {
+    let physical = crate::common::copper_graphics::physical_board(project, library);
+    let board = physical.as_ref();
+    let pad_flashes = collect_part_pad_flashes(project, library);
+    // Callers gate this first; retain the assertion here so direct generator
+    // use never silently emits an unsafe no-drill PTH pad.
+    validate_pth_drills(&pad_flashes).expect("invalid plated-through-hole drill metadata");
+
+    let bounds = export_bounds(board, &pad_flashes);
+    // 5mm margin (canvas units) around the content.
+    let margin = 50.0;
+    let min_x = bounds.min_x - margin;
+    let min_y = bounds.min_y - margin;
+    let max_y = bounds.max_y + margin;
+    let max_x = bounds.max_x + margin;
+
+    // Canvas (px, Y-down) → mm (Y-up), offset to positive.
+    let tx = |x: f64| (x - min_x) / 10.0;
+    let ty = |y: f64| (max_y - y) / 10.0;
+    let mm = |v: f64| v / 10.0;
+
+    let emit_line = |layer: &mut GerberLayerBuilder, line: &GerberLine| {
+        let width = if line.width > 0.0 {
+            mm(line.width)
+        } else {
+            0.05
+        };
+        let code = layer.aperture(&format!("C,{:.4}", width));
+        layer.body.push_str(&format!("D{}*\n", code));
+        layer.body.push_str(&format!(
+            "X{}Y{}D02*\n",
+            gerber_coord(tx(line.x1)),
+            gerber_coord(ty(line.y1))
+        ));
+        layer.body.push_str(&format!(
+            "X{}Y{}D01*\n",
+            gerber_coord(tx(line.x2)),
+            gerber_coord(ty(line.y2))
+        ));
+    };
+
+    let emit_flash =
+        |layer: &mut GerberLayerBuilder, cx: f64, cy: f64, w: f64, h: f64, round: bool| {
+            let def = if round {
+                format!("C,{:.4}", mm(w.min(h)).max(0.05))
+            } else {
+                format!("R,{:.4}X{:.4}", mm(w).max(0.05), mm(h).max(0.05))
+            };
+            let code = layer.aperture(&def);
+            layer.body.push_str(&format!("D{}*\n", code));
+            layer.body.push_str(&format!(
+                "X{}Y{}D03*\n",
+                gerber_coord(tx(cx)),
+                gerber_coord(ty(cy))
+            ));
+        };
+
+    let emit_pad = |layer: &mut GerberLayerBuilder, flash: &GerberFlash, expansion: f64| {
+        if flash.shape == "right_triangle" || (flash.angle.abs() > 1e-9 && flash.shape != "circle") {
+            let mut expanded = GerberFlash {
+                w: flash.w + 2. * expansion,
+                h: flash.h + 2. * expansion,
+                ..flash.clone()
+            };
+            if flash.shape == "roundrect" {
+                expanded.roundrect_rratio = (flash.w.min(flash.h) * flash.roundrect_rratio
+                    + expansion)
+                    / expanded.w.min(expanded.h);
+            }
+            let contour = if flash.shape == "right_triangle" {
+                crate::common::pour_geometry::expanded_land_contour(flash, expansion)
+            } else {
+                crate::common::pour_geometry::land_contour(&expanded)
+            };
+            let points = contour
+                .into_iter()
+                .map(|p| {
+                    i_overlay::i_float::int::point::IntPoint::new(
+                        gerber_coord(tx(p.x as f64 / 1000.)),
+                        gerber_coord(ty(p.y as f64 / 1000.)),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let code = layer.aperture("C,0.0100");
+            layer.body.push_str(&format!("D{code}*\n"));
+            emit_integer_region(layer, &points);
+            return;
+        }
+        let code = layer.aperture(&pad_aperture(flash, expansion));
+        layer.body.push_str(&format!(
+            "D{}*\nX{}Y{}D03*\n",
+            code,
+            gerber_coord(tx(flash.cx)),
+            gerber_coord(ty(flash.cy))
+        ));
+    };
+
+    let copper_names = copper_layers(board.layer_count);
+    let layer_count = copper_names.len();
+    let mut copper: Vec<GerberLayerBuilder> = (0..layer_count)
+        .map(|_| GerberLayerBuilder::new())
+        .collect();
+    let mut outline = GerberLayerBuilder::new();
+    let mut silk_front = GerberLayerBuilder::new();
+    let mut silk_back = GerberLayerBuilder::new();
+    let mut mask_front = GerberLayerBuilder::new();
+    let mut mask_back = GerberLayerBuilder::new();
+
+    // Union adjoining/overlapping pieces of each net after resolving their
+    // own knockouts. Emit larger enclosing shapes first so a subsequent copper
+    // island inside a hole cannot be erased by its enclosing shape's clear hole.
+    let mut groups = std::collections::BTreeMap::<(usize, String), IntShapes<i64>>::new();
+    for pour in &build_board_render_model(project, library).pours {
+        let idx = layer_index(&pour.layer, layer_count);
+        if idx >= layer_count || pour.outline.len() < 3 {
+            continue;
+        }
+        groups
+            .entry((idx, pour.net.clone()))
+            .or_default()
+            .extend(filled_pour_shapes(pour, &tx, &ty));
+    }
+    let mut filled: Vec<(usize, String, IntShape<i64>)> = Vec::new();
+    for ((idx, net), shapes) in groups {
+        let mut overlay = Overlay::from_subj(&shapes);
+        overlay.options.ogc = true;
+        for shape in overlay.overlay(OverlayRule::Subject, FillRule::NonZero) {
+            filled.push((idx, net.clone(), shape));
+        }
+    }
+    filled.sort_by_key(|(idx, _, shape)| (*idx, std::cmp::Reverse(contour_area2(&shape[0]).abs())));
+    for (idx, net, shape) in filled {
+        let builder = &mut copper[idx];
+        builder.copper_metadata(Some("Conductor"), Some(&net), None);
+        builder.body.push_str("%LPD*%\n");
+        emit_integer_region(builder, &shape[0]);
+        if shape.len() > 1 {
+            builder.copper_metadata(None, None, None);
+            builder.body.push_str("%LPC*%\n");
+            for hole in &shape[1..] {
+                emit_integer_region(builder, hole);
+            }
+        }
+        builder.body.push_str("%LPD*%\n");
+    }
+
+    let model = build_board_render_model(project, library);
+
+    // Use the same resolved land shape on copper and mask. The display model's
+    // axis-aligned mask envelopes deliberately lose rounded corners and ovals.
+    // Vias remain tented; through holes retain openings on both outer sides.
+    for (back, builder) in [(false, &mut mask_front), (true, &mut mask_back)] {
+        let mut groups = std::collections::BTreeMap::new();
+        for (flash, side) in &pad_flashes {
+            if flash.plated || *side == back {
+                groups
+                    .entry((&flash.component_path, &flash.refdes, &flash.pin))
+                    .or_insert_with(Vec::new)
+                    .push(flash);
+            }
+        }
+        // Keep input order and aperture numbering for all unchanged windows.
+        let mut emitted = std::collections::BTreeSet::new();
+        for (flash, side) in &pad_flashes {
+            if !flash.plated && *side != back {
+                continue;
+            }
+            let key = (&flash.component_path, &flash.refdes, &flash.pin);
+            if !emitted.insert(key) {
+                continue;
+            }
+            let group = &groups[&key];
+            let mask_expansion =
+                crate::board::part_mask_expansion(&project.board, flash.component_path.as_deref());
+            let merged = if group.len() > 1 {
+                compound_mask_shapes(group, mask_expansion, &tx, &ty)
+            } else {
+                vec![]
+            };
+            if !merged.is_empty() && merged.len() < group.len() {
+                for shape in merged {
+                    builder.body.push_str("%LPD*%\n");
+                    emit_integer_region(builder, &shape[0]);
+                    if shape.len() > 1 {
+                        builder.body.push_str("%LPC*%\n");
+                        for hole in &shape[1..] {
+                            emit_integer_region(builder, hole);
+                        }
+                        builder.body.push_str("%LPD*%\n");
+                    }
+                }
+            } else {
+                for pad in group {
+                    emit_pad(builder, pad, mask_expansion);
+                }
+            }
+        }
+    }
+
+    // Authored mask graphics are positive mask openings, never copper.
+    for graphic in &board.mask_graphics {
+        let Some(points) = crate::common::board_artwork::mask_points(project, library, graphic)
+        else {
+            continue;
+        };
+        let side = crate::common::board_artwork::physical_layer(
+            project,
+            graphic.owner_part_id.as_deref(),
+            &graphic.side,
+        );
+        let builder = if side == "back" {
+            &mut mask_back
+        } else {
+            &mut mask_front
+        };
+        if graphic.filled {
+            let points = points
+                .iter()
+                .map(|p| IntPoint::new(output_coord(tx(p[0])), output_coord(ty(p[1]))))
+                .collect::<Vec<_>>();
+            emit_integer_region(builder, &points);
+        }
+        if graphic.width > 0. {
+            for pair in points.windows(2) {
+                emit_line(
+                    builder,
+                    &GerberLine {
+                        x1: pair[0][0],
+                        y1: pair[0][1],
+                        x2: pair[1][0],
+                        y2: pair[1][1],
+                        width: graphic.width,
+                    },
+                );
+            }
+        }
+    }
+    for text in &board.texts {
+        let layer = crate::common::board_artwork::physical_layer(
+            project,
+            text.owner_part_id.as_deref(),
+            &text.layer,
+        );
+        let builder = match layer.as_str() {
+            "front_mask" => &mut mask_front,
+            "back_mask" => &mut mask_back,
+            _ => continue,
+        };
+        for stroke in crate::common::board_artwork::text_strokes(project, library, text) {
+            for pair in stroke.points.windows(2) {
+                emit_line(
+                    builder,
+                    &GerberLine {
+                        x1: pair[0][0],
+                        y1: pair[0][1],
+                        x2: pair[1][0],
+                        y2: pair[1][1],
+                        width: stroke.width,
+                    },
+                );
+            }
+        }
+    }
+
+    // Silkscreen, from the same placed + pad-clipped strokes the viewers draw.
+    for stroke in &model.silk {
+        let builder = if stroke.side == "back" {
+            &mut silk_back
+        } else {
+            &mut silk_front
+        };
+        for pair in stroke.points.windows(2) {
+            emit_line(
+                &mut *builder,
+                &GerberLine {
+                    x1: pair[0][0],
+                    y1: pair[0][1],
+                    x2: pair[1][0],
+                    y2: pair[1][1],
+                    width: stroke.width,
+                },
+            );
+        }
+    }
+
+    // Copper traces by layer.
+    for trace in &board.traces {
+        let line = GerberLine {
+            x1: trace.x1,
+            y1: trace.y1,
+            x2: trace.x2,
+            y2: trace.y2,
+            width: trace.width,
+        };
+        if trace.layer == "board_outline" {
+            emit_line(&mut outline, &line);
+        } else if copper_names.contains(&trace.layer) {
+            let idx = layer_index(&trace.layer, layer_count);
+            let builder = &mut copper[idx];
+            builder.copper_metadata(Some("Conductor"), trace.net_name.as_deref(), None);
+            emit_line(builder, &line);
+        }
+    }
+
+    // Native circular profiles retain true arcs in Edge.Cuts (Gerber Y is up).
+    if let Some(profile) = &board.outline {
+        for edge in profile.edges().expect("invalid native board profile") {
+            match edge {
+                core_rs::OutlineEdge::Line { start, end } => emit_line(
+                    &mut outline,
+                    &GerberLine {
+                        x1: start[0],
+                        y1: start[1],
+                        x2: end[0],
+                        y2: end[1],
+                        width: 1.,
+                    },
+                ),
+                core_rs::OutlineEdge::Arc {
+                    start,
+                    end,
+                    center,
+                    clockwise,
+                } => {
+                    let code = outline.aperture("C,0.1000");
+                    let interpolation = if clockwise { "G03" } else { "G02" };
+                    outline.body.push_str(&format!(
+                        "D{code}*\nG75*\nX{}Y{}D02*\n{interpolation}X{}Y{}I{}J{}D01*\nG01*\n",
+                        gerber_coord(tx(start[0])),
+                        gerber_coord(ty(start[1])),
+                        gerber_coord(tx(end[0])),
+                        gerber_coord(ty(end[1])),
+                        gerber_coord(mm(center[0] - start[0])),
+                        gerber_coord(mm(start[1] - center[1]))
+                    ));
+                }
+            }
+        }
+    }
+
+    // If no explicit outline, synthesize a bounding rectangle on Edge.Cuts.
+    if board.outline.is_none() && !board.traces.iter().any(|t| t.layer == "board_outline") {
+        let rect = [
+            (min_x, min_y, max_x, min_y),
+            (max_x, min_y, max_x, max_y),
+            (max_x, max_y, min_x, max_y),
+            (min_x, max_y, min_x, min_y),
+        ];
+        for (x1, y1, x2, y2) in rect {
+            emit_line(
+                &mut outline,
+                &GerberLine {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    width: 1.5,
+                },
+            );
+        }
+    }
+
+    // Part pads. SMD pads flash only on their outer layer; through-hole pads
+    // (plated) flash on every copper layer — their barrel lands on each plane.
+    // A non-plated hole carries no copper: it only appears in the NPTH drill.
+    let mut refdes_counts = HashMap::<&str, usize>::new();
+    for part in &board.parts {
+        *refdes_counts.entry(&part.refdes).or_default() += 1;
+    }
+    for (flash, is_back) in &pad_flashes {
+        if flash.npth {
+            continue;
+        }
+        // Hierarchical occurrences may have identical local refdes. Do not
+        // merge them into a single CAD-netlist component in the output.
+        let refdes = if refdes_counts
+            .get(flash.refdes.as_str())
+            .copied()
+            .unwrap_or(0)
+            > 1
+        {
+            format!(
+                "{}@{}",
+                flash.refdes,
+                flash.component_path.as_deref().unwrap_or("unknown")
+            )
+        } else {
+            flash.refdes.clone()
+        };
+        let function = if flash.mechanical {
+            "OtherPad,MountingHole"
+        } else if flash.plated {
+            "ComponentPad"
+        } else {
+            "SMDPad,CuDef"
+        };
+        for (idx, builder) in copper.iter_mut().enumerate() {
+            if !flash.plated && idx != if *is_back { layer_count - 1 } else { 0 } {
+                continue;
+            }
+            // .P is defined on OUTER copper pads, not inner-layer annuli.
+            let pin = if idx == 0 || idx == layer_count - 1 {
+                Some((refdes.as_str(), flash.pin.as_str()))
+            } else {
+                None
+            };
+            // A resolved physical component pad absent from the schematic
+            // net map is an individual unconnected pad, not an unnamed net
+            // shared with every other unconnected pad (Gerber .N,N/C).
+            builder.copper_metadata(
+                Some(function),
+                Some(flash.net.as_deref().unwrap_or("N/C")),
+                pin,
+            );
+            emit_pad(builder, flash, 0.0);
+        }
+    }
+
+    // A via lands on each copper layer its barrel reaches: every layer for a
+    // through via, only its span for a blind, buried or micro via.
+    for via in &board.vias {
+        for (b, layer) in copper.iter_mut().zip(&copper_names) {
+            if !via.connects_layer(layer) {
+                continue;
+            }
+            let dia = match via.diameter_on(layer) {
+                d if d > 0.0 => d,
+                _ => 12.0,
+            };
+            b.copper_metadata(Some("ViaPad"), via.net_name.as_deref(), None);
+            emit_flash(b, via.x, via.y, dia, dia, true);
+        }
+    }
+
+    // Excellon drill files, grouped by diameter AND function: one for plated holes
+    // (vias + PTH pads), one for non-plated holes. Fabs plate every hole in
+    // the PTH file, so a mounting hole or locating peg must not be in it.
+    // Cardinal oval drills use G85 slots.
+    enum DrillHit {
+        Round(f64, f64),
+        Slot(f64, f64, f64, f64),
+    }
+    type DrillTools = std::collections::BTreeMap<(String, &'static str), (usize, Vec<DrillHit>)>;
+    let add_hit = |tools: &mut DrillTools, diameter: f64, function: &'static str, hit: DrillHit| {
+        let key = (format!("{:.4}", mm(diameter)), function);
+        let next = tools.len() + 1;
+        tools
+            .entry(key)
+            .or_insert_with(|| (next, Vec::new()))
+            .1
+            .push(hit);
+    };
+    let mut plated_tools = DrillTools::new();
+    let mut npth_tools = DrillTools::new();
+    // A blind, buried or micro via is drilled in its own lamination step, so
+    // each layer pair gets its own Excellon file keyed by 1-based layer
+    // numbers. Only through vias belong in the through-hole file.
+    let layer_number = |name: &str| copper_names.iter().position(|n| n == name).map(|i| i + 1);
+    let mut pair_tools = std::collections::BTreeMap::<(usize, usize), DrillTools>::new();
+    for via in &board.vias {
+        let d = if via.drill > 0.0 { via.drill } else { 5.0 };
+        // IPC-4761 class: a board-wide process wins; otherwise the via's own
+        // imported filling/capping (VII = filled and capped, V = filled).
+        let function = match (via_process, via.stack.as_ref()) {
+            (Some(GerberViaProcess::EpoxyFilledCapped), _) => "ViaDrill,VII",
+            (None, Some(s)) if s.filling == Some(true) && s.capping == Some(true) => "ViaDrill,VII",
+            (None, Some(s)) if s.filling == Some(true) => "ViaDrill,V",
+            (None, _) => "ViaDrill",
+        };
+        let tools = match via.stack.as_ref() {
+            Some(stack) if !via.is_through() => {
+                // The fabrication gate refuses a span outside the stackup
+                // (MFG_VIA_SPAN_INVALID); never let it reach the through file.
+                let (Some(a), Some(b)) = (
+                    layer_number(&stack.start_layer),
+                    layer_number(&stack.end_layer),
+                ) else {
+                    continue;
+                };
+                pair_tools.entry((a.min(b), a.max(b))).or_default()
+            }
+            _ => &mut plated_tools,
+        };
+        add_hit(tools, d, function, DrillHit::Round(tx(via.x), ty(via.y)));
+    }
+    for (flash, _) in &pad_flashes {
+        if !flash.plated {
+            continue;
+        }
+        let tools = if flash.npth {
+            &mut npth_tools
+        } else {
+            &mut plated_tools
+        };
+        let function = if flash.mechanical {
+            "MechanicalDrill"
+        } else {
+            "ComponentDrill"
+        };
+        let diameter = flash.hole_width.min(flash.hole_height);
+        if (flash.hole_width - flash.hole_height).abs() <= 0.01 {
+            add_hit(
+                tools,
+                diameter,
+                function,
+                DrillHit::Round(tx(flash.cx), ty(flash.cy)),
+            );
+        } else {
+            let length = flash.hole_width.max(flash.hole_height) - diameter;
+            let horizontal = (flash.hole_angle.rem_euclid(180.0)).abs() < 0.01;
+            let (dx, dy) = if horizontal {
+                (length / 2.0, 0.0)
+            } else {
+                (0.0, length / 2.0)
+            };
+            add_hit(
+                tools,
+                diameter,
+                function,
+                DrillHit::Slot(
+                    tx(flash.cx - dx),
+                    ty(flash.cy - dy),
+                    tx(flash.cx + dx),
+                    ty(flash.cy + dy),
+                ),
+            );
+        }
+    }
+    // `span` is the 1-based copper layer pair; `kind` is PTH, NPTH, Blind
+    // (one end on an outer layer) or Buried.
+    let render_drill = |tools: &DrillTools,
+                        function: &str,
+                        span: (usize, usize),
+                        kind: &str|
+     -> String {
+        let mut drill = format!(
+            "M48\n; #@! TF.GenerationSoftware,AIR-eda,AIR-eda,{}\n; #@! TF.FileFunction,{},{},{},{}\nFMAT,2\nMETRIC,TZ\n",
+            env!("CARGO_PKG_VERSION"),
+            function,
+            span.0,
+            span.1,
+            kind
+        );
+        if via_process.is_some() && function == "Plated" {
+            drill.push_str("; BoardVia holes only: epoxy fill, planarize, copper cap both faces.\n; Leave ComponentDrill and MechanicalDrill holes open.\n");
+        }
+        for ((size, aperture_function), (tool, _)) in tools {
+            drill.push_str(&format!(
+                "; #@! TA.AperFunction,{}\nT{}C{}\n; #@! TD.AperFunction\n",
+                aperture_function, tool, size
+            ));
+        }
+        drill.push_str("%\nG90\nG05\n");
+        for (tool, holes) in tools.values() {
+            drill.push_str(&format!("T{}\n", tool));
+            for hit in holes {
+                match hit {
+                    DrillHit::Round(x, y) => drill.push_str(&format!("X{:.4}Y{:.4}\n", x, y)),
+                    // Excellon G85 requires the start coordinate before the command.
+                    // A G85 prefix makes CAM readers cut from the previous hole.
+                    DrillHit::Slot(x1, y1, x2, y2) => {
+                        drill.push_str(&format!("X{:.4}Y{:.4}G85X{:.4}Y{:.4}\n", x1, y1, x2, y2))
+                    }
+                }
+            }
+        }
+        drill.push_str("M30\n");
+        drill
+    };
+    let drill = render_drill(&plated_tools, "Plated", (1, layer_count), "PTH");
+    // Named in stack order (front, in1 … back), e.g. `<id>-front-in1.drl`.
+    let short_layer = |number: usize| match number {
+        1 => "front".to_string(),
+        n if n == layer_count => "back".to_string(),
+        n => format!("in{}", n - 1),
+    };
+    let pair_drills: Vec<(String, String)> = pair_tools
+        .iter()
+        .map(|(&(a, b), tools)| {
+            let kind = if a == 1 || b == layer_count {
+                "Blind"
+            } else {
+                "Buried"
+            };
+            (
+                format!("{}-{}-{}.drl", project.id, short_layer(a), short_layer(b)),
+                render_drill(tools, "Plated", (a, b), kind),
+            )
+        })
+        .collect();
+
+    // KiCad-style stems with Protel extensions, plus X2 file attributes inside:
+    // fab upload tools key the layer (and inner-layer order) off either.
+    let mut files = std::collections::BTreeMap::new();
+    for (index, (name, builder)) in copper_names.iter().zip(copper.iter()).enumerate() {
+        files.insert(
+            format!(
+                "{}-{}.{}",
+                project.id,
+                copper_layer_stem(name),
+                copper_layer_extension(name)
+            ),
+            builder.render(
+                &copper_layer_label(name),
+                &copper_file_function(index, layer_count),
+                "Positive",
+            ),
+        );
+    }
+    files.insert(
+        format!("{}-Edge_Cuts.gm1", project.id),
+        outline.render("Edge.Cuts", "Profile,NP", "Positive"),
+    );
+    if !silk_front.body.is_empty() {
+        files.insert(
+            format!("{}-F_Silkscreen.gto", project.id),
+            silk_front.render("F.SilkS", "Legend,Top", "Positive"),
+        );
+    }
+    if !silk_back.body.is_empty() {
+        files.insert(
+            format!("{}-B_Silkscreen.gbo", project.id),
+            silk_back.render("B.SilkS", "Legend,Bot", "Positive"),
+        );
+    }
+    // Mask files draw the openings, i.e. the image is negative.
+    if !mask_front.body.is_empty() {
+        files.insert(
+            format!("{}-F_Mask.gts", project.id),
+            mask_front.render("F.Mask", "Soldermask,Top", "Negative"),
+        );
+    }
+    if !mask_back.body.is_empty() {
+        files.insert(
+            format!("{}-B_Mask.gbs", project.id),
+            mask_back.render("B.Mask", "Soldermask,Bot", "Negative"),
+        );
+    }
+    files.insert(format!("{}.drl", project.id), drill);
+    files.extend(pair_drills);
+    if !npth_tools.is_empty() {
+        files.insert(
+            format!("{}-NPTH.drl", project.id),
+            render_drill(&npth_tools, "NonPlated", (1, layer_count), "NPTH"),
+        );
+    }
+    // A declared stackup travels to the fabricator in a Gerber job file.
+    // Boards without one keep their exact previous file set.
+    if let Some(stackup) = &board.stackup {
+        let job = gerber_job_file(project, board, stackup, &files);
+        files.insert(format!("{}-job.gbrjob", project.id), job);
+    }
+    files
+}
+
+/// Gerber job file (Ucamco format 1.0): general specs, the file list with
+/// each file's X2 function, and the material stackup top to bottom. Written
+/// without a creation date so identical boards produce identical output.
+fn gerber_job_file(
+    project: &Project,
+    board: &core_rs::Board,
+    stackup: &core_rs::BoardStackup,
+    files: &std::collections::BTreeMap<String, String>,
+) -> String {
+    use core_rs::StackupLayerKind as Kind;
+    use serde_json::{json, Map, Value};
+    let round = |v: f64| (v * 1e6).round() / 1e6;
+    // Board extent from the Edge.Cuts strokes (including their width), or
+    // the exact outline when the board has one.
+    let mut extent = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    fn grow(extent: &mut [f64; 4], x: f64, y: f64, r: f64) {
+        *extent = [
+            extent[0].min(x - r),
+            extent[1].min(y - r),
+            extent[2].max(x + r),
+            extent[3].max(y + r),
+        ];
+    }
+    for t in board.traces.iter().filter(|t| t.layer == "board_outline") {
+        grow(&mut extent, t.x1, t.y1, t.width / 2.0);
+        grow(&mut extent, t.x2, t.y2, t.width / 2.0);
+    }
+    if !extent[0].is_finite() {
+        if let Some(points) = board.outline.as_ref().and_then(|o| o.polygon().ok()) {
+            for p in points {
+                grow(&mut extent, p[0], p[1], 0.0);
+            }
+        }
+    }
+    let mut general = Map::new();
+    general.insert(
+        "ProjectId".into(),
+        json!({"Name": project.id, "GUID": job_guid(&project.id), "Revision": "rev?"}),
+    );
+    if extent[0].is_finite() {
+        general.insert("Size".into(), json!({"X": round((extent[2] - extent[0]) / 10.0), "Y": round((extent[3] - extent[1]) / 10.0)}));
+    }
+    general.insert("LayerNumber".into(), json!(board.layer_count));
+    let thickness = stackup
+        .board_thickness_mm
+        .unwrap_or_else(|| stackup.laminated_thickness_mm());
+    general.insert("BoardThickness".into(), json!(round(thickness)));
+    if let Some(finish) = &stackup.copper_finish {
+        general.insert("Finish".into(), json!(finish));
+    }
+    if stackup.impedance_controlled {
+        general.insert("ImpedanceControlled".into(), json!(true));
+    }
+    if stackup.castellated_pads {
+        general.insert("Castellated".into(), json!(true));
+    }
+    if stackup.edge_plating {
+        general.insert("EdgePlating".into(), json!(true));
+    }
+    if stackup.edge_connector {
+        general.insert("EdgeConnector".into(), json!(true));
+        general.insert(
+            "EdgeConnectorBevelled".into(),
+            json!(stackup.edge_connector_bevelled),
+        );
+    }
+
+    let attribute = |content: &str, key: &str| -> Option<String> {
+        content.lines().find_map(|l| {
+            let l = l.trim_start_matches("; #@! ").trim_start_matches('%');
+            l.strip_prefix(&format!("TF.{key},"))
+                .map(|v| v.trim_end_matches("*%").trim_end_matches('*').to_string())
+        })
+    };
+    let files_attributes: Vec<Value> = files
+        .iter()
+        .filter_map(|(path, content)| {
+            let function = attribute(content, "FileFunction")?;
+            let mut row = json!({"Path": path, "FileFunction": function});
+            if let Some(polarity) = attribute(content, "FilePolarity") {
+                row["FilePolarity"] = json!(polarity);
+            }
+            Some(row)
+        })
+        .collect();
+
+    let first_copper = stackup
+        .layers
+        .iter()
+        .position(|l| l.kind == Kind::Copper)
+        .unwrap_or(0);
+    let mut dielectric_index = 0;
+    let material: Vec<Value> = stackup
+        .layers
+        .iter()
+        .enumerate()
+        .map(|(i, layer)| {
+            let side = if i < first_copper { "Top" } else { "Bottom" };
+            let mut row = Map::new();
+            let (kind, name) = match layer.kind {
+                Kind::Copper => ("Copper", layer.name.clone()),
+                Kind::Core | Kind::Prepreg => {
+                    let above = stackup.layers[..i]
+                        .iter()
+                        .rev()
+                        .find(|l| l.kind == Kind::Copper);
+                    let below = stackup.layers[i + 1..]
+                        .iter()
+                        .find(|l| l.kind == Kind::Copper);
+                    let (a, b) = (
+                        above.map_or("", |l| l.name.as_str()),
+                        below.map_or("", |l| l.name.as_str()),
+                    );
+                    ("Dielectric", format!("{a}/{b}"))
+                }
+                Kind::SolderMask => ("SolderMask", format!("{side} Solder Mask")),
+                Kind::SolderPaste => ("SolderPaste", format!("{side} Solder Paste")),
+                Kind::Silkscreen => ("Legend", format!("{side} Silk Screen")),
+            };
+            row.insert("Type".into(), json!(kind));
+            if let Some(t) = layer.thickness_mm {
+                row.insert("Thickness".into(), json!(round(t)));
+            }
+            if let Some(m) = &layer.material {
+                row.insert("Material".into(), json!(m));
+            }
+            if layer.kind.is_dielectric() && stackup.impedance_controlled {
+                if let Some(e) = layer.epsilon_r {
+                    row.insert("DielectricConstant".into(), json!(e));
+                }
+                if let Some(l) = layer.loss_tangent {
+                    row.insert("LossTangent".into(), json!(l));
+                }
+            }
+            if let Some(c) = &layer.color {
+                row.insert("Color".into(), json!(c));
+            }
+            row.insert("Name".into(), json!(name));
+            if layer.kind.is_dielectric() {
+                dielectric_index += 1;
+                let (a, b) = name.split_once('/').unwrap_or(("", ""));
+                row.insert(
+                    "Notes".into(),
+                    json!(format!(
+                        "Type: dielectric layer {dielectric_index} (from {a} to {b}); {}",
+                        if layer.kind == Kind::Core {
+                            "core"
+                        } else {
+                            "prepreg"
+                        }
+                    )),
+                );
+            }
+            Value::Object(row)
+        })
+        .collect();
+    let job = json!({
+        "Header": {"GenerationSoftware": {"Vendor": "AIR-eda", "Application": "AIR-eda", "Version": env!("CARGO_PKG_VERSION")}},
+        "GeneralSpecs": general,
+        "FilesAttributes": files_attributes,
+        "MaterialStackup": material,
+    });
+    serde_json::to_string_pretty(&job).unwrap() + "\n"
+}
+
+/// A stable RFC 4122 name-based identifier for the job file's ProjectId.
+fn job_guid(name: &str) -> String {
+    let digest = crate::project_archive::hash(name.as_bytes());
+    let hex: String = digest
+        .chars()
+        .filter(|c| c.is_ascii_hexdigit())
+        .take(32)
+        .collect();
+    let hex = format!("{hex:0<32}");
+    format!(
+        "{}-{}-5{}-{}{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[13..16],
+        ['8', '9', 'a', 'b'][usize::from_str_radix(&hex[16..17], 16).unwrap_or(0) % 4],
+        &hex[17..20],
+        &hex[20..32]
+    )
+}
+
+/// The drill check the Gerber export runs before anything else: a plated hole
+/// the Excellon writer cannot express blocks export rather than vanishing.
+pub(crate) fn pth_drill_gate(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+) -> Result<(), String> {
+    validate_pth_drills(&collect_part_pad_flashes(project, library))
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct GerberExportResponse {
+    pub(crate) files: std::collections::BTreeMap<String, String>,
+    pub(crate) release_eligible: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) blocking_issues: Vec<ValidationIssue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) via_process: Option<GerberViaProcess>,
+    pub(crate) via_process_acceptance: crate::common::fabrication_gate::ViaProcessAcceptanceSummary,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) via_process_scope: Option<&'static str>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct GerberExportQuery {
+    #[serde(default)]
+    preview: bool,
+    #[serde(default)]
+    via_process: Option<GerberViaProcess>,
+}
+
+pub(crate) async fn export_gerber(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Query(query): Query<GerberExportQuery>,
+) -> impl IntoResponse {
+    let projects = state.projects.read().await;
+    let Some(project) = projects.get(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {}", id),
+            }),
+        )
+            .into_response();
+    };
+    let library = state.project_footprints(project).await;
+
+    if let Err(error) = pth_drill_gate(project, &library) {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({
+                "error": "fabrication export blocked by unsupported plated-through-hole drill",
+                "issues": [{ "code": "MFG_PTH_DRILL_UNSUPPORTED", "message": error }],
+            })),
+        )
+            .into_response();
+    }
+
+    let checked = crate::projects::board_design_check_issues(project, &library, &state.paths.root);
+    let via_process = query
+        .via_process
+        .or_else(|| crate::common::fabrication_gate::recorded_via_process(&checked));
+    let via_process_acceptance = crate::common::fabrication_gate::via_process_acceptance(&checked);
+    let issues: Vec<_> = checked
+        .into_iter()
+        .filter(crate::common::fabrication_gate::blocks_fabrication)
+        .collect();
+    if !issues.is_empty() && !query.preview {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({
+                "error": "fabrication export blocked by unresolved board or manufacturing issues",
+                "issues": issues,
+            })),
+        )
+            .into_response();
+    }
+
+    let files = generate_gerber_files_with_process(project, &library, via_process);
+    (
+        StatusCode::OK,
+        Json(GerberExportResponse {
+            files,
+            release_eligible: issues.is_empty(),
+            blocking_issues: issues,
+            via_process,
+            via_process_acceptance,
+            via_process_scope: via_process.map(|_| "all_board_vias"),
+        }),
+    )
+        .into_response()
+}
+

@@ -1,0 +1,31 @@
+//! The solver build id: a hash of the sources. EMC cache keys include it, so
+//! a changed solver never reuses an older solver's fields.
+use sha2::{Digest, Sha256};
+use std::{fs, path::Path};
+
+fn hash_sources(dir: &Path, hash: &mut Sha256) {
+    let mut paths = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect::<Vec<_>>();
+    paths.sort();
+    for p in paths {
+        if p.is_dir() {
+            hash_sources(&p, hash);
+        } else {
+            println!("cargo:rerun-if-changed={}", p.display());
+            hash.update(p.to_string_lossy().as_bytes());
+            hash.update(fs::read(p).unwrap());
+        }
+    }
+}
+
+fn main() {
+    let mut hash = Sha256::new();
+    hash_sources(Path::new("src"), &mut hash);
+    for path in ["Cargo.toml", "build.rs", "../Cargo.toml", "../Cargo.lock"] {
+        println!("cargo:rerun-if-changed={path}");
+        hash.update(fs::read(path).unwrap());
+    }
+    println!("cargo:rustc-env=EMC_FDTD_BUILD={:x}", hash.finalize());
+}

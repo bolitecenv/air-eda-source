@@ -1,0 +1,236 @@
+.pcb-wrap {
+  background: #0e3a34;
+}
+
+.pcb-editor-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* Everything floating over the board is positioned in here, below the toolbar. */
+.pcb-editor-layout {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+
+
+
+
+
+.pcb-editor-canvas-wrap {
+  height: 100%;
+  position: relative;
+}
+
+/* Manufacturing preview (backend-rendered board SVG). */
+.pcb-fab-preview {
+  display: flex;
+  flex-direction: column;
+  background: #0e1110;
+  height: 100%;
+}
+
+.pcb-fab-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid #252d2a;
+  color: #d3d9d7;
+  font-size: 13px;
+}
+
+.pcb-fab-preview-svg {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: 16px;
+}
+
+.pcb-fab-preview-svg svg {
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.pcb-fab-preview-msg {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9fada8;
+  font-size: 14px;
+}
+
+/* Banner over the canvas while footprint geometry is loading or failed. */
+.pcb-geometry-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 80%;
+  padding: 7px 14px;
+  border: 1px solid #44534e;
+  border-radius: 8px;
+  background: rgba(15, 18, 17, 0.92);
+  backdrop-filter: blur(4px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  color: #d3d9d7;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.pcb-geometry-banner-error {
+  border-color: #7a5320;
+  color: #f5d9a8;
+}
+
+.pcb-geometry-retry {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid #f0a020;
+  border-radius: 6px;
+  background: transparent;
+  color: #e7bd79;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pcb-geometry-retry:hover {
+  background: rgba(240, 160, 32, 0.15);
+}
+
+.pcb-select-filter {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid #343f3b;
+  border-radius: 8px;
+  background: rgba(15, 18, 17, 0.86);
+  backdrop-filter: blur(4px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  color: #d3d9d7;
+  font-size: 11px;
+  user-select: none;
+}
+
+.pcb-select-filter-title {
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.01em;
+  color: #9fada8;
+  margin-bottom: 2px;
+}
+
+.pcb-select-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.pcb-select-filter-row input {
+  cursor: pointer;
+  margin: 0;
+}
+
+.pcb-select-filter-all {
+  padding-bottom: 4px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid #343f3b;
+}
+
+.pcb-editor-canvas-wrap-3d {
+  display: grid;
+  align-items: stretch;
+}
+
+.pcb-mode-button {
+  border: 1px solid #3d4b46;
+  border-radius: 8px;
+  background: #131816;
+  color: #ebeeed;
+  padding: 6px 4px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pcb-mode-button-active {
+  border-color: #f59e0b;
+  color: #fde68a;
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.8);
+}
+
+.pcb-length-target {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #28312e;
+}
+
+.tool-rail-button.pcb-tool-button-pour {
+  color: #38bdf8;
+}
+
+.pcb-via-hole {
+  fill: #05080f;
+  stroke: #0f172a;
+  stroke-width: 0.4;
+}
+
+@media (max-width: 720px) {
+  .pcb-editor-canvas-wrap-3d {
+    padding: 10px;
+  }
+
+}
+
+.pcb-text-panel { border-bottom: 1px solid #39413e; padding-bottom: 14px; margin-bottom: 14px; }
+.pcb-text-content { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 12px; }
+.pcb-text-content textarea { box-sizing: border-box; width: 100%; resize: vertical; min-height: 64px; padding: 8px; border: 1px solid #47534b; border-radius: 5px; background: #101714; color: #e7edf3; font: inherit; }
+.pcb-text-content textarea:focus-visible { outline: 2px solid #ce934c; outline-offset: 2px; }
+.pcb-text-error { color: #ffb0a4; font-size: 12px; line-height: 1.5; }
+.pcb-text-panel .pcb-mode-button:disabled { opacity: .45; cursor: default; }
+
+.pcb-selection-summary {
+  position: absolute;
+  left: 160px;
+  bottom: 12px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 12px;
+  max-width: calc(100% - 420px);
+  padding: 8px 12px;
+  border: 1px solid #6a5535;
+  border-radius: 6px;
+  background: rgba(13, 20, 18, 0.95);
+  color: #ffd080;
+  font-size: 12px;
+  pointer-events: none;
+}
+.pcb-selection-summary strong { font-weight: 600; }
+.pcb-selection-summary span { color: #d6c6ac; }
+@media (max-width: 700px) {
+  .pcb-selection-summary { left: 60px; bottom: auto; top: 12px; max-width: calc(100% - 84px); }
+}

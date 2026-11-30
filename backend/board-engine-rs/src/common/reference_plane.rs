@@ -1,0 +1,184 @@
+//! Conservative projection check, not a field solver or proof of plane connectivity.
+//! Detects ground-zone boundaries and copper-clearance cutouts beneath saved pairs.
+use super::footprint::{resolve_board_pads, BoardPad};
+use super::geometry::*;
+use crate::ComponentFootprint;
+use core_rs::{BoardTrace, BoardZone, Project, ValidationIssue, ValidationSeverity};
+use std::collections::HashMap;
+
+pub fn reference_plane_issues(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+) -> Vec<ValidationIssue> {
+    check(project, &resolve_board_pads(project, library))
+}
+
+fn error(pair: &str, code: &str, detail: String) -> ValidationIssue {
+    ValidationIssue {
+        detail: None,
+        code: code.into(), severity: ValidationSeverity::Error,
+        message: format!("{pair}: {detail}"), location: None,
+        hint: Some("Keep the entire signal projection over ground copper. This geometric check does not prove global ground connectivity or impedance.".into()),
+    }
+}
+
+fn covered(t: &BoardTrace, polygon: &[[f64; 2]], margin: f64) -> bool {
+    polygon.len() >= 3
+        && point_in_polygon(t.x1, t.y1, polygon)
+        && point_in_polygon(t.x2, t.y2, polygon)
+        && segment_polygon_boundary_distance((t.x1, t.y1), (t.x2, t.y2), polygon) + 1e-9
+            >= t.width / 2.0 + margin
+}
+
+fn check(project: &Project, pads: &[BoardPad]) -> Vec<ValidationIssue> {
+    let board = &project.board;
+    let outline = board_outline_polygon(board);
+    let mut issues = Vec::new();
+    for pair in &board.diff_pair_constraints {
+        let ground: Vec<_> = board
+            .zones
+            .iter()
+            .filter(|z| {
+                Some(&z.layer) == pair.reference_layer.as_ref()
+                    && z.net_name.eq_ignore_ascii_case("GND")
+            })
+            .collect();
+        if ground.is_empty() {
+            issues.push(error(
+                &pair.id,
+                "SIGPAIR_REFERENCE_GND_MISSING",
+                "reference_layer has no GND zone".into(),
+            ));
+            continue;
+        }
+        let layer = pair.reference_layer.as_deref().unwrap();
+        // One complete zone must support each segment. Split-zone unions are
+        // conservatively rejected; no nominal zone-presence shortcut is used.
+        for t in board.traces.iter().filter(|t| {
+            t.layer.ends_with("_copper")
+                && (t.net_name.as_ref() == Some(&pair.plus_net)
+                    || t.net_name.as_ref() == Some(&pair.minus_net))
+        }) {
+            let failure = ground
+                .iter()
+                .map(|z| {
+                    let poly = if z.outline.is_empty() {
+                        outline.as_deref().unwrap_or(&[])
+                    } else {
+                        &z.outline
+                    };
+                    let edge = if z.edge_clearance > 0.0 {
+                        z.edge_clearance
+                    } else {
+                        z.clearance
+                    };
+                    if t.layer == layer
+                        || !covered(t, poly, 0.0)
+                        || outline.as_ref().is_some_and(|o| !covered(t, o, edge))
+                    {
+                        return Some((
+                            "SIGPAIR_REFERENCE_GND_COVERAGE",
+                            format!(
+                                "trace {} lacks full projection coverage on {} (zone {})",
+                                t.id, layer, z.id
+                            ),
+                        ));
+                    }
+                    cutout(project, pads, t, z).map(|(witness, gap)| {
+                        (
+                            "SIGPAIR_REFERENCE_GND_INTERRUPTED",
+                            format!(
+                                "trace {} over {} clearance cutout on {}; signed gap {:.6} mm",
+                                t.id,
+                                witness,
+                                layer,
+                                gap / 10.0
+                            ),
+                        )
+                    })
+                })
+                .collect::<Vec<_>>();
+            if failure.iter().all(Option::is_some) {
+                let (code, message) = failure.into_iter().flatten().next().unwrap();
+                issues.push(error(&pair.id, code, message));
+                break; // compact, deterministic first witness per constraint
+            }
+        }
+    }
+    issues
+}
+
+fn cutout(
+    project: &Project,
+    pads: &[BoardPad],
+    t: &BoardTrace,
+    zone: &BoardZone,
+) -> Option<(String, f64)> {
+    let (a, b) = ((t.x1, t.y1), (t.x2, t.y2));
+    let radius = t.width / 2.0 + zone.clearance;
+    let ground = |net: Option<&str>| net.is_some_and(|n| n.eq_ignore_ascii_case("GND"));
+    let mut nearest: Option<(String, f64)> = None;
+    let mut observe = |name: String, gap: f64| {
+        if gap < -1e-9 && nearest.as_ref().is_none_or(|(_, old)| gap < *old) {
+            nearest = Some((name, gap));
+        }
+    };
+    for other in &project.board.traces {
+        if other.layer == zone.layer && !ground(other.net_name.as_deref()) {
+            observe(
+                format!("trace {}", other.id),
+                segment_segment_distance(a, b, (other.x1, other.y1), (other.x2, other.y2))
+                    - other.width / 2.0
+                    - radius,
+            );
+        }
+    }
+    for v in &project.board.vias {
+        if ground(v.net_name.as_deref()) {
+            continue;
+        }
+        // A functional same-net terminal necessarily perforates its reference.
+        // Exempt only its endpoint; a same-net via under a remote run is checked.
+        if v.net_name == t.net_name && [a, b].iter().any(|p| (p.0 - v.x).hypot(p.1 - v.y) < 1e-6) {
+            continue;
+        }
+        observe(
+            format!("via {}", v.id),
+            point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1) - v.diameter / 2.0 - radius,
+        );
+    }
+    for p in pads {
+        if ground(p.net.as_deref()) || !(p.plated || format!("{}_copper", p.side) == zone.layer) {
+            continue;
+        }
+        let at_terminal = [a, b].iter().any(|q| {
+            (q.0 - p.cx).abs() <= p.w / 2.0 + 1e-9 && (q.1 - p.cy).abs() <= p.h / 2.0 + 1e-9
+        });
+        if p.net == t.net_name && at_terminal {
+            continue;
+        }
+        observe(
+            format!(
+                "pad {}.{}",
+                p.component_path.as_deref().unwrap_or(&p.refdes),
+                p.pin
+            ),
+            segment_rect_distance(a, b, p.cx, p.cy, p.w / 2.0, p.h / 2.0) - radius,
+        );
+    }
+    for other in &project.board.zones {
+        if other.layer != zone.layer || ground(Some(&other.net_name)) || other.outline.len() < 3 {
+            continue;
+        }
+        let distance = if point_in_polygon(a.0, a.1, &other.outline)
+            || point_in_polygon(b.0, b.1, &other.outline)
+        {
+            0.0
+        } else {
+            segment_polygon_boundary_distance(a, b, &other.outline)
+        };
+        observe(format!("zone {}", other.id), distance - radius);
+    }
+    nearest
+}
+

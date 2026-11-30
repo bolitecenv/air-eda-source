@@ -1,0 +1,13 @@
+[package]
+name = "stroke-text-rs"
+version = "0.1.0"
+edition.workspace = true
+license-file.workspace = true
+description = "Board text as pen strokes from the Hershey and KST32B stroke fonts. Pure Rust; builds for WebAssembly."
+include = ["src/**", "data/**", "Cargo.toml"]
+
+[dependencies]
+
+[dev-dependencies]
+# Only for the ignored test that regenerates src/jis_unicode.rs.
+encoding_rs = "0.8"

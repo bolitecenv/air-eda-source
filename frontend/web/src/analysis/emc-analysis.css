@@ -1,0 +1,19 @@
+.pcb-emc-map { margin: 12px 0; }
+.pcb-emc-map svg { display: block; width: 100%; height: auto; background: #151c28; border-radius: 6px; }
+.pcb-emc-map svg text { fill: #e2e8f0; font: 11px system-ui, sans-serif; }
+.pcb-emc-map figcaption { font-size: 11px; line-height: 1.5; margin-top: 6px; }
+.pcb-emc-panel fieldset { min-width: 0; }
+
+.pcb-emc-dialog { width: min(800px, 88vw); max-height: 88vh; overflow: auto; padding: 20px; color: #e2e8f0; background: #151c28; border: 1px solid #637080; border-radius: 8px; }
+.pcb-emc-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+.pcb-emc-dialog > button { float: right; }
+.pcb-emc-dialog h3 { margin-top: 0; }
+
+.pcb-emc-convergence { border-left: 3px solid #d6a24b; padding: 8px; margin: 10px 0; background: rgb(214 162 75 / 6%); }
+.pcb-emc-convergence.state-converged { border-color: #62ba9b; background: rgb(98 186 155 / 8%); }
+.pcb-emc-convergence.state-running { border-color: #85b8e6; }
+.pcb-emc-table-scroll { overflow-x: auto; margin: 8px 0; }
+.pcb-emc-table-scroll table { border-collapse: collapse; font-size: 11px; white-space: nowrap; }
+.pcb-emc-table-scroll th, .pcb-emc-table-scroll td { padding: 5px 7px; text-align: right; border-bottom: 1px solid #48504e; }
+.pcb-emc-table-scroll tr[data-within-tolerance="false"] { color: #efb66e; }
+.pcb-emc-table-scroll caption { text-align: left; padding-bottom: 6px; }

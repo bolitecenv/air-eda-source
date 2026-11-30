@@ -1,0 +1,16 @@
+[package]
+name = "emc-fdtd-rs"
+version = "0.1.0"
+edition.workspace = true
+license-file.workspace = true
+description = "Bare-PCB radiation by FDTD and near-to-far-field transformation: PEC copper sheets, layered dielectrics, a lumped port, CPML. Pure Rust."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+rayon = "1"
+i_overlay = "9.0.0"
+sha2 = "0.10"
+
+[build-dependencies]
+sha2 = "0.10"

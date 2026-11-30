@@ -1,0 +1,94 @@
+import { useEffect, useState } from 'react';
+import type { ProjectDto } from './projectModel';
+import { subscribeToProjectUpdates } from './projectSync';
+import { serveSimulationRun, watchSimulationRuns } from '../simulation/editorRuns';
+
+export function useProjectSession(projectId: string, refreshHierarchy: () => void) {
+  const [project, setProject] = useState<ProjectDto | null>(null);
+  const [liveSync, setLiveSync] = useState(true);
+  const [status, setStatus] = useState('プロジェクトを読み込んでいます…');
+  const [busy, setBusy] = useState(false);
+
+  // The backend owns the project: always load it from the API, never from a
+  // browser-side copy.
+  useEffect(() => {
+    let disposed = false;
+
+    async function bootstrapProject() {
+      try {
+        const response = await fetch(`/api/v1/projects/${projectId}`);
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const data = (await response.json()) as ProjectDto;
+        if (!disposed) {
+          setProject(data);
+          setStatus('プロジェクトを読み込みました');
+        }
+      } catch (error) {
+        if (!disposed) {
+          setProject(null);
+          setStatus(`プロジェクトの読み込みに失敗しました: ${(error as Error).message}`);
+        }
+      }
+    }
+
+    void bootstrapProject();
+    return () => {
+      disposed = true;
+    };
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!liveSync) return;
+    return subscribeToProjectUpdates(projectId, (data) => {
+      setProject(data);
+      refreshHierarchy();
+      setStatus('MCP/APIの更新を同期しました');
+    });
+  }, [projectId, liveSync, refreshHierarchy]);
+
+  // Circuit simulations an agent asked for run in this tab while sync is on.
+  useEffect(() => {
+    if (!liveSync) return;
+    return watchSimulationRuns(projectId, (runId) => void serveSimulationRun(projectId, runId));
+  }, [projectId, liveSync]);
+
+  async function ensureProjectExists(): Promise<ProjectDto> {
+    const response = await fetch(`/api/v1/projects/${projectId}/ensure`, {
+      method: 'POST',
+    });
+
+    if (!response.ok) {
+      throw new Error(`ensure failed: ${response.status}`);
+    }
+
+    const data = (await response.json()) as ProjectDto;
+    setProject(data);
+    return data;
+  }
+
+  async function reloadProject() {
+    setBusy(true);
+    setStatus('プロジェクト再取得中...');
+
+    try {
+      const response = await fetch(`/api/v1/projects/${projectId}`);
+
+      if (!response.ok) {
+        throw new Error(`load failed: ${response.status}`);
+      }
+
+      const data = (await response.json()) as ProjectDto;
+      setProject(data);
+      refreshHierarchy();
+      setStatus('プロジェクトを再取得しました');
+    } catch (error) {
+      setStatus(`エラー: ${(error as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return { project, setProject, liveSync, setLiveSync, status, setStatus, busy, setBusy, ensureProjectExists, reloadProject };
+}

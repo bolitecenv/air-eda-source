@@ -1,0 +1,404 @@
+import { LocalBoardCompute } from '../compute/localBoardCompute';
+import { useEffect, useRef, useState } from 'react';
+import { LocalRoutePreview, requireLocalPreview } from '../compute/localRoutePreview';
+import { LatestRequestQueue } from '../../common/latestRequestQueue';
+import type { BusAnchor } from './busRouting';
+import { hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace } from '../dragConnectedTrace';
+import type { PcbLayerId, PcbNetSetting, PcbSegment, PcbSelected, PcbTool, PcbVia } from '../types';
+import type { usePcbBoardState } from '../usePcbBoardState';
+import type { LiveBoardPad, NetAnchor } from '../usePcbConnectivityGeometry';
+import type { usePcbRouteInteraction } from './usePcbRouteInteraction';
+
+type Point = { x: number; y: number };
+type BoardState = ReturnType<typeof usePcbBoardState>;
+type Params = {
+  projectId: string;
+  routingRevision: object;
+  activeTool: PcbTool;
+  activeLayer: PcbLayerId;
+  setActiveLayer: (layer: PcbLayerId) => void;
+  netSettings: Record<string, PcbNetSetting>;
+  traceWidth: number;
+  netAnchors: NetAnchor[];
+  snappedCursor: Point | null;
+  traces: PcbSegment[];
+  vias: PcbVia[];
+  livePads: LiveBoardPad[];
+  visibleLayers: Set<PcbLayerId>;
+  selectedItems: NonNullable<PcbSelected>[];
+  selectItems: (items: NonNullable<PcbSelected>[]) => void;
+  routeInteraction: Pick<ReturnType<typeof usePcbRouteInteraction>, 'pendingStart' | 'routeAt'>;
+  flushPendingWrite: BoardState['flushPendingWrite'];
+  applyServerBoard: BoardState['applyServerBoard'];
+  setStatus: (status: string) => void;
+};
+
+const ROUTE_START_SLACK_PX = 4;
+
+/** Why the server refused a bus route, in the editor's words. The server
+ * names the member that failed; that is what the operator needs to see. */
+export function busRefusal(body: string): string {
+  let reason = body;
+  try { reason = (JSON.parse(body) as { error?: string }).error ?? body; } catch { /* plain text */ }
+  const blocked = /^no clear route for (.+)$/.exec(reason);
+  if (blocked) return `${blocked[1]} の経路が見つかりません（障害物を避けられません）。この線を外すか、位置を変えてください`;
+  const unmatched = /^no matching destination pad for (.+)$/.exec(reason);
+  if (unmatched) return `${unmatched[1]} の接続先パッドが、クリックした部品にありません`;
+  const open = /^route for (.+) does not connect its endpoints$/.exec(reason);
+  if (open) return `${open[1]} を両端までつなげられません`;
+  if (reason === 'bus route fails board validation') return '引いた結果がデザインルールに違反するため、配線できません';
+  if (reason === 'no clear bus route') return '障害物を避ける経路が見つかりません';
+  if (reason === 'route the bus away from its pads before changing layer') return '先に空きスペースをクリックして、束をパッドから引き出してください';
+  if (reason === 'no room for the via row') return 'ビアを並べる場所がありません。束をもう少し先まで引いてから試してください';
+  if (reason === 'the via row fails board validation') return 'ビア列がデザインルールに違反します。周りの空いた場所まで束を引いてから試してください';
+  return reason || '障害物を避ける経路が見つかりません';
+}
+
+type DragRouteInput = { traces: Array<{ id: string; layer: string; width: number; net_name?: string; x1: number; y1: number; x2: number; y2: number }>; picked_id: string; grab_x: number; grab_y: number; cursor_x: number; cursor_y: number; drag_endpoint?: 'start' | 'end' };
+type DragRouteResult = { preview: { candidate_id: string; safe_to_apply: boolean; regression_issue_count: number; new_issue_count: number; diff_pair_metrics?: Array<{ new_signal_issues?: unknown[] }> }; traces: Array<{ id: string; layer: PcbLayerId; width: number; net_name?: string; x1: number; y1: number; x2: number; y2: number }>; removed_trace_ids?: string[] };
+type LocalDragResult = Pick<DragRouteResult, 'traces' | 'removed_trace_ids'> & { error?: string };
+type BusRouteResult = DragRouteResult & { members: Array<{ net_name: string; tip_trace_id: string; end_x: number; end_y: number }> };
+type LocalBusResult = Pick<BusRouteResult, 'traces' | 'members'> & { error?: string };
+type BusViaResult = DragRouteResult & { members: Array<{ net_name: string; tip_trace_id: string; via_id: string; end_x: number; end_y: number }> };
+
+/** Owns bus routing and connected-trace gestures, including preview queues and commit guards. */
+export function usePcbRoutingGestures({
+    projectId, routingRevision, activeTool, activeLayer, setActiveLayer,
+    netSettings, traceWidth, netAnchors, snappedCursor,
+    traces, vias, livePads, visibleLayers,
+    selectedItems, selectItems, routeInteraction, flushPendingWrite,
+    applyServerBoard, setStatus,
+}: Params) {
+  const routeDragRef = useRef<{ trace: PcbSegment; group: PcbSegment[]; endpoint?: 'start' | 'end'; start: { x: number; y: number }; raw: { x: number; y: number }; slack: number; moved: boolean; last: { x: number; y: number } } | null>(null);
+  const routeDragBusy = useRef(false);
+  const [routeDragPreview, setRouteDragPreview] = useState<PcbSegment[]>([]);
+  const [routeDragRemovedIds, setRouteDragRemovedIds] = useState<string[]>([]);
+  const localDrag = useRef<LocalRoutePreview<LocalDragResult> | null>(null);
+  const dragContext = useRef(0);
+  useEffect(() => {
+    dragContext.current++;
+    localDrag.current?.invalidate();
+    routeDragQueue.current?.invalidate();
+    setRouteDragPreview([]); setRouteDragRemovedIds([]);
+  }, [projectId, routingRevision]);
+  useEffect(() => () => { localDrag.current?.dispose(); routeDragQueue.current?.invalidate(); }, []);
+  const routeDragQueue = useRef<LatestRequestQueue<{ url: string; body: DragRouteInput; point: { x: number; y: number } }> | null>(null);
+  if (!routeDragQueue.current) routeDragQueue.current = new LatestRequestQueue(async (item, generation) => {
+    try {
+      localDrag.current ??= new LocalRoutePreview<LocalDragResult>();
+      const local = await localDrag.current.preview({
+        contextKey: `${item.url}|${dragContext.current}`, url: item.url,
+        body: JSON.stringify(item.body), point: { x: item.body.cursor_x, y: item.body.cursor_y },
+      });
+      if (!routeDragQueue.current?.isCurrent(generation) || !routeDragRef.current) return;
+      if (local === null) return;
+      if (local.error) throw new Error('この位置を通る経路がありません');
+      setRouteDragPreview(local.traces.map(t => ({ ...t, netName: t.net_name })));
+      setRouteDragRemovedIds(local.removed_trace_ids ?? []);
+      setStatus('ドラッグ中: 経路候補を表示しています');
+    } catch (error) {
+      if (!routeDragQueue.current?.isCurrent(generation) || !routeDragRef.current) return;
+      setRouteDragPreview([]);
+      setRouteDragRemovedIds([]);
+      setStatus(`経路を作れません: ${(error as Error).message}`);
+    }
+  });
+  const [busAnchors, setBusAnchors] = useState<BusAnchor[]>([]);
+  const busBusy = useRef(false);
+  const busGeneration = useRef(0);
+  const [busPointer, setBusPointer] = useState<{ x: number; y: number; units: number } | null>(null);
+  const [busPreview, setBusPreview] = useState<LocalBusResult | null>(null);
+  const viaCompute = useRef(new LocalBoardCompute());
+  useEffect(() => () => viaCompute.current.dispose(), [projectId]);
+  useEffect(() => { viaCompute.current.cancel(); }, [activeTool, activeLayer]);
+  const localBus = useRef<LocalRoutePreview<LocalBusResult> | null>(null);
+  const busWantedKey = useRef('');
+  const busQueue = useRef<LatestRequestQueue<{ url: string; key: string }> | null>(null);
+  if (!busQueue.current) busQueue.current = new LatestRequestQueue(async (item, generation) => {
+    try {
+      const { end_x, end_y, ...context } = JSON.parse(item.key) as { end_x: number; end_y: number; [key: string]: unknown };
+      localBus.current ??= new LocalRoutePreview<LocalBusResult>();
+      const local = await localBus.current.preview({
+        contextKey: `${item.url}|${JSON.stringify(context)}`, url: item.url, body: item.key, point: { x: end_x, y: end_y },
+      });
+      if (!busQueue.current?.isCurrent(generation) || busWantedKey.current !== item.key) return;
+      if (local === null) return;
+      if (local.error) throw new Error(busRefusal(JSON.stringify({ error: local.error })));
+      setBusPreview(local);
+      setStatus(`バス ${local.members.length} 本の経路候補を表示しています。クリックで接続と干渉を確認します`);
+    } catch (error) {
+      if (!busQueue.current?.isCurrent(generation) || busWantedKey.current !== item.key) return;
+      setBusPreview(null); setStatus((error as Error).message);
+    }
+  });
+  useEffect(() => {
+    localBus.current?.invalidate(); busQueue.current?.invalidate();
+    setBusPreview(null);
+  }, [projectId, routingRevision, busAnchors, activeLayer, activeTool, netSettings, traceWidth]);
+  useEffect(() => () => { localBus.current?.dispose(); busQueue.current?.invalidate(); }, []);
+  useEffect(() => {
+    routeDragRef.current = null;
+    localDrag.current?.invalidate();
+    routeDragQueue.current?.invalidate();
+    setRouteDragPreview([]);
+    setRouteDragRemovedIds([]);
+    busGeneration.current++;
+    setBusAnchors([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTool]);
+
+  /// A bus layer change moves the active layer itself and keeps its members.
+  const keepBusOnLayerChange = useRef(false);
+  useEffect(() => {
+    if (keepBusOnLayerChange.current) {
+      keepBusOnLayerChange.current = false;
+      return;
+    }
+    localBus.current?.invalidate(); busQueue.current?.invalidate(); viaCompute.current.cancel();
+    setBusPreview(null);
+    busGeneration.current++;
+    setBusAnchors([]);
+  }, [projectId, activeLayer]);
+
+  function busRequest(point: { x: number; y: number }, destinationPad: boolean) {
+    // A free end moves the bus by a whole number of router steps from its
+    // lead member. An arbitrary offset left each member a hair-length last
+    // segment at an odd angle, from the router's last node to the exact point.
+    const lead = busAnchors[0];
+    const BUS_STEP = 0.5;
+    const end = destinationPad || !lead ? point : {
+      x: lead.x + Math.round((point.x - lead.x) / BUS_STEP) * BUS_STEP,
+      y: lead.y + Math.round((point.y - lead.y) / BUS_STEP) * BUS_STEP,
+    };
+    return JSON.stringify({ sources: busAnchors.map(a => ({ component_id: a.componentId, component_path: a.componentPath ?? null, pin: a.pinNumber, net_name: a.netName, x: a.x, y: a.y, width: netSettings[a.netName]?.traceWidth ?? traceWidth, tip_trace_id: a.tipTraceId ?? null, start_via_id: a.viaId ?? null })), layer: activeLayer, end_x: end.x, end_y: end.y, destination_pad: destinationPad });
+  }
+
+  function padAtPointer(point: Point, unitsPerPixel: number): NetAnchor | undefined {
+    return netAnchors.filter(anchor => (
+      anchor.plated
+      || (anchor.side === 'front' && activeLayer === 'front_copper')
+      || (anchor.side === 'back' && activeLayer === 'back_copper')
+    ) && Math.abs(anchor.x - point.x) <= anchor.padW / 2 + 2 * unitsPerPixel
+      && Math.abs(anchor.y - point.y) <= anchor.padH / 2 + 2 * unitsPerPixel)
+      .sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
+  }
+
+  const hoverBusPad = busPointer && busAnchors.length >= 2
+    ? padAtPointer(busPointer, busPointer.units) : undefined;
+  // A pointer still on the bus's own tip (as it is right after a leg or a via
+  // row lands) asks for nothing: a zero-length leg only reported "no route".
+  // Less than a couple of tenths of a millimetre is the pointer resting where
+  // the click left it, not a new leg.
+  const busPointerMoved = !!snappedCursor && busAnchors.length > 0
+    && Math.hypot(snappedCursor.x - busAnchors[0].x, snappedCursor.y - busAnchors[0].y) >= 2;
+  const hoverBusKey = activeTool === 'route' && busAnchors.length >= 2 && snappedCursor && (hoverBusPad ? busAnchors.some(a => a.netName === hoverBusPad.netName) : busPointerMoved)
+    ? busRequest(hoverBusPad ? { x: hoverBusPad.x, y: hoverBusPad.y } : snappedCursor, !!hoverBusPad) : '';
+  useEffect(() => {
+    busWantedKey.current = hoverBusKey;
+    busQueue.current?.invalidate();
+    setBusPreview(null);
+    if (hoverBusKey) busQueue.current?.submit({ url: `/api/v1/projects/${encodeURIComponent(projectId)}/board/bus-route-preview`, key: hoverBusKey });
+  }, [hoverBusKey, projectId, routingRevision, busAnchors, activeLayer, activeTool, netSettings, traceWidth]);
+
+  async function commitBusRoute(end: { x: number; y: number }, destinationPad: boolean) {
+    const anchors = busAnchors;
+    if (busBusy.current || anchors.length < 2) return;
+    const key = busRequest(end, destinationPad);
+    const generation = busGeneration.current;
+    busBusy.current = true;
+    localBus.current?.invalidate(); busQueue.current?.invalidate();
+    setStatus('バス配線の経路と接続を確認しています…');
+    try {
+      await flushPendingWrite();
+      const base = `/api/v1/projects/${encodeURIComponent(projectId)}`;
+      const compute = async () => {
+        const response = await fetch(`${base}/board/bus-route-preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: key });
+        if (!response.ok) throw new Error(busRefusal(await response.text()));
+        return await response.json() as BusRouteResult;
+      };
+      const { end_x, end_y } = JSON.parse(key);
+      const local = await requireLocalPreview<LocalBusResult>({ contextKey: key, url: `${base}/board/bus-route-preview`, body: key, point: { x: end_x, y: end_y } });
+      if (local.error) throw new Error(busRefusal(JSON.stringify({ error: local.error })));
+      const candidate = await compute();
+      const valid = (r: BusRouteResult) => r.preview.safe_to_apply && r.preview.regression_issue_count === 0 && !(r.preview.diff_pair_metrics ?? []).some(p => (p.new_signal_issues ?? []).length);
+      if (!valid(candidate)) throw new Error('接続またはクリアランスを維持できません');
+      if (generation !== busGeneration.current) return;
+      const applied = await fetch(`${base}/board/candidates/${encodeURIComponent(candidate.preview.candidate_id)}/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (!applied.ok) throw new Error(await applied.text());
+      const result = await applied.json();
+      if (!result.result?.project?.board) throw new Error('更新後の基板を取得できませんでした');
+      applyServerBoard(result.result.project.board, destinationPad ? 'バス配線を接続しました' : 'バス配線を追加しました。クリックで続行、Escで終了');
+      if (generation !== busGeneration.current) return;
+      setBusAnchors(destinationPad ? [] : anchors.map(anchor => {
+        const member = candidate.members.find(m => m.net_name === anchor.netName);
+        if (!member) throw new Error('配線端を取得できませんでした');
+        return { ...anchor, x: member.end_x, y: member.end_y, tipTraceId: member.tip_trace_id, viaId: undefined };
+      }));
+    } catch (error) { setStatus(`バス配線を追加できませんでした: ${(error as Error).message}`); }
+    finally { busBusy.current = false; }
+  }
+
+  /// The layer key with a bus in hand: fan the members out to a row of vias
+  /// and carry on with all of them on `nextLayer`.
+  async function busLayerChange(nextLayer: PcbLayerId) {
+    const anchors = busAnchors;
+    if (busBusy.current || anchors.length < 2) return;
+    if (anchors.some(a => !a.tipTraceId)) { setStatus('束の層を変えるには、先に空きスペースをクリックしてパッドから引き出してください'); return; }
+    if (anchors.some(a => a.viaId)) { setStatus('ビアを打った直後です。先にこの層で束を引いてください'); return; }
+    const generation = busGeneration.current;
+    busBusy.current = true;
+    setStatus('束のビア列を配置しています…');
+    try {
+      await flushPendingWrite();
+      if (generation !== busGeneration.current) return;
+      const { result: candidate, board } = await viaCompute.current.commit<BusViaResult>(projectId, { kind: 'bus_via', options: {
+          sources: anchors.map(a => ({ component_id: a.componentId, component_path: a.componentPath ?? null, pin: a.pinNumber, net_name: a.netName, x: a.x, y: a.y, width: netSettings[a.netName]?.traceWidth ?? traceWidth, tip_trace_id: a.tipTraceId ?? null })),
+          layer: activeLayer, next_layer: nextLayer,
+        } });
+      applyServerBoard(board, '束をビアで別の層へ移しました');
+      if (generation !== busGeneration.current) return;
+      const next = anchors.map(anchor => {
+        const member = candidate.members.find(m => m.net_name === anchor.netName);
+        if (!member) throw new Error('ビアの位置を取得できませんでした');
+        return { ...anchor, x: member.end_x, y: member.end_y, tipTraceId: member.tip_trace_id, viaId: member.via_id };
+      });
+      keepBusOnLayerChange.current = true;
+      setBusAnchors(next);
+      setActiveLayer(nextLayer);
+    } catch (error) { setStatus(`束の層を切り替えられませんでした: ${(error as Error).message}`); }
+    finally { busBusy.current = false; }
+  }
+
+  function dragRouteInput(drag: NonNullable<typeof routeDragRef.current>): DragRouteInput {
+    return { traces: drag.group.map(t => ({ id: t.id, layer: t.layer, width: t.width, net_name: t.netName, x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2 })), picked_id: drag.trace.id, grab_x: drag.raw.x, grab_y: drag.raw.y, cursor_x: drag.raw.x + drag.last.x - drag.start.x, cursor_y: drag.raw.y + drag.last.y - drag.start.y, drag_endpoint: drag.endpoint };
+  }
+
+  async function commitConnectedTraceDrag(drag: NonNullable<typeof routeDragRef.current>) {
+    const group = drag.group;
+    if (group.some(trace => hasInteriorContacts(trace, traces, vias, livePads))) {
+      setRouteDragPreview([]);
+      setRouteDragRemovedIds([]);
+      setStatus('配線途中に分岐やパッドがあるため移動できません。');
+      return;
+    }
+    routeDragBusy.current = true;
+    setStatus('配線の接続と干渉を確認しています…');
+    try {
+      await flushPendingWrite();
+      const base = `/api/v1/projects/${encodeURIComponent(projectId)}`;
+      const compute = async () => {
+        const response = await fetch(`${base}/board/drag-route-preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dragRouteInput(drag)) });
+        if (!response.ok) throw new Error(await response.text());
+        return await response.json() as DragRouteResult;
+      };
+      const input = dragRouteInput(drag);
+      const local = await requireLocalPreview<LocalDragResult>({ contextKey: 'commit', url: `${base}/board/drag-route-preview`, body: JSON.stringify(input), point: { x: input.cursor_x, y: input.cursor_y } });
+      if (local.error) throw new Error('この位置を通る経路がありません');
+      const candidate = await compute();
+      const valid = (result: DragRouteResult) => result.preview.safe_to_apply && result.preview.regression_issue_count === 0 && !(result.preview.diff_pair_metrics ?? []).some(p => (p.new_signal_issues ?? []).length);
+      if (!valid(candidate)) throw new Error('接続またはクリアランスを維持できません');
+      const applied = await fetch(`${base}/board/candidates/${encodeURIComponent(candidate.preview.candidate_id)}/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (!applied.ok) throw new Error(await applied.text());
+      const result = await applied.json();
+      if (!result.result?.project?.board) throw new Error('更新後の基板を取得できませんでした');
+      applyServerBoard(result.result.project.board, '接続を保って配線を移動しました');
+      selectItems([]);
+    } catch (error) {
+      setStatus(`配線を移動できませんでした: ${(error as Error).message}`);
+    } finally { routeDragBusy.current = false; setRouteDragPreview([]); setRouteDragRemovedIds([]); }
+  }
+
+  function start(point: Point, { x, y }: Point, unitsPerPixel: number, additive: boolean, clickCount = 1) {
+    if (routeDragBusy.current || busBusy.current) return;
+    const pickedPad = padAtPointer({ x, y }, unitsPerPixel);
+    if (additive && !routeInteraction.pendingStart) {
+      if (!pickedPad) { setStatus('Shiftを押しながら開始パッドをクリックしてください。'); return; }
+      if (busAnchors.some(a => a.tipTraceId)) { setStatus('配線中は開始パッドを変更できません。Escで終了してください。'); return; }
+      const exists = busAnchors.some(a => a.key === pickedPad.key);
+      if (!exists && busAnchors.some(a => a.netName === pickedPad.netName)) { setStatus('開始パッドは各ネットから1つ選択してください。'); return; }
+      const next = exists ? busAnchors.filter(a => a.key !== pickedPad.key) : [...busAnchors, pickedPad];
+      setBusAnchors(next);
+      setStatus(`バス開始パッド ${next.length} 個。Shift+クリックで追加、クリックで配線。`);
+      return;
+    }
+    if (busAnchors.length) {
+      if (busAnchors.length < 2) { setStatus('バスの開始パッドを2個以上選択してください。'); return; }
+      if (pickedPad && !busAnchors.some(a => a.netName === pickedPad.netName)) { setStatus('選んだネットの接続先パッド、または空き領域をクリックしてください。'); return; }
+      const end = pickedPad ? { x: pickedPad.x, y: pickedPad.y } : point;
+      void commitBusRoute(end, !!pickedPad);
+      return;
+    }
+    if (!routeInteraction.pendingStart) {
+      const trace = pickRouteDragTrace(traces, visibleLayers, activeLayer, x, y, unitsPerPixel);
+      if (trace) {
+        const selectedTraceIds = selectedItems.filter(item => item.kind === 'trace').map(item => item.id);
+        const group = selectedTraceIds.includes(trace.id) && selectedTraceIds.length > 1
+          ? traces.filter(item => selectedTraceIds.includes(item.id)) : [trace];
+        if (group.some(item => item.layer !== trace.layer || !item.netName) || selectedItems.some(item => item.kind !== 'trace') && group.length > 1) {
+          setStatus('同じ銅層の配線だけを選択してください。');
+          return;
+        }
+        const endpoint = group.length === 1 ? pickDragEndpoint(trace, x, y, unitsPerPixel) : undefined;
+        dragContext.current++; localDrag.current?.invalidate();
+        routeDragQueue.current?.invalidate();
+        routeDragRef.current = { trace, group, endpoint, start: point, raw: { x, y }, slack: 3 * unitsPerPixel, moved: false, last: point };
+        return;
+      }
+    }
+    // A via or trace end is picked at the raw pointer, as selection does:
+    // the grid-snapped point can fall off thin copper.
+    void routeInteraction.routeAt(point, { point: { x, y }, slack: ROUTE_START_SLACK_PX * unitsPerPixel }, clickCount);
+    return;
+  }
+
+  function move(point: Point, { x, y }: Point, unitsPerPixel: number): boolean {
+    if (activeTool === 'route' && busAnchors.length >= 2) setBusPointer({ x, y, units: unitsPerPixel });
+
+    const drag = routeDragRef.current;
+    if (drag) {
+      if (Math.hypot(x - drag.raw.x, y - drag.raw.y) > drag.slack) drag.moved = true;
+      if (drag.moved) {
+        if (drag.trace.layer !== activeLayer) setActiveLayer(drag.trace.layer);
+        if (point.x !== drag.last.x || point.y !== drag.last.y) {
+          drag.last = point;
+          routeDragQueue.current?.submit({ url: `/api/v1/projects/${encodeURIComponent(projectId)}/board/drag-route-preview`, body: dragRouteInput(drag), point });
+        }
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  function finish(): boolean {
+    const drag = routeDragRef.current;
+    if (drag) {
+      routeDragRef.current = null;
+      localDrag.current?.invalidate();
+      routeDragQueue.current?.invalidate();
+      if (!drag.moved) {
+        setRouteDragPreview([]);
+        setRouteDragRemovedIds([]);
+        void routeInteraction.routeAt(drag.start, { point: drag.raw, slack: ROUTE_START_SLACK_PX * drag.slack / 3 });
+      } else if (drag.last.x !== drag.start.x || drag.last.y !== drag.start.y) {
+        void commitConnectedTraceDrag(drag);
+      } else { setRouteDragPreview([]); setRouteDragRemovedIds([]); }
+      return true;
+    }
+    return false;
+  }
+
+  function cancel() {
+    routeDragRef.current = null;
+    localDrag.current?.invalidate();
+    routeDragQueue.current?.invalidate();
+    setRouteDragPreview([]);
+    setRouteDragRemovedIds([]);
+    localBus.current?.invalidate(); busQueue.current?.invalidate(); viaCompute.current.cancel();
+    setBusPreview(null);
+    busGeneration.current++;
+    setBusAnchors([]);
+  }
+
+  return { start, move, finish, cancel, busLayerChange, routeDragPreview, routeDragRemovedIds, busAnchors, busPreview };
+}

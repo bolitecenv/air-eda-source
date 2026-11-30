@@ -1,0 +1,952 @@
+.schematic-map-list {
+  display: grid;
+  gap: 4px;
+}
+
+.schematic-map-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  font-size: 11px;
+  color: #cdd3d1;
+  padding: 3px 4px;
+  border-radius: 6px;
+  background: rgba(31, 37, 35, 0.7);
+  align-items: center;
+}
+
+.schematic-map-input {
+  width: 100%;
+  min-width: 0;
+  font-size: 11px;
+  padding: 2px 6px;
+  border: 1px solid #47534f;
+  border-radius: 5px;
+  background: #212725;
+  color: #d6dbd9;
+}
+
+.schematic-map-input:focus {
+  outline: none;
+  border-color: #cd8d51;
+  box-shadow: 0 0 0 2px rgba(63, 111, 214, 0.18);
+}
+
+.schematic-map-input-missing {
+  border-color: #e2a23b;
+  background: #1e2422;
+}
+.schematic-map-input-changed {
+  border-color: #cd8d51;
+  background: #1f2423;
+}
+
+.schematic-map-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.schematic-map-check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #c4cac8;
+  cursor: pointer;
+}
+
+.schematic-map-bulk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 6px;
+  border-radius: 6px;
+  background: rgba(30, 35, 34, 0.7);
+}
+
+.schematic-map-bulk-symbol {
+  width: 100%;
+  min-width: 0;
+  font-size: 11px;
+  padding: 2px 6px;
+  border: 1px solid #47534f;
+  border-radius: 5px;
+  background: #212725;
+  color: #d6dbd9;
+}
+
+.schematic-map-bulk-apply {
+  font-size: 11px;
+  padding: 3px 10px;
+  border: 1px solid #cd8d51;
+  border-radius: 5px;
+  background: #d69c66;
+  color: var(--on-copper);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.schematic-map-bulk-apply:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/*
+  Tool settings: the right-hand panel over the drawing. It shows one tool's
+  options at a time, so it is sized to the widest of them rather than to the
+  longest list — it should never grow into a second sidebar.
+*/
+.schematic-tool-panel {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  z-index: 4;
+  width: min(216px, calc(100% - 76px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: rgba(33, 39, 37, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  border-radius: 10px;
+  padding: 10px;
+  backdrop-filter: blur(3px);
+}
+
+.schematic-tool-panel h4 {
+  margin: 0;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: #c8d0cd;
+}
+
+.schematic-tool-panel-scope {
+  margin: 2px 0 0;
+  font-size: 10px;
+  color: #adb6b3;
+}
+
+.schematic-tool-panel-body {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.schematic-tool-panel-hint {
+  margin: 10px 0 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #b8c0bd;
+}
+
+/* Sheet settings dialog. */
+.sheet-settings-panel {
+  width: min(440px, 92vw);
+}
+
+.sheet-settings-content {
+  display: grid;
+  gap: 18px;
+}
+
+.sheet-settings-section {
+  display: grid;
+  gap: 7px;
+}
+
+.sheet-settings-section h4 {
+  margin: 0;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: #c8d0cd;
+}
+
+.sheet-settings-row {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #cad0ce;
+}
+
+.sheet-settings-row select,
+.sheet-settings-row input[type='number'] {
+  width: 100%;
+  border: 1px solid #4c5954;
+  border-radius: 7px;
+  background: #212725;
+  color: #d6dbd9;
+  padding: 5px 7px;
+  font-size: 12px;
+}
+
+.sheet-settings-row input[type='color'] {
+  width: 52px;
+  height: 26px;
+  padding: 2px;
+  border: 1px solid #4c5954;
+  border-radius: 6px;
+  background: #212725;
+  cursor: pointer;
+}
+
+.sheet-settings-caption {
+  margin: 0;
+  font-size: 10.5px;
+  color: #b8c0bd;
+}
+
+.sheet-settings-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sheet-settings-preset {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px 5px 6px;
+  border: 1px solid #485450;
+  border-radius: 999px;
+  background: #212725;
+  color: #ccd1d0;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.sheet-settings-preset-active {
+  border-color: #cd8d51;
+  color: #839ee9;
+}
+
+/* A miniature of the sheet: paper, one grid line, one wire. */
+.sheet-settings-swatch {
+  position: relative;
+  display: block;
+  width: 26px;
+  height: 18px;
+  border: 1px solid rgba(100, 116, 139, 0.5);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.sheet-settings-swatch-grid,
+.sheet-settings-swatch-wire {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.sheet-settings-swatch-grid {
+  top: 5px;
+}
+
+.sheet-settings-swatch-wire {
+  top: 11px;
+}
+
+/* Design check results, dropping down from the toolbar. */
+.schematic-check-panel {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  z-index: 7;
+  width: min(560px, calc(100% - 32px));
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(19, 23, 22, 0.9);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.3);
+  color: #e7ebea;
+}
+
+.schematic-check-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.schematic-check-title {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #ebeeed;
+}
+
+.schematic-check-counts {
+  display: inline-flex;
+  gap: 4px;
+  margin-right: auto;
+}
+
+.schematic-check-count {
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.schematic-check-count-error {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+}
+
+.schematic-check-count-warning {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+}
+
+.schematic-check-count-clean {
+  background: rgba(34, 197, 94, 0.22);
+  color: #bbf7d0;
+}
+
+.editor-toolbar-button .schematic-check-count-error {
+  background: #1d2321;
+  color: #eb8f8f;
+}
+
+.editor-toolbar-button .schematic-check-count-warning {
+  background: #2d2813;
+  color: #edbd98;
+}
+
+.editor-toolbar-button .schematic-check-count-clean {
+  background: #15311e;
+  color: #a8f0c3;
+}
+
+.schematic-check-rerun,
+.schematic-check-close {
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(33, 39, 37, 0.08);
+  color: #e7ebea;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.schematic-check-rerun:hover,
+.schematic-check-close:hover {
+  background: rgba(33, 39, 37, 0.16);
+}
+
+.schematic-check-rerun:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.schematic-check-filters {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.schematic-check-filter {
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: transparent;
+  color: #dee2e1;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.schematic-check-filter-active {
+  background: #43524d;
+  border-color: #cd8d51;
+  color: #ffffff;
+}
+
+.schematic-check-list {
+  display: grid;
+  gap: 4px;
+  max-height: 34vh;
+  overflow-y: auto;
+}
+
+.schematic-check-item {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  border: 1px solid #3d4b46;
+  border-radius: 8px;
+  background: #131816;
+  padding: 6px 8px;
+  cursor: pointer;
+  color: #e7ebea;
+  font: inherit;
+  font-size: 11px;
+}
+
+.schematic-check-item:hover {
+  border-color: #6c837b;
+}
+
+.schematic-check-item-active {
+  border-color: #cd8d51;
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.35);
+}
+
+.schematic-check-item-error {
+  border-left: 3px solid #ef4444;
+}
+
+.schematic-check-item-warning {
+  border-left: 3px solid #f59e0b;
+}
+
+.schematic-check-item-info {
+  border-left: 3px solid #38bdf8;
+}
+
+.schematic-check-item-code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #b9c4c0;
+}
+
+.schematic-check-item-message {
+  color: #dee2e1;
+  line-height: 1.35;
+}
+
+.schematic-check-clean {
+  margin: 0;
+  font-size: 11px;
+  color: #86efac;
+}
+
+.schematic-check-error {
+  margin: 0;
+  font-size: 11px;
+  color: #fca5a5;
+}
+
+/* Design Rules shares the project browser's white document palette. */
+.schematic-rules-panel {
+  width: min(620px, calc(100% - 32px));
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  backdrop-filter: none;
+  box-shadow: 0 8px 28px rgba(38, 51, 69, 0.16);
+}
+
+.schematic-rules-panel .schematic-check-header {
+  flex-shrink: 0;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.schematic-rules-panel .schematic-check-title {
+  flex: 1;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  letter-spacing: normal;
+  color: var(--ink);
+}
+
+.schematic-rules-panel .schematic-check-rerun,
+.schematic-rules-panel .schematic-check-close {
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+.schematic-rules-panel .schematic-check-rerun:hover,
+.schematic-rules-panel .schematic-check-close:hover {
+  background: var(--raised);
+  border-color: var(--copper);
+  color: var(--copper);
+}
+
+.schematic-rules-panel .schematic-check-clean { color: var(--ink-muted); font-size: 12px; }
+.schematic-rules-panel .schematic-check-error { color: var(--color-destructive); font-size: 12px; }
+
+/* One scroll container; rows keep their intrinsic height when expanded. */
+.schematic-rules-content {
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.schematic-rules-summary {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink-muted);
+}
+
+.schematic-rules-section-title {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  margin-top: 8px;
+}
+
+.schematic-rules-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  grid-auto-rows: max-content;
+  align-content: start;
+}
+
+.schematic-rules-item {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.schematic-rules-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  padding: 8px 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.schematic-rules-item-head:hover { background: var(--raised); }
+.schematic-rules-item-head[aria-expanded=true] { background: #f3f7fe; }
+.schematic-rules-item-head:focus-visible { outline-offset: -2px; }
+
+.schematic-rules-level {
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.schematic-rules-level-must { background: #fff1f2; color: #b42335; }
+.schematic-rules-level-should { background: #fff8e6; color: #855b05; }
+
+.schematic-rules-id {
+  min-width: 0;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.schematic-rules-category { color: var(--ink-muted); font-size: 11px; }
+
+.schematic-rules-item-body {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  font-size: 12px;
+  color: var(--ink);
+  border-top: 1px solid var(--line);
+}
+
+.schematic-rules-item-body p { margin: 0; line-height: 1.7; }
+.schematic-rules-why { color: var(--ink-muted); }
+.schematic-rules-example { padding: 8px 10px; background: var(--raised); border-radius: 4px; color: var(--ink); }
+
+.schematic-rules-project-item {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--raised);
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--ink);
+  line-height: 1.7;
+}
+
+.schematic-rules-add { display: flex; gap: 8px; }
+
+.schematic-rules-add input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 4px;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+.schematic-rules-add input::placeholder { color: var(--ink-muted); }
+.schematic-rules-add input:focus { border-color: var(--copper); }
+
+.schematic-rules-add button {
+  flex-shrink: 0;
+  border: 1px solid var(--copper);
+  background: var(--copper);
+  color: var(--on-copper);
+  border-radius: 4px;
+  padding: 7px 14px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.schematic-rules-add button:hover:enabled { background: #1d4d9e; }
+.schematic-rules-add button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.schematic-netlist-overlay {
+  width: min(760px, 90vw);
+}
+
+.schematic-netlist-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 12px;
+  min-height: 380px;
+}
+
+.schematic-netlist-sidebar {
+  border: 1px solid #444f4c;
+  border-radius: 10px;
+  background: #202523;
+  padding: 8px;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+.schematic-netlist-nav-item {
+  border: 1px solid #444f4c;
+  border-radius: 8px;
+  background: #212725;
+  color: #cdd3d1;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.schematic-netlist-nav-item-open {
+  border-color: #7c98c7;
+  background: #1f2422;
+}
+
+.schematic-netlist-nav-arrow {
+  font-family: 'IBM Plex Mono', monospace;
+  color: #bac4c1;
+  font-size: 11px;
+}
+
+.schematic-netlist-nav-name {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #c8d0cd;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schematic-netlist-nav-count {
+  font-size: 11px;
+  color: #bdc4c2;
+}
+
+.schematic-netlist-detail {
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 0;
+}
+
+.schematic-netlist-card {
+  border: none;
+  border-bottom: 1px solid #444f4c;
+  border-radius: 0;
+  padding: 10px 2px 12px;
+  background: transparent;
+}
+
+.schematic-netlist-card header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.schematic-netlist-name {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: #c8d0cd;
+  font-weight: 700;
+}
+
+.schematic-netlist-count {
+  font-size: 11px;
+  color: #bdc4c2;
+}
+
+.schematic-netlist-connection-list {
+  margin: 0;
+  padding-left: 20px;
+  list-style: decimal;
+  display: grid;
+  gap: 6px;
+}
+
+.schematic-netlist-connection-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.schematic-netlist-connection-list li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schematic-netlist-conn-arrow {
+  color: #bac4c1;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+}
+
+.schematic-netlist-raw-pins {
+  margin-top: 8px;
+}
+
+.schematic-netlist-raw-pins summary {
+  cursor: pointer;
+  color: #bac4c1;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.schematic-netlist-raw-pins ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.schematic-netlist-raw-pins li {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: #cdd3d1;
+}
+
+/* Net label prompt (schematic label tool) */
+/* Net label modal. Narrow: it asks for one short string, and a panel sized for
+   a parts table around a single input reads as though something is missing. */
+.net-label-panel {
+  width: min(440px, calc(100vw - 32px));
+}
+
+.net-label-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.net-label-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #d2d7d5;
+}
+
+.net-label-field input {
+  padding: 8px 10px;
+  border: 1px solid #495651;
+  border-radius: 6px;
+  font-family: ui-monospace, 'IBM Plex Mono', monospace;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.net-label-field input:focus {
+  outline: none;
+  border-color: #cd8d51;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+}
+
+.net-label-target,
+.net-label-hint {
+  margin: 0;
+  font-size: 12px;
+  color: #bac2bf;
+}
+
+.net-label-target code {
+  font-family: ui-monospace, 'IBM Plex Mono', monospace;
+  color: #d2d7d5;
+}
+
+.net-label-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.net-label-actions button {
+  padding: 7px 16px;
+  border: 1px solid #495651;
+  border-radius: 6px;
+  background: #212725;
+  color: #d2d7d5;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.net-label-actions button:hover {
+  background: #1e2422;
+}
+
+.net-label-actions .net-label-apply {
+  border-color: #cd8d51;
+  background: #d69a63;
+  color: var(--on-copper);
+  font-weight: 600;
+}
+
+.net-label-actions .net-label-apply:hover {
+  background: #d08d4e;
+}
+
+.net-label-actions .net-label-apply:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.schematic-label-prompt {
+  position: absolute;
+  top: calc(var(--editor-toolbar-h) + 16px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid #44534e;
+  border-radius: 10px;
+  background: rgba(15, 18, 17, 0.95);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  color: #e7ebea;
+  font-size: 13px;
+}
+
+.schematic-label-prompt-pin {
+  color: #93c5fd;
+  font-family: ui-monospace, monospace;
+}
+
+.schematic-label-prompt input {
+  width: 200px;
+  padding: 6px 10px;
+  border: 1px solid #343f3b;
+  border-radius: 6px;
+  background: #161a19;
+  color: #e7ebea;
+  font-size: 13px;
+}
+
+.schematic-label-prompt button {
+  padding: 6px 12px;
+  border: 1px solid #44534e;
+  border-radius: 6px;
+  background: #242c29;
+  color: #ebeeed;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.schematic-label-prompt button:hover {
+  background: #323d39;
+}
+
+.schematic-extraction-dialog {
+  position: fixed;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  align-items: stretch;
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 24px;
+  gap: 12px;
+}
+.schematic-extraction-dialog label { display: grid; gap: 6px; }
+.schematic-extraction-dialog input { width: 100%; box-sizing: border-box; }
+.schematic-extraction-dialog p { line-height: 1.6; overflow-wrap: anywhere; }
+.schematic-extraction-dialog button:disabled { opacity: .45; cursor: default; }
+.schematic-extraction-port { display: grid; grid-template-columns: minmax(0, 1fr) 140px 140px; gap: 8px; margin: 8px 0; align-items: center; }
+.schematic-extraction-port span { overflow-wrap: anywhere; }
+.schematic-extraction-port select { min-width: 0; padding: 6px; border: 1px solid #44534e; border-radius: 6px; background: #161a19; color: #e7ebea; }
+@media (max-width: 520px) {
+  .schematic-extraction-port { grid-template-columns: 1fr 1fr; }
+  .schematic-extraction-port span { grid-column: 1 / -1; }
+}
+
+.symbol-units-panel { width: min(900px, 94vw); }
+.symbol-units-content { display: grid; gap: 12px; max-height: 76vh; overflow: auto; }
+.symbol-units-content p { margin: 0; line-height: 1.5; }
+.symbol-units-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.symbol-unit-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(250px, 2fr) auto; gap: 10px; align-items: center; border: 1px solid var(--border, #48515d); border-radius: 6px; }
+.symbol-unit-row label { display: grid; gap: 6px; font-size: 12px; }
+.symbol-unit-row input, .symbol-unit-row textarea { width: 100%; box-sizing: border-box; }
+.symbol-unit-pin-list { max-height: 180px; overflow: auto; font-family: monospace; }

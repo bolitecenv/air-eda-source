@@ -1,0 +1,76 @@
+/* The timeline is part of the workbench: copper marks live work, the rail
+   connects committed edits, and the drawing keeps its own viewport. */
+.app-shell.app-shell-with-activity { height: 100vh; overflow: hidden; grid-template-columns: 176px minmax(0, 1fr) 306px; }
+.project-activity { grid-column: 3; grid-row: 1; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); font-size: 12px; }
+.activity-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 14px; border-bottom: 1px solid var(--line); gap: 8px; }
+.activity-header > button { background: none; color: var(--ink); border: 0; padding: 0; cursor: pointer; font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.activity-running-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--copper); }
+.activity-connection { font-size: 11px; color: var(--color-warning); }
+.activity-connection.is-connected { color: var(--ink-muted); }
+.activity-settings { padding: 12px 14px; border-bottom: 1px solid var(--line); color: var(--ink-muted); }
+.activity-settings p { margin: 0 0 8px; }
+.activity-settings label { display: flex; align-items: center; gap: 5px; }
+.activity-feed { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 0 14px 20px; }
+.activity-group { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.activity-group-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.activity-group-heading strong { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.activity-state { flex-shrink: 0; color: var(--ink-muted); font-size: 11px; }
+.activity-state-running { color: var(--copper-bright); }
+.activity-state-failed, .activity-state-interrupted { color: var(--color-warning); }
+.activity-detail { color: var(--ink-muted); line-height: 1.65; margin: 8px 0; overflow-wrap: anywhere; }
+.activity-group-actions, .activity-entry-actions { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 9px; }
+.activity-group-actions button, .activity-entry-actions button, .activity-older { border: 0; padding: 2px 0; background: none; color: var(--copper-bright); cursor: pointer; font-size: 11px; text-align: left; }
+.project-activity button:hover { color: var(--ink); }
+.project-activity button:disabled { opacity: .45; cursor: default; }
+.activity-entries { list-style: none; margin: 12px 0 0 3px; padding: 0 0 0 15px; border-left: 1px solid var(--line-strong); }
+.activity-entry { position: relative; padding: 0 0 18px; }
+.activity-entry:last-child { padding-bottom: 0; }
+.activity-entry::before { content: ''; position: absolute; left: -19px; top: 5px; width: 5px; height: 5px; border: 1px solid var(--ink-muted); border-radius: 50%; background: var(--panel); }
+.activity-entry-heading { display: flex; justify-content: space-between; color: var(--ink-muted); font-size: 10px; }
+.activity-source { font-weight: 500; }
+.activity-entry-title { margin: 5px 0 4px; line-height: 1.6; overflow-wrap: anywhere; }
+.activity-counts { margin: 0; color: var(--ink-muted); line-height: 1.6; font-size: 11px; }
+.activity-manual { margin-top: 16px; margin-bottom: 16px; }
+.activity-empty { color: var(--ink-muted); padding: 18px 0; line-height: 1.8; }
+.activity-error, .activity-notice { padding: 12px 14px; margin: 0; line-height: 1.65; overflow-wrap: anywhere; }
+.activity-error { color: var(--color-destructive); }
+.activity-notice { color: var(--color-ok); }
+.activity-restore-dialog { width: min(560px, calc(100vw - 32px)); }
+.activity-restore-content { padding: 18px 24px 24px; line-height: 1.8; }
+.activity-restore-content h4 { font-size: 15px; margin-top: 0; }
+.activity-manual-warning { color: var(--color-warning); border-left: 2px solid currentColor; padding-left: 12px; }
+.project-activity-collapsed { align-self: start; }
+@media (min-width: 1041px) and (max-width: 1150px) {
+  .app-shell.app-shell-with-activity { grid-template-columns: 140px minmax(0, 1fr) 260px; }
+}
+@media (min-width: 851px) and (max-width: 1040px) {
+  .app-shell.app-shell-with-activity { grid-template-columns: minmax(0, 1fr) 260px; grid-template-rows: auto minmax(0, 1fr); }
+  .app-shell.app-shell-with-activity .right-nav { grid-column: 1 / -1; grid-row: 1; }
+  .app-shell.app-shell-with-activity .main-area { grid-column: 1; grid-row: 2; }
+  .project-activity { grid-column: 2; grid-row: 2; }
+}
+@media (min-width: 851px) {
+  .app-shell.app-shell-with-activity.activity-closed { grid-template-columns: 176px minmax(0, 1fr) 44px; }
+  .project-activity-collapsed .activity-header { padding: 16px 12px; }
+  .project-activity-collapsed .activity-header > button { writing-mode: vertical-rl; }
+  .project-activity-collapsed .activity-connection { display: none; }
+}
+@media (min-width: 851px) and (max-width: 1040px) {
+  .app-shell.app-shell-with-activity.activity-closed { grid-template-columns: minmax(0, 1fr) 44px; }
+}
+@media (max-width: 850px) {
+  .app-shell.app-shell-with-activity { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(44px, 32vh); }
+  .app-shell.app-shell-with-activity .right-nav { grid-column: 1; grid-row: 1; }
+  .app-shell.app-shell-with-activity .main-area { grid-column: 1; grid-row: 2; }
+  .project-activity { grid-column: 1; grid-row: 3; border-top: 1px solid var(--line); }
+  .activity-header { padding: 12px 14px; }
+  .activity-settings { padding: 8px 14px; }
+  .app-shell.app-shell-with-activity.activity-closed { grid-template-rows: auto minmax(0, 1fr) 44px; }
+}
+
+.app-shell.app-shell-with-activity .main-area { min-width: 0; min-height: 0; }
+.app-shell.app-shell-with-activity .main-content-library { min-height: 0; overflow: auto; }
+
+/* A run of like manual edits shown as one row; its entries open beneath it. */
+.activity-run-count { color: var(--ink-muted); font-size: 11px; margin-left: 4px; }
+.activity-run-entries { margin-top: 12px; }

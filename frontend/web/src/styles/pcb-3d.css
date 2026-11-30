@@ -1,0 +1,149 @@
+.pcb-3d-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 12px;
+  min-height: 100%;
+}
+
+.pcb-3d-canvas-frame {
+  position: relative;
+  border: 1px solid #3e4c47;
+  border-radius: 14px;
+  background: linear-gradient(160deg, #0c0f0e, #161a19);
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+}
+
+.pcb-3d-canvas-frame-pan {
+  cursor: grabbing;
+}
+
+.pcb-3d-canvas-frame-rotate {
+  cursor: crosshair;
+}
+
+.pcb-3d-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pcb-3d-outline-toast {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  max-width: min(440px, 72%);
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  border-radius: 9px;
+  background: rgba(22, 26, 25, 0.86);
+  color: #fef3c7;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 7px 10px;
+  box-shadow: 0 10px 20px rgba(2, 6, 23, 0.45);
+  backdrop-filter: blur(5px);
+  pointer-events: none;
+}
+
+.pcb-3d-controls {
+  border: 1px solid #3d4b46;
+  border-radius: 10px;
+  background: rgba(10, 13, 12, 0.9);
+  color: #ebeeed;
+  padding: 10px;
+  display: grid;
+  align-content: start;
+  gap: 9px;
+}
+
+.pcb-3d-controls-title {
+  margin: 0;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #d9dedc;
+}
+
+.pcb-3d-control-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 46px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.pcb-3d-control-row strong {
+  font-size: 10px;
+  color: #93c5fd;
+  text-align: right;
+}
+
+.pcb-3d-control-row input {
+  width: 100%;
+}
+
+.pcb-3d-reset-button {
+  margin-top: 4px;
+}
+
+.pcb-3d-label {
+  fill: #f8fafc;
+  font-size: 11px;
+  font-family: 'IBM Plex Mono', monospace;
+  paint-order: stroke;
+  stroke: rgba(2, 6, 23, 0.8);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+@media (max-width: 720px) {
+
+  .pcb-3d-shell {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .pcb-3d-controls {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* three.js board viewer */
+.pcb-3d-host {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: #0e1110;
+  touch-action: none;
+}
+
+.pcb-3d-host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pcb-3d-status {
+  position: absolute;
+  left: 14px;
+  top: 12px;
+  padding: 6px 12px;
+  border: 1px solid #343f3b;
+  border-radius: 8px;
+  background: rgba(15, 18, 17, 0.88);
+  color: #d3d9d7;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.pcb-3d-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 80vh;
+  color: #9fada8;
+  font-size: 14px;
+}

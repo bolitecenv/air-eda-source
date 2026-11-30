@@ -1,0 +1,20 @@
+.pcb-dc-panel { border-top: 1px solid var(--line); margin-top: 16px; padding: 12px 4px; font-size: 12px; }
+.pcb-dc-panel > summary { cursor: pointer; font-weight: 600; }
+.pcb-dc-panel p { line-height: 1.55; overflow-wrap: anywhere; }
+.pcb-dc-panel label { display: flex; flex-direction: column; gap: 5px; margin: 10px 0; }
+.pcb-dc-panel input, .pcb-dc-panel select { width: 100%; min-width: 0; padding: 6px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.pcb-dc-panel label:has(input[type=checkbox]) { flex-direction: row; align-items: center; }
+.pcb-dc-panel input[type=checkbox] { width: auto; }
+.pcb-dc-panel fieldset { min-width: 0; border: 1px solid var(--line); margin: 12px 0; padding: 8px; }
+.pcb-dc-panel button { padding: 6px; margin: 4px; font-size: 11px; }
+.pcb-dc-actions { display: flex; flex-wrap: wrap; }
+.pcb-dc-panel table { width: 100%; font-size: 11px; border-collapse: collapse; }
+.pcb-dc-panel th, .pcb-dc-panel td { padding: 4px 2px; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.pcb-dc-warning, .pcb-dc-panel [role=alert] { color: #e5a660; }
+.pcb-dc-legend > div { height: 12px; background: linear-gradient(to right, blue, cyan, lime, yellow, red); margin: 8px 0; }
+.pcb-dc-legend small { display: block; margin-top: 6px; }
+
+.pcb-dc-unverified-badge { position: absolute; top: 12px; left: 72px; z-index: 5; pointer-events: none; background: #854d0e; color: white; border: 1px solid #eab308; border-radius: 4px; padding: 6px 10px; font-size: 12px; }
+
+.pcb-analysis-parameters { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; font-size: 10px; }
+.pcb-analysis-result { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }

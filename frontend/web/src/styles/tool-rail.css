@@ -1,0 +1,133 @@
+/* ── Tool rail ──────────────────────────────────────────────────────
+   The editors' tools, as a column over the canvas's left edge (PCB, symbol
+   and footprint editors). Active tool is copper; actions are plain. */
+
+.tool-rail {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 8;
+  display: grid;
+  gap: 8px;
+}
+
+.tool-rail-group {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tool-rail-group:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.tool-rail-button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgba(10, 13, 12, 0.92);
+  color: #d3d9d7;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) ease, background var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.tool-rail-button:hover:enabled {
+  border-color: var(--copper);
+}
+
+.tool-rail-button-active {
+  border-color: var(--copper);
+  background: var(--copper);
+  color: var(--on-copper);
+}
+
+.tool-rail-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.tool-rail-icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+/* A button with a word under its icon, for rails whose icons alone do not
+   say what the tool is. */
+.tool-rail-button-captioned {
+  width: 46px;
+  height: 46px;
+  align-content: center;
+  gap: 2px;
+}
+
+.tool-rail-caption {
+  font-size: 9px;
+  line-height: 1;
+  white-space: nowrap;
+  letter-spacing: -0.02em;
+}
+
+.tool-rail-key {
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  font-family: var(--font-data);
+  font-size: 9px;
+  line-height: 1;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+.tool-rail-button-active .tool-rail-key {
+  color: rgba(27, 18, 9, 0.7);
+}
+
+/* ── Grid settings ──────────────────────────────────────────────────
+   Show / pitch / snap, shared by the PCB and library editors' side panels. */
+
+.grid-settings {
+  display: grid;
+  gap: 8px;
+}
+
+.grid-settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.grid-settings-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.grid-settings-row select {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  background: var(--bench);
+  color: var(--ink);
+  font-family: var(--font-data);
+  font-size: 12px;
+}
+
+.grid-settings-row select:focus {
+  outline: none;
+  border-color: var(--copper);
+}

@@ -1,0 +1,192 @@
+/* Circuit simulation panel. Docked right so the sheet (and its operating-point
+   tags) stays visible while editing stimulus. It wears the project's light
+   document palette, like Design Rules. Series hues: the reference categorical
+   order, light steps, validated on #fff (three sit below 3:1, so every series
+   also carries a legend entry, an end label and the number table). */
+.schematic-check-panel.sim-panel {
+  --series-0: #2a78d6;
+  --series-1: #eb6834;
+  --series-2: #1baf7a;
+  --series-3: #eda100;
+  --series-4: #e87ba4;
+  --series-5: #008300;
+  --series-6: #6250d6;
+  --series-7: #e34948;
+  left: auto;
+  right: 12px;
+  top: 12px;
+  transform: none;
+  width: min(640px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+}
+
+.sim-content {
+  overflow: auto;
+  padding: 12px 16px 16px;
+  display: grid;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.sim-section { display: grid; gap: 8px; }
+.sim-subtitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.sim-section:first-child .sim-subtitle:first-child { border-top: 0; padding-top: 0; }
+.sim-subtitle-actions { margin-left: auto; display: inline-flex; gap: 6px; }
+.sim-meta { margin-left: auto; color: var(--ink-muted); font-family: var(--font-data); font-weight: 400; }
+.sim-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.sim-panel .schematic-check-count-error { background: #fde8ea; color: #b42335; }
+.sim-panel .schematic-check-count-warning { background: #fff4d6; color: #946100; }
+.sim-panel .schematic-check-count-clean { background: #e3f4ea; color: #217044; }
+.sim-hint, .sim-empty { margin: 0; color: var(--ink-muted); }
+.sim-notice { margin: 0; color: var(--color-warning); }
+.sim-error {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--font-data);
+  color: var(--color-destructive);
+}
+
+.sim-panel button,
+.sim-panel select,
+.sim-panel input {
+  min-height: 28px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  background: var(--bench);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+.sim-panel button { padding: 3px 10px; cursor: pointer; background: var(--panel); }
+.sim-panel button:hover:not(:disabled) { border-color: var(--copper); color: var(--copper); }
+.sim-panel button:disabled { opacity: 0.5; cursor: default; }
+.sim-panel select, .sim-panel input { padding: 3px 6px; }
+.sim-panel input[type='checkbox'] { min-height: 0; }
+.sim-panel .sim-primary { background: var(--copper); color: var(--on-copper); border-color: var(--copper); font-weight: 600; }
+.sim-panel .sim-primary:hover:not(:disabled) { background: var(--copper-bright); color: var(--on-copper); }
+
+.sim-field { display: grid; gap: 2px; min-width: 0; }
+.sim-field > span:first-child { color: var(--ink-muted); font-size: 11px; }
+.sim-field-invalid input { border-color: var(--color-destructive); }
+.sim-si { display: flex; align-items: center; gap: 4px; }
+.sim-si input { width: 84px; font-family: var(--font-data); }
+.sim-unit { color: var(--ink-muted); min-width: 1.5em; }
+.sim-check { display: inline-flex; align-items: center; gap: 4px; }
+
+.sim-source {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--raised);
+}
+.sim-source-head { display: flex; gap: 6px; align-items: center; }
+.sim-source-name { width: 90px; font-weight: 600; }
+.sim-kind { color: var(--ink-muted); }
+.sim-source-head .sim-icon-button { margin-left: auto; padding: 0 8px; }
+.sim-source-nets, .sim-source-params, .sim-analysis { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.sim-actions { display: flex; align-items: center; gap: 8px; }
+
+.sim-diagnostics { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.sim-diagnostic { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.sim-diagnostic-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.sim-severity { font-weight: 600; white-space: nowrap; }
+.sim-diagnostic-error .sim-severity { color: var(--color-destructive); }
+.sim-diagnostic-warning .sim-severity { color: var(--color-warning); }
+.sim-diagnostic-info .sim-severity { color: var(--color-info); }
+.sim-net { font-family: var(--font-data); color: var(--ink); }
+.sim-message { color: var(--ink); flex: 1 1 240px; }
+.sim-panel .sim-link { border: 0; background: none; padding: 0; min-height: 0; color: var(--copper); text-decoration: underline; }
+.sim-override { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding: 6px 0 2px 16px; }
+
+.sim-netlist pre {
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px;
+  background: var(--bench);
+  border-radius: var(--radius-input);
+  font-family: var(--font-data);
+  font-size: 11px;
+}
+
+.sim-stale .sim-op, .sim-stale .sim-wave svg { opacity: 0.45; }
+
+.sim-op { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.sim-op table, .sim-table table { border-collapse: collapse; width: 100%; font-family: var(--font-data); }
+.sim-op caption { text-align: left; color: var(--ink-muted); padding-bottom: 4px; font-family: var(--font-ui); }
+.sim-op th, .sim-op td, .sim-table th, .sim-table td {
+  text-align: left;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.sim-op td:last-child, .sim-table td { text-align: right; }
+.sim-op th, .sim-table th { color: var(--ink-muted); font-weight: 500; }
+
+/* Waveforms */
+.sim-wave { display: grid; gap: 6px; position: relative; }
+.sim-wave-picker { display: flex; flex-wrap: wrap; gap: 4px; }
+.sim-panel .sim-trace-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 1px 8px; border-radius: 999px; font-family: var(--font-data); }
+.sim-panel .sim-trace-chip-on { border-color: var(--copper); background: var(--raised); }
+.sim-legend { display: flex; flex-wrap: wrap; gap: 10px; color: var(--ink); font-family: var(--font-data); }
+.sim-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.sim-swatch { display: inline-block; width: 10px; height: 3px; border-radius: 2px; background: var(--line-strong); }
+.sim-swatch[data-slot='none'] { background: transparent; border: 1px solid var(--line-strong); height: 6px; }
+.sim-chart { margin: 0; }
+.sim-chart figcaption { color: var(--ink-muted); font-size: 11px; }
+.sim-chart svg { display: block; }
+.sim-grid { stroke: var(--line); stroke-width: 1; }
+.sim-plot-frame { fill: none; stroke: var(--line-strong); stroke-width: 1; }
+.sim-tick { fill: var(--ink-muted); font-size: 10px; font-family: var(--font-data); }
+.sim-end-label { fill: var(--ink); font-size: 10px; font-family: var(--font-data); }
+.sim-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.sim-crosshair line { stroke: var(--ink-muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.sim-crosshair circle { stroke: var(--panel); stroke-width: 2; } /* 2px surface ring */
+.sim-hit { fill: transparent; cursor: crosshair; }
+.sim-tooltip {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-input);
+  background: var(--raised);
+  color: var(--ink);
+  font-family: var(--font-data);
+  font-size: 11px;
+  box-shadow: 0 6px 18px rgba(38, 51, 69, 0.18);
+}
+.sim-tooltip-x { color: var(--ink-muted); }
+.sim-tooltip-row { display: grid; grid-template-columns: 12px 1fr auto; gap: 6px; align-items: center; }
+.sim-tooltip-value { text-align: right; }
+.sim-table-scroll { max-height: 220px; overflow: auto; }
+
+/* Series colour by slot: identity also carried by legend/end labels. */
+.sim-panel [data-slot='0'] { --series: var(--series-0); }
+.sim-panel [data-slot='1'] { --series: var(--series-1); }
+.sim-panel [data-slot='2'] { --series: var(--series-2); }
+.sim-panel [data-slot='3'] { --series: var(--series-3); }
+.sim-panel [data-slot='4'] { --series: var(--series-4); }
+.sim-panel [data-slot='5'] { --series: var(--series-5); }
+.sim-panel [data-slot='6'] { --series: var(--series-6); }
+.sim-panel [data-slot='7'] { --series: var(--series-7); }
+.sim-panel .sim-swatch[data-slot]:not([data-slot='none']) { background: var(--series); }
+.sim-panel .sim-line[data-slot] { stroke: var(--series); }
+.sim-panel .sim-crosshair circle[data-slot] { fill: var(--series); }
+
+/* Operating-point tags on the sheet: opaque so they read on any paper colour. */
+.sim-op-overlay rect { fill: #1f2a27; stroke: #d08c4c; stroke-width: 1; }
+.sim-op-overlay text { fill: #f3f5f4; font-size: 10px; font-family: 'SFMono-Regular', Consolas, monospace; }
+.sim-op-overlay-stale { opacity: 0.4; }

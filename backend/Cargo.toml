@@ -1,0 +1,31 @@
+[workspace]
+members = ["core-rs", "api-rs", "route-preview-rs", "board-compute-rs", "board-engine-rs", "sim-netlist-rs", "stroke-text-rs", "circuit-sim-rs", "emc-fdtd-rs"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license-file = "../LICENSE"
+authors = ["AIR-eda team"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "1"
+axum = "0.7"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Debug builds of the API server are what agents and `cargo run` use day to
+# day. Unoptimized, board connectivity and pour resolution run 10-15x slower
+# (ecp5-som connectivity: 15 s with only dependencies optimized, 1.7 s with
+# opt-level 1, 1.4 s release), which makes the editor
+# feel frozen. Dependencies are optimized fully (compiled once and cached); our
+# own crates get opt-level 1, which brings them close to release speed at a
+# modest cost in incremental compile time.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev]
+opt-level = 1

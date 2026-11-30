@@ -1,0 +1,1026 @@
+.schematic-module-net-label {
+  fill: #0f5e75;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.schematic-wire-tool-stack {
+  position: relative;
+}
+
+.schematic-wire-flyout {
+  position: absolute;
+  left: 40px;
+  top: 0;
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.schematic-wire-flyout-open {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+  box-shadow:
+    0 14px 28px rgba(15, 23, 42, 0.22),
+    0 0 0 9999px rgba(15, 23, 42, 0.12);
+}
+
+.schematic-module-net-label {
+  cursor: grab !important;
+}
+
+.net-label {
+  cursor: grab !important;
+}
+
+.schematic-module-net-label-selected {
+  fill: #b45309;
+  stroke: #fff7ed;
+  stroke-width: 4px;
+}
+
+.schematic-module-label-group {
+  cursor: grab !important;
+}
+
+/* Bigger than the text so a label is easy to grab, and never painted — the
+   grab area is not an object on the drawing, and shading it in put a rectangle
+   on the sheet that means nothing to whoever is reading the schematic. What a
+   hover highlights instead is the label itself; see below. */
+.schematic-label-hit-target {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+}
+
+.schematic-route-label-group {
+  cursor: grab !important;
+}
+
+/* A wire's name is shown in place only while that wire is the selection, or
+   while its name is being moved. Naming every run at all times is what makes a
+   dense sheet read as text rather than as a diagram, and the wires themselves
+   already say what connects to what. Under the pointer the name is drawn at
+   the cursor instead (`.schematic-wire-name-cursor`), where the eye already
+   is, rather than at the middle of a run that may be half a sheet away.
+   Faded rather than hidden on purpose: `visibility: hidden` would stop the
+   group from hit-testing, so the name could not be grabbed to move or pressed
+   to start a run from its wire — only the wire's own thin stroke would be left
+   to aim at. Stub labels (`SheetNetLabel`) are excluded: a net drawn as labels
+   has nothing but its names to read. */
+.schematic-wire-name {
+  opacity: 0;
+  transition: opacity 90ms ease-out;
+}
+
+.schematic-route-selected .schematic-wire-name,
+.schematic-wire-name.schematic-route-label-group-selected {
+  opacity: 1;
+}
+
+/* The same face as a name on the sheet, so what the pointer reads out and what
+   a selected wire shows are one thing seen in two places. */
+.schematic-wire-name-cursor {
+  fill: #1d4ed8;
+  font-size: 11px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Hover picks out the name and the stub tying it to its pin. That is the thing
+   about to be picked up, and lighting the stub with it also answers the
+   question a crowded sheet raises — which pin this name belongs to.
+   `:not(...-selected)` keeps a selected label showing as selected. */
+.schematic-route-label-group:not(.schematic-route-label-group-selected):hover .net-label,
+.schematic-label-stub:hover .schematic-route-label-group:not(.schematic-route-label-group-selected) .net-label {
+  fill: #1d4ed8;
+  font-weight: 700;
+}
+
+.schematic-label-stub:hover .schematic-net-line:not(.schematic-net-line-selected) {
+  stroke: #1d4ed8;
+  stroke-width: 2.75;
+}
+
+.schematic-module-label-group:not(.schematic-module-label-group-selected):hover .schematic-module-net-label {
+  fill: #0e7490;
+}
+
+.schematic-label-anchor {
+  fill: #0f6b72;
+  stroke: #0f6b72;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.schematic-module-label-group-selected .schematic-label-anchor {
+  fill: #b45309;
+  stroke: #b45309;
+}
+
+.schematic-module-label-group-selected .schematic-module-net-label {
+  fill: #b45309;
+  stroke: #fff7ed;
+  stroke-width: 4px;
+}
+
+.schematic-module-label-group-pending .schematic-label-anchor {
+  fill: #2563eb;
+  stroke: #1d4ed8;
+}
+
+.cad-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: none;
+  /* A drag on the sheet is a marquee, never a text selection: otherwise the
+     browser selects the sheet's SVG text under the sweep and flickers it in
+     the system highlight colour. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.cad-canvas * {
+  cursor: none !important;
+}
+
+.comp-box {
+  cursor: pointer;
+}
+
+.comp-box-move {
+  cursor: grab;
+}
+
+.comp-box-dragging {
+  cursor: grabbing;
+}
+
+.comp-box text {
+  fill: #253d66;
+  font-size: 12px;
+  user-select: none;
+}
+
+.comp-box .comp-value {
+  fill: #4f658c;
+}
+
+.comp-box .comp-ref {
+  fill: #233a60;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.comp-box .comp-name {
+  fill: #4f658c;
+  font-size: 10px;
+}
+
+.comp-box .comp-pin-number {
+  fill: #6b7f9e;
+  font-size: 7px;
+  pointer-events: none;
+}
+
+.comp-box .comp-pin-name {
+  fill: #435b80;
+  font-size: 6.5px;
+  pointer-events: none;
+}
+
+.comp-box-selected {
+}
+
+/* A selected part is highlighted whole, not just its name: its body, leads
+   and every text in the selection colour. */
+.comp-box-selected [stroke]:not([stroke='none']):not(.comp-hit) {
+  stroke: #c2410c;
+}
+
+.comp-box-selected text,
+.comp-box-selected .comp-ref,
+.comp-box-selected .comp-value {
+  fill: #b45309;
+}
+
+.pin-node {
+  fill: #3d6cb1;
+}
+
+/* Nothing on this pin's net. Hollow with an amber edge — the same mark an
+   unconnected label or module terminal carries, so one glance answers "is this
+   joined to anything?" the same way everywhere on the sheet. Filled is the
+   quiet, finished state, because most pins on a working sheet are connected
+   and marking those would be noise rather than information. */
+.pin-node-open {
+  fill: #ffffff;
+  stroke: #d97706;
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Deliberately unused: KiCad's no-connect cross. Drawn in the wire colour so
+   it reads as part of the circuit, not as a warning. */
+.pin-no-connect {
+  fill: none;
+  stroke: #1d4ed8;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.pin-node-hit {
+  fill: transparent;
+  stroke: transparent;
+  cursor: pointer;
+}
+
+.pin-endpoint-marker {
+  fill: rgba(61, 108, 177, 0.12);
+  stroke: rgba(61, 108, 177, 0.62);
+  stroke-width: 1.1;
+}
+
+.pin-endpoint-marker-selected {
+  fill: rgba(245, 158, 11, 0.24);
+  stroke: #f59e0b;
+  stroke-width: 1.2;
+}
+
+.pin-node-selected {
+  fill: #f59e0b;
+  stroke: #7c2d12;
+  stroke-width: 1;
+}
+
+.net-label {
+  fill: #2f548d;
+  font-size: 11px;
+  cursor: pointer;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  transition: fill 90ms ease-out;
+}
+
+.net-label-selected {
+  fill: #b45309;
+  font-weight: 700;
+}
+
+.schematic-net-line {
+  fill: none;
+  stroke: var(--schematic-wire, #3d6cb1);
+  stroke-width: 2;
+  cursor: pointer;
+  transition: stroke 90ms ease-out, stroke-width 90ms ease-out;
+}
+
+.schematic-net-line-selected {
+  stroke: #f59e0b;
+  stroke-width: 3;
+}
+
+.schematic-wire-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 18;
+  pointer-events: stroke;
+  cursor: move;
+}
+
+.schematic-wire-hit:hover + .schematic-net-line {
+  stroke: #0ea5e9;
+  stroke-width: 3;
+}
+
+.hierarchy-net .schematic-net-line {
+  stroke: #0f766e;
+}
+
+.module-instance-symbol rect {
+  fill: #f0fdfa;
+  stroke: #0f766e;
+  stroke-width: 1.5;
+}
+
+/* The block's own rule above is a descendant selector, so it outranks the
+   plain `.schematic-label-hit-target` class and draws the invisible grab area
+   around each port as a second box on the block. Matched depth for depth so
+   the grab area stays invisible. */
+.module-instance-symbol rect.schematic-label-hit-target {
+  fill: transparent;
+  stroke: none;
+}
+
+.module-instance-ref,
+.module-instance-name {
+  fill: #134e4a;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.module-instance-name {
+  fill: #285e61;
+  font-weight: 500;
+}
+
+.module-instance-port text {
+  fill: #115e59;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+/* A block's port slides along the block's edge, so it advertises itself the
+   same way every other draggable thing on the sheet does. */
+.module-instance-port {
+  cursor: grab !important;
+}
+
+.module-instance-port:not(.module-instance-port-selected):hover text {
+  fill: #0e7490;
+}
+
+.module-instance-port-selected text {
+  fill: #b45309;
+}
+
+.module-instance-port-selected .module-port-direction {
+  fill: #fff7ed;
+  stroke: #b45309;
+}
+
+.module-instance-port-selected .module-port-anchor {
+  fill: #b45309;
+  stroke: #fff7ed;
+}
+
+.module-instance-port-selected .module-port-anchor-open {
+  fill: #fff7ed;
+  stroke: #b45309;
+}
+
+.module-port-direction {
+  fill: #ecfeff;
+  stroke: #0f766e;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.module-port-terminal {
+  cursor: grab !important;
+}
+
+.module-port-terminal text {
+  fill: #0f5e75;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.module-port-terminal:not(.module-port-terminal-selected):hover text {
+  fill: #0e7490;
+}
+
+.module-port-terminal:not(.module-port-terminal-selected):hover .module-port-direction {
+  stroke: #0e7490;
+}
+
+.module-port-terminal-selected text {
+  fill: #b45309;
+  stroke: #fff7ed;
+  stroke-width: 4px;
+}
+
+.module-port-terminal-selected .schematic-label-anchor {
+  fill: #b45309;
+  stroke: #b45309;
+}
+
+.module-port-terminal-selected .module-port-direction {
+  fill: #fff7ed;
+  stroke: #b45309;
+}
+
+/* The point a port actually connects at. Filled once something is on it,
+   hollow while nothing is — the arrow glyph says which way the signal runs,
+   not whether the port is joined to anything, and the two were being read as
+   one mark. */
+.module-port-anchor {
+  fill: #0f766e;
+  stroke: #ffffff;
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+.module-port-anchor-open {
+  fill: #ffffff;
+  stroke: #d97706;
+  stroke-width: 1.75;
+}
+
+.module-port-terminal-selected .module-port-anchor {
+  fill: #b45309;
+  stroke: #fff7ed;
+}
+
+.module-port-terminal-selected .module-port-anchor-open {
+  fill: #fff7ed;
+  stroke: #b45309;
+}
+
+.module-port-lead {
+  stroke: #0f766e;
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+.module-port-terminal-selected .module-port-lead {
+  stroke: #b45309;
+}
+
+/* The net a port carries, when that is not the port's own name. Quieter than
+   the port name: it names the wire inside, not the interface. */
+.module-port-terminal text.module-port-terminal-net {
+  fill: #64748b;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+/* Held by the wire tool, waiting for the pin to join it to. */
+.module-port-terminal-pending text {
+  fill: #1d4ed8;
+}
+
+.module-port-terminal-pending .module-port-direction,
+.module-port-terminal-pending .module-port-lead {
+  stroke: #2563eb;
+}
+
+.module-port-terminal-pending .module-port-anchor {
+  fill: #2563eb;
+  stroke: #ffffff;
+}
+
+/* A net name standing on its own on the sheet, wired to rather than written at
+   a pin. Deliberately a different colour from a module terminal: a terminal is
+   the module's interface leaving the sheet, a label is a name inside it, and on
+   a sheet carrying both the two have to be told apart at a glance. */
+.schematic-net-label-free {
+  cursor: grab !important;
+}
+
+.net-label-free-text {
+  fill: #7c3aed;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.schematic-net-label-free:not(.schematic-net-label-free-selected):hover .net-label-free-text {
+  fill: #6d28d9;
+}
+
+.net-label-free-anchor {
+  fill: #7c3aed;
+  stroke: #ffffff;
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Nothing on its net yet — the same hollow mark an unconnected port terminal
+   carries, so "not joined to anything" reads the same wherever it appears. */
+.net-label-free-anchor-open {
+  fill: #ffffff;
+  stroke: #d97706;
+  stroke-width: 1.75;
+}
+
+.net-label-free-lead {
+  stroke: #7c3aed;
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+.schematic-net-label-free-selected .net-label-free-text {
+  fill: #b45309;
+  stroke: #fff7ed;
+  stroke-width: 4px;
+}
+
+.schematic-net-label-free-selected .net-label-free-anchor {
+  fill: #b45309;
+  stroke: #fff7ed;
+}
+
+.schematic-net-label-free-selected .net-label-free-anchor-open {
+  fill: #fff7ed;
+  stroke: #b45309;
+}
+
+.schematic-net-label-free-selected .net-label-free-lead {
+  stroke: #b45309;
+}
+
+/* Held by the wire tool, waiting for the pin or terminal to join it to. */
+.schematic-net-label-free-pending .net-label-free-text {
+  fill: #1d4ed8;
+}
+
+.schematic-net-label-free-pending .net-label-free-lead {
+  stroke: #2563eb;
+}
+
+.schematic-net-label-free-pending .net-label-free-anchor {
+  fill: #2563eb;
+  stroke: #ffffff;
+}
+
+/* While a port is carried on the cursor: the pin it would land on, and the
+   join it would make. */
+.hier-label-attach-pin {
+  fill: rgba(217, 119, 6, 0.16);
+  stroke: #d97706;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.hier-label-attach-lead {
+  stroke: #d97706;
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.wire-preview {
+  fill: none;
+  stroke: #2563eb;
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.wire-snap-indicator {
+  fill: rgba(245, 158, 11, 0.2);
+  stroke: #f59e0b;
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.schematic-marquee-box {
+  fill: rgba(37, 99, 235, 0.08);
+  stroke: #2563eb;
+  stroke-width: 1.2;
+  stroke-dasharray: 4 4;
+}
+
+/*
+  Annotations: boxes and notes that group and explain the drawing without being
+  part of it. Drawn in a quieter grey than the wires and the net names so the
+  circuit stays the thing the eye lands on first, and never filled — a filled
+  box would hide the parts it is drawn around, and would take their clicks.
+*/
+/*
+  No stroke-width or dash here on purpose: both are per-object and arrive as
+  presentation attributes, and a CSS declaration would outrank them — the box
+  would ignore the width set in the tool panel.
+*/
+.schematic-annotation-rect {
+  fill: none;
+  stroke: #94a3b8;
+}
+
+/* A run of wire ended in open sheet. Drawn in the wire colour because it is
+   the line the operator drew, but muted: it joins nothing, and a line that
+   reads exactly like a connection while carrying none is worse than no line at
+   all. The open end is ringed for the same reason — that is the end that went
+   nowhere, and it is the whole difference between this and a wire. */
+.schematic-loose-wire {
+  fill: none;
+  stroke: #0f766e;
+  opacity: 0.55;
+}
+
+.schematic-loose-wire-end {
+  fill: #ffffff;
+  stroke: #d97706;
+  stroke-width: 1.75;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Colour only. Thickening the selection would throw away the object's own
+   width for as long as it is selected — which is exactly while it is being
+   adjusted. */
+.schematic-annotation-selected {
+  stroke: #2563eb;
+}
+
+/* A part on the cursor, not yet on the sheet: drawn in the accent colour so it
+   reads as something being carried rather than something already placed. */
+.schematic-place-ghost {
+  color: #2563eb;
+  opacity: 0.75;
+}
+
+/* Only the stand-in box for a symbol with no geometry to draw. Styling every
+   rect under the ghost would outrank the outline's own stroke width, which is
+   in the symbol's units, and swamp the shape. */
+.schematic-place-ghost-box {
+  fill: rgba(37, 99, 235, 0.08);
+  stroke: #2563eb;
+  stroke-width: 1.4;
+  stroke-dasharray: 5 4;
+}
+
+.schematic-place-ghost text {
+  fill: #1d4ed8;
+  font-size: 11px;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.schematic-annotation-preview {
+  fill: rgba(148, 163, 184, 0.1);
+  stroke: #64748b;
+  stroke-width: 1.3;
+  stroke-dasharray: 5 4;
+}
+
+.schematic-snap-cursor-rect line,
+.schematic-snap-cursor-rect circle,
+.schematic-snap-cursor-text line,
+.schematic-snap-cursor-text circle {
+  stroke: #64748b;
+  fill: #64748b;
+  stroke-width: 1.2;
+  opacity: 0.9;
+}
+
+.schematic-annotation-textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+
+.schematic-snap-cursor line,
+.schematic-snap-cursor circle {
+  stroke: #0f172a;
+  stroke-width: 1;
+  fill: #0f172a;
+  opacity: 0.65;
+}
+
+.schematic-snap-cursor-select line,
+.schematic-snap-cursor-select circle {
+  opacity: 0.5;
+}
+
+.schematic-snap-cursor-move line,
+.schematic-snap-cursor-move circle {
+  stroke: #2563eb;
+  fill: #2563eb;
+  stroke-width: 1.15;
+  opacity: 0.9;
+}
+
+.schematic-snap-cursor-wire line,
+.schematic-snap-cursor-wire circle {
+  stroke: #f59e0b;
+  fill: #f59e0b;
+  stroke-width: 1.35;
+  opacity: 0.98;
+}
+
+.schematic-snap-cursor-delete line,
+.schematic-snap-cursor-delete circle {
+  stroke: #dc2626;
+  fill: #dc2626;
+  stroke-width: 1.2;
+  opacity: 0.95;
+}
+
+.wire-handle {
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+}
+
+.wire-handle-vertical {
+  cursor: col-resize;
+}
+
+.wire-handle-horizontal {
+  cursor: row-resize;
+}
+
+.schematic-endpoint-handle {
+  fill: #f8fafc;
+  stroke: #2563eb;
+  stroke-width: 1.3;
+  cursor: pointer;
+}
+
+.schematic-endpoint-handle:hover {
+  fill: #dbeafe;
+}
+
+.schematic-waypoint-handle {
+  fill: #fef3c7;
+  stroke: #d97706;
+  stroke-width: 1.2;
+  cursor: pointer;
+}
+
+.schematic-waypoint-handle:hover {
+  fill: #fde68a;
+}
+
+/* Schematic sheet (page outline) */
+.schematic-page-sheet {
+  fill: #ffffff;
+  fill-opacity: 0.55;
+}
+
+/* Junction dot where wires of one net meet. */
+.net-junction {
+  fill: #1f4f8b;
+  stroke: #ffffff;
+  stroke-width: 0.8;
+  pointer-events: none;
+}
+
+/* Module interface panel: name, ports, and instances waiting on a version. */
+.schematic-module-name-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+}
+
+.schematic-module-port-list {
+  display: grid;
+  gap: 4px;
+  max-height: 28vh;
+  overflow-y: auto;
+}
+
+.schematic-module-port-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  background: #0b1220;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
+.schematic-module-port-name {
+  font-family: 'IBM Plex Mono', monospace;
+  font-weight: 600;
+  color: #dbeafe;
+}
+
+.schematic-module-port-meta {
+  color: #94a3b8;
+}
+
+.schematic-module-port-remove {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.schematic-module-port-remove:hover:enabled {
+  color: #fca5a5;
+}
+
+.schematic-module-port-edit-button {
+  margin-left: auto;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.schematic-module-port-edit-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.schematic-module-port-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.schematic-module-port-edit input:not([type]),
+.schematic-module-port-edit select {
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  min-width: 0;
+  flex: 1 1 90px;
+}
+
+.schematic-module-port-edit button {
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: #1f3f76;
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.schematic-module-port-edit button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.schematic-module-port-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.schematic-module-port-form input[type='text'],
+.schematic-module-port-form input:not([type]),
+.schematic-module-port-form select {
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  min-width: 0;
+  flex: 1 1 90px;
+}
+
+.schematic-module-port-required {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #cbd5f5;
+}
+
+.schematic-module-port-form button {
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: #1f3f76;
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.schematic-module-port-form button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.schematic-module-port-net {
+  margin-left: auto;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: #86efac;
+}
+
+.schematic-module-port-connected {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.schematic-module-port-disconnect {
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.schematic-module-port-disconnect:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.schematic-module-port-disconnect:hover:enabled {
+  background: rgba(239, 68, 68, 0.25);
+}
+
+.schematic-module-port-connect {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.schematic-module-port-connect select {
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.schematic-module-port-connect button {
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.schematic-module-port-connect button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Pin-end targets sit above every label and symbol. A faint ring under the
+   pointer shows which pin the click will take before it is made. */
+.schematic-pin-hit-layer .pin-node-hit {
+  cursor: crosshair;
+}
+
+.schematic-pin-hit-layer .pin-node-hit:hover {
+  fill: rgba(205, 141, 81, 0.22);
+  stroke: #cd8d51;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Cross-probe from the PCB: two rings pulse out from the part, then fade. */
+.schematic-crossprobe-ring {
+  fill: none;
+  stroke: #f59e0b;
+  stroke-width: 2.5px;
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: schematic-crossprobe-pulse 0.9s ease-out 2;
+  opacity: 0;
+}
+
+@keyframes schematic-crossprobe-pulse {
+  0% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.6); }
+}

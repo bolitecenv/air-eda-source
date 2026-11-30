@@ -1,0 +1,480 @@
+//! Manufacturing readiness as separate stages, never one "ready" flag.
+//!
+//! The Gerber gate, the sourcing plan and the design checks each answer a
+//! different question; folding them into one boolean let a passing Gerber gate
+//! read as "ready to build" while stock and assembly rotation were never
+//! checked. Each stage here is `pass`, `fail`, `unverified` or
+//! `not_applicable`, and `unverified` is never counted as either of the others.
+use crate::auth::State;
+use crate::projects::{board_design_check_issues, project_validation_report};
+use crate::routes::components::critical_part_review;
+use crate::{project_revision, AppState, ErrorResponse};
+use axum::{
+    extract::Path,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use core_rs::{Project, ValidationIssue, ValidationSeverity};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StageStatus {
+    Pass,
+    Fail,
+    Unverified,
+    NotApplicable,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct Stage {
+    pub(crate) id: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) status: StageStatus,
+    pub(crate) reason: String,
+    pub(crate) evidence: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) next_action: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct ManufacturingStatus {
+    pub(crate) project_id: String,
+    pub(crate) revision: String,
+    /// True only when every stage is `pass` or `not_applicable`.
+    pub(crate) ready_to_order: bool,
+    pub(crate) counts: BTreeMap<&'static str, usize>,
+    pub(crate) stages: Vec<Stage>,
+}
+
+fn code_counts<'a>(issues: impl Iterator<Item = &'a ValidationIssue>) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for issue in issues {
+        *counts.entry(issue.code.clone()).or_insert(0) += 1;
+    }
+    counts
+}
+
+fn is_error(issue: &ValidationIssue) -> bool {
+    matches!(issue.severity, ValidationSeverity::Error)
+}
+
+fn is_warning(issue: &ValidationIssue) -> bool {
+    matches!(issue.severity, ValidationSeverity::Warning)
+}
+
+const CRITICAL_PART_PREFIX: &str = "MFG_CRITICAL_PART_";
+
+fn design_stage(validation: &[ValidationIssue], board: &[ValidationIssue]) -> Stage {
+    let relevant = |issue: &&ValidationIssue| !issue.code.starts_with(CRITICAL_PART_PREFIX);
+    let validation: Vec<_> = validation.iter().filter(relevant).collect();
+    let board: Vec<_> = board.iter().filter(relevant).collect();
+    let errors = validation
+        .iter()
+        .chain(&board)
+        .filter(|issue| is_error(issue))
+        .count();
+    let warnings = validation
+        .iter()
+        .chain(&board)
+        .filter(|issue| is_warning(issue))
+        .count();
+    let evidence = json!({
+        "validation": {
+            "errors": code_counts(validation.iter().copied().filter(|issue| is_error(issue))),
+            "warnings": code_counts(validation.iter().copied().filter(|issue| is_warning(issue))),
+        },
+        "board_design_check": {
+            "errors": code_counts(board.iter().copied().filter(|issue| is_error(issue))),
+            "warnings": code_counts(board.iter().copied().filter(|issue| is_warning(issue))),
+        },
+    });
+    let (status, reason, next_action) = if errors > 0 {
+        (
+            StageStatus::Fail,
+            format!("{errors} design-check error(s) outside critical-part evidence"),
+            Some(
+                "Run run_validation and run_board_design_check and fix the listed errors"
+                    .to_string(),
+            ),
+        )
+    } else if warnings > 0 {
+        (
+            StageStatus::Unverified,
+            format!("no errors; {warnings} warning(s) still need a documented disposition"),
+            Some("Fix each warning or record why it is acceptable".to_string()),
+        )
+    } else {
+        (
+            StageStatus::Pass,
+            "ERC/DRC and board design check report no errors or warnings".to_string(),
+            None,
+        )
+    };
+    Stage {
+        id: "design_checks",
+        label: "Schematic and routing checks",
+        status,
+        reason,
+        evidence,
+        next_action,
+    }
+}
+
+fn critical_parts_stage(critical_count: usize, issues: &[ValidationIssue]) -> Stage {
+    let parts: Vec<Value> = issues
+        .iter()
+        .map(|issue| {
+            json!({
+                "component": issue.location.as_ref().and_then(|location| location.component_id.clone()),
+                "message": issue.message,
+                "requirements": issue.detail.as_ref().map(|detail| detail.requirements.clone()).unwrap_or_default(),
+            })
+        })
+        .collect();
+    let failed = issues.iter().any(|issue| {
+        issue.detail.as_ref().is_some_and(|detail| {
+            detail
+                .requirements
+                .iter()
+                .any(|requirement| requirement.actual_value.as_deref() == Some("failed"))
+        })
+    });
+    let (status, reason, next_action) = if critical_count == 0 {
+        (
+            StageStatus::NotApplicable,
+            "no part is marked critical".to_string(),
+            None,
+        )
+    } else if failed {
+        (
+            StageStatus::Fail,
+            "a critical part's pin map or footprint review is recorded as failed".to_string(),
+            Some(
+                "Correct the part against its primary source, then record the review again"
+                    .to_string(),
+            ),
+        )
+    } else if !issues.is_empty() {
+        let unstructured = issues.iter().filter(|issue| !is_error(issue)).count();
+        let incomplete = issues.len() - unstructured;
+        (
+            StageStatus::Unverified,
+            match (incomplete, unstructured) {
+                (0, n) => format!("{n} of {critical_count} critical part(s) are verified only in prose, without per-document evidence"),
+                (n, 0) => format!("{n} of {critical_count} critical part(s) lack complete primary-source evidence"),
+                (n, m) => format!("{n} of {critical_count} critical part(s) lack complete evidence; {m} more are verified only in prose"),
+            },
+            Some("Record the pin table, package drawing and land pattern with record_part_evidence".to_string()),
+        )
+    } else {
+        (
+            StageStatus::Pass,
+            format!("all {critical_count} critical part(s) carry reviewed evidence"),
+            None,
+        )
+    };
+    Stage {
+        id: "critical_part_evidence",
+        label: "Critical-part primary-source evidence",
+        status,
+        reason,
+        evidence: json!({ "critical_parts": critical_count, "unverified": parts }),
+        next_action,
+    }
+}
+
+fn fabrication_stage(pth: Result<(), String>, board: &[ValidationIssue]) -> Stage {
+    let process_acceptance = crate::common::fabrication_gate::via_process_acceptance(board);
+    let blockers: Vec<_> = board
+        .iter()
+        .filter(|issue| crate::common::fabrication_gate::blocks_fabrication(issue))
+        .collect();
+    let (status, reason, next_action) = if let Err(error) = &pth {
+        (
+            StageStatus::Fail,
+            format!("Gerber export blocked: {error}"),
+            Some("Fix the plated-through-hole drill metadata".to_string()),
+        )
+    } else if !blockers.is_empty() {
+        (
+            StageStatus::Fail,
+            format!(
+                "Gerber export blocked by {} unresolved board/DFM blocker(s)",
+                blockers.len()
+            ),
+            Some("Clear the blockers; export_gerber lists each one".to_string()),
+        )
+    } else {
+        (
+            StageStatus::Pass,
+            if process_acceptance.designer_accepted > 0
+                && process_acceptance.manufacturer_confirmation_pending > 0
+            {
+                format!("Gerber/Excellon export gate passes with {} designer-accepted process finding(s); manufacturer confirmation remains unverified", process_acceptance.designer_accepted)
+            } else {
+                "Gerber/Excellon export gate passes".to_string()
+            },
+            None,
+        )
+    };
+    Stage {
+        id: "fabrication_files",
+        label: "PCB fabrication files",
+        status,
+        reason,
+        evidence: json!({
+            "pth_drill_gate": pth.err(),
+            "blockers": code_counts(blockers.into_iter()),
+            "via_process_acceptance": process_acceptance,
+        }),
+        next_action,
+    }
+}
+
+fn sourcing_stages(sourcing: Result<Value, String>) -> [Stage; 3] {
+    let view = match sourcing {
+        Ok(view) => view,
+        Err(error) => {
+            let unavailable = |id, label| Stage {
+                id,
+                label,
+                status: StageStatus::Unverified,
+                reason: format!("sourcing view unavailable: {error}"),
+                evidence: Value::Null,
+                next_action: Some(
+                    "Fix the schematic issue reported by get_project_sourcing".to_string(),
+                ),
+            };
+            return [
+                unavailable("bom_mapping", "BOM supplier mapping"),
+                unavailable("inventory_and_price", "Stock and price"),
+                unavailable("assembly_orientation", "Assembly rotation and polarity"),
+            ];
+        }
+    };
+    let summary = &view["summary"];
+    let count = |key: &str| summary[key].as_u64().unwrap_or(0);
+    let (selected, pending, stale, orphaned, hand, not_assembled) = (
+        count("selected"),
+        count("pending"),
+        count("stale"),
+        count("orphaned"),
+        count("hand"),
+        count("not_assembled"),
+    );
+    let assembled = count("front_assembly") + count("back_assembly");
+    let (bom_status, bom_reason, bom_next) = if selected + pending + stale + hand + not_assembled
+        == 0
+    {
+        (
+            StageStatus::NotApplicable,
+            "no physical component needs sourcing".to_string(),
+            None,
+        )
+    } else if stale > 0 {
+        (
+            StageStatus::Fail,
+            format!("{stale} supplier selection(s) no longer fit their component"),
+            Some("Re-select the stale parts in the sourcing plan".to_string()),
+        )
+    } else if pending > 0 || orphaned > 0 || selected == 0 {
+        (
+            StageStatus::Unverified,
+            format!(
+                "{pending} part(s) without a supplier selection, {orphaned} orphaned selection(s)"
+            ),
+            Some("Complete the sourcing plan with set_project_sourcing".to_string()),
+        )
+    } else {
+        (
+            StageStatus::Pass,
+            format!("{selected} part(s) mapped to catalog entries, {hand} hand-assembled, {not_assembled} excluded as not assembled"),
+            None,
+        )
+    };
+    let bom = Stage {
+        id: "bom_mapping",
+        label: "BOM supplier mapping",
+        status: bom_status,
+        reason: bom_reason,
+        evidence: json!({
+            "summary": summary,
+            "catalog_revision": view["catalog_revision"],
+        }),
+        next_action: bom_next,
+    };
+    let none_assembled = assembled == 0;
+    let inventory = Stage {
+        id: "inventory_and_price",
+        label: "Stock and price",
+        status: if none_assembled {
+            StageStatus::NotApplicable
+        } else {
+            StageStatus::Unverified
+        },
+        reason: if none_assembled {
+            "no part is assigned to supplier assembly".to_string()
+        } else {
+            "catalog entries are not live stock: availability and price are not fetched".to_string()
+        },
+        evidence: json!({
+            "inventory_status": view["inventory_status"],
+            "price_status": view["price_status"],
+            "board_quantity": view["board_quantity"],
+        }),
+        next_action: (!none_assembled)
+            .then(|| "Confirm stock and price for the order quantity at the supplier".to_string()),
+    };
+    let orientation = Stage {
+        id: "assembly_orientation",
+        label: "Assembly rotation and polarity",
+        status: if none_assembled { StageStatus::NotApplicable } else { StageStatus::Unverified },
+        reason: if none_assembled {
+            "no part is assigned to supplier assembly".to_string()
+        } else {
+            format!("{assembled} placed part(s): footprint zero-rotation is not cross-checked against the supplier's assembly models")
+        },
+        evidence: json!({
+            "front_assembly": count("front_assembly"),
+            "back_assembly": count("back_assembly"),
+            "unplaced": count("unplaced"),
+        }),
+        next_action: (!none_assembled).then(|| {
+            "Check pin 1 and polarity of every assembled part in the supplier's placement preview".to_string()
+        }),
+    };
+    [bom, inventory, orientation]
+}
+
+fn electrical_stage(project: &Project, paths: &[Value]) -> Stage {
+    let empty = project.board.parts.is_empty();
+    let base = |status, reason: String, next: Option<&str>| Stage {
+        id: "electrical_thermal",
+        label: "Current, voltage drop and thermal",
+        status,
+        reason,
+        evidence: json!({ "power_paths": paths }),
+        next_action: next.map(str::to_string),
+    };
+    if empty {
+        return base(
+            StageStatus::NotApplicable,
+            "the board has no parts".into(),
+            None,
+        );
+    }
+    if paths.is_empty() {
+        return base(
+            StageStatus::Unverified,
+            "no power path is recorded; connectivity and DRC do not establish current capacity".into(),
+            Some("Record each high-current path with set_power_path (current, copper weight, temperature rise, drop)"),
+        );
+    }
+    let status_of = |path: &Value| path["status"].as_str().unwrap_or("unverified").to_string();
+    let failed: Vec<_> = paths.iter().filter(|p| status_of(p) == "fail").collect();
+    let open: Vec<_> = paths
+        .iter()
+        .filter(|p| status_of(p) == "unverified")
+        .collect();
+    if !failed.is_empty() {
+        base(
+            StageStatus::Fail,
+            format!(
+                "{} power path(s) fail their current or drop conditions",
+                failed.len()
+            ),
+            Some("Widen the listed necks or add copper, then re-check get_power_paths"),
+        )
+    } else if !open.is_empty() {
+        base(
+            StageStatus::Unverified,
+            format!("{} power path(s) cannot be judged yet (missing conditions, pours or sense wiring)", open.len()),
+            Some("Enter the missing conditions and resolve each 'unverified' item in get_power_paths"),
+        )
+    } else {
+        base(
+            StageStatus::Pass,
+            format!("all {} power path(s) meet the IPC-2221 width and DC-drop estimate (not a thermal simulation)", paths.len()),
+            None,
+        )
+    }
+}
+
+pub(crate) async fn manufacturing_status(
+    state: &AppState,
+    project: &Project,
+) -> ManufacturingStatus {
+    let validation = project_validation_report(state, project).await.issues;
+    let library = state.project_footprints(project).await;
+    let board = board_design_check_issues(project, &library, &state.paths.root);
+    drop(library);
+    manufacturing_status_from(state, project, &validation, &board).await
+}
+
+/// The same report from check results the caller already has, so the
+/// design-stage report does not run every check twice.
+pub(crate) async fn manufacturing_status_from(
+    state: &AppState,
+    project: &Project,
+    validation: &[ValidationIssue],
+    board: &[ValidationIssue],
+) -> ManufacturingStatus {
+    let library = state.project_footprints(project).await;
+    let pth = crate::export::pth_drill_gate(project, &library);
+    let power_paths = crate::power_paths::analyze(project, &library);
+    drop(library);
+    let (critical_count, critical_issues) = critical_part_review(project, &state.paths.root);
+    let sourcing =
+        crate::routes::sourcing::sourcing_view(project, &crate::routes::sourcing::catalog());
+
+    let mut stages = vec![
+        design_stage(validation, board),
+        critical_parts_stage(critical_count, &critical_issues),
+        fabrication_stage(pth, board),
+    ];
+    stages.extend(sourcing_stages(sourcing));
+    stages.push(electrical_stage(project, &power_paths));
+
+    let mut counts = BTreeMap::new();
+    for stage in &stages {
+        let key = match stage.status {
+            StageStatus::Pass => "pass",
+            StageStatus::Fail => "fail",
+            StageStatus::Unverified => "unverified",
+            StageStatus::NotApplicable => "not_applicable",
+        };
+        *counts.entry(key).or_insert(0) += 1;
+    }
+    ManufacturingStatus {
+        project_id: project.id.clone(),
+        revision: project_revision(project).to_string(),
+        ready_to_order: stages
+            .iter()
+            .all(|stage| matches!(stage.status, StageStatus::Pass | StageStatus::NotApplicable)),
+        counts,
+        stages,
+    }
+}
+
+/// GET /api/v1/projects/:id/manufacturing-status
+pub(crate) async fn get_manufacturing_status(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+) -> Response {
+    let project = state.projects.read().await.get(&id).cloned();
+    let Some(project) = project else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: format!("project not found: {id}"),
+            }),
+        )
+            .into_response();
+    };
+    Json(manufacturing_status(&state, &project).await).into_response()
+}
+

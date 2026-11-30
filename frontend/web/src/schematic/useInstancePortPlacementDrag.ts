@@ -1,0 +1,97 @@
+import { useState, type MouseEvent } from 'react';
+import type { SchematicPoint } from './types';
+import type { ToolMode } from './useCanvasInteraction';
+import { instancePortPlacementKey, resolveInstancePortPlacement } from './hierarchyCanvas';
+
+type InstanceBox = {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+type InstancePort = {
+  id: string;
+  x: number;
+  y: number;
+};
+
+type PortDrag = {
+  instanceId: string;
+  portId: string;
+  grabX: number;
+  grabY: number;
+};
+
+/**
+ * Dragging a child-instance port is distinct from dragging its block: it saves
+ * the resolved offset on the block edge, so the port stays put when the backend
+ * next rebuilds the hierarchy sheet.
+ */
+export function useInstancePortPlacementDrag({
+  canEditLayout,
+  labelsSelectable,
+  toolMode,
+  rawCanvasPoint,
+  instances,
+  onBeginLayoutChange,
+  onSelectPort,
+  stagePlacement,
+}: {
+  canEditLayout: boolean;
+  labelsSelectable: boolean;
+  toolMode: ToolMode;
+  rawCanvasPoint: (event: MouseEvent<SVGElement>) => SchematicPoint | null;
+  instances: InstanceBox[];
+  onBeginLayoutChange: () => void;
+  onSelectPort: (key: string) => void;
+  stagePlacement: (key: string, point: SchematicPoint) => void;
+}) {
+  const [drag, setDrag] = useState<PortDrag | null>(null);
+
+  function beginInstancePortDrag(
+    instance: InstanceBox,
+    port: InstancePort,
+    event: MouseEvent<SVGGElement>,
+  ) {
+    if (event.button !== 0) return;
+    if (!canEditLayout || !labelsSelectable || (toolMode !== 'select' && toolMode !== 'move')) return;
+    const point = rawCanvasPoint(event);
+    if (!point) return;
+    // The block below has its own drag; without this the box would come too.
+    event.preventDefault();
+    event.stopPropagation();
+    onBeginLayoutChange();
+    onSelectPort(instancePortPlacementKey(instance.id, port.id));
+    setDrag({
+      instanceId: instance.id,
+      portId: port.id,
+      grabX: point.x - port.x,
+      grabY: point.y - port.y,
+    });
+  }
+
+  function moveDraggedInstancePort(event: MouseEvent<SVGSVGElement>) {
+    if (!drag) return;
+    const point = rawCanvasPoint(event);
+    if (!point) return;
+    const instance = instances.find((candidate) => candidate.id === drag.instanceId);
+    if (!instance) return;
+    const offset = {
+      x: point.x - drag.grabX - instance.x,
+      y: point.y - drag.grabY - instance.y,
+    };
+    const { side, offsetY } = resolveInstancePortPlacement(offset, instance.width, instance.height);
+    const key = instancePortPlacementKey(drag.instanceId, drag.portId);
+    // Store the offset the edge rule resolved to, not the raw cursor: what is
+    // written is exactly what will be drawn on the next sheet refresh.
+    stagePlacement(key, { x: side === 'left' ? 0 : instance.width, y: offsetY });
+  }
+
+  function finishDraggedInstancePort() {
+    if (drag) setDrag(null);
+  }
+
+  return { beginInstancePortDrag, moveDraggedInstancePort, finishDraggedInstancePort };
+}
