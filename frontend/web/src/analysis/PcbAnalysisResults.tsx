@@ -53,23 +53,23 @@ export function PcbAnalysisResults({ projectId, open, onClose, onNew, selectedId
   const usable = preview?.status === 'succeeded' && !!result && !preview.stale && !!resultAdapter(preview.extension);
   return <dialog ref={dialog} className="pcb-analysis-panel pcb-analysis-results project-light" aria-label="解析結果"
     onCancel={e => { e.preventDefault(); onClose(); }} onClose={onClose} onKeyDown={e => e.stopPropagation()}>
-    <header><div><h3>解析結果</h3><p>拡張機能の保存した結果を選んで、基板に重ねます。</p></div><button autoFocus aria-label="解析結果を閉じる" onClick={onClose}>×</button></header>
+    <header><div><h3>解析結果</h3></div><button autoFocus aria-label="解析結果を閉じる" onClick={onClose}>×</button></header>
     <div className="pcb-analysis-result-browser">
       <div className="pcb-analysis-result-list" role="group" aria-label="保存した解析">
-        {jobs.map(job => <button key={job.id} aria-pressed={selected === job.id} onClick={() => setSelected(job.id)}>
-          <strong>{resultAdapter(job.extension)?.name ?? job.extension}</strong><span>{date(job)}</span><small>{statusNames[job.status] ?? job.status} · {job.id.slice(0, 8)}</small>
+        {jobs.map(job => <button key={job.id} title={job.id} aria-pressed={selected === job.id} onClick={() => setSelected(job.id)}>
+          <strong>{resultAdapter(job.extension)?.name ?? job.extension}</strong><span>{date(job)}</span><small>{statusNames[job.status] ?? job.status}</small>
         </button>)}
-        {!jobs.length && !loading && !error && <p>保存した解析結果はありません。「新しい解析」から条件を設定してください。</p>}
+        {!jobs.length && !loading && !error && <p>保存済みの結果はありません。</p>}
       </div>
       <section className="pcb-analysis-result-detail" aria-label="選択した解析結果" aria-busy={loading}>
         {loading && <p role="status">結果を読み込んでいます…</p>}
         {error && <p role="alert">{error}</p>}
         {!loading && preview && <>
           <h4>{date(preview)}</h4>
-          <p>{statusNames[preview.status] ?? preview.status}{result ? result.status === 'estimated' ? ' · 推定結果' : ' · 未検証の参考結果' : ''}</p>
-          {preview.extension === 'emc-radiation-openems' ? <dl><dt>周波数</dt><dd>{preview.parameters?.frequencies_mhz?.join(', ')} MHz</dd><dt>観測距離</dt><dd>{number(result?.distance_m, 'm')}</dd><dt>最大電界</dt><dd>{number(result?.samples?.length ? Math.max(...result.samples.map(s => s.peak_e_dbuv_m)) : undefined, 'dBµV/m')}</dd></dl> : preview.extension === 'dc-current-voltage' ? <p>電流・電圧降下・銅箔損失を基板上に表示します。</p> : preview.extension === 'dc-loss' ? <dl><dt>総DC損失</dt><dd>{number(result?.dc_reports?.reduce((sum, r) => sum + r.result.copper_loss_w, 0), 'W')}</dd></dl> : <dl><dt>周囲温度</dt><dd>{number(preview.parameters?.ambient_c, '°C')}</dd><dt>最高基板温度</dt><dd>{number(result?.max_temperature_c, '°C')}</dd><dt>基板への総発熱</dt><dd>{number(result?.generated_w, 'W')}</dd></dl>}
-          {preview.stale && <p className="pcb-analysis-warning">現在の基板と設計が異なるため、重ね表示できません。条件を確認して再解析してください。</p>}
-          {result?.status !== 'estimated' && result && <p className="pcb-analysis-warning">数値検証が完了していない、またはモデル範囲外の結果です。表示後に「未検証の参考結果を重ねる」を有効にしてください。</p>}
+          <p className={result && result.status !== 'estimated' ? 'pcb-analysis-warning' : undefined}>{result ? result.status === 'estimated' ? '推定結果' : '未検証の参考結果' : statusNames[preview.status] ?? preview.status}</p>
+          {preview.extension === 'emc-radiation-openems' ? <dl><dt>周波数</dt><dd>{preview.parameters?.frequencies_mhz?.join(', ')} MHz</dd><dt>観測距離</dt><dd>{number(result?.distance_m, 'm')}</dd><dt>最大電界</dt><dd>{number(result?.samples?.length ? Math.max(...result.samples.map(s => s.peak_e_dbuv_m)) : undefined, 'dBµV/m')}</dd></dl> : preview.extension === 'dc-current-voltage' ? null : preview.extension === 'dc-loss' ? <dl><dt>総DC損失</dt><dd>{number(result?.dc_reports?.reduce((sum, r) => sum + r.result.copper_loss_w, 0), 'W')}</dd></dl> : <dl><dt>周囲温度</dt><dd>{number(preview.parameters?.ambient_c, '°C')}</dd><dt>最高基板温度</dt><dd>{number(result?.max_temperature_c, '°C')}</dd><dt>基板への総発熱</dt><dd>{number(result?.generated_w, 'W')}</dd></dl>}
+          {preview.stale && <p className="pcb-analysis-warning">現在の基板と設計が異なります。再解析してください。</p>}
+
           {preview.error && <p role="alert">{preview.error}</p>}
           {(result?.warnings ?? []).map((warning, i) => <p className="pcb-analysis-warning" key={i}>{warning}</p>)}
           <p>{resultAdapter(preview.extension)?.note ?? 'この拡張機能の表示アダプターは登録されていません。'}</p>

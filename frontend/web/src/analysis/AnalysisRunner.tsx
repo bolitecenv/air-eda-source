@@ -73,12 +73,12 @@ export function AnalysisRunner({ projectId, active, initiallyExpanded = false }:
     {info?.policy.mode === 'disabled' ? <p>新規解析は無効です。保存済みの結果は閲覧できます。</p> : <>
       {info?.policy.mode === 'local' && <>
         <p role="status">{info.runners.some(r => r.connected) ? 'PCランナーが接続されています。' : 'PCランナーの接続待ちです。解析ジョブは接続後に計算されます。'}</p>
-        <p>計算中はPCと解析アプリを起動したままにしてください。画面を閉じても計算は続きます。</p>
+
         <details open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}><summary>PCを接続・管理する</summary>
-          <p>解析アプリを一度ダウンロードして開き、このプロジェクトに接続します。</p>
+          <p>解析アプリを開いて接続してください。計算中はPCとアプリを起動したままにします。</p>
           <div className="pc-app-download">{app?.packages.map(p => <a key={p.platform} href={p.url} download>{({'macos-arm64':'Mac（Apple Silicon）', 'macos-x64':'Mac（Intel）', 'windows-x64':'Windows', 'linux-x64':'Ubuntu'} as Record<string, string>)[p.platform] ?? p.platform}用アプリ{p.minimum_os ? `（${p.minimum_os}）` : ''}</a>)}{app && <a href={app.launch_url}>解析アプリに接続</a>}</div>
           {appError && <p>{appError}</p>}
-          <p>DC電流・電圧降下、DC損失、熱解析、EMCに対応。Docker・Pythonのインストールは不要です。</p>
+
           <p>Windows・Ubuntuはアプリ内の「Webからの接続を登録」を一度押してください。</p>
           <details><summary>従来のDockerランナーを使う</summary>
           <ol><li>PCにPython 3.10以降とDockerを用意し、管理者から対応する解析ランナー一式を受け取ります。</li>
@@ -89,7 +89,7 @@ export function AnalysisRunner({ projectId, active, initiallyExpanded = false }:
           {info.runners.map(r => <p key={r.id}>{r.connected ? '接続中' : '未接続'} · 発行 {new Date(r.created * 1000).toLocaleString()} · 期限 {new Date(r.expires * 1000).toLocaleDateString()} <button disabled={busy} onClick={() => void revoke(r.id)}>接続を解除</button></p>)}
         </details>
       </>}
-      {info && <p>同時 {info.policy.max_active_per_user} 件・待機を含め {info.policy.max_pending_per_user} 件まで。計算上限 {Math.floor(info.policy.max_runtime_seconds / 60)} 分、履歴は原則 {info.policy.retention_days} 日保存。</p>}
+      {info && <details><summary>実行上限と履歴</summary><p>同時 {info.policy.max_active_per_user} 件・待機を含め {info.policy.max_pending_per_user} 件まで。計算上限 {Math.floor(info.policy.max_runtime_seconds / 60)} 分、履歴は原則 {info.policy.retention_days} 日保存。</p></details>}
     </>}
     {error && <p role="alert">{error}</p>}
   </section>;

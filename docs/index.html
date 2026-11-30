@@ -12,7 +12,7 @@
 <body>
   <header><div class="shell nav">
     <a class="wordmark" href="./" aria-label="AIR-eda ホーム"><i class="chip" aria-hidden="true"></i>AIR-eda</a>
-    <nav aria-label="メイン"><a href="#editors">編集画面</a><a href="#start">起動手順</a><a lang="en" href="https://github.com/bolitecenv/air-eda-source">GitHub ↗</a></nav>
+    <nav aria-label="メイン"><a href="#editors">編集画面</a><a href="#metal-detector">解析</a><a href="#start">起動手順</a><a lang="en" href="https://github.com/bolitecenv/air-eda-source">GitHub ↗</a></nav>
   </div></header>
   <main>
     <section class="hero"><div class="shell hero-grid">
@@ -39,6 +39,23 @@
         <figure><a href="./pcb-edit.webp" aria-label="PCBの編集画面を原寸で開く">
           <img src="./pcb-edit.webp" width="2160" height="1350" loading="lazy" alt="PCBエディタの表面銅箔層。R2とC2のパッドの間に、出力VOUTの45度配線候補が表示されている。">
         </a><figcaption><h3>PCB</h3><p>表面銅箔層（F.Cu）でR2からC2へ配線。出力VOUTが強調され、45度の配線候補を確認できます。</p><a href="./pcb-edit.webp">PCBを原寸で見る ↗</a></figcaption></figure>
+      </div>
+    </section>
+    <section class="shell editors" id="metal-detector" aria-labelledby="analysis-heading">
+      <h2 id="analysis-heading">金属探知機のサンプルとPCB解析</h2>
+      <p>基板の表裏に重ねた円形コイルで、150 kHzの受信電圧と位相を比較します。</p>
+      <div class="sample-download">
+        <a class="button" href="./samples/metal-detector/air.air-eda.zip" download>空中基準をダウンロード <span aria-hidden="true">↓</span></a>
+        <a class="link" href="./samples/metal-detector/ring-5mm.air-eda.zip" download>銅リングを5 mmに置いた条件をダウンロード</a>
+      </div>
+      <p>ソース公開版 v0.1.3 のプロジェクト一覧で「プロジェクトZIPを開く」を選びます。回路図のシミュレーションで V(SENSE) を比較できます。<a class="link" href="https://github.com/bolitecenv/air-eda-source/blob/main/docs/samples/metal-detector/README.md">解析条件と結果を見る ↗</a></p>
+      <div class="editor-pair">
+        <figure><a href="./samples/metal-detector/thermal-overlay.webp" aria-label="金属探知機の熱解析画面を原寸で開く">
+          <img src="./samples/metal-detector/thermal-overlay.webp" width="1838" height="1150" loading="lazy" alt="円形コイルと下部回路に重ねた表面温度分布。抵抗R1付近が最も高温。">
+        </a><figcaption><h3>金属探知機の熱解析</h3><p>周囲25 °Cで、送信側の抵抗R1付近は40.2 °C。メッシュを変えると最高温度に6.65 °Cの差があり、参考値です。</p></figcaption></figure>
+        <figure><a href="./samples/metal-detector/reference-patch-far-field.webp" aria-label="基準アンテナの遠方界解析画面を原寸で開く">
+          <img src="./samples/metal-detector/reference-patch-far-field.webp" width="1838" height="1150" loading="lazy" alt="基準パッチアンテナのPCB上に表示した、2.45 GHzの放射パターンと電界の読み取り値。">
+        </a><figcaption><h3>基準アンテナの遠方界解析</h3><p>別の基板であるパッチアンテナを使った表示例です。2.45 GHz、距離3 mでの放射方向をPCBに重ねています。</p></figcaption></figure>
       </div>
     </section>
     <section class="shell start" id="start"><div><h2>ローカルで起動</h2>

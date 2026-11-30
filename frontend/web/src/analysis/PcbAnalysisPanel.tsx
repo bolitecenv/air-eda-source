@@ -5,7 +5,8 @@ import { PcbThermalPanel, thermalOverlayData, type usePcbThermalAnalysis } from 
 import { PcbEmcPanel, relativeFieldDb, type EmcState } from './PcbEmcAnalysis';
 import './pcb-analysis-workspace.css';
 import { AnalysisRunner } from './AnalysisRunner';
-import { resultAdapter } from './analysisResults';
+import { useText } from '../common/language';
+import { layerLabel, type PcbLayerId } from '../pcb/types';
 
 export type AnalysisKind = 'dc' | 'thermal' | 'radiation';
 export const analysisNames: Record<AnalysisKind, string> = { dc: 'DC電流・電圧降下', thermal: '熱・DC損失', radiation: '放射・遠方界' };
@@ -14,11 +15,11 @@ export type AnalysisStates = { dc: ReturnType<typeof usePcbDcAnalysis>; thermal:
 export function PcbAnalysisPanel({ kind, open, runnerSetupOpen = false, onClose, onKindChange, onResults, dc, thermal, emc }: AnalysisStates & { kind: AnalysisKind; open: boolean; runnerSetupOpen?: boolean; onClose: () => void; onKindChange: (kind: AnalysisKind) => void; onResults: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const busy = kind === 'dc' ? dc.busy : kind === 'thermal' ? thermal.busy : emc.busy;
+  const form = kind === 'dc' ? dc : kind === 'thermal' ? thermal : emc;
   const hasDraft = kind === 'dc' ? !!dc.draft : kind === 'thermal' ? !!thermal.draft : !!emc.draft;
   const run = kind === 'dc' ? dc.saveAndAnalyze : kind === 'thermal' ? thermal.submit : emc.submit;
   const execution = kind === 'dc' ? dc.conditions?.execution : kind === 'thermal' ? thermal.conditions?.execution : kind === 'radiation' ? emc.conditions?.execution : undefined;
   const runLabel = kind === 'dc' ? 'DC分布を解析' : kind === 'thermal' ? '解析ジョブを実行' : '放射解析を実行';
-  const error = kind === 'dc' ? dc.error : kind === 'thermal' ? thermal.error : emc.error;
   // Only a newly accepted run/history selection closes the window. Polling an
   // existing job must not dismiss conditions the user deliberately reopened.
   const accepted = kind === 'dc' ? (dc.job?.id ?? (dc.report?.result ? dc.report : null))
@@ -41,7 +42,7 @@ export function PcbAnalysisPanel({ kind, open, runnerSetupOpen = false, onClose,
   return <dialog ref={dialog} className="pcb-analysis-panel project-light" aria-label="解析条件"
     onCancel={event => { event.preventDefault(); onClose(); }} onClose={onClose}
     onKeyDown={event => event.stopPropagation()}>
-    <header><div><h3>解析条件</h3><label className="pcb-analysis-kind">解析の種類<select aria-label="解析する機能" value={kind} onChange={event => onKindChange(event.target.value as AnalysisKind)}>{(Object.keys(analysisNames) as AnalysisKind[]).map(id => <option key={id} value={id}>{analysisNames[id]}</option>)}</select></label><p>条件を設定して解析すると、基板上に結果を表示します。</p></div><button type="button" autoFocus onClick={onClose} aria-label="解析条件を閉じる">×</button></header>
+    <header><div><h3>解析条件</h3><label className="pcb-analysis-kind">解析の種類<select aria-label="解析する機能" value={kind} onChange={event => onKindChange(event.target.value as AnalysisKind)}>{(Object.keys(analysisNames) as AnalysisKind[]).map(id => <option key={id} value={id}>{analysisNames[id]}</option>)}</select></label></div><button type="button" autoFocus onClick={onClose} aria-label="解析条件を閉じる">×</button></header>
     <div className="pcb-analysis-panel-content">
       <AnalysisRunner key={thermal.projectId} projectId={thermal.projectId} active={open} initiallyExpanded={runnerSetupOpen} />
       <div hidden={kind !== 'dc'}><PcbDcPanel state={dc} autoSave /></div>
@@ -50,7 +51,7 @@ export function PcbAnalysisPanel({ kind, open, runnerSetupOpen = false, onClose,
     </div>
     <footer className="pcb-analysis-modal-actions">
       <button type="button" className="pcb-analysis-saved-results" onClick={onResults}>保存した結果を見る</button>
-      {error && <p className="pcb-analysis-warning">解析を開始できませんでした。条件とエラー内容を確認してください。</p>}
+      {!form.opened && form.error && <p role="alert" className="pcb-analysis-warning">{form.error}</p>}
       <button type="button" onClick={onClose}>基板に戻る</button>
       <button type="button" className="pcb-analysis-run" aria-label={runLabel} disabled={busy || !hasDraft || execution?.mode === 'disabled' || kind === 'dc' && !!dc.job && ['queued', 'running'].includes(dc.job.status)} onClick={() => void run()}>{busy ? '解析中…' : '解析する'}</button>
     </footer>
@@ -76,22 +77,53 @@ export function PcbAnalysisLegend({ kind, dc, thermal, emc, opacity, onOpacity, 
   const failed = job?.status === 'failed' || job?.status === 'cancelled';
   const jobError = job?.error || (kind === 'dc' ? dc.error : kind === 'thermal' ? thermal.error : emc.error);
 
-  const stale = kind === 'dc' ? dc.notice : kind === 'thermal' ? thermal.job?.result && !thermal.current ? '設計・条件が変わったため重ね表示を停止しています。結果を再選択して確認してください。' : '' : emc.r && !emc.valid ? '設計・条件が変わったため重ね表示を停止しています。結果を再選択して確認してください。' : '';
-  return <section className="pcb-analysis-legend project-light" aria-label="解析の表示設定">
-    <strong>{analysisNames[kind]}</strong>
-    {kind === 'thermal' && thermal.job && <p className="pcb-analysis-result-context">{new Date(thermal.job.created * 1000).toLocaleString()}<br />{thermal.job.extension === 'thermal-steady-2d5' && <>周囲 {thermal.job.parameters?.ambient_c ?? '—'}°C{Number.isFinite(thermal.job.result?.max_temperature_c) && <> · 最高基板温度 {thermal.job.result!.max_temperature_c.toFixed(1)}°C</>}<br /></>}{resultAdapter(thermal.job.extension)?.note}</p>}
-    {kind === 'radiation' && emc.job && <p className="pcb-analysis-result-context">{new Date(emc.job.created * 1000).toLocaleString()}<br />保存時の励振条件による遠方界の推定</p>}
-    {processing && <p role="status">{job?.status === 'queued' ? '解析を受け付けました。計算開始を待っています。' : '解析中… 完了すると結果を表示します。'}</p>}
-    {failed && <p role="status">{job?.status === 'cancelled' ? '解析は中止されました。' : '解析に失敗しました。解析条件を開いて確認してください。'}</p>}
+  const text = useText();
+  const stale = kind === 'thermal' ? !!thermal.job?.result && !thermal.current : kind === 'radiation' && !!emc.r && !emc.valid;
+  const title = kind === 'thermal' && thermal.job
+    ? thermal.job.extension === 'dc-loss' ? text('銅箔のDC損失', 'Copper DC loss') : text('基板温度', 'Board temperature')
+    : kind === 'radiation' ? text('遠方界パターン', 'Far-field pattern') : analysisNames[kind];
+  const dcNotice = kind === 'dc' ? dc.notice : '';
+  return <section className="pcb-analysis-legend project-light" aria-label={text('解析の表示設定', 'Analysis display')}>
+    <header>
+      <strong>{title}</strong>
+      {ready && <label className="pcb-analysis-visibility">
+        {unverified && <span className="pcb-analysis-quality">{text('未検証', 'Unverified')}</span>}
+        <input type="checkbox" checked={visible} onChange={e => setVisible(e.target.checked)}
+          aria-label={unverified ? text('未検証の参考結果を重ねる', 'Show unverified overlay') : text('結果を重ねる', 'Show overlay')} />
+        {text('表示', 'Show')}
+      </label>}
+    </header>
+    {dcNotice && <p role="status">{dcNotice}</p>}
+    {processing && !dcNotice && <p role="status">{job?.status === 'queued' ? text('計算開始を待っています', 'Queued') : text('計算中…', 'Calculating…')}</p>}
+    {failed && !jobError && !dcNotice && <p role="status">{job?.status === 'cancelled' ? text('解析を中止しました', 'Cancelled') : text('解析に失敗しました', 'Analysis failed')}</p>}
     {jobError && <p className="pcb-analysis-warning" role="alert">{jobError}</p>}
-    {stale && <p role="status">{stale}</p>}
-    {!ready ? !processing && <p>「解析条件」から解析を実行するか、保存済みの結果を選択してください。</p> : <>
-      <label><input type="checkbox" checked={visible} onChange={event => setVisible(event.target.checked)} />{unverified ? '未検証の参考結果を重ねる' : '結果を重ねる'}</label>
-      <label>不透明度 <input aria-label="解析結果の不透明度" type="range" min="0" max="100" step="5" value={Math.round(opacity * 100)} onChange={event => onOpacity(Number(event.target.value) / 100)} /><span>{Math.round(opacity * 100)}%</span></label>
-      {kind === 'dc' && <><label>表示量<select aria-label="重ね表示の量" value={dc.metric} onChange={e => dc.setMetric(e.target.value as typeof dc.metric)}><option value="drop_mv">電圧降下 mV</option><option value="voltage_v">電位 V</option><option value="current_density_a_mm2">電流密度 A/mm²</option><option value="loss_w">局所損失 W / cell</option></select></label><label>層<select aria-label="重ね表示の層" value={dc.layer} onChange={e => dc.setLayer(e.target.value)}>{dc.report?.layers.map(l => <option key={l}>{l}</option>)}</select></label><DcLegend state={dc} /></>}
-      {kind === 'thermal' && <><label>層<select aria-label="重ね表示の層" value={thermal.layer} onChange={e => thermal.setLayer(e.target.value)}>{thermal.job?.parameters?.layers.map(l => <option key={l.layer}>{l.layer}</option>)}</select></label><div className="pcb-dc-legend"><div /><span>{data.min.toFixed(2)} → {data.max.toFixed(2)} {data.unit}</span></div></>}
-      {kind === 'radiation' && emc.r && emc.sample && <><label>周波数<select aria-label="重ね表示の周波数" value={emc.frequency} onChange={e => emc.setFrequency(Number(e.target.value))}>{emc.r.samples.map((s, i) => <option key={i} value={i}>{s.frequency_mhz} MHz</option>)}</select></label><p>θ={emc.r.theta_deg[radiationSlice(emc)]}° の遠方界断面 · 距離 {emc.r.distance_m} m<br />半径: −40〜0 dB（全球ピーク基準）。図の大きさは模式表示で、基板表面の電界強度ではありません。</p><p>方位 φ: +Xから−Yへ。中心は保存された励振ポート。</p></>}
-      {unverified && <p className="pcb-analysis-warning">未検証の参考表示</p>}
+    {stale && <p role="status">{text('設計・条件が変わったため、結果を再確認してください。', 'Design or settings changed. Recheck the result.')}</p>}
+    {!ready && !processing && !failed && !jobError && !stale && !dcNotice &&
+      <p>{text('「解析条件」で実行するか、「解析結果」から選択してください。', 'Run an analysis or select a saved result.')}</p>}
+    {ready && <>
+      {kind === 'dc' && <label>{text('表示量', 'Quantity')}<select aria-label={text('重ね表示の量', 'Overlay quantity')} value={dc.metric} onChange={e => dc.setMetric(e.target.value as typeof dc.metric)}>
+        <option value="drop_mv">{text('電圧降下', 'Voltage drop')} mV</option><option value="voltage_v">{text('電位', 'Voltage')} V</option>
+        <option value="current_density_a_mm2">{text('電流密度', 'Current density')} A/mm²</option><option value="loss_w">{text('局所損失', 'Local loss')} W / cell</option>
+      </select></label>}
+      {kind !== 'radiation' && <label>{text('層', 'Layer')}<select aria-label={text('重ね表示の層', 'Overlay layer')}
+        value={kind === 'dc' ? dc.layer : thermal.layer} onChange={e => (kind === 'dc' ? dc.setLayer : thermal.setLayer)(e.target.value)}>
+        {(kind === 'dc' ? dc.report?.layers : thermal.job?.parameters?.layers.map(l => l.layer))?.map(layer =>
+          <option key={layer} value={layer}>{layerLabel(layer as PcbLayerId)}</option>)}
+      </select></label>}
+      {kind === 'radiation' && emc.r && emc.sample && <>
+        <label>{text('周波数', 'Frequency')}<select aria-label={text('重ね表示の周波数', 'Overlay frequency')} value={emc.frequency} onChange={e => emc.setFrequency(Number(e.target.value))}>
+          {emc.r.samples.map((s, i) => <option key={i} value={i}>{s.frequency_mhz} MHz</option>)}
+        </select></label>
+        <p>θ = {emc.r.theta_deg[radiationSlice(emc)]}° · {emc.r.distance_m} m · −40–0 dB</p>
+        <details><summary>{text('目盛りと方位', 'Scale and orientation')}</summary><p>{text('半径は全球ピークに対する相対電界。中心は給電ポート、φは+Xから−Y方向。', 'Radius shows field relative to the global peak. The origin is the feed port. φ runs from +X toward −Y.')}</p></details>
+      </>}
+      {kind === 'thermal' && thermal.job?.extension === 'thermal-steady-2d5' && <p className="pcb-analysis-result-context">
+        {text('周囲', 'Ambient')} {thermal.job.parameters?.ambient_c ?? '—'} °C
+        {Number.isFinite(thermal.job.result?.max_temperature_c) && <> · {text('最高', 'Peak')} {thermal.job.result!.max_temperature_c.toFixed(1)} °C</>}
+      </p>}
+      {kind === 'dc' && <DcLegend state={dc} />}
+      {kind === 'thermal' && <div className="pcb-dc-legend"><div /><span>{data.min.toFixed(2)} → {data.max.toFixed(2)} {data.unit}</span></div>}
+      <label>{text('不透明度', 'Opacity')} <input aria-label={text('解析結果の不透明度', 'Overlay opacity')} type="range" min="0" max="100" step="5" value={Math.round(opacity * 100)} onChange={e => onOpacity(Number(e.target.value) / 100)} /><span>{Math.round(opacity * 100)}%</span></label>
     </>}
   </section>;
 }

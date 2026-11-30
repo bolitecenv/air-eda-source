@@ -116,6 +116,30 @@ async function checkRcSample(sampleFile, url) {
   console.log('RC sample ZIP imported, edited in both editors and reopened after API restart.');
 }
 
+async function checkMetalDetector(sampleFile, name, url) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(url);
+    await page.getByLabel('プロジェクトZIPを開く').setInputFiles(sampleFile);
+    const heading = page.getByRole('heading', { name });
+    await expect(heading).toBeVisible();
+    await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+    await expect(page.locator('.comp-ref')).toHaveCount(10);
+    await page.getByTitle('回路シミュレーション(SPICE)').click();
+    await page.locator('.sim-primary').click();
+    const result = page.locator('.sim-result');
+    await expect(result).toContainText('AC(周波数特性)');
+    await expect(result).toContainText('V(SENSE)');
+    await page.getByRole('button', { name: 'PCB', exact: true }).click();
+    await expect(page.locator('.pcb-part-body')).toHaveCount(10);
+    await page.reload();
+    await expect(heading).toBeVisible();
+    await expect(page.locator('.pcb-part-body')).toHaveCount(10);
+  } finally {
+    await page.close();
+  }
+}
+
 try {
   await startApi();
   process.env.AIR_EDA_DEV_API_BASE = api;
@@ -173,6 +197,8 @@ try {
   }
   assert.equal((await fetch(api + base, { headers: { Origin: 'https://example.invalid' } })).status, 403);
   if (process.argv[3]) await checkRcSample(process.argv[3], url);
+  if (process.argv[4]) await checkMetalDetector(process.argv[4], /Air reference/i, url);
+  if (process.argv[5]) await checkMetalDetector(process.argv[5], /Cu ring 5 mm/i, url);
   console.log('OSS project creation, board save, restart, load, version history and edition isolation passed.');
 } finally {
   await browser?.close();

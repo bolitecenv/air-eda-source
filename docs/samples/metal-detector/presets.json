@@ -1,0 +1,152 @@
+{
+  "air": {
+    "analysis": {
+      "kind": "ac",
+      "points_per_decade": 100,
+      "start_hz": 15000.0,
+      "stop_hz": 1500000.0
+    },
+    "components": {
+      "/top/c/l1": {
+        "exclude": false,
+        "value": "1.08385575171e-05"
+      },
+      "/top/c/l2": {
+        "exclude": false,
+        "value": "1.06874904418e-05"
+      },
+      "/top/c/l3": {
+        "exclude": false,
+        "value": "2.63060964865e-06"
+      },
+      "/top/c/r1": {
+        "exclude": false,
+        "value": "48.3721899173"
+      },
+      "/top/c/r2": {
+        "exclude": false,
+        "value": "11.3348780834"
+      },
+      "/top/c/r4": {
+        "exclude": false,
+        "value": "1"
+      }
+    },
+    "ground_net": "GND",
+    "sources": [
+      {
+        "ac_magnitude": 1.0,
+        "id": "drive",
+        "kind": "voltage",
+        "name": "TX generator",
+        "negative_net": "GND",
+        "positive_net": "DRIVE",
+        "waveform": {
+          "amplitude": 1.0,
+          "delay_s": 0.0,
+          "frequency_hz": 150000.0,
+          "offset": 0.0,
+          "shape": "sine"
+        }
+      }
+    ]
+  },
+  "ring-5mm": {
+    "analysis": {
+      "kind": "ac",
+      "points_per_decade": 100,
+      "start_hz": 150000.0,
+      "stop_hz": 151500.0
+    },
+    "components": {
+      "/top/c/l1": {
+        "exclude": false,
+        "value": "1.07973069057e-05"
+      },
+      "/top/c/l2": {
+        "exclude": false,
+        "value": "1.07202771987e-05"
+      },
+      "/top/c/l3": {
+        "exclude": false,
+        "value": "2.47081557698e-06"
+      },
+      "/top/c/r1": {
+        "exclude": false,
+        "value": "48.3875647888"
+      },
+      "/top/c/r2": {
+        "exclude": false,
+        "value": "11.3226578481"
+      },
+      "/top/c/r4": {
+        "exclude": false,
+        "value": "1.05955822802"
+      }
+    },
+    "ground_net": "GND",
+    "sources": [
+      {
+        "ac_magnitude": 1.0,
+        "id": "drive",
+        "kind": "voltage",
+        "name": "TX generator",
+        "negative_net": "GND",
+        "positive_net": "DRIVE",
+        "waveform": {
+          "amplitude": 1.0,
+          "delay_s": 0.0,
+          "frequency_hz": 150000.0,
+          "offset": 0.0,
+          "shape": "sine"
+        }
+      }
+    ]
+  },
+  "thermal": {
+    "ambient_c": 25,
+    "bottom_h_w_m2k": 10,
+    "copper_k": 385,
+    "dc_case_ids": [
+      "drive-20ma"
+    ],
+    "dielectric_k_xy": 0.3,
+    "dielectric_k_z": 0.3,
+    "layers": [
+      {
+        "copper_um": 35,
+        "layer": "front_copper",
+        "z_mm": 0
+      },
+      {
+        "copper_um": 35,
+        "layer": "in1_copper",
+        "z_mm": 0.2
+      },
+      {
+        "copper_um": 35,
+        "layer": "in2_copper",
+        "z_mm": 1.4
+      },
+      {
+        "copper_um": 35,
+        "layer": "back_copper",
+        "z_mm": 1.6
+      }
+    ],
+    "mesh_step_mm": 0.8,
+    "sources": [
+      {
+        "height_mm": 0.8,
+        "id": "r1-20ma",
+        "layer": "front_copper",
+        "power_w": 0.0188,
+        "width_mm": 1.6,
+        "x_mm": 12.675,
+        "y_mm": 39.5
+      }
+    ],
+    "top_h_w_m2k": 10,
+    "via_plating_um": 25
+  }
+}

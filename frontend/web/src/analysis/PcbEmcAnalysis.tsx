@@ -107,17 +107,17 @@ export function PcbEmcPanel({ state: s }: { state: EmcState }) {
   const { opened, setOpened, conditions, dirty, jobs, job, busy, error, notice, frequency, setFrequency, valid, p, r, sample, edit, download } = s;
   return <details className="pcb-dc-panel pcb-emc-panel" open={opened} onToggle={(e) => setOpened(e.currentTarget.open)}>
     <summary>放射・遠方界解析</summary>
-    <p>裸基板をFDTD（AIR-eda の解析エンジン）で解析します。銅箔は完全導体、誘電体は一定物性。筐体・ケーブル・部品内部・自動的なスイッチング波形は含みません。</p>
+    <details><summary>放射モデルの前提</summary><p>裸基板をFDTDで計算します。銅箔は完全導体、誘電体は一定物性です。筐体・ケーブル・部品内部は対象外です。</p></details>
     <button disabled={busy} onClick={() => void s.load()}>EMC条件を再読込</button>
     {conditions?.execution?.mode === 'disabled' && <p role="alert">新規解析は無効です。</p>}
     <label>EMC解析履歴<select disabled={busy} value={job?.id ?? ''} onChange={(e) => e.target.value && void s.choose(e.target.value)}><option value="">結果を選択</option>{jobs.map((j) => <option key={j.id} value={j.id}>{new Date(j.created * 1000).toLocaleString()} · {j.status}</option>)}</select></label>
     {p && <fieldset disabled={busy}><legend>EMC条件 {dirty ? '· 未保存' : ''}</legend>
-      <fieldset><legend>垂直励振ポート</legend><p>PCB絶対座標 mm。同じXY位置の2層の銅箔を接続します。励振電力は各周波数の入射電力です。</p>
+      <fieldset><legend>垂直励振ポート</legend><p>信号層と参照層が重なる位置をPCB座標で指定します。</p>
         {(['signal_net', 'reference_net'] as const).map((k) => <label key={k}>{k === 'signal_net' ? '信号ネット名' : '参照ネット名'}<input value={p.port[k]} onChange={(e) => edit({ ...p, port: { ...p.port, [k]: e.target.value } })} /></label>)}
         {(['signal_layer', 'reference_layer'] as const).map((k) => <label key={k}>{k === 'signal_layer' ? '信号層' : '参照層'}<select value={p.port[k]} onChange={(e) => edit({ ...p, port: { ...p.port, [k]: e.target.value } })}>{p.layers.map((l) => <option key={l.layer}>{l.layer}</option>)}</select></label>)}
         {([['x_mm', 'ポート X mm'], ['y_mm', 'ポート Y mm'], ['resistance_ohm', '基準インピーダンス Ω'], ['incident_power_w', '入射電力 W / 周波数']] as const).map(([k, label]) => <Field key={k} label={label} value={p.port[k]} onChange={(v) => edit({ ...p, port: { ...p.port, [k]: v } })} />)}
         <Field label="給電面の一辺 mm" value={p.port.aperture_mm ?? NaN} onChange={(v) => edit({ ...p, port: { ...p.port, aperture_mm: v } })} />
-        <p>指定位置を中心とする正方形の給電面です。信号層・参照層の両方の銅箔に全体を収めてください。コネクタ内部のモデルは含みません。寸法はメッシュを細かくしても維持します。</p>
+        <p>正方形の給電面全体を両層の銅箔に収めてください。</p>
         {p.port.aperture_mm == null && <p className="pcb-dc-warning">旧条件は幅ゼロの点給電です。給電面の寸法を指定して再計算してください。</p>}
       </fieldset>
       <fieldset><legend>周波数 MHz（昇順・最大9点）</legend>{p.frequencies_mhz.map((f, i) => <div key={i}><Field label={`周波数 ${i + 1} MHz`} value={f} onChange={(v) => edit({ ...p, frequencies_mhz: p.frequencies_mhz.map((a, j) => j === i ? v : a) })} /><button disabled={p.frequencies_mhz.length === 1} onClick={() => edit({ ...p, frequencies_mhz: p.frequencies_mhz.filter((_, j) => j !== i) })}>周波数を削除</button></div>)}<button disabled={p.frequencies_mhz.length >= 9} onClick={() => edit({ ...p, frequencies_mhz: [...p.frequencies_mhz, p.frequencies_mhz[p.frequencies_mhz.length - 1] + 100] })}>周波数を追加</button></fieldset>
@@ -130,10 +130,10 @@ export function PcbEmcPanel({ state: s }: { state: EmcState }) {
           <label>最大計算段階<select value={p.mesh_convergence.max_levels} onChange={(e) => edit({ ...p, mesh_convergence: { ...p.mesh_convergence!, max_levels: Number(e.target.value) } })}>{[3, 4, 5, 6].map((v) => <option key={v} value={v}>{v} 段階</option>)}</select></label>
           <label>細分化倍率<select value={p.mesh_convergence.refinement_factor} onChange={(e) => edit({ ...p, mesh_convergence: { ...p.mesh_convergence!, refinement_factor: Number(e.target.value) } })}>{[1.25, 1.5, 2].map((v) => <option key={v} value={v}>{v} 倍</option>)}</select></label>
           <Field label={`計算時間の上限 秒（300〜${Math.min(43200, (conditions?.execution?.max_runtime_seconds ?? 43260) - 60)}・終了処理60秒は別枠）`} value={p.mesh_convergence.time_budget_seconds ?? 1800} onChange={(v) => edit({ ...p, mesh_convergence: { ...p.mesh_convergence!, time_budget_seconds: v } })} />
-          <p>配線・パッド・ビアを局所的に細分化し、XY・層間Z・空気中の格子を比較します。全周波数で連続2回基準内なら停止。各段階1,200万セル。上限時も完了済みの結果を残します。同じ条件の完了済み格子は再利用できます。時間上限・最大段階の変更や、減衰完了後の最大時間ステップの引き上げにも対応します。</p>
+          <details><summary>メッシュの停止条件</summary><p>全周波数で2回続けて収束基準を満たすと終了します。各段階の上限は1,200万セルです。上限に達した場合は、最後に完了した段階の結果を使います。</p></details>
         </>}
       </fieldset>
-      <p>基準幅は基板周辺の粗い領域の目安です。細線付近は自動で小さくし、実際の格子で解像度を確認します。外側の空気・PML領域は別の間隔で配置します。材料値は仮定のため、メッシュに加えて空気領域・材料も検証してください。</p>
+
       <div className="pcb-dc-actions"><button onClick={() => void s.save()}>EMC条件を保存</button><button disabled={conditions?.execution?.mode === 'disabled'} data-analysis-run onClick={() => void s.submit()}>放射解析を実行</button></div>
     </fieldset>}
     {error && <p role="alert">{error}</p>}{notice && <p>{notice}</p>}

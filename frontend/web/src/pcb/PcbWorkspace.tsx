@@ -767,8 +767,6 @@ export function PcbWorkspace(props: Props) {
                 {controller.status ? <span className="pcb-canvas-status-message">{controller.status}</span> : null}
                 {routeHint ? <span className="pcb-canvas-status-hint">{routeHint}</span> : null}
               </div>
-              {analysis && analysisKind === 'thermal' && thermal.current && thermal.visible && thermal.job?.result?.status !== 'estimated' ? <div className="pcb-dc-unverified-badge" role="status">解析：未検証の参考表示</div> : null}
-              {analysis && analysisKind === 'dc' && dc.visible && dc.report?.result && dc.report.status !== 'estimated' ? <div className="pcb-dc-unverified-badge" role="status">DC 未検証の参考表示</div> : null}
               {!viewOnly && staleZoneIds.size > 0 ? (
                 <button type="button" className="pcb-zone-stale-badge" disabled={controller.zoneTool.busy} onClick={() => { void controller.zoneTool.refill(); }}>
                   {controller.zoneTool.busy ? '再充填中…' : `ベタが未更新です（${staleZoneIds.size}）— B で再充填`}

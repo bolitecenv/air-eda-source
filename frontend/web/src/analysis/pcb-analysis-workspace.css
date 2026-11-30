@@ -26,7 +26,11 @@
 .pcb-analysis-probe > span { display: block; color: var(--muted); }
 .pcb-analysis-probe strong { display: block; margin: 4px 0; font-size: 18px; }
 .pcb-analysis-probe small { margin-left: 8px; font-size: 10px; font-weight: 400; }
-.pcb-analysis-mode .pcb-dc-unverified-badge { left: 16px; }
+.pcb-analysis-legend > header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.pcb-analysis-legend .pcb-analysis-visibility { margin: 0; white-space: nowrap; }
+.pcb-analysis-quality { color: var(--color-warning); font-size: 11px; }
+.pcb-analysis-legend details { margin-top: 6px; }
+.pcb-analysis-legend summary { color: var(--ink-muted); cursor: pointer; }
 .pcb-analysis-mode .pcb-selection-summary { left: 16px; bottom: auto; top: 16px; }
 @media (max-width: 720px) { .pcb-analysis-panel { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); } .pcb-analysis-legend { bottom: 8px; left: 8px; } }
 .pcb-analysis-panel button { padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--panel); color: var(--ink); font: inherit; cursor: pointer; }

@@ -74,7 +74,7 @@ export function usePcbDcAnalysis(projectId: string, designKey: string, flushPend
     if (!response.ok) throw await apiError(response);
     const data = await response.json() as { revision: string; cases: Case[] };
     if (!active() || token !== sequence.current) return;
-    setConditions({ ...conditions, revision: data.revision, cases: data.cases }); setDraft(data.cases.find((c) => c.id === draft.id) ?? null); setDirty(false); setNotice('条件を保存しました。銅箔形状は変更していません。');
+    setConditions({ ...conditions, revision: data.revision, cases: data.cases }); setDraft(data.cases.find((c) => c.id === draft.id) ?? null); setDirty(false); setNotice('条件を保存しました。');
     return { ...conditions, revision: data.revision, cases: data.cases };
   }
   async function analyze(saveDirty = false) {
@@ -174,7 +174,7 @@ export function PcbDcPanel({ state: s, autoSave = false }: { state: State; autoS
   const padName = (key: string) => { const p = s.conditions?.pads.find((p) => p.key === key); return p ? `${p.refdes}.${p.pin} (${p.side})` : 'パッド欠落'; };
   return <details className="pcb-dc-panel" open={s.opened} onToggle={(e) => s.setOpened(e.currentTarget.open)}>
     <summary>DC電流・電圧降下</summary>
-    <p>銅箔面・配線・ビアの抵抗メッシュ概算。電源1点、複数定電流負荷、理想リターン基準です。熱・温度上昇・SPICE・EM解析ではありません。</p>
+    <details><summary>DCモデルの前提</summary><p>電源1点と定電流負荷を指定します。帰路は理想基準電位、パッドとビアランドは等電位と仮定します。接触抵抗と自己発熱は対象外です。</p><p>銅の抵抗率は20 °Cで1.7241×10⁻⁸ Ω·m、温度係数は0.00393/°Cです。</p></details>
     {s.error ? <p role="alert">{s.error}</p> : null}{s.notice ? <p role="status">{s.notice}</p> : null}
     {s.job && ['queued', 'running'].includes(s.job.status) && <button type="button" disabled={s.busy} onClick={() => void s.cancelJob()}>DC解析を中止</button>}
     <div className="pcb-dc-actions"><button type="button" disabled={s.busy} onClick={() => void s.load()}>条件を再読み込み</button><button type="button" disabled={s.busy || !s.conditions} onClick={s.addCase}>新しい解析条件</button></div>
@@ -190,13 +190,13 @@ export function PcbDcPanel({ state: s, autoSave = false }: { state: State; autoS
       {c.layers.map((l, i) => <fieldset key={l.layer}><legend>{l.layer}</legend><Numeric label={`${l.layer} 銅厚 µm`} value={l.copper_um} onChange={(v) => s.edit({ ...c, layers: c.layers.map((item, j) => j === i ? { ...item, copper_um: v } : item) })} /><Numeric label={`${l.layer} 層高さ mm`} value={l.z_mm} onChange={(v) => s.edit({ ...c, layers: c.layers.map((item, j) => j === i ? { ...item, z_mm: v } : item) })} /></fieldset>)}
       <Numeric label="ビア・PTHめっき厚 µm" value={c.via_plating_um} onChange={(v) => s.edit({ ...c, via_plating_um: v })} />
       <Numeric label="粗メッシュ刻み mm" value={c.mesh_step_mm} onChange={(v) => s.edit({ ...c, mesh_step_mm: v })} />
-      <p>材料は20°Cでρ=1.7241×10⁻⁸ Ωm、温度係数0.00393/°Cの銅。パッド・ビアランドは理想等電位接点。リターン配線、接触抵抗、自己発熱は含みません。</p>
+
       <button type="button" disabled={!s.dirty} onClick={() => void s.save()}>DC条件を保存</button>
       <button type="button" data-analysis-run aria-label="DC分布を解析" disabled={(!autoSave && s.dirty) || s.conditions?.execution?.mode === 'disabled' || !!s.job && ['queued', 'running'].includes(s.job.status)} onClick={() => void (autoSave ? s.saveAndAnalyze() : s.analyze())}>{s.busy ? '解析中…' : autoSave ? '解析する' : 'DC分布を解析'}</button>
     </fieldset> : null}
     {s.report ? <div className="pcb-dc-results" aria-label="DC解析結果"><h5>{s.report.status === 'estimated' ? '抵抗メッシュ概算結果' : '未検証・解析未完了'}</h5>{s.report.reason ? <p role="alert">{s.report.reason}</p> : null}{s.report.note ? <p>{s.report.note}</p> : null}
       {s.report.result ? <><p>{s.report.result.nodes}節点 · {s.report.result.mesh_step_mm} mm · {s.report.result.iterations}反復</p><table><thead><tr><th>端子</th><th>A</th><th>V</th><th>降下mV</th></tr></thead><tbody>{[s.report.result.source, ...s.report.result.loads].map((t, i) => <tr key={t.pad_key}><th>{i === 0 ? '電源' : t.id} {padName(t.pad_key)}</th><td>{format(t.current_a)}</td><td>{format(t.voltage_v)}</td><td>{format(t.drop_mv ?? 0)}{t.nonpositive_voltage ? ' ⚠ 指定負荷を維持できません' : t.below_limit ? ' ⚠ 最低電圧未達' : ''}</td></tr>)}</tbody></table>
-      <p>数値の算出は負荷条件の合格判定を意味しません。</p><p>銅損失 {format(s.report.result.copper_loss_w)} W · KCL残差 {format(s.report.result.max_kcl_residual_a)} A · 電力収支誤差 {format(s.report.result.power_balance_error_w)} W</p>
+      <p>銅損失 {format(s.report.result.copper_loss_w)} W · KCL残差 {format(s.report.result.max_kcl_residual_a)} A · 電力収支誤差 {format(s.report.result.power_balance_error_w)} W</p>
       {s.report.result.warnings.map((w) => <p key={w} className="pcb-dc-warning">{w}</p>)}
       {s.report.refinement ? <details><summary>粗・細メッシュの負荷電圧差</summary><p>許容差: 0.5 mV または 5%。電流密度ピークの収束を保証しません。</p>{s.report.refinement.loads.map((l) => <p key={l.load_id}>{l.load_id}: {format(l.coarse_drop_mv)} → {format(l.fine_drop_mv)} mV、差 {format(l.difference_mv)} mV ({format(l.relative_difference * 100)}%)</p>)}</details> : null}
       <details><summary>ビア・PTHの電流</summary>{s.report.result.barrels.map((b, i) => <p key={i}>{b.id}: {format(b.current_a)} A / {format(b.drop_mv)} mV</p>)}</details>
@@ -204,7 +204,7 @@ export function PcbDcPanel({ state: s, autoSave = false }: { state: State; autoS
       <label>表示量<select value={s.metric} onChange={(e) => s.setMetric(e.target.value as State['metric'])}><option value="drop_mv">電圧降下 mV</option><option value="current_density_a_mm2">面内電流密度 A/mm²</option><option value="voltage_v">電位 V</option><option value="loss_w">局所損失 W / cell</option></select></label>
       <label>解析表示層<select value={s.layer} onChange={(e) => s.setLayer(e.target.value)}>{s.report.layers.map((l) => <option key={l}>{l}</option>)}</select></label>
       <DcLegend state={s} />
-      </> : null}<p>製造合格や許容温度を判定する機能ではありません。</p></div> : null}
+      </> : null}</div> : null}
   </details>;
 }
 function scale(s: State): [number, number] {
@@ -212,7 +212,7 @@ function scale(s: State): [number, number] {
   return [s.metric === 'voltage_v' && values.length ? Math.min(...values) : 0, s.metric === 'voltage_v' && values.length ? Math.max(...values) : Math.max(0, ...values)];
 }
 function color(value: number, min: number, max: number) { return `hsl(${240 - Math.min(1, Math.max(0, (value - min) / (max - min || 1))) * 240} 90% 55%)`; }
-export function DcLegend({ state: s }: { state: State }) { const [min, max] = scale(s); return <div className="pcb-dc-legend"><div /><span>{format(min)} → {format(max)} {s.metric === 'drop_mv' ? 'mV' : s.metric === 'voltage_v' ? 'V' : s.metric === 'loss_w' ? 'W / cell' : 'A/mm²'}</span><small>灰色: 浮遊銅箔・未解析。理想接点内の電流密度は評価対象外。</small></div>; }
+export function DcLegend({ state: s }: { state: State }) { const [min, max] = scale(s); return <div className="pcb-dc-legend"><div /><span>{format(min)} → {format(max)} {s.metric === 'drop_mv' ? 'mV' : s.metric === 'voltage_v' ? 'V' : s.metric === 'loss_w' ? 'W / cell' : 'A/mm²'}</span><small>灰色は未解析領域</small></div>; }
 export function PcbDcOverlay({ state: s }: { state: State }) {
   if (!s.visible || !s.report?.result) return null;
   const [min, max] = scale(s);

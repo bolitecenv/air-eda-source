@@ -212,6 +212,9 @@ pub fn project_files(project: &Project) -> Result<Files, String> {
         "sourcing.json",
         &value.get("sourcing").unwrap_or(&Value::Null),
     )?;
+    if let Some(settings) = &project.simulation {
+        insert(&mut files, "simulation.json", settings)?;
+    }
     if let Some(report) = &project.import_report {
         insert(&mut files, "import-report.json", report)?;
     }
@@ -309,12 +312,16 @@ pub fn files_project(files: &Files) -> Result<Project, String> {
         "schematic": {"top_module_id": manifest.top_module_id, "modules": modules, "layout": parse(files, "schematic/layout.json")?},
         "board": parse(files, "board.json")?, "constraints": parse(files, "constraints.json")?,
         "design_rules": parse(files, "design-rules.json")?, "sourcing": parse(files, "sourcing.json")?,
+        "simulation": if files.contains_key("simulation.json") {parse(files,"simulation.json")?}else{Value::Null},
         "import_report": if files.contains_key("import-report.json") {parse(files,"import-report.json")?}else{Value::Null},
         "library": {"components": components, "footprints": footprints}
     })).map_err(|e| e.to_string())?;
     // Canonical reconstruction also verifies closure, the library lock and identities.
     if project_files(&project)? != *files {
         return Err("noncanonical or inconsistent project package (including library lock)".into());
+    }
+    if let Some(settings) = &project.simulation {
+        core_rs::sim_model::validate_circuit_simulation(settings)?;
     }
     project.design_rules.validate().map_err(|e| e.to_string())?;
     Ok(project)

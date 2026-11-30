@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiError } from '../common/projectTransfer';
-import { rememberAnalysisResult, savedAnalysisResult } from './analysisResults';
+import { rememberAnalysisResult, resultAdapter, savedAnalysisResult } from './analysisResults';
 import './dc-analysis.css';
 import type { AnalysisExecution } from './AnalysisRunner';
 
@@ -49,7 +49,7 @@ export function usePcbThermalAnalysis(projectId: string, designKey: string, flus
   async function load() {
     const [c, list] = await Promise.all([request<Conditions>('/conditions'), request<{ jobs: AnalysisJob[] }>('/jobs')]);
     if (!valid()) return;
-    setConditions(c); setDraft(c.parameters); setDirty(false); setJobs(list.jobs.filter((j) => ['dc-loss', 'thermal-steady-2d5'].includes(j.extension))); setValidatedKey(null); setNotice('保存条件を読み込みました。材料・層厚・対流係数は実際の基板に合わせて入力してください。');
+    setConditions(c); setDraft(c.parameters); setDirty(false); setJobs(list.jobs.filter((j) => ['dc-loss', 'thermal-steady-2d5'].includes(j.extension))); setValidatedKey(null); setNotice('保存条件を読み込みました。');
   }
   useEffect(() => { mounted.current = true; setConditions(null); setDraft(null); setDirty(false); setJob(null); setJobs([]); setValidatedKey(null); setError(''); setNotice(''); setBusy(false); selection.current++; return () => { mounted.current = false; selection.current++; }; }, [projectId]);
   useEffect(() => { setValidatedKey(null); }, [designKey]);
@@ -133,13 +133,13 @@ export function PcbThermalPanel({ state: s }: { state: State }) {
   const change = (key: keyof AnalysisParameters, value: number) => p && s.edit({ ...p, [key]: value });
   return <details className="pcb-dc-panel pcb-thermal-panel" open={s.opened} onToggle={(e) => s.setOpened(e.currentTarget.open)}>
     <summary>DC損失・熱解析</summary>
-    <p>定常2.5Dの基板温度を推定します。初期値は仮定です。接合温度・放射・気流・ヒートシンクは含みません。</p>
+    <details><summary>熱モデルの前提</summary><p>基板の定常温度を計算します。層厚・材料・対流係数には実際の値を入力してください。部品の接合温度、放射、気流、ヒートシンクは対象外です。</p><p>熱源には固定温度でのDC損失を使います。</p></details>
     <button disabled={s.busy} onClick={() => void s.load()}>解析条件を再読込</button>
     {s.conditions?.execution?.mode === 'disabled' && <p role="alert">新規解析は無効です。</p>}
-    <label>保存済みジョブ<select value={s.job?.id ?? ''} disabled={s.busy} onChange={(e) => e.target.value && void s.choose(e.target.value)}><option value="">結果を選択</option>{s.jobs.map((j) => <option key={j.id} value={j.id}>{new Date(j.created * 1000).toLocaleString()} · {j.extension} · {statusLabel[j.status] ?? j.status}</option>)}</select></label>
+    <label>解析履歴<select value={s.job?.id ?? ''} disabled={s.busy} onChange={(e) => e.target.value && void s.choose(e.target.value)}><option value="">結果を選択</option>{s.jobs.map((j) => <option key={j.id} value={j.id}>{new Date(j.created * 1000).toLocaleString()} · {resultAdapter(j.extension)?.name ?? j.extension} · {statusLabel[j.status] ?? j.status}</option>)}</select></label>
     {p && <fieldset disabled={s.busy}>
       <legend>解析条件 {s.dirty ? '· 未保存' : ''}</legend>
-      <label>Extension<select value={s.extension} onChange={(e) => s.setExtension(e.target.value)}>{s.conditions?.extensions.extensions.filter((e) => ['dc-loss', 'thermal-steady-2d5'].includes(e.id)).map((e) => <option key={e.id} value={e.id}>{e.name} v{e.version}</option>)}</select></label>
+      <label>計算対象<select value={s.extension} onChange={(e) => s.setExtension(e.target.value)}>{s.conditions?.extensions.extensions.filter((e) => ['dc-loss', 'thermal-steady-2d5'].includes(e.id)).map((e) => <option key={e.id} value={e.id}>{resultAdapter(e.id)?.name ?? e.name}</option>)}</select></label>
       <fieldset><legend>DC損失入力</legend><p>先に「DC解析」で電源・負荷を保存します。各ネット1条件。戻り経路は別途指定してください。</p>
         {s.conditions?.dc_cases.map((c) => <label key={c.id}><input type="checkbox" checked={p.dc_case_ids.includes(c.id)} onChange={(e) => s.edit({ ...p, dc_case_ids: e.target.checked ? [...p.dc_case_ids, c.id] : p.dc_case_ids.filter((id) => id !== c.id) })} />{c.name} / {c.net} / {c.temperature_c ?? '未設定'} °C</label>)}
         {p.dc_case_ids.length > 0 && <button onClick={() => { const c = s.conditions?.dc_cases.find((c) => c.id === p.dc_case_ids[0]); if (c && c.layers.every((l) => l.z_mm != null && l.copper_um != null) && c.via_plating_um != null) s.edit({ ...p, layers: c.layers, via_plating_um: c.via_plating_um }); }}>選択DC条件の層構成をコピー</button>}
@@ -175,7 +175,7 @@ export function PcbThermalPanel({ state: s }: { state: State }) {
         <label>表示層<select value={s.layer} onChange={(e) => s.setLayer(e.target.value)}>{s.job.parameters?.layers.map((l) => <option key={l.layer}>{l.layer}</option>)}</select></label>
         <label><input type="checkbox" checked={s.visible} disabled={!s.current} onChange={(e) => s.setVisible(e.target.checked)} />PCBに{r.status === 'estimated' ? '' : '未検証の参考値を'}表示</label>
         {s.visible && s.current && <div className="pcb-dc-legend"><div /><span>{fmt(data.min)} → {fmt(data.max)} {data.unit}</span></div>}
-        <small>固定温度で求めたDC損失を熱源に使用。銅の抵抗温度フィードバックは含みません。製造可否の判定ではありません。</small>
+
         <details><summary>この結果の保存条件</summary><pre className="pcb-analysis-parameters">{JSON.stringify(s.job.parameters, null, 2)}</pre></details>
         <button onClick={s.download}>条件・結果JSON</button>
       </>}

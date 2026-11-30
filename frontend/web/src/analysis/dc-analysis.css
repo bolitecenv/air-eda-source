@@ -14,7 +14,6 @@
 .pcb-dc-legend > div { height: 12px; background: linear-gradient(to right, blue, cyan, lime, yellow, red); margin: 8px 0; }
 .pcb-dc-legend small { display: block; margin-top: 6px; }
 
-.pcb-dc-unverified-badge { position: absolute; top: 12px; left: 72px; z-index: 5; pointer-events: none; background: #854d0e; color: white; border: 1px solid #eab308; border-radius: 4px; padding: 6px 10px; font-size: 12px; }
 
 .pcb-analysis-parameters { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; font-size: 10px; }
 .pcb-analysis-result { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
