@@ -1,3 +1,4 @@
+import { Spectrum, type FieldPlane, type PortSample } from './TwoPortResult';
 import { useEffect, useRef, useState } from 'react';
 import { apiError } from '../common/projectTransfer';
 import './emc-analysis.css';
@@ -7,10 +8,10 @@ import { EmcConvergence, defaultMeshStudy, meshCheckLabel, type MeshCheck, type 
 const EXTENSION = 'emc-radiation-openems';
 type Layer = { layer: string; z_mm: number; copper_um: number };
 type Port = { signal_net: string; reference_net: string; signal_layer: string; reference_layer: string; x_mm: number; y_mm: number; resistance_ohm: number; incident_power_w: number; aperture_mm?: number | null };
-export type EmcParameters = { layers: Layer[]; dielectrics: { epsilon_r: number; conductivity_s_m: number }[]; port: Port; frequencies_mhz: number[]; mesh_step_mm: number; air_padding_mm: number; distance_m: number; angular_step_deg: number; max_timesteps: number; end_criteria: number; via_plating_um: number; mesh_convergence?: MeshStudyOptions | null };
+export type EmcParameters = { layers: Layer[]; dielectrics: { epsilon_r: number; conductivity_s_m: number }[]; port: Port; output_xy_mm?: [number,number] | null; frequencies_mhz: number[]; mesh_step_mm: number; air_padding_mm: number; distance_m: number; angular_step_deg: number; max_timesteps: number; end_criteria: number; via_plating_um: number; mesh_convergence?: MeshStudyOptions | null };
 type Conditions = { revision: string; fingerprint: string; parameters: EmcParameters; worker_available: boolean; execution?: AnalysisExecution };
-type Sample = { frequency_mhz: number; peak_e_rms_v_m: number; peak_e_dbuv_m: number; peak_theta_deg: number; peak_phi_deg: number; radiated_power_w: number; accepted_power_w: number; radiation_efficiency: number; directivity_dbi: number; s11_db: number; e_rms_v_m: number[][]; pattern_power_relative_error: number };
-type Report = { status: string; distance_m: number; theta_deg: number[]; phi_deg: number[]; samples: Sample[]; warnings: string[]; mesh: { cells: number; min_step_mm: number }; convergence: { solver_log_tail: string; mesh_check?: MeshCheck } };
+type Sample = PortSample & { frequency_mhz: number; peak_e_rms_v_m: number; peak_e_dbuv_m: number; peak_theta_deg: number; peak_phi_deg: number; radiated_power_w: number; accepted_power_w: number; radiation_efficiency: number; directivity_dbi: number; s11_db: number; e_rms_v_m: number[][]; pattern_power_relative_error: number };
+type Report = { field_plane?: FieldPlane; status: string; distance_m: number; theta_deg: number[]; phi_deg: number[]; samples: Sample[]; warnings: string[]; mesh: { cells: number; min_step_mm: number }; convergence: { solver_log_tail: string; mesh_check?: MeshCheck } };
 type Job = { id: string; extension: string; status: string; created: number; fingerprint: string; stale?: boolean; parameters?: EmcParameters; result?: Report; error?: string; progress?: MeshProgress };
 const active = (j: Job | null) => !!j && ['queued', 'running'].includes(j.status);
 const fmt = (n: number) => Number.isFinite(n) ? Number(n.toPrecision(5)).toString() : '—';
@@ -106,7 +107,7 @@ export type EmcState = ReturnType<typeof usePcbEmcAnalysis>;
 export function PcbEmcPanel({ state: s }: { state: EmcState }) {
   const { opened, setOpened, conditions, dirty, jobs, job, busy, error, notice, frequency, setFrequency, valid, p, r, sample, edit, download } = s;
   return <details className="pcb-dc-panel pcb-emc-panel" open={opened} onToggle={(e) => setOpened(e.currentTarget.open)}>
-    <summary>放射・遠方界解析</summary>
+    <summary>電磁解析の条件</summary>
     <details><summary>放射モデルの前提</summary><p>裸基板をFDTDで計算します。銅箔は完全導体、誘電体は一定物性です。筐体・ケーブル・部品内部は対象外です。</p></details>
     <button disabled={busy} onClick={() => void s.load()}>EMC条件を再読込</button>
     {conditions?.execution?.mode === 'disabled' && <p role="alert">新規解析は無効です。</p>}
@@ -120,11 +121,22 @@ export function PcbEmcPanel({ state: s }: { state: EmcState }) {
         <p>正方形の給電面全体を両層の銅箔に収めてください。</p>
         {p.port.aperture_mm == null && <p className="pcb-dc-warning">旧条件は幅ゼロの点給電です。給電面の寸法を指定して再計算してください。</p>}
       </fieldset>
+      <fieldset><legend>出力ポート</legend>
+        <label><input type="checkbox" checked={!!p.output_xy_mm} onChange={e => edit({ ...p,
+          output_xy_mm: e.target.checked ? [p.port.x_mm + 5, p.port.y_mm] : null,
+          mesh_convergence: e.target.checked ? { ...(p.mesh_convergence ?? defaultMeshStudy), enabled: false } : p.mesh_convergence,
+        })}/>2ポートで透過特性を計算</label>
+        {p.output_xy_mm && <>
+          <p>入力と同じ信号・参照層、ネット、ポート寸法で {p.port.resistance_ohm} Ω 終端します。</p>
+          <Field label="出力 X mm" value={p.output_xy_mm[0]} onChange={x => edit({...p, output_xy_mm:[x,p.output_xy_mm![1]]})}/>
+          <Field label="出力 Y mm" value={p.output_xy_mm[1]} onChange={y => edit({...p, output_xy_mm:[p.output_xy_mm![0],y]})}/>
+        </>}
+      </fieldset>
       <fieldset><legend>周波数 MHz（昇順・最大9点）</legend>{p.frequencies_mhz.map((f, i) => <div key={i}><Field label={`周波数 ${i + 1} MHz`} value={f} onChange={(v) => edit({ ...p, frequencies_mhz: p.frequencies_mhz.map((a, j) => j === i ? v : a) })} /><button disabled={p.frequencies_mhz.length === 1} onClick={() => edit({ ...p, frequencies_mhz: p.frequencies_mhz.filter((_, j) => j !== i) })}>周波数を削除</button></div>)}<button disabled={p.frequencies_mhz.length >= 9} onClick={() => edit({ ...p, frequencies_mhz: [...p.frequencies_mhz, p.frequencies_mhz[p.frequencies_mhz.length - 1] + 100] })}>周波数を追加</button></fieldset>
       <fieldset><legend>層構成・誘電体</legend>{p.layers.map((l, i) => <div key={l.layer}><Field label={`${l.layer} z mm`} value={l.z_mm} onChange={(v) => edit({ ...p, layers: p.layers.map((a, j) => i === j ? { ...a, z_mm: v } : a) })} />{i < p.dielectrics.length && <><Field label="次の層までの比誘電率 εr" value={p.dielectrics[i].epsilon_r} onChange={(v) => edit({ ...p, dielectrics: p.dielectrics.map((a, j) => j === i ? { ...a, epsilon_r: v } : a) })} /><Field label="誘電体の導電率 S/m" value={p.dielectrics[i].conductivity_s_m} onChange={(v) => edit({ ...p, dielectrics: p.dielectrics.map((a, j) => j === i ? { ...a, conductivity_s_m: v } : a) })} /></>}</div>)}</fieldset>
-      {([['mesh_step_mm', '初期メッシュ mm'], ['air_padding_mm', '空気領域の余白 mm（PMLは外側）'], ['distance_m', '遠方界の距離 m'], ['max_timesteps', '最大時間ステップ'], ['end_criteria', '終了エネルギー比'], ['via_plating_um', '穴のめっき厚 µm']] as const).map(([k, label]) => <Field key={k} label={label} value={p[k]} onChange={(v) => edit({ ...p, [k]: v })} />)}
-      <label>角度刻み<select value={p.angular_step_deg} onChange={(e) => edit({ ...p, angular_step_deg: Number(e.target.value) })}>{[5, 10, 15, 30].map((v) => <option key={v} value={v}>{v}°</option>)}</select></label>
-      <fieldset><legend>メッシュ収束の自動確認</legend>
+      {([['mesh_step_mm', '初期メッシュ mm'], ['air_padding_mm', '空気領域の余白 mm（PMLは外側）'], ['distance_m', '遠方界の距離 m'], ['max_timesteps', '最大時間ステップ'], ['end_criteria', '終了エネルギー比'], ['via_plating_um', '穴のめっき厚 µm']] as const).filter(([k]) => k !== 'distance_m' || !p.output_xy_mm).map(([k, label]) => <Field key={k} label={label} value={p[k]} onChange={(v) => edit({ ...p, [k]: v })} />)}
+      <label hidden={!!p.output_xy_mm}>角度刻み<select value={p.angular_step_deg} onChange={(e) => edit({ ...p, angular_step_deg: Number(e.target.value) })}>{[5, 10, 15, 30].map((v) => <option key={v} value={v}>{v}°</option>)}</select></label>
+      <fieldset hidden={!!p.output_xy_mm}><legend>メッシュ収束の自動確認</legend>
         <label><input type="checkbox" checked={p.mesh_convergence?.enabled ?? false} onChange={(e) => edit({ ...p, mesh_convergence: { ...(p.mesh_convergence ?? defaultMeshStudy), enabled: e.target.checked } })} />自動メッシュ比較を行う</label>
         {p.mesh_convergence?.enabled && <>
           <label>最大計算段階<select value={p.mesh_convergence.max_levels} onChange={(e) => edit({ ...p, mesh_convergence: { ...p.mesh_convergence!, max_levels: Number(e.target.value) } })}>{[3, 4, 5, 6].map((v) => <option key={v} value={v}>{v} 段階</option>)}</select></label>
@@ -134,7 +146,7 @@ export function PcbEmcPanel({ state: s }: { state: EmcState }) {
         </>}
       </fieldset>
 
-      <div className="pcb-dc-actions"><button onClick={() => void s.save()}>EMC条件を保存</button><button disabled={conditions?.execution?.mode === 'disabled'} data-analysis-run onClick={() => void s.submit()}>放射解析を実行</button></div>
+      <div className="pcb-dc-actions"><button onClick={() => void s.save()}>EMC条件を保存</button><button disabled={conditions?.execution?.mode === 'disabled'} data-analysis-run onClick={() => void s.submit()}>{p.output_xy_mm ? '2ポート解析を実行' : '放射解析を実行'}</button></div>
     </fieldset>}
     {error && <p role="alert">{error}</p>}{notice && <p>{notice}</p>}
 
@@ -142,9 +154,9 @@ export function PcbEmcPanel({ state: s }: { state: EmcState }) {
       {active(job) && job.progress && <EmcConvergence progress={job.progress} />}
       {r && sample && <><EmcConvergence check={r.convergence.mesh_check} frequencyMhz={sample.frequency_mhz} />{!valid && <p role="alert">履歴表示：現在の設計・編集中の条件には対応していません。</p>}
         <label>結果の周波数<select value={frequency} onChange={(e) => setFrequency(Number(e.target.value))}>{r.samples.map((s, i) => <option key={i} value={i}>{s.frequency_mhz} MHz</option>)}</select></label>
-        <p>最大電界 {fmt(sample.peak_e_dbuv_m)} dBµV/m · {fmt(sample.peak_e_rms_v_m)} V/m RMS<br />方向 θ {sample.peak_theta_deg}° / φ {sample.peak_phi_deg}° · 距離 {r.distance_m} m</p>
+        {r.field_plane ? <Spectrum samples={r.samples} selected={frequency} select={setFrequency}/> : <><p>最大電界 {fmt(sample.peak_e_dbuv_m)} dBµV/m · {fmt(sample.peak_e_rms_v_m)} V/m RMS<br />方向 θ {sample.peak_theta_deg}° / φ {sample.peak_phi_deg}° · 距離 {r.distance_m} m</p>
         <FarFieldPlot report={r} sample={sample} />
-        <p>放射電力 {fmt(sample.radiated_power_w)} W / 受入電力 {fmt(sample.accepted_power_w)} W<br />放射効率 {fmt(sample.radiation_efficiency * 100)}% · 指向性 {fmt(sample.directivity_dbi)} dBi<br />S11 {fmt(sample.s11_db)} dB · 全球積分誤差 {fmt(sample.pattern_power_relative_error * 100)}%<br />{r.mesh.cells.toLocaleString()} セル · 最小刻み {fmt(r.mesh.min_step_mm)} mm</p>
+        <p>放射電力 {fmt(sample.radiated_power_w)} W / 受入電力 {fmt(sample.accepted_power_w)} W<br />放射効率 {fmt(sample.radiation_efficiency * 100)}% · 指向性 {fmt(sample.directivity_dbi)} dBi<br />S11 {fmt(sample.s11_db)} dB · 全球積分誤差 {fmt(sample.pattern_power_relative_error * 100)}%<br />{r.mesh.cells.toLocaleString()} セル · 最小刻み {fmt(r.mesh.min_step_mm)} mm</p></>}
         {r.warnings.map((w) => <p className="pcb-dc-warning" key={w}>{w}</p>)}
         <details><summary>この結果の保存条件・ソルバー診断</summary><pre className="pcb-analysis-parameters">{JSON.stringify(job.parameters, null, 2)}{'\n'}{r.convergence.solver_log_tail}</pre></details><button onClick={download}>EMC条件・結果JSON</button>
       </>}

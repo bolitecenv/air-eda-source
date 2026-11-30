@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
 pub const ID: &str = "emc-radiation-openems";
-pub const VERSION: &str = "2.0.0";
+pub const VERSION: &str = "2.1.0";
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MeshConvergence {
@@ -65,6 +65,8 @@ pub struct Parameters {
     pub layers: Vec<Layer>,
     pub dielectrics: Vec<Dielectric>,
     pub port: Port,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_xy_mm: Option<[f64; 2]>,
     pub frequencies_mhz: Vec<f64>,
     pub mesh_step_mm: f64,
     pub air_padding_mm: f64,
@@ -87,6 +89,7 @@ impl Parameters {
                     conductivity_s_m: 0.,
                 })
                 .collect(),
+            output_xy_mm: None,
             port: Port {
                 signal_net: String::new(),
                 reference_net: String::new(),
@@ -161,6 +164,20 @@ impl Parameters {
             || q.aperture_mm.is_some_and(|v| !ok(v, 0.1, 10.))
         {
             return Err("specify a vertical lumped port between different signal/reference nets and layers, with positive impedance and incident power".into());
+        }
+        if let Some([x, y]) = self.output_xy_mm {
+            let aperture = q
+                .aperture_mm
+                .ok_or("two-port analysis requires a finite aperture")?;
+            if !ok(x, -10000., 10000.)
+                || !ok(y, -10000., 10000.)
+                || (x - q.x_mm).abs().max((y - q.y_mm).abs()) <= aperture
+            {
+                return Err("output port must be finite and clear of the input aperture".into());
+            }
+            if self.mesh_convergence.as_ref().is_some_and(|c| c.enabled) {
+                return Err("compare two-port spectra on separate meshes; automatic far-field convergence does not test S21".into());
+            }
         }
         if self.frequencies_mhz.is_empty()
             || self.frequencies_mhz.len() > 9
@@ -253,64 +270,6 @@ pub(super) fn prepare(s: &Snapshot) -> Result<Value, String> {
     };
     p.validate(&s.project)?;
     let g = super::geometry::geometry(s, &p.layers, p.via_plating_um)?;
-    let q = &p.port;
-    let feed_patch = q.aperture_mm.map(|size| {
-        rect(
-            ((q.x_mm - size / 2.) * 10000.).round() as i64,
-            ((q.y_mm - size / 2.) * 10000.).round() as i64,
-            (size * 10000.).round() as i64,
-        )
-    });
-    for (net, layer) in [
-        (&q.signal_net, &q.signal_layer),
-        (&q.reference_net, &q.reference_layer),
-    ] {
-        if !g.regions.iter().any(|r| {
-            &r.net_name == net && &r.layer == layer && contains(r.dc_contours(), q.x_mm, q.y_mm)
-        }) {
-            return Err(format!(
-                "port ({}, {}) mm is not inside {net} copper on {layer}",
-                q.x_mm, q.y_mm
-            ));
-        }
-        if let Some(patch) = &feed_patch {
-            let mut contact = Shape::new();
-            for r in &g.regions {
-                if &r.net_name == net && &r.layer == layer {
-                    contact.extend(r.dc_contours().iter().cloned());
-                }
-                if &r.layer == layer
-                    && &r.net_name != net
-                    && !overlay(patch, r.dc_contours(), OverlayRule::Intersect).is_empty()
-                {
-                    return Err("feed aperture overlaps foreign-net copper".into());
-                }
-            }
-            if !overlay(patch, &contact, OverlayRule::Difference).is_empty() {
-                return Err("entire feed aperture must fit inside both signal and reference copper; reduce aperture or move port".into());
-            }
-        }
-    }
-    for (net, layer) in [
-        (&q.signal_net, &q.signal_layer),
-        (&q.reference_net, &q.reference_layer),
-    ] {
-        if g.regions.iter().any(|r| {
-            &r.layer == layer && &r.net_name != net && intersects(r.dc_contours(), q.x_mm, q.y_mm)
-        }) {
-            return Err("port contact overlaps foreign-net copper".into());
-        }
-    }
-    let si = p
-        .layers
-        .iter()
-        .position(|l| l.layer == q.signal_layer)
-        .unwrap();
-    let ri = p
-        .layers
-        .iter()
-        .position(|l| l.layer == q.reference_layer)
-        .unwrap();
     let mut solid_barrels = Vec::new();
     for barrel in &g.barrels {
         // The external PEC boundary is retained. The inside of plated drills is
@@ -319,15 +278,84 @@ pub(super) fn prepare(s: &Snapshot) -> Result<Value, String> {
             solid_barrels.push(outer.clone());
         }
     }
-    if intersects(&solid_barrels, q.x_mm, q.y_mm)
-        || (si.min(ri) + 1..si.max(ri)).any(|i| intersects(&g.copper[i], q.x_mm, q.y_mm))
-        || feed_patch.as_ref().is_some_and(|patch| {
-            !overlay(patch, &solid_barrels, OverlayRule::Intersect).is_empty()
-                || (si.min(ri) + 1..si.max(ri))
-                    .any(|i| !overlay(patch, &g.copper[i], OverlayRule::Intersect).is_empty())
-        })
-    {
-        return Err("port passes through a plated barrel or intermediate conductor; choose an unobstructed vertical feed".into());
+    let mut ports = vec![p.port.clone()];
+    if let Some([x_mm, y_mm]) = p.output_xy_mm {
+        ports.push(Port {
+            x_mm,
+            y_mm,
+            ..p.port.clone()
+        });
+    }
+    for q in &ports {
+        let feed_patch = q.aperture_mm.map(|size| {
+            rect(
+                ((q.x_mm - size / 2.) * 10000.).round() as i64,
+                ((q.y_mm - size / 2.) * 10000.).round() as i64,
+                (size * 10000.).round() as i64,
+            )
+        });
+        for (net, layer) in [
+            (&q.signal_net, &q.signal_layer),
+            (&q.reference_net, &q.reference_layer),
+        ] {
+            if !g.regions.iter().any(|r| {
+                &r.net_name == net && &r.layer == layer && contains(r.dc_contours(), q.x_mm, q.y_mm)
+            }) {
+                return Err(format!(
+                    "port ({}, {}) mm is not inside {net} copper on {layer}",
+                    q.x_mm, q.y_mm
+                ));
+            }
+            if let Some(patch) = &feed_patch {
+                let mut contact = Shape::new();
+                for r in &g.regions {
+                    if &r.net_name == net && &r.layer == layer {
+                        contact.extend(r.dc_contours().iter().cloned());
+                    }
+                    if &r.layer == layer
+                        && &r.net_name != net
+                        && !overlay(patch, r.dc_contours(), OverlayRule::Intersect).is_empty()
+                    {
+                        return Err("feed aperture overlaps foreign-net copper".into());
+                    }
+                }
+                if !overlay(patch, &contact, OverlayRule::Difference).is_empty() {
+                    return Err("entire feed aperture must fit inside both signal and reference copper; reduce aperture or move port".into());
+                }
+            }
+        }
+        for (net, layer) in [
+            (&q.signal_net, &q.signal_layer),
+            (&q.reference_net, &q.reference_layer),
+        ] {
+            if g.regions.iter().any(|r| {
+                &r.layer == layer
+                    && &r.net_name != net
+                    && intersects(r.dc_contours(), q.x_mm, q.y_mm)
+            }) {
+                return Err("port contact overlaps foreign-net copper".into());
+            }
+        }
+        let si = p
+            .layers
+            .iter()
+            .position(|l| l.layer == q.signal_layer)
+            .unwrap();
+        let ri = p
+            .layers
+            .iter()
+            .position(|l| l.layer == q.reference_layer)
+            .unwrap();
+        if intersects(&solid_barrels, q.x_mm, q.y_mm)
+            || (si.min(ri) + 1..si.max(ri)).any(|i| intersects(&g.copper[i], q.x_mm, q.y_mm))
+            || feed_patch.as_ref().is_some_and(|patch| {
+                !overlay(patch, &solid_barrels, OverlayRule::Intersect).is_empty()
+                    || (si.min(ri) + 1..si.max(ri))
+                        .any(|i| !overlay(patch, &g.copper[i], OverlayRule::Intersect).is_empty())
+            })
+        {
+            return Err("port passes through a plated barrel or intermediate conductor; choose an unobstructed vertical feed".into());
+        }
     }
     let substrate = triangles(&g.substrate)?;
     let copper = g

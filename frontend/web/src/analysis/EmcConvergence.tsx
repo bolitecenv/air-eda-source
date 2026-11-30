@@ -27,7 +27,7 @@ export function EmcConvergence({ check, progress, frequencyMhz, expanded = false
     {!expanded && <><button onClick={() => modal.current?.showModal()}>収束比較を拡大</button><dialog ref={modal} className="pcb-emc-dialog" aria-label="EMC収束比較の詳細"><button onClick={() => modal.current?.close()}>閉じる</button><EmcConvergence check={check} progress={progress} frequencyMhz={frequencyMhz} expanded /></dialog></>}
     {c.state === 'running' && <p>段階 {progress?.current_level ?? c.levels.length + 1} / {c.max_levels} を計算中{progress?.current_mesh_step_mm != null ? ` · ${n(progress.current_mesh_step_mm)} mm` : ''}</p>}
     {c.state === 'running' && progress?.stage && <p>
-      {({operator:'格子・材料を準備中',time_domain:'時間領域を計算中',far_field:'遠方界を集計中'} as Record<string,string>)[progress.stage.phase] ?? progress.stage.phase}
+      {({operator:'格子・材料を準備中',time_domain:'時間領域を計算中',far_field:'遠方界を集計中',two_port:'透過・反射特性を集計中'} as Record<string,string>)[progress.stage.phase] ?? progress.stage.phase}
       {' · '}{progress.stage.cells.toLocaleString()} セル · 最小幅 {n(progress.stage.min_step_mm)} mm
       <br />{progress.stage.actual_timesteps?.toLocaleString() ?? '—'} / {progress.stage.max_timesteps.toLocaleString()} ステップ · {n(progress.stage.elapsed_seconds)} 秒
       {progress.stage.last_energy_db != null && <> · エネルギー {n(progress.stage.last_energy_db)} dB{progress.stage.target_energy_db != null && ` / 目標 ${n(progress.stage.target_energy_db)} dB`}</>}

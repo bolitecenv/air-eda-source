@@ -1,5 +1,5 @@
 //! The time-domain solver: Yee updates on a non-uniform grid, conductive
-//! dielectrics, PEC edges, CPML on all six sides, one resistive lumped port
+//! dielectrics, PEC edges, CPML on all six sides, resistive lumped ports
 //! along z, and a Gaussian-modulated excitation.
 //!
 //! Fields are single precision (as in openEMS); spectra are accumulated in
@@ -99,6 +99,9 @@ pub struct Setup {
     /// Perfectly conducting edges, per component, indexed like the fields.
     pub pec: [Vec<bool>; 3],
     pub port: Port,
+    pub load: Option<Port>,
+    /// Ez Yee edges sampled in the dielectric, in display row order.
+    pub field_nodes: Vec<usize>,
     pub excitation: Gauss,
     /// CPML thickness in cells on every side.
     pub pml: usize,
@@ -128,6 +131,9 @@ pub struct Outcome {
     /// Port voltage (signal minus reference) and current (into the signal
     /// end) spectra, `2·Δt·Σ x(t)·e^(−jωt)` as openEMS computes them.
     pub voltage: Vec<C64>,
+    pub load_voltage: Vec<C64>,
+    pub load_current: Vec<C64>,
+    pub field_ez: Vec<Vec<C64>>,
     pub current: Vec<C64>,
     pub nf2ff: Option<NfSpectra>,
 }
@@ -240,26 +246,39 @@ impl Solver {
         };
         // Conductance of each lumped edge: Ns edges in series per column,
         // Np columns in parallel, totalling the port resistance.
-        let port = &setup.port;
-        let z_range = port.z_range();
-        if port.x[0] > port.x[1]
-            || port.y[0] > port.y[1]
-            || port.x[1] >= nx
-            || port.y[1] >= ny
-            || z_range.is_empty()
-            || z_range.end >= nz
-            || !(port.resistance > 0.)
+        let mut lumped = HashMap::new();
+        let mut driven = 0;
+        for (port, active) in
+            std::iter::once((&setup.port, true)).chain(setup.load.iter().map(|q| (q, false)))
         {
-            return Err("invalid lumped port".into());
-        }
-        let np = ((port.x[1] - port.x[0] + 1) * (port.y[1] - port.y[0] + 1)) as f64;
-        let ns = z_range.len() as f64;
-        let g_edge = ns / (port.resistance * np);
-        let mut lumped: HashMap<usize, f64> = HashMap::new();
-        for i in port.x[0]..=port.x[1] {
-            for j in port.y[0]..=port.y[1] {
-                for k in z_range.clone() {
-                    lumped.insert(grid.index(i, j, k), g_edge);
+            let z_range = port.z_range();
+            if port.x[0] > port.x[1]
+                || port.y[0] > port.y[1]
+                || port.x[1] >= nx
+                || port.y[1] >= ny
+                || z_range.is_empty()
+                || z_range.end >= nz
+                || !(port.resistance > 0.)
+            {
+                return Err("invalid lumped port".into());
+            }
+            let np = ((port.x[1] - port.x[0] + 1) * (port.y[1] - port.y[0] + 1)) as f64;
+            let ns = z_range.len() as f64;
+            let g_edge = ns / (port.resistance * np);
+
+            for i in port.x[0]..=port.x[1] {
+                for j in port.y[0]..=port.y[1] {
+                    for k in z_range.clone() {
+                        if lumped
+                            .insert(grid.index(i, j, k), (g_edge, active))
+                            .is_some()
+                        {
+                            return Err("port apertures overlap".into());
+                        }
+                        if active {
+                            driven += 1;
+                        }
+                    }
                 }
             }
         }
@@ -292,6 +311,9 @@ impl Solver {
                         }
                         let g = grid.index(i, j, k);
                         if setup.pec[axis][g] {
+                            if axis == 2 && lumped.contains_key(&g) {
+                                return Err("port intersects PEC".into());
+                            }
                             continue;
                         }
                         // Average over the four cells around the edge,
@@ -318,13 +340,13 @@ impl Solver {
                         } else {
                             None
                         };
-                        if let Some(gl) = lumped_g {
+                        if let Some((gl, _)) = lumped_g {
                             kappa += gl * length / area;
                         }
                         let x = kappa * dt / (2. * eps);
                         let ca = (1. - x) / (1. + x);
                         let cb = (dt / eps) / (1. + x);
-                        if let Some(gl) = lumped_g {
+                        if let Some((gl, true)) = lumped_g {
                             source.push((g, cb * gl / area));
                         }
                         ca_all[axis][g] = ca as f32;
@@ -333,7 +355,7 @@ impl Solver {
                 }
             }
         }
-        if source.len() != lumped.len() {
+        if source.len() != driven {
             return Err("the lumped port overlaps a perfect conductor".into());
         }
         let inv = |v: &Vec<f64>, len: usize| -> Vec<f32> {
@@ -794,6 +816,9 @@ fn run_in_pool(
     let freqs = &setup.frequencies;
     let mut voltage = vec![C64::default(); freqs.len()];
     let mut current = vec![C64::default(); freqs.len()];
+    let mut load_voltage = vec![C64::default(); freqs.len()];
+    let mut load_current = vec![C64::default(); freqs.len()];
+    let mut field_ez = vec![vec![C64::default(); setup.field_nodes.len()]; freqs.len()];
     let mut recorder = match &setup.nf2ff {
         Some(b) => Some(NfRecorder::new(&solver.grid, b, freqs)?),
         None => None,
@@ -817,6 +842,9 @@ fn run_in_pool(
         solver.update_h();
         let th = (step as f64 + 0.5) * dt;
         dft(&mut current, solver.port_current(port), th);
+        if let Some(load) = &setup.load {
+            dft(&mut load_current, solver.port_current(load), th);
+        }
         if let Some(r) = recorder.as_mut() {
             if step % interval == 0 {
                 r.record_h(&solver.fields, th, interval as f64 * dt);
@@ -825,6 +853,18 @@ fn run_in_pool(
         solver.update_e(th, &setup.excitation, direction, series);
         let te = (step as f64 + 1.) * dt;
         dft(&mut voltage, solver.port_voltage(port), te);
+        if let Some(load) = &setup.load {
+            dft(&mut load_voltage, solver.port_voltage(load), te);
+            if step % interval == 0 {
+                for (spectrum, frequency) in field_ez.iter_mut().zip(freqs) {
+                    let phase = -2. * PI * frequency * te;
+                    let weight = C64::new(phase.cos(), phase.sin()) * (2. * interval as f64 * dt);
+                    for (sum, node) in spectrum.iter_mut().zip(&setup.field_nodes) {
+                        *sum = *sum + weight * solver.fields.e[2][*node] as f64;
+                    }
+                }
+            }
+        }
         if let Some(r) = recorder.as_mut() {
             if step % interval == 0 {
                 r.record_e(&solver.fields, te, interval as f64 * dt);
@@ -873,6 +913,9 @@ fn run_in_pool(
         decayed,
         last_energy_db: last_db,
         voltage,
+        load_voltage,
+        load_current,
+        field_ez,
         current,
         nf2ff: recorder.map(|r| r.finish()),
     })

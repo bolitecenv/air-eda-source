@@ -1,3 +1,4 @@
+import { readEz } from './TwoPortResult';
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { thermalOverlayData } from './PcbThermalAnalysis';
@@ -18,6 +19,9 @@ export function PcbAnalysisProbe({ kind, dc, thermal, emc, radiationVisible, rad
       return { label, unit, layer: dc.layer, status: dc.report?.status, temperature: false, read: (x: number, y: number) => ({ value: read(x,y), detail: '' }) };
     }
     if (kind === 'radiation') {
+      const plane = emc.r?.field_plane, field = emc.sample?.ez_rms_v_m;
+      if (plane && field) return { label: `垂直電界 |Ez| · ${emc.sample?.frequency_mhz} MHz`, unit: 'V/m RMS', layer: '', status: emc.r?.status, temperature: false,
+        read: (x: number,y: number) => ({ value: readEz(plane,field,x/10,y/10), detail: `X ${(x/10).toFixed(2)} / Y ${(y/10).toFixed(2)} mm` }) };
       const slice = radiationSlice(emc), port = emc.job?.parameters?.port;
       const read = emc.r && emc.sample && port ? createFarFieldSampler(emc.r.phi_deg, emc.sample.e_rms_v_m[slice] ?? [], port, radius) : () => ({ value: null, detail: '' });
       return { label: `遠方界 · ${emc.sample?.frequency_mhz ?? '—'} MHz / ${emc.r?.distance_m ?? '—'} m`, unit: 'V/m RMS', layer: '', status: emc.r?.status, temperature: false,

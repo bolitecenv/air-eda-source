@@ -17,3 +17,8 @@
 .pcb-emc-table-scroll th, .pcb-emc-table-scroll td { padding: 5px 7px; text-align: right; border-bottom: 1px solid #48504e; }
 .pcb-emc-table-scroll tr[data-within-tolerance="false"] { color: #efb66e; }
 .pcb-emc-table-scroll caption { text-align: left; padding-bottom: 6px; }
+
+.pcb-two-port-spectrum svg { display: block; width: 100%; max-height: 155px; }
+.pcb-two-port-spectrum svg text { fill: currentColor; font: 9px sans-serif; }
+.pcb-two-port-spectrum [role=button] { cursor: pointer; }
+.pcb-ez-scale { height: 6px; background: linear-gradient(to right, hsl(240 83% 48%),hsl(180 83% 48%),hsl(120 83% 48%),hsl(60 83% 48%),hsl(0 83% 48%)); }

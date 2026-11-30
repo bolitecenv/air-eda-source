@@ -61,6 +61,8 @@ pub struct Parameters {
     pub layers: Vec<Layer>,
     pub dielectrics: Vec<Dielectric>,
     pub port: PortSpec,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_xy_mm: Option<[f64; 2]>,
     pub frequencies_mhz: Vec<f64>,
     pub mesh_step_mm: f64,
     pub air_padding_mm: f64,
@@ -273,7 +275,7 @@ pub fn solve(model: &Model, options: &mut Options) -> Result<Value, Failure> {
     let far_min = diagonal_m
         .max(2. * diagonal_m * diagonal_m / (C0 / fmax))
         .max(C0 / fmin / (2. * PI));
-    if p.distance_m < far_min {
+    if p.output_xy_mm.is_none() && p.distance_m < far_min {
         return Err(Failure::new(
             "solver_failed",
             format!(
@@ -290,6 +292,14 @@ pub fn solve(model: &Model, options: &mut Options) -> Result<Value, Failure> {
         .position(|l| l.layer == q.reference_layer)
         .ok_or("unknown reference layer")?;
     let port_xy = [q.x_mm - origin[0], -(q.y_mm - origin[1])];
+    if let Some([x, y]) = p.output_xy_mm {
+        let a = q
+            .aperture_mm
+            .ok_or("two-port analysis requires a finite aperture")?;
+        if !x.is_finite() || !y.is_finite() || (x - q.x_mm).abs().max((y - q.y_mm).abs()) <= a {
+            return Err("invalid or overlapping output port".into());
+        }
+    }
     let port_model = mesh::aperture_geometry(&geo.copper, &geo.barrels, q, &z, si, ri)?;
     if let Some(a) = q.aperture_mm {
         if a.max((z[si] - z[ri]).abs()) > wavelength_mm / eps_max.sqrt() / 10. {
@@ -328,6 +338,7 @@ pub fn solve(model: &Model, options: &mut Options) -> Result<Value, Failure> {
             copper: &geo.copper,
             aperture: q.aperture_mm,
             port_xy,
+            output_xy: p.output_xy_mm.map(|[x, y]| [x - origin[0], origin[1] - y]),
         },
         h,
         base_h,
@@ -432,6 +443,70 @@ pub fn solve(model: &Model, options: &mut Options) -> Result<Value, Failure> {
         resistance: q.resistance_ohm,
         current_planes: planes,
     };
+    // The passive port has the same reference impedance and contact dimensions.
+    let mut field_nodes = Vec::new();
+    let mut field_x = Vec::new();
+    let mut field_y = Vec::new();
+    let mut field_depth_mm = 0.;
+    let load = if let Some([x_mm, y_mm]) = p.output_xy_mm {
+        let spec = PortSpec {
+            x_mm,
+            y_mm,
+            ..q.clone()
+        };
+        mesh::aperture_geometry(&geo.copper, &geo.barrels, &spec, &z, si, ri)?;
+        let xy = [x_mm - origin[0], origin[1] - y_mm];
+        let (_, x, y, current_planes) = mesh::current_contours(
+            &axes,
+            [xy[0] - half, xy[1] - half, z[ri]],
+            [xy[0] + half, xy[1] + half, z[si]],
+        )?;
+        let audit = topology::audit(&conductors, &pcb, &axes, xy, &z, (si, ri));
+        if audit["resolved"] != true {
+            return Err(Failure::new(
+                "mesh_topology",
+                format!("output port: {audit}"),
+            ));
+        }
+        // Record the normal field at native Ez edges nearest the dielectric midplane.
+        let midpoint = (z[si] + z[ri]) * 0.5;
+        let k = axes[2]
+            .windows(2)
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                ((a[0] + a[1]) * 0.5 - midpoint)
+                    .abs()
+                    .total_cmp(&((b[0] + b[1]) * 0.5 - midpoint).abs())
+            })
+            .unwrap()
+            .0;
+        field_depth_mm = z[0] - (axes[2][k] + axes[2][k + 1]) * 0.5;
+        let sample_axis = |a: &[f64], lo: f64, hi: f64| -> Vec<usize> {
+            let indices: Vec<_> = (0..a.len()).filter(|&i| a[i] >= lo && a[i] <= hi).collect();
+            let stride = indices.len().div_ceil(64).max(1);
+            indices.into_iter().step_by(stride).collect()
+        };
+        let xs = sample_axis(&pcb.x, b[0], b[2]);
+        let mut ys = sample_axis(&pcb.y, b[1], b[3]);
+        ys.reverse();
+        field_x = xs.iter().map(|&i| pcb.x[i]).collect();
+        field_y = ys.iter().map(|&j| pcb.y[j]).collect();
+        for &j in &ys {
+            for &i in &xs {
+                field_nodes.push(grid.index(i, j, k));
+            }
+        }
+        Some(Port {
+            x,
+            y,
+            reference: port.reference,
+            signal: port.signal,
+            resistance: port.resistance,
+            current_planes,
+        })
+    } else {
+        None
+    };
     // Materials: one per dielectric gap over the substrate outline.
     let mut materials = vec![VACUUM];
     for d in &p.dielectrics {
@@ -489,12 +564,14 @@ pub fn solve(model: &Model, options: &mut Options) -> Result<Value, Failure> {
         cell_material,
         pec,
         port,
+        load,
+        field_nodes,
         excitation: Gauss { f0, fc },
         pml: 8,
         max_steps: p.max_timesteps as usize,
         end_criteria: effective_end,
         frequencies: freq.clone(),
-        nf2ff: Some(nf_box),
+        nf2ff: p.output_xy_mm.is_none().then_some(nf_box),
         threads: options.threads,
     };
     let axis_lines: Vec<usize> = axes.iter().map(Vec::len).collect();
@@ -524,7 +601,11 @@ pub fn solve(model: &Model, options: &mut Options) -> Result<Value, Failure> {
         }
         Err(e) => return Err(Failure::new("solver_failed", e)),
     };
-    stage["phase"] = json!("far_field");
+    stage["phase"] = json!(if p.output_xy_mm.is_some() {
+        "two_port"
+    } else {
+        "far_field"
+    });
     (options.progress)(&stage);
     let step = p.angular_step_deg as f64;
     let theta: Vec<f64> = (0..)
@@ -561,6 +642,43 @@ pub fn solve(model: &Model, options: &mut Options) -> Result<Value, Failure> {
             .is_some_and(|d| d <= target_db + 0.05);
     if !decay_reached {
         warnings.push("Time-domain energy decay not confirmed; increase maximum timesteps before trusting the spectrum.".into());
+    }
+    if p.output_xy_mm.is_some() {
+        let mut samples = Vec::with_capacity(freq.len());
+        for i in 0..freq.len() {
+            let u = outcome.voltage[i];
+            let a = (u + outcome.current[i] * q.resistance_ohm) * 0.5;
+            if !a.abs().is_finite() || a.abs() < 1e-30 {
+                return Err("insufficient incident spectrum".into());
+            }
+            let s11 = (u - a) / a;
+            // Currents at both terminals point into the network. Both ports use
+            // the same real Zref, so the power-wave sqrt(Zref) factors cancel.
+            let b2 = (outcome.load_voltage[i] - outcome.load_current[i] * q.resistance_ohm) * 0.5;
+            let s21 = b2 / a;
+            let rms_scale = (q.incident_power_w * q.resistance_ohm).sqrt() / a.abs();
+            let field: Vec<_> = outcome.field_ez[i]
+                .iter()
+                .map(|e| e.abs() * rms_scale)
+                .collect();
+            if !s11.abs().is_finite()
+                || !s21.abs().is_finite()
+                || field.iter().any(|e| !e.is_finite())
+            {
+                return Err("non-finite two-port spectrum".into());
+            }
+            samples.push(json!({"frequency_mhz":p.frequencies_mhz[i],
+                "s11_real":s11.re,"s11_imag":s11.im,"s11_db":20.*s11.abs().max(1e-15).log10(),
+                "s21_real":s21.re,"s21_imag":s21.im,"s21_db":20.*s21.abs().max(1e-15).log10(),
+                "ez_rms_v_m":field}));
+        }
+        return Ok(
+            json!({"status":"unverified","model":"bare-pcb-two-port-fdtd-v1","solver":crate::ENGINE,
+            "solver_build":options.solver_build,"samples":samples,"warnings":warnings,
+            "field_plane":{"x_mm":field_x,"y_mm":field_y,"depth_mm":field_depth_mm},
+            "mesh":{"cells":cells,"min_step_mm":min_step},"convergence":{"energy_decay_confirmed":decay_reached,
+            "actual_timesteps":outcome.steps,"last_energy_db":outcome.last_energy_db,"solver_log_tail":""}}),
+        );
     }
     let nf = outcome.nf2ff.as_ref().ok_or("no near-field data")?;
     let r = p.distance_m;

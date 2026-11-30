@@ -423,6 +423,7 @@ pub struct MeshInput<'a> {
     pub copper: &'a [Vec<Poly>],
     pub aperture: Option<f64>,
     pub port_xy: [f64; 2],
+    pub output_xy: Option<[f64; 2]>,
 }
 
 /// The XY lines and the feature-resolution audit.
@@ -484,11 +485,24 @@ pub fn mesh_xy(
             }
         }
     }
-    let (feed_lines, feed_cells) = aperture_cells(m.port_xy, m.aperture, &guides, h, local_scale)?;
+    let (mut feed_lines, mut feed_cells) =
+        aperture_cells(m.port_xy, m.aperture, &guides, h, local_scale)?;
     if m.aperture.is_some() {
         for i in 0..2 {
             let a = &feed_lines[i];
             guides[i].push((a[0], a[a.len() - 1], a[1] - a[0]));
+        }
+    }
+    if let Some(xy) = m.output_xy {
+        let (lines, cells) = aperture_cells(xy, m.aperture, &guides, h, local_scale)?;
+        for i in 0..2 {
+            if (xy[i] - m.port_xy[i]).abs() < 1e-9 {
+                continue;
+            }
+            let a = &lines[i];
+            guides[i].push((a[0], a[a.len() - 1], a[1] - a[0]));
+            feed_lines[i].extend_from_slice(a);
+            feed_cells[i].extend_from_slice(&cells[i]);
         }
     }
     let (anchors, cells, alignment) = metal_edge_cells(

@@ -67,12 +67,12 @@ export function PcbAnalysisResults({ projectId, open, onClose, onNew, selectedId
         {!loading && preview && <>
           <h4>{date(preview)}</h4>
           <p className={result && result.status !== 'estimated' ? 'pcb-analysis-warning' : undefined}>{result ? result.status === 'estimated' ? '推定結果' : '未検証の参考結果' : statusNames[preview.status] ?? preview.status}</p>
-          {preview.extension === 'emc-radiation-openems' ? <dl><dt>周波数</dt><dd>{preview.parameters?.frequencies_mhz?.join(', ')} MHz</dd><dt>観測距離</dt><dd>{number(result?.distance_m, 'm')}</dd><dt>最大電界</dt><dd>{number(result?.samples?.length ? Math.max(...result.samples.map(s => s.peak_e_dbuv_m)) : undefined, 'dBµV/m')}</dd></dl> : preview.extension === 'dc-current-voltage' ? null : preview.extension === 'dc-loss' ? <dl><dt>総DC損失</dt><dd>{number(result?.dc_reports?.reduce((sum, r) => sum + r.result.copper_loss_w, 0), 'W')}</dd></dl> : <dl><dt>周囲温度</dt><dd>{number(preview.parameters?.ambient_c, '°C')}</dd><dt>最高基板温度</dt><dd>{number(result?.max_temperature_c, '°C')}</dd><dt>基板への総発熱</dt><dd>{number(result?.generated_w, 'W')}</dd></dl>}
+          {result?.model === 'bare-pcb-two-port-fdtd-v1' ? <dl><dt>2ポート周波数</dt><dd>{preview.parameters?.frequencies_mhz?.join(', ')} MHz</dd></dl> : preview.extension === 'emc-radiation-openems' ? <dl><dt>周波数</dt><dd>{preview.parameters?.frequencies_mhz?.join(', ')} MHz</dd><dt>観測距離</dt><dd>{number(result?.distance_m, 'm')}</dd><dt>最大電界</dt><dd>{number(result?.samples?.length ? Math.max(...result.samples.map(s => s.peak_e_dbuv_m)) : undefined, 'dBµV/m')}</dd></dl> : preview.extension === 'dc-current-voltage' ? null : preview.extension === 'dc-loss' ? <dl><dt>総DC損失</dt><dd>{number(result?.dc_reports?.reduce((sum, r) => sum + r.result.copper_loss_w, 0), 'W')}</dd></dl> : <dl><dt>周囲温度</dt><dd>{number(preview.parameters?.ambient_c, '°C')}</dd><dt>最高基板温度</dt><dd>{number(result?.max_temperature_c, '°C')}</dd><dt>基板への総発熱</dt><dd>{number(result?.generated_w, 'W')}</dd></dl>}
           {preview.stale && <p className="pcb-analysis-warning">現在の基板と設計が異なります。再解析してください。</p>}
 
           {preview.error && <p role="alert">{preview.error}</p>}
           {(result?.warnings ?? []).map((warning, i) => <p className="pcb-analysis-warning" key={i}>{warning}</p>)}
-          <p>{resultAdapter(preview.extension)?.note ?? 'この拡張機能の表示アダプターは登録されていません。'}</p>
+          <p>{preview.parameters?.output_xy_mm ? 'S21・S11 と基板内の垂直電界を表示します。' : resultAdapter(preview.extension)?.note ?? 'この拡張機能の表示アダプターは登録されていません。'}</p>
         </>}
       </section>
     </div>

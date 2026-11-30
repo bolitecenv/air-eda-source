@@ -1,6 +1,6 @@
 //! AIR-eda's bare-PCB radiation solver: FDTD on a non-uniform Yee grid with
 //! zero-thickness PEC copper, layered dielectrics, plated holes as PEC
-//! cylinders, one resistive lumped port, CPML, and a near-to-far-field
+//! cylinders, a driven lumped port and optional matched load, CPML, and a near-to-far-field
 //! transformation. Pure Rust (rayon for threads); no openEMS, CSXCAD or
 //! Python.
 // Index loops mirror the grid formulas; negated comparisons reject NaN.

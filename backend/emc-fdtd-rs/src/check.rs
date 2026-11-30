@@ -62,6 +62,8 @@ pub fn dipole(length: f64, h: f64, freqs: &[f64], threads: usize) -> Result<Dipo
         materials: vec![VACUUM],
         cell_material: vec![0; cells],
         pec,
+        load: None,
+        field_nodes: vec![],
         port: Port {
             x: [i0, i0],
             y: [j0, j0],

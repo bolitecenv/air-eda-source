@@ -369,6 +369,12 @@ pub fn run(model_value: &Value, dest: &Path, options: &StudyOptions) -> Result<V
         .mesh_convergence
         .as_ref()
         .is_some_and(|c| c.enabled);
+    if enabled && model.parameters.output_xy_mm.is_some() {
+        return Err(Failure {
+            reason: "solver_failed",
+            detail: "far-field mesh convergence cannot certify two-port results".into(),
+        });
+    }
     if !enabled {
         let mut quiet = |_: &Value| {};
         let mut o = Options {

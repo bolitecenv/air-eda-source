@@ -20,6 +20,7 @@
         <h1>手元で設計する<br>回路図と<span lang="en">PCB</span>。</h1>
         <p class="lead">ブラウザで回路を描き、部品を配置して配線する。設計データと保存履歴は、自分のPCに残せます。</p>
         <a class="button" href="#start">ローカルで起動する <span aria-hidden="true">↓</span></a>
+        <p><a class="link" href="#rf-low-pass">1 GHz フィルターの解析を見る ↓</a></p>
       </div>
       <figure class="preview"><canvas id="board" width="960" height="710" aria-label="中央のICからコネクタへ配線したサンプル基板の俯瞰図">サンプル基板の配線図</canvas>
         <figcaption><span>サンプル基板 <small>配線レイヤー</small></span><div role="group" aria-label="表示する銅箔層"><button type="button" data-side="front" aria-pressed="true">表面</button><button type="button" data-side="back" aria-pressed="false">裏面</button></div></figcaption>
@@ -56,6 +57,19 @@
         <figure><a href="./samples/metal-detector/reference-patch-far-field.webp" aria-label="基準アンテナの遠方界解析画面を原寸で開く">
           <img src="./samples/metal-detector/reference-patch-far-field.webp" width="1838" height="1150" loading="lazy" alt="基準パッチアンテナのPCB上に表示した、2.45 GHzの放射パターンと電界の読み取り値。">
         </a><figcaption><h3>基準アンテナの遠方界解析</h3><p>別の基板であるパッチアンテナを使った表示例です。2.45 GHz、距離3 mでの放射方向をPCBに重ねています。</p></figcaption></figure>
+      </div>
+    </section>
+    <section class="shell editors" id="rf-low-pass" aria-labelledby="rf-heading">
+      <h2 id="rf-heading">1 GHz ローパスフィルター</h2>
+      <p>配線の幅を変えて高周波を反射する基板です。左のポートから入力し、右の50 Ω終端まで届く信号を調べます。</p>
+      <div class="sample-download"><a class="button" download href="./samples/rf-low-pass/filter.air-eda.zip">フィルターをダウンロード ↓</a>
+        <a class="link" download href="./samples/rf-low-pass/through.air-eda.zip">比較用の50 Ω直線配線</a>
+        <a class="link" href="./samples/rf-low-pass/response.csv" download>S11・S21の数値（CSV）</a>
+        <a class="link" href="https://github.com/bolitecenv/air-eda-source/blob/main/docs/samples/rf-low-pass/README.md">解析条件と開き方 ↗</a>
+      </div>
+      <div class="editor-pair">
+        <figure><a href="./samples/rf-low-pass/filter-500.webp"><img loading="lazy" width="1440" height="900" src="./samples/rf-low-pass/filter-500.webp" alt="500 MHzのフィルター。P1からP2まで垂直電界が続く。"></a><figcaption><h3>500 MHz · S21 −0.16 dB</h3><p>通過帯域では、出力側まで電界が続きます。</p></figcaption></figure>
+        <figure><a href="./samples/rf-low-pass/filter-2000.webp"><img loading="lazy" width="1440" height="900" src="./samples/rf-low-pass/filter-2000.webp" alt="2 GHzの同じ基板。出力ポートP2付近の電界が弱くなっている。"></a><figcaption><h3>2 GHz · S21 −11.54 dB</h3><p>同じ1 mWの入射電力と色尺度で、出力側が弱くなる様子を比較できます。</p></figcaption></figure>
       </div>
     </section>
     <section class="shell start" id="start"><div><h2>ローカルで起動</h2>

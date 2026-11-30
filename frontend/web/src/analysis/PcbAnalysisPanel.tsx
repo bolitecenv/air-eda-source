@@ -1,3 +1,4 @@
+import { EzOverlay, Spectrum, fieldPeak } from './TwoPortResult';
 import { useEffect, useRef } from 'react';
 import type { usePcbDcAnalysis } from './PcbDcAnalysis';
 import { DcLegend, PcbDcPanel } from './PcbDcAnalysis';
@@ -9,7 +10,7 @@ import { useText } from '../common/language';
 import { layerLabel, type PcbLayerId } from '../pcb/types';
 
 export type AnalysisKind = 'dc' | 'thermal' | 'radiation';
-export const analysisNames: Record<AnalysisKind, string> = { dc: 'DC電流・電圧降下', thermal: '熱・DC損失', radiation: '放射・遠方界' };
+export const analysisNames: Record<AnalysisKind, string> = { dc: 'DC電流・電圧降下', thermal: '熱・DC損失', radiation: '電磁解析' };
 export type AnalysisStates = { dc: ReturnType<typeof usePcbDcAnalysis>; thermal: ReturnType<typeof usePcbThermalAnalysis>; emc: EmcState };
 
 export function PcbAnalysisPanel({ kind, open, runnerSetupOpen = false, onClose, onKindChange, onResults, dc, thermal, emc }: AnalysisStates & { kind: AnalysisKind; open: boolean; runnerSetupOpen?: boolean; onClose: () => void; onKindChange: (kind: AnalysisKind) => void; onResults: () => void }) {
@@ -19,7 +20,7 @@ export function PcbAnalysisPanel({ kind, open, runnerSetupOpen = false, onClose,
   const hasDraft = kind === 'dc' ? !!dc.draft : kind === 'thermal' ? !!thermal.draft : !!emc.draft;
   const run = kind === 'dc' ? dc.saveAndAnalyze : kind === 'thermal' ? thermal.submit : emc.submit;
   const execution = kind === 'dc' ? dc.conditions?.execution : kind === 'thermal' ? thermal.conditions?.execution : kind === 'radiation' ? emc.conditions?.execution : undefined;
-  const runLabel = kind === 'dc' ? 'DC分布を解析' : kind === 'thermal' ? '解析ジョブを実行' : '放射解析を実行';
+  const runLabel = kind === 'dc' ? 'DC分布を解析' : kind === 'thermal' ? '解析ジョブを実行' : emc.draft?.output_xy_mm ? '2ポート解析を実行' : '放射解析を実行';
   // Only a newly accepted run/history selection closes the window. Polling an
   // existing job must not dismiss conditions the user deliberately reopened.
   const accepted = kind === 'dc' ? (dc.job?.id ?? (dc.report?.result ? dc.report : null))
@@ -60,7 +61,7 @@ export function PcbAnalysisPanel({ kind, open, runnerSetupOpen = false, onClose,
 
 export function radiationSlice(emc: EmcState) {
   const r = emc.r;
-  if (!r?.theta_deg.length) return 0;
+  if (!r?.theta_deg?.length) return 0;
   return r.theta_deg.reduce((best, angle, i) => Math.abs(angle - 90) < Math.abs(r.theta_deg[best] - 90) ? i : best, 0);
 }
 
@@ -81,7 +82,7 @@ export function PcbAnalysisLegend({ kind, dc, thermal, emc, opacity, onOpacity, 
   const stale = kind === 'thermal' ? !!thermal.job?.result && !thermal.current : kind === 'radiation' && !!emc.r && !emc.valid;
   const title = kind === 'thermal' && thermal.job
     ? thermal.job.extension === 'dc-loss' ? text('銅箔のDC損失', 'Copper DC loss') : text('基板温度', 'Board temperature')
-    : kind === 'radiation' ? text('遠方界パターン', 'Far-field pattern') : analysisNames[kind];
+    : kind === 'radiation' ? emc.r?.field_plane ? text('2ポート透過特性', 'Two-port transmission') : text('遠方界パターン', 'Far-field pattern') : analysisNames[kind];
   const dcNotice = kind === 'dc' ? dc.notice : '';
   return <section className="pcb-analysis-legend project-light" aria-label={text('解析の表示設定', 'Analysis display')}>
     <header>
@@ -114,8 +115,12 @@ export function PcbAnalysisLegend({ kind, dc, thermal, emc, opacity, onOpacity, 
         <label>{text('周波数', 'Frequency')}<select aria-label={text('重ね表示の周波数', 'Overlay frequency')} value={emc.frequency} onChange={e => emc.setFrequency(Number(e.target.value))}>
           {emc.r.samples.map((s, i) => <option key={i} value={i}>{s.frequency_mhz} MHz</option>)}
         </select></label>
-        <p>θ = {emc.r.theta_deg[radiationSlice(emc)]}° · {emc.r.distance_m} m · −40–0 dB</p>
-        <details><summary>{text('目盛りと方位', 'Scale and orientation')}</summary><p>{text('半径は全球ピークに対する相対電界。中心は給電ポート、φは+Xから−Y方向。', 'Radius shows field relative to the global peak. The origin is the feed port. φ runs from +X toward −Y.')}</p></details>
+        {emc.r.field_plane ? <>
+          <Spectrum samples={emc.r.samples} selected={emc.frequency} select={emc.setFrequency}/>
+          <p>垂直電界 |Ez| · 表面から {emc.r.field_plane.depth_mm.toFixed(2)} mm</p>
+          <div className="pcb-ez-scale"/><p>0 – {fieldPeak(emc.r.samples).toPrecision(3)} V/m RMS</p>
+        </> : <><p>θ = {emc.r.theta_deg[radiationSlice(emc)]}° · {emc.r.distance_m} m · −40–0 dB</p>
+        <details><summary>{text('目盛りと方位', 'Scale and orientation')}</summary><p>{text('半径は全球ピークに対する相対電界。中心は給電ポート、φは+Xから−Y方向。', 'Radius shows field relative to the global peak. The origin is the feed port. φ runs from +X toward −Y.')}</p></details></>}
       </>}
       {kind === 'thermal' && thermal.job?.extension === 'thermal-steady-2d5' && <p className="pcb-analysis-result-context">
         {text('周囲', 'Ambient')} {thermal.job.parameters?.ambient_c ?? '—'} °C
@@ -133,6 +138,17 @@ export function PcbAnalysisLegend({ kind, dc, thermal, emc, opacity, onOpacity, 
 export function PcbRadiationOverlay({ state: s, radius }: { state: EmcState; radius: number }) {
   const port = s.job?.parameters?.port;
   if (!s.valid || s.job?.status !== 'succeeded' || !s.r || !s.sample || !port) return null;
+  if (s.r.field_plane && s.sample.ez_rms_v_m) {
+    const output = s.job.parameters?.output_xy_mm;
+    const ports = [[port.x_mm, port.y_mm], ...(output ? [output] : [])];
+    return <g pointerEvents="none">
+      <EzOverlay plane={s.r.field_plane} field={s.sample.ez_rms_v_m} peak={fieldPeak(s.r.samples)}/>
+      {ports.map(([x,y],i) => <g key={i} transform={`translate(${10*x} ${10*y})`} fill="white" stroke="#152338">
+        <circle r={radius*.014} strokeWidth="1.5" vectorEffect="non-scaling-stroke"/>
+        <text y={-radius*.035} textAnchor="middle" fontSize={radius*.055} paintOrder="stroke" strokeWidth="2">P{i+1}</text>
+      </g>)}
+    </g>;
+  }
   const row = s.sample.e_rms_v_m[radiationSlice(s)];
   if (!row) return null;
   const x = port.x_mm * 10, y = port.y_mm * 10;
