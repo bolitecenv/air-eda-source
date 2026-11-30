@@ -12,7 +12,7 @@
 <body>
   <header><div class="shell nav">
     <a class="wordmark" href="./" aria-label="AIR-eda ホーム"><i class="chip" aria-hidden="true"></i>AIR-eda</a>
-    <nav aria-label="メイン"><a href="#start">起動手順</a><a lang="en" href="https://github.com/bolitecenv/air-eda-source">GitHub ↗</a></nav>
+    <nav aria-label="メイン"><a href="#editors">編集画面</a><a href="#start">起動手順</a><a lang="en" href="https://github.com/bolitecenv/air-eda-source">GitHub ↗</a></nav>
   </div></header>
   <main>
     <section class="hero"><div class="shell hero-grid">
@@ -25,6 +25,18 @@
         <figcaption><span>サンプル基板 <small>配線レイヤー</small></span><div role="group" aria-label="表示する銅箔層"><button type="button" data-side="front" aria-pressed="true">表面</button><button type="button" data-side="back" aria-pressed="false">裏面</button></div></figcaption>
       </figure>
     </div></section>
+    <section class="shell editors" id="editors" aria-labelledby="editors-heading">
+      <h2 id="editors-heading">回路図とPCBの編集画面</h2>
+      <p>ソース公開版で、同じ2段RCローパスフィルタを編集した画面です。</p>
+      <div class="editor-pair">
+        <figure><a href="./schematic-edit.webp" aria-label="回路図の編集画面を原寸で開く">
+          <img src="./schematic-edit.webp" width="2160" height="1350" loading="lazy" alt="回路図エディタでR1を選択。入力VINから出力VOUTまで、抵抗2個とコンデンサ2個を配線した状態。">
+        </a><figcaption><h3>回路図</h3><p>R1の抵抗値を2.2 kΩに変更。選択中のR1と新しい値が橙色で表示されています。</p><a href="./schematic-edit.webp">回路図を原寸で見る ↗</a></figcaption></figure>
+        <figure><a href="./pcb-edit.webp" aria-label="PCBの編集画面を原寸で開く">
+          <img src="./pcb-edit.webp" width="2160" height="1350" loading="lazy" alt="PCBエディタの表面銅箔層。R2とC2のパッドの間に、出力VOUTの45度配線候補が表示されている。">
+        </a><figcaption><h3>PCB</h3><p>表面銅箔層（F.Cu）でR2からC2へ配線。出力VOUTが強調され、45度の配線候補を確認できます。</p><a href="./pcb-edit.webp">PCBを原寸で見る ↗</a></figcaption></figure>
+      </div>
+    </section>
     <section class="shell start" id="start"><div><h2>ローカルで起動</h2>
       <p>Rust（Cargo・rustup）とNode.js（npm）を用意し、ソースを取得します。APIとWebエディタは別々のターミナルで起動します。</p>
       <a class="link" href="https://github.com/bolitecenv/air-eda-source#起動">READMEで手順を見る ↗</a>
