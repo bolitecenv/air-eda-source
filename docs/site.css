@@ -25,3 +25,7 @@ canvas{display:block;width:100%;height:auto}.preview figcaption{background:#223a
 .editor-pair figcaption a{display:inline-block;margin-top:10px;color:#213fa9;text-decoration:underline;text-underline-offset:4px}
 @media(max-width:760px){.editor-pair{grid-template-columns:1fr;gap:32px}.nav nav{gap:14px;font-size:.84rem}}
 @media(max-width:365px){.nav nav{gap:9px;font-size:.76rem}}
+
+.sample-download{display:flex;align-items:center;flex-wrap:wrap;gap:12px 22px;margin-top:20px}
+.sample-download .button{background:#21399a;color:white}
+.sample-download p{max-width:36em;font-size:.92rem}

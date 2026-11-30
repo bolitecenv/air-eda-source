@@ -45,6 +45,77 @@ async function post(url, body) {
   return res.json();
 }
 
+async function checkRcSample(sampleFile, url) {
+  let page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(url);
+  await page.getByLabel('プロジェクトZIPを開く').setInputFiles(sampleFile);
+  const name = 'RC ローパスフィルタ';
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  const id = new URL(page.url()).searchParams.get('project');
+  assert.ok(id && id !== 'rc-filter');
+  const base = '/api/v1/projects/' + id;
+  const read = async () => {
+    const response = await fetch(api + base);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const original = await read();
+  assert.equal(original.schematic.components.length, 6);
+  assert.equal(original.schematic.nets.length, 4);
+  assert.equal(original.board.parts.length, 6);
+  assert.equal(original.board.traces.length, 18);
+
+  await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+  await expect(page.locator('.comp-ref')).toHaveCount(6);
+  await page.locator('.comp-ref').filter({ hasText: /^R1$/ }).click();
+  await page.keyboard.press('p');
+  const properties = page.getByRole('dialog', { name: /^Properties/ });
+  await expect(properties.getByLabel('Value')).toHaveValue('2k2');
+  await properties.getByLabel('Value').fill('4k7');
+  await properties.getByRole('button', { name: '適用' }).click();
+  await expect(page.locator('svg.cad-canvas')).toContainText('4k7');
+
+  await page.getByRole('button', { name: 'PCB', exact: true }).click();
+  await expect(page.locator('.pcb-part-body')).toHaveCount(6);
+  await page.getByTitle('基板全体を表示').click();
+  await page.getByTitle('Draw Line', { exact: true }).click();
+  await page.getByLabel('作業レイヤー', { exact: true }).selectOption('silkscreen');
+  const canvas = page.locator('svg[aria-label="PCB editor"]');
+  for (const point of [[210, 300], [245, 300]]) {
+    const screen = await canvas.evaluate((svg, [x, y]) => {
+      const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM());
+      return { x: p.x, y: p.y };
+    }, point);
+    await page.mouse.click(screen.x, screen.y);
+  }
+  await page.keyboard.press('Escape');
+  await page.getByTitle('Save to Project').click();
+  const silkscreen = (board) => board.traces.filter(t => t.layer === 'front_silkscreen');
+  await expect.poll(async () => silkscreen((await read()).board).length).toBe(1);
+  const saved = await read();
+  assert.notEqual(silkscreen(saved.board)[0].x1, silkscreen(saved.board)[0].x2);
+  assert.deepEqual(saved.board.traces.filter(t => t.layer !== 'front_silkscreen'), original.board.traces);
+  assert.deepEqual(saved.board.outline, original.board.outline);
+  assert.deepEqual(saved.schematic.nets, original.schematic.nets);
+  assert.equal(saved.schematic.components.find(c => c.refdes === 'R1').value, '4k7');
+
+  await page.close();
+  await stopApi();
+  await startApi();
+  page = await browser.newPage();
+  await page.goto(url);
+  await page.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+  await expect(page.locator('svg.cad-canvas')).toContainText('4k7');
+  await page.getByRole('button', { name: 'PCB', exact: true }).click();
+  await expect(page.locator('.pcb-part-body')).toHaveCount(6);
+  const reloaded = await read();
+  assert.deepEqual(reloaded.board, saved.board);
+  assert.deepEqual(reloaded.schematic, saved.schematic);
+  await page.close();
+  console.log('RC sample ZIP imported, edited in both editors and reopened after API restart.');
+}
+
 try {
   await startApi();
   process.env.AIR_EDA_DEV_API_BASE = api;
@@ -101,6 +172,7 @@ try {
     assert.equal((await fetch(api + route, { method })).status, 404, route);
   }
   assert.equal((await fetch(api + base, { headers: { Origin: 'https://example.invalid' } })).status, 403);
+  if (process.argv[3]) await checkRcSample(process.argv[3], url);
   console.log('OSS project creation, board save, restart, load, version history and edition isolation passed.');
 } finally {
   await browser?.close();

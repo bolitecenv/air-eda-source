@@ -8,4 +8,4 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/backend/target}"
 cd "$root/frontend/web"
 npm ci --no-audit --no-fund
 npm run build
-node scripts/check-oss-projects.mjs "$CARGO_TARGET_DIR/debug/api-rs"
+node scripts/check-oss-projects.mjs "$CARGO_TARGET_DIR/debug/api-rs" "$root/docs/samples/rc-low-pass.air-eda.zip"

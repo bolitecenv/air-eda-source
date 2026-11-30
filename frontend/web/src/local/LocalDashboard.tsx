@@ -1,11 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { importProject } from '../common/projectTransfer';
 import { jsonRequest, workspaceApi, type ProjectSummary } from '../project/workspaceApi';
 
 export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     workspaceApi<ProjectSummary[]>('/api/v1/projects', { signal: controller.signal })
@@ -16,16 +17,30 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
 
   async function create(event: FormEvent) {
     event.preventDefault();
-    if (!name.trim() || creating) return;
+    if (!name.trim() || busy) return;
     setError('');
-    setCreating(true);
+    setBusy(true);
     try {
       const project = await workspaceApi<{ id: string }>('/api/v1/projects',
         jsonRequest('POST', { id: crypto.randomUUID(), name: name.trim(), visibility: 'private' }));
       onOpen(project.id);
     } catch (cause) {
       setError((cause as Error).message);
-      setCreating(false);
+      setBusy(false);
+    }
+  }
+
+  async function openArchive(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file || busy) return;
+    event.target.value = '';
+    setError('');
+    setBusy(true);
+    try {
+      onOpen(await importProject(file, crypto.randomUUID()));
+    } catch (cause) {
+      setError((cause as Error).message);
+      setBusy(false);
     }
   }
 
@@ -33,8 +48,10 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     <h1>ローカルプロジェクト</h1>
     <form onSubmit={create}>
       <label>プロジェクト名 <input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} /></label>
-      <button type="submit" disabled={creating || !name.trim()}>新規作成</button>
+      <button type="submit" disabled={busy || !name.trim()}>新規作成</button>
     </form>
+    <p><label>プロジェクトZIPを開く <input type="file" accept=".zip" disabled={busy} onChange={openArchive} /></label></p>
+    {busy && <p role="status">プロジェクトを開いています…</p>}
     {error && <p role="alert">{error}</p>}
     <h2>保存済みのプロジェクト</h2>
     {projects === null && !error && <p role="status">読み込み中…</p>}
