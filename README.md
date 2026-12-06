@@ -4,18 +4,69 @@
 
 AIR-eda is a browser-based schematic and PCB editor that runs on your computer. This local edition stores projects and their revision history in a local SQLite database. [Project site and examples](https://bolitecenv.github.io/air-eda-source/)
 
-## Run the local server
+## Install and run from GitHub Releases
 
-Download the archive for your computer from [GitHub Releases](https://github.com/bolitecenv/air-eda-source/releases).
+Choose your OS and CPU. The first command installs the latest release for your user account. The second starts the server. No Rust, Node.js, or administrator access is required. To update, stop the server with Ctrl+C and run the install command again.
 
-| Platform | Archive |
-| --- | --- |
-| Windows (x64) | `air-eda-windows-x64.zip` |
-| Linux (x64) | `air-eda-linux-x64.tar.gz` |
-| macOS (Apple Silicon) | `air-eda-macos-arm64.zip` |
-| macOS (Intel) | `air-eda-macos-x64.zip` |
+### Windows x64 (PowerShell)
 
-Extract the archive. On Windows, run `air-eda.exe`. On Linux or macOS, open a terminal in the extracted folder and run `./air-eda`. The server opens the editor in your default browser and prints its local URL. Keep the server running while you edit. Press Ctrl+C in its terminal to stop it. Rust and Node.js are only needed when building from source.
+Install
+
+```powershell
+$zip = [IO.Path]::GetTempFileName(); try { Invoke-WebRequest -UseBasicParsing "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-windows-x64.zip" -OutFile $zip -ErrorAction Stop; tar.exe -xf $zip -C $env:LOCALAPPDATA; if ($LASTEXITCODE) { throw "tar failed ($LASTEXITCODE)" } } finally { Remove-Item -LiteralPath $zip -ErrorAction SilentlyContinue }
+```
+
+Run
+
+```powershell
+& "$env:LOCALAPPDATA\air-eda-windows-x64\air-eda.exe"
+```
+
+### Linux x64
+
+Install
+
+```sh
+bash -o pipefail -c 'mkdir -p "$HOME/.local/opt/air-eda" && curl -fsSL "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-linux-x64.tar.gz" | tar -xzf - -C "$HOME/.local/opt/air-eda" --strip-components=1'
+```
+
+Run
+
+```sh
+"$HOME/.local/opt/air-eda/air-eda"
+```
+
+### macOS (Apple Silicon)
+
+Install
+
+```sh
+( zip=$(mktemp) && trap 'rm -f "$zip"' EXIT && curl -fsSL "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-macos-arm64.zip" -o "$zip" && mkdir -p "$HOME/.local/opt/air-eda" && tar -xf "$zip" -C "$HOME/.local/opt/air-eda" --strip-components=1 )
+```
+
+Run
+
+```sh
+"$HOME/.local/opt/air-eda/air-eda"
+```
+
+### macOS (Intel)
+
+Install
+
+```sh
+( zip=$(mktemp) && trap 'rm -f "$zip"' EXIT && curl -fsSL "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-macos-x64.zip" -o "$zip" && mkdir -p "$HOME/.local/opt/air-eda" && tar -xf "$zip" -C "$HOME/.local/opt/air-eda" --strip-components=1 )
+```
+
+Run
+
+```sh
+"$HOME/.local/opt/air-eda/air-eda"
+```
+
+### Open the editor
+
+The server opens the editor in your default browser. If it does not open automatically, visit the URL printed in the terminal (normally `http://127.0.0.1:18080/`). Keep the terminal open while editing. Press Ctrl+C to stop. [Release archives and SHA-256 checksums](https://github.com/bolitecenv/air-eda-source/releases/latest)
 
 The server stores projects and revision history outside the installation folder, so you can replace the executable when updating. The default folder is `%LOCALAPPDATA%\AIR-eda` on Windows, `~/Library/Application Support/AIR-eda` on macOS, and `$XDG_DATA_HOME/AIR-eda` (usually `~/.local/share/AIR-eda`) on Linux. Set `AIR_EDA_DATA_DIR` to use another folder or an existing local edition data directory. Use `--no-browser` for terminal-only startup or `AIR_EDA_API_PORT` to change the default port (18080).
 

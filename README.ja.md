@@ -6,18 +6,69 @@
 
 [ソース公開版の紹介ページ](https://bolitecenv.github.io/air-eda-source/)
 
-## 配布版を起動する
+## GitHub Releases からインストールして起動する
 
-[GitHub Releases](https://github.com/bolitecenv/air-eda-source/releases) から次のファイルをダウンロードして展開します。配布版の実行に Rust や Node.js は不要です。
+使用中の OS と CPU を選び、最初のコマンドで最新版をインストールします。次のコマンドで起動できます。Rust、Node.js、管理者権限は不要です。更新時は起動中のサーバーを Ctrl+C で終了してから、インストールコマンドをもう一度実行してください。
 
-| OS | ファイル |
-| --- | --- |
-| Windows（x64） | `air-eda-windows-x64.zip` |
-| Linux（x64） | `air-eda-linux-x64.tar.gz` |
-| macOS（Apple Silicon） | `air-eda-macos-arm64.zip` |
-| macOS（Intel） | `air-eda-macos-x64.zip` |
+### Windows x64 (PowerShell)
 
-Windows は `air-eda.exe` を起動します。Linux と macOS は展開したフォルダーでターミナルを開き、`./air-eda` を実行します。既定ブラウザでエディタが開き、ターミナルにも接続先のURLが表示されます。編集中はサーバーを起動したままにし、終了時はターミナルで Ctrl+C を押します。
+インストール
+
+```powershell
+$zip = [IO.Path]::GetTempFileName(); try { Invoke-WebRequest -UseBasicParsing "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-windows-x64.zip" -OutFile $zip -ErrorAction Stop; tar.exe -xf $zip -C $env:LOCALAPPDATA; if ($LASTEXITCODE) { throw "tar failed ($LASTEXITCODE)" } } finally { Remove-Item -LiteralPath $zip -ErrorAction SilentlyContinue }
+```
+
+起動
+
+```powershell
+& "$env:LOCALAPPDATA\air-eda-windows-x64\air-eda.exe"
+```
+
+### Linux x64
+
+インストール
+
+```sh
+bash -o pipefail -c 'mkdir -p "$HOME/.local/opt/air-eda" && curl -fsSL "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-linux-x64.tar.gz" | tar -xzf - -C "$HOME/.local/opt/air-eda" --strip-components=1'
+```
+
+起動
+
+```sh
+"$HOME/.local/opt/air-eda/air-eda"
+```
+
+### macOS (Apple Silicon)
+
+インストール
+
+```sh
+( zip=$(mktemp) && trap 'rm -f "$zip"' EXIT && curl -fsSL "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-macos-arm64.zip" -o "$zip" && mkdir -p "$HOME/.local/opt/air-eda" && tar -xf "$zip" -C "$HOME/.local/opt/air-eda" --strip-components=1 )
+```
+
+起動
+
+```sh
+"$HOME/.local/opt/air-eda/air-eda"
+```
+
+### macOS (Intel)
+
+インストール
+
+```sh
+( zip=$(mktemp) && trap 'rm -f "$zip"' EXIT && curl -fsSL "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-macos-x64.zip" -o "$zip" && mkdir -p "$HOME/.local/opt/air-eda" && tar -xf "$zip" -C "$HOME/.local/opt/air-eda" --strip-components=1 )
+```
+
+起動
+
+```sh
+"$HOME/.local/opt/air-eda/air-eda"
+```
+
+### エディタを開く
+
+起動すると既定のブラウザでエディタが開きます。自動で開かない場合は、ターミナルに表示された URL（既定は `http://127.0.0.1:18080/`）を開いてください。編集中はターミナルを開いたままにします。Ctrl+C で終了できます。[配布ファイルと SHA-256](https://github.com/bolitecenv/air-eda-source/releases/latest)
 
 データの保存先は Windows が `%LOCALAPPDATA%\AIR-eda`、macOS が `~/Library/Application Support/AIR-eda`、Linux が `$XDG_DATA_HOME/AIR-eda`（通常は `~/.local/share/AIR-eda`）です。実行ファイルを更新してもプロジェクトと保存履歴を引き継げます。既存のローカル版のデータを開く場合は、そのディレクトリを `AIR_EDA_DATA_DIR` で指定します。`--no-browser` でブラウザの自動起動を止められます。ポート（既定は 18080）は `AIR_EDA_API_PORT` で変更できます。
 
