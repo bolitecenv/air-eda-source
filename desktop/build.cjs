@@ -1,0 +1,38 @@
+// Run on the target OS with the extracted, tested standalone server bundle.
+const { build, Platform } = require('electron-builder');
+const fs = require('node:fs');
+const path = require('node:path');
+
+async function main() {
+  const [server, version, output] = process.argv.slice(2);
+  if (!server || !/^\d+\.\d+\.\d+$/.test(version) || !output) {
+    throw new Error('Usage: node build.cjs <server-bundle-directory> <version> <output-directory>');
+  }
+  const exe = process.platform === 'win32' ? 'air-eda.exe' : 'air-eda';
+  for (const name of [exe, 'LICENSE', 'ThirdPartyNotices']) {
+    fs.accessSync(path.join(server, name));
+  }
+  await build({
+    projectDir: __dirname,
+    targets: Platform.current().createTarget(),
+    publish: 'never',
+    config: {
+      appId: 'online.bolitec.air-eda.desktop',
+      productName: 'AIR-eda',
+      extraMetadata: { version },
+      directories: { output: path.resolve(output) },
+      files: ['main.cjs', 'package.json'],
+      extraResources: [{ from: path.resolve(server), to: 'server' }],
+      icon: path.join(__dirname, 'icon.png'),
+      mac: { target: 'dmg', category: 'public.app-category.productivity', identity: '-', hardenedRuntime: false,
+        artifactName: 'air-eda-desktop-macos-${arch}.dmg' },
+      nsis: { runAfterFinish: false },
+      win: { target: 'nsis', artifactName: 'air-eda-desktop-windows-x64.exe' },
+      linux: { target: 'deb', executableName: 'air-eda-desktop', category: 'Graphics',
+        maintainer: 'AIR-eda contributors <releases@users.noreply.github.com>',
+        artifactName: 'air-eda-desktop-linux-x64.deb' },
+    },
+  });
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

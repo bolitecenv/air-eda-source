@@ -1,0 +1,15 @@
+{
+  "name": "air-eda-desktop",
+  "version": "0.0.0",
+  "private": true,
+  "productName": "AIR-eda",
+  "description": "AIR-eda schematic and PCB editor",
+  "author": "AIR-eda contributors",
+  "homepage": "https://github.com/bolitecenv/air-eda-source",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "main": "main.cjs",
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  }
+}

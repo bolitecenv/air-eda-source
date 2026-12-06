@@ -70,10 +70,10 @@ fn flag(n: &[SExpr], key: &str) -> bool {
 /// KiCad's rotation of an integer offset (y down, counter-clockwise on screen).
 fn rotate(x: i64, y: i64, degrees: f64) -> (i64, i64) {
     match degrees.rem_euclid(360.) {
-        a if a == 0. => (x, y),
-        a if a == 90. => (y, -x),
-        a if a == 180. => (-x, -y),
-        a if a == 270. => (-y, x),
+        0. => (x, y),
+        90. => (y, -x),
+        180. => (-x, -y),
+        270. => (-y, x),
         a => {
             let (s, c) = a.to_radians().sin_cos();
             let (x, y) = (x as f64, y as f64);

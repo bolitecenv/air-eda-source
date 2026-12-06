@@ -172,7 +172,7 @@ fn polygon_lands(items: &[SExpr], stroke: f64) -> Result<Vec<Land>, String> {
             spans.push([at(slab[0]), at(slab[1])]);
         }
         spans.sort_by(|a, b| (a[0] + a[1]).total_cmp(&(b[0] + b[1])));
-        for pair in spans.chunks_exact(2) {
+        for pair in spans.as_chunks::<2>().0 {
             let (low, high) = (pair[0], pair[1]);
             // The rectangle lies wholly inside the trapezoid. At both
             // boundaries any omitted wedge is within the stroke radius of

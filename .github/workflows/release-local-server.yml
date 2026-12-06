@@ -128,6 +128,49 @@ jobs:
           cd frontend/web
           node scripts/check-oss-projects.mjs "../../../unpacked/air-eda-$PLATFORM/$EXE" \
             ../../docs/samples/rc-low-pass.air-eda.zip --embedded
+      - name: Build the desktop installer
+        working-directory: air-eda-source/desktop
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          npm ci --no-audit --no-fund
+          node build.cjs "../../unpacked/air-eda-$PLATFORM" "${TAG#v}" ../../desktop-dist
+      - name: Install the desktop app and exercise its window
+        working-directory: air-eda-source/frontend/web
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          dist="$(cd ../../../desktop-dist && pwd)"
+          case "$PLATFORM" in
+            windows-x64)
+              asset="$dist/air-eda-desktop-windows-x64.exe"
+              # NSIS takes /D as its last, unquoted argument.
+              destination="$(cygpath -w "$RUNNER_TEMP/air-eda-installed")"
+              installer="$(cygpath -w "$asset")"
+              export destination installer
+              # PowerShell expands these environment variables.
+              # shellcheck disable=SC2016
+              powershell.exe -NoProfile -Command '$p = Start-Process -FilePath $env:installer -ArgumentList "/S","/D=$env:destination" -PassThru -Wait; exit $p.ExitCode'
+              exe="$RUNNER_TEMP/air-eda-installed/AIR-eda.exe"
+              ;;
+            macos-*)
+              asset="$dist/air-eda-desktop-$PLATFORM.dmg"
+              mount="$RUNNER_TEMP/air-eda-volume"
+              hdiutil attach "$asset" -nobrowse -readonly -mountpoint "$mount"
+              trap 'hdiutil detach "$mount"' EXIT
+              ditto "$mount/AIR-eda.app" "$RUNNER_TEMP/AIR-eda.app"
+              exe="$RUNNER_TEMP/AIR-eda.app/Contents/MacOS/AIR-eda"
+              ;;
+            linux-x64)
+              asset="$dist/air-eda-desktop-linux-x64.deb"
+              sudo apt-get install -y "$asset"
+              exe=/opt/AIR-eda/air-eda-desktop
+              ;;
+          esac
+          args=(node scripts/check-desktop.mjs "$exe" ../../docs/samples/rc-low-pass.air-eda.zip)
+          if [[ "$RUNNER_OS" == Linux ]]; then xvfb-run -a "${args[@]}"; else "${args[@]}"; fi
+          cp "$asset" ../../../packages/
       - uses: actions/upload-artifact@v4
         with:
           name: server-${{ matrix.platform }}

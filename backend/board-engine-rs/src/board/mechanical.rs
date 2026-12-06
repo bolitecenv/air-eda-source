@@ -1229,7 +1229,7 @@ pub fn export(
     for &i in &order {
         let hole = &candidates[i];
         let capsule = Capsule::of(hole);
-        let reason = if !(hole.diameter_mm > 0.0) {
+        let reason = if hole.diameter_mm <= 0.0 || hole.diameter_mm.is_nan() {
             Some("hole has no diameter".to_string())
         } else if !inside(&outer_polygon, hole.center)
             || capsule.boundary_gap(&outer_polygon) <= HOLE_GAP_MM

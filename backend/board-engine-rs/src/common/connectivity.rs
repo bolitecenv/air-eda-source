@@ -273,8 +273,8 @@ fn pad_bounds(pad: &BoardPad) -> Bounds {
     [pad.cx - r, pad.cy - r, pad.cx + r, pad.cy + r]
 }
 
-pub fn board_connectivity<'a>(
-    project: &'a Project,
+pub fn board_connectivity(
+    project: &Project,
     library: &HashMap<String, ComponentFootprint>,
 ) -> BoardConnectivity {
     board_connectivity_with_fill_validity(project, library, None)
@@ -282,8 +282,8 @@ pub fn board_connectivity<'a>(
 
 /// `board_connectivity` for a caller that already knows whether the imported
 /// KiCad fills are valid for `project`; see `build_board_pours_with_fill_validity`.
-pub fn board_connectivity_with_fill_validity<'a>(
-    project: &'a Project,
+pub fn board_connectivity_with_fill_validity(
+    project: &Project,
     library: &HashMap<String, ComponentFootprint>,
     known_fill_validity: Option<bool>,
 ) -> BoardConnectivity {

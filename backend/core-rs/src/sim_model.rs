@@ -108,9 +108,10 @@ pub struct ComponentSimSettings {
     pub value: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SimAnalysis {
+    #[default]
     OperatingPoint,
     Transient {
         step_s: f64,
@@ -129,12 +130,6 @@ pub enum SimAnalysis {
         start_hz: f64,
         stop_hz: f64,
     },
-}
-
-impl Default for SimAnalysis {
-    fn default() -> Self {
-        Self::OperatingPoint
-    }
 }
 
 fn finite(label: &str, value: f64) -> Result<(), String> {

@@ -6,7 +6,9 @@ from pathlib import Path
 import re
 import subprocess
 
-PACKAGES = ('air-eda-linux-x64.tar.gz', 'air-eda-macos-arm64.zip',
+PACKAGES = ('air-eda-desktop-linux-x64.deb', 'air-eda-desktop-macos-arm64.dmg',
+            'air-eda-desktop-macos-x64.dmg', 'air-eda-desktop-windows-x64.exe',
+            'air-eda-linux-x64.tar.gz', 'air-eda-macos-arm64.zip',
             'air-eda-macos-x64.zip', 'air-eda-windows-x64.zip')
 
 
@@ -29,7 +31,7 @@ def main():
     if not re.fullmatch(r'v\d+\.\d+\.\d+', args.tag) or not re.fullmatch(r'[a-f0-9]{40}', args.commit):
         raise ValueError('Expected a release tag and public commit SHA')
     if {p.name for p in args.assets.iterdir()} - {'SHA256SUMS'} != set(PACKAGES):
-        raise ValueError('Expected exactly the four tested platform packages')
+        raise ValueError('Expected the tested desktop installers and standalone server packages')
     files = [args.assets / name for name in PACKAGES]
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
     sums = args.assets / 'SHA256SUMS'
@@ -60,7 +62,8 @@ def main():
     current = read_release()
     if current is None:
         release('create', args.tag, '--verify-tag', '--target', args.commit, '--draft', '--title', 'AIR-eda ' + args.tag,
-                '--notes', 'Download the archive for your OS and CPU, extract it, and run air-eda '
+                '--notes', 'Install AIR-eda Desktop using the EXE (Windows), DMG (macOS), or DEB (Linux). '
+                'For the browser edition, extract the archive for your OS and run air-eda '
                 '(air-eda.exe on Windows). The editor opens in your browser. SHA256SUMS lists the archive checksums.')
         current = read_release()
     if not current:

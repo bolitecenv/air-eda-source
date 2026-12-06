@@ -107,6 +107,10 @@ async fn main() {
     // binary allowed to read a KiCad install. It writes the component library
     // and exits; the server itself never opens KiCad.
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(feature = "local-web")]
+    if args.iter().any(|arg| arg == "--exit-with-parent") {
+        local_web::exit_when_parent_closes();
+    }
     if let Some(result) = analysis::command(&args) {
         if let Err(error) = result {
             eprintln!("Analysis: {error}");

@@ -546,7 +546,7 @@ pub(crate) async fn preview_mechanical_constraints(
     let changeset = ChangeSet {
         id: format!(
             "mechanical-constraints-{}",
-            &request
+            request
                 .constraints
                 .based_on
                 .chars()

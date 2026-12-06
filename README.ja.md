@@ -6,9 +6,22 @@
 
 [ソース公開版の紹介ページ](https://bolitecenv.github.io/air-eda-source/)
 
+## AIR-eda デスクトップ版
+
+[v0.1.10 デスクトッププレビュー版](https://github.com/bolitecenv/air-eda-source/releases/tag/v0.1.10) から、PC に合うインストーラーを選びます。起動すると専用ウィンドウで回路図と PCB を編集できます。インストール後はオフラインで利用できます。
+
+| OS | インストーラー | インストールと起動 |
+| --- | --- | --- |
+| Windows x64 | `air-eda-desktop-windows-x64.exe` | インストーラーを実行し、スタートメニューから **AIR-eda** を開きます。 |
+| macOS Apple Silicon | `air-eda-desktop-macos-arm64.dmg` | DMG を開き、**AIR-eda** を「アプリケーション」にドラッグして起動します。 |
+| macOS Intel | `air-eda-desktop-macos-x64.dmg` | DMG を開き、**AIR-eda** を「アプリケーション」にドラッグして起動します。 |
+| Ubuntu 22.04 x64 | `air-eda-desktop-linux-x64.deb` | ダウンロード先で `sudo apt install ./air-eda-desktop-linux-x64.deb` を実行し、アプリ一覧から **AIR-eda** を開きます。 |
+
+ブラウザ版を使っている場合は、Ctrl+C で終了してからデスクトップ版を起動してください。両方で同じプロジェクトと保存履歴を使えます。最後のウィンドウを閉じるとローカルサーバーも終了します。プレビュー版は Windows の発行元署名と macOS の Developer ID による公証を行っていません。
+
 ## GitHub Releases からインストールして起動する
 
-使用中の OS と CPU を選び、最初のコマンドで最新版をインストールします。次のコマンドで起動できます。Rust、Node.js、管理者権限は不要です。更新時は起動中のサーバーを Ctrl+C で終了してから、インストールコマンドをもう一度実行してください。
+ブラウザ版を使う場合は、使用中の OS と CPU を選び、最初のコマンドで最新版をインストールします。次のコマンドで起動できます。Rust、Node.js、管理者権限は不要です。更新時は起動中のサーバーを Ctrl+C で終了してから、インストールコマンドをもう一度実行してください。
 
 ### Windows x64 (PowerShell)
 

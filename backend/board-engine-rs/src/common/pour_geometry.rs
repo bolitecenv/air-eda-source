@@ -661,7 +661,7 @@ impl CopperRegion {
                 // All rings participate, so a hole splits the interval into
                 // two positive spans instead of supplying a drill position.
                 crossings.sort_unstable_by(f64::total_cmp);
-                for pair in crossings.chunks_exact(2) {
+                for pair in crossings.as_chunks::<2>().0 {
                     if pair[1] > pair[0] {
                         for f in [0.5, 0.25, 0.75] {
                             points.push([(pair[0] + (pair[1] - pair[0]) * f) / 1000.0, y / 1000.0]);

@@ -300,17 +300,16 @@ impl StepModel {
             bounds: None,
             bounds_note: None,
         };
-        if unit_mm.is_none() {
-            model.bounds_note = Some("the model's length unit is not recognised".into());
-        } else {
+        if let Some(scale) = unit_mm {
             match (Bounder { by_id: &by_id }).representation_tree(root_representation) {
                 Ok(Some(b)) => {
-                    let s = unit_mm.unwrap();
-                    model.bounds = Some([b[0].map(|v| v * s), b[1].map(|v| v * s)]);
+                    model.bounds = Some([b[0].map(|v| v * scale), b[1].map(|v| v * scale)]);
                 }
                 Ok(None) => model.bounds_note = Some("no geometry to bound".into()),
                 Err(note) => model.bounds_note = Some(note),
             }
+        } else {
+            model.bounds_note = Some("the model's length unit is not recognised".into());
         }
         Ok(model)
     }

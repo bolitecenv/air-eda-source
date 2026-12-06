@@ -123,8 +123,8 @@ fn hole_clearance(
 
     // One finding per item pair, at its smallest gap over layers and over
     // either item's hole (two vias each have a hole and a land).
-    let mut worst: BTreeMap<(String, String), (f64, usize, IssueObject, Option<String>, [f64; 2])> =
-        BTreeMap::new();
+    type HoleGap = (f64, usize, IssueObject, Option<String>, [f64; 2]);
+    let mut worst: BTreeMap<(String, String), HoleGap> = BTreeMap::new();
     let mut note =
         |index: usize, other: IssueObject, layer: Option<String>, gap: f64, at: [f64; 2]| {
             let hole = &holes[index];

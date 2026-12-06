@@ -114,9 +114,9 @@ pub(super) fn accesses(
         ((width / 24.).clamp(0.06, 0.15), 192),
     ] {
         let half = ((diameter * 5. / step).ceil() as usize).clamp(12, limit);
-        let sites = search_local(
-            project, pads, net, origin, top, diameter, drill, hard, scenes, step, half,
-        );
+        let window = SearchWindow { origin, step, half };
+        let barrel = via_obstacles(project, pads, net, origin, window.radius(), diameter, drill);
+        let sites = search_local(window, top, diameter, hard, scenes, &barrel);
         if !refine || !sites.is_empty() {
             return sites;
         }
@@ -124,20 +124,28 @@ pub(super) fn accesses(
     Vec::new()
 }
 
-fn search_local(
-    project: &Project,
-    pads: &[BoardPad],
-    net: &str,
+struct SearchWindow {
     origin: Point,
-    top: usize,
-    diameter: f64,
-    drill: f64,
-    hard: &[RouteGrid],
-    scenes: &[Scene],
     step: f64,
     half: usize,
+}
+
+impl SearchWindow {
+    fn radius(&self) -> f64 {
+        self.half as f64 * self.step
+    }
+}
+
+fn search_local(
+    window: SearchWindow,
+    top: usize,
+    diameter: f64,
+    hard: &[RouteGrid],
+    scenes: &[Scene],
+    barrel: &[(CopperShape, f64)],
 ) -> Vec<Access> {
-    let radius = half as f64 * step;
+    let radius = window.radius();
+    let SearchWindow { origin, step, half } = window;
     let n = 2 * half + 1;
     let world = |id: usize| {
         (
@@ -156,7 +164,6 @@ fn search_local(
             .iter()
             .all(|(s, g)| s.distance_to_segment(a, b) >= *g - 1e-8)
     };
-    let barrel = via_obstacles(project, pads, net, origin, radius, diameter, drill);
     let mut out = Vec::<Access>::new();
     let seed = half * n + half;
     let mut parent = vec![usize::MAX; n * n];

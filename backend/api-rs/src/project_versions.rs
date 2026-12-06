@@ -295,30 +295,30 @@ fn binding_schematic(
     projects: &std::collections::HashMap<String, Project>,
     q: &ImportQuery,
     source: &str,
-) -> Result<(Project, String, String), Response> {
+) -> Result<(Project, String, String), (StatusCode, String)> {
     let readable = crate::workspace::can_read_project(state, source, &state.workspace.account.id)
-        .map_err(|e| failure(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     if !readable || !projects.contains_key(source) {
-        return Err(failure(
+        return Err((
             StatusCode::NOT_FOUND,
-            "schematic project not found",
+            "schematic project not found".into(),
         ));
     }
     let (files, label) = match q.bind_version.as_deref() {
         Some(raw) => {
             let version: i64 = raw.parse().map_err(|_| {
-                failure(
+                (
                     StatusCode::BAD_REQUEST,
-                    "bind_version must be a version number",
+                    "bind_version must be a version number".into(),
                 )
             })?;
             let history = read_versions(&state.project_db, source)
-                .map_err(|e| failure(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
             let snapshot = history
                 .into_iter()
                 .find(|s| s.meta.version == version)
                 .ok_or_else(|| {
-                    failure(
+                    (
                         StatusCode::NOT_FOUND,
                         format!("version {version} not found"),
                     )
@@ -327,21 +327,21 @@ fn binding_schematic(
         }
         None => {
             let (_, files) = prepared(state, &projects[source])
-                .map_err(|e| failure(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+                .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e))?;
             (files, "working state".to_string())
         }
     };
     let hash = checksum(&files);
     if q.bind_expected_hash.as_deref() != Some(hash.as_str()) {
-        return Err(failure(
+        return Err((
             StatusCode::CONFLICT,
             format!("bind_expected_hash does not match {source} {label} ({hash}); review that state and retry"),
         ));
     }
     let schematic = archive::files_project(&files)
-        .map_err(|e| failure(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let schematic = crate::schematic_binding::rooted(&schematic, q.bind_root.as_deref())
-        .map_err(|e| failure(StatusCode::BAD_REQUEST, e))?;
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok((schematic, hash, label))
 }
 pub async fn import_project(
@@ -452,7 +452,7 @@ pub async fn import_project(
                 let _libraries = state.library_write.lock().await;
                 match binding_schematic(&state, &projects, &q, source) {
                     Ok(v) => v,
-                    Err(response) => return response,
+                    Err((status, message)) => return failure(status, message),
                 }
             };
             let accept: Vec<String> = q

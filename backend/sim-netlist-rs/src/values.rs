@@ -92,7 +92,7 @@ pub fn parse_value(text: &str, quantity: Quantity) -> Result<f64, String> {
     let mut value = number;
 
     // A bare unit (`1F`, `10H`, `100Ω`) is a unit, not a multiplier.
-    let is_unit = |suffix: &str| quantity.unit_names().iter().any(|unit| suffix == *unit);
+    let is_unit = |suffix: &str| quantity.unit_names().contains(&suffix);
     if !rest.is_empty() && !is_unit(rest) {
         if let Some((factor, width)) = multiplier(rest) {
             rest = &rest[width..];

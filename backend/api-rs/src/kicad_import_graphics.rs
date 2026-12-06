@@ -133,7 +133,6 @@ pub(super) fn points(n: &[SExpr], kind: &str) -> Result<Option<Vec<[f64; 2]>>, S
     }))
 }
 
-
 /// Outline of a filled copper `gr_poly`, with `(arc ...)` vertices tessellated
 /// to the same 0.005 mm bound as graphic arcs. Millimetres, not closed.
 pub(super) fn copper_polygon(n: &[SExpr]) -> Result<Vec<[f64; 2]>, String> {
@@ -172,3 +171,4 @@ pub(super) fn copper_polygon(n: &[SExpr]) -> Result<Vec<[f64; 2]>, String> {
     }
     Ok(out)
 }
+

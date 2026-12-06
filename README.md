@@ -4,9 +4,22 @@
 
 AIR-eda is a browser-based schematic and PCB editor that runs on your computer. This local edition stores projects and their revision history in a local SQLite database. [Project site and examples](https://bolitecenv.github.io/air-eda-source/)
 
+## AIR-eda Desktop
+
+Download the installer for your computer from [the v0.1.10 desktop preview](https://github.com/bolitecenv/air-eda-source/releases/tag/v0.1.10). The app opens the schematic and PCB editors in its own window and works offline.
+
+| Platform | Installer | Install and launch |
+| --- | --- | --- |
+| Windows x64 | `air-eda-desktop-windows-x64.exe` | Run the installer, then open **AIR-eda** from Start. |
+| macOS Apple Silicon | `air-eda-desktop-macos-arm64.dmg` | Open the disk image, drag **AIR-eda** to Applications, then open it. |
+| macOS Intel | `air-eda-desktop-macos-x64.dmg` | Open the disk image, drag **AIR-eda** to Applications, then open it. |
+| Ubuntu 22.04 x64 | `air-eda-desktop-linux-x64.deb` | Run `sudo apt install ./air-eda-desktop-linux-x64.deb` in the download folder, then open **AIR-eda** from Applications. |
+
+If the browser edition is running, stop it with Ctrl+C before opening the desktop app. Both editions use the same project database and revision history. Closing the last desktop window stops its local server. The preview installers do not have Windows publisher signing or macOS Developer ID notarization.
+
 ## Install and run from GitHub Releases
 
-Choose your OS and CPU. The first command installs the latest release for your user account. The second starts the server. No Rust, Node.js, or administrator access is required. To update, stop the server with Ctrl+C and run the install command again.
+For the standalone browser edition, choose your OS and CPU. The first command installs the latest release for your user account. The second starts the server. No Rust, Node.js, or administrator access is required. To update, stop the server with Ctrl+C and run the install command again.
 
 ### Windows x64 (PowerShell)
 

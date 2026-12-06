@@ -32,6 +32,14 @@ pub(crate) async fn asset(uri: Uri) -> Response {
     ([(header::CONTENT_TYPE, content_type.as_ref())], bytes).into_response()
 }
 
+/// The desktop launcher owns the write end. The OS also closes it on a crash.
+pub(crate) fn exit_when_parent_closes() {
+    std::thread::spawn(|| {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+        std::process::exit(0);
+    });
+}
+
 pub(crate) fn ready(addr: SocketAddr, data_dir: &std::path::Path) {
     let url = format!("http://{addr}/");
     println!(

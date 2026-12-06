@@ -7,3 +7,5 @@ frontend/web/src/simulation/generated/
 .env
 .env.*
 .DS_Store
+desktop/node_modules/
+desktop/dist/

@@ -445,11 +445,9 @@ fn judge(
         .net_name
         .as_deref()
         .unwrap();
-    let Some(progress) = before.nets.iter().find(|n| {
+    let progress = before.nets.iter().find(|n| {
         n.net_name == net && n.required_segments > 0 && n.connected_segments == n.required_segments
-    }) else {
-        return None;
-    };
+    })?;
     let mut ids: Vec<_> = candidate
         .indices
         .iter()
