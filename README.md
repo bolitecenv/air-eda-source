@@ -1,19 +1,34 @@
-# AIR-eda ソース公開版
+# AIR-eda
 
-回路図とPCBを編集するローカル版です。プロジェクトと保存履歴はこのPCのSQLiteに保存します。
+[日本語](README.ja.md)
 
-[ソース公開版の紹介ページ](https://bolitecenv.github.io/air-eda-source/)
+AIR-eda is a browser-based schematic and PCB editor that runs on your computer. This local edition stores projects and their revision history in a local SQLite database. [Project site and examples](https://bolitecenv.github.io/air-eda-source/)
 
-## 起動
+## Run the local server
 
-Rust（Cargo、rustup）とNode.js（npm）が必要です。最初のターミナルでAPIを起動します。
+Download the archive for your computer from [GitHub Releases](https://github.com/bolitecenv/air-eda-source/releases).
+
+| Platform | Archive |
+| --- | --- |
+| Windows (x64) | `air-eda-windows-x64.zip` |
+| Linux (x64) | `air-eda-linux-x64.tar.gz` |
+| macOS (Apple Silicon) | `air-eda-macos-arm64.zip` |
+| macOS (Intel) | `air-eda-macos-x64.zip` |
+
+Extract the archive. On Windows, run `air-eda.exe`. On Linux or macOS, open a terminal in the extracted folder and run `./air-eda`. The server opens the editor in your default browser and prints its local URL. Keep the server running while you edit. Press Ctrl+C in its terminal to stop it. Rust and Node.js are only needed when building from source.
+
+The server stores projects and revision history outside the installation folder, so you can replace the executable when updating. The default folder is `%LOCALAPPDATA%\AIR-eda` on Windows, `~/Library/Application Support/AIR-eda` on macOS, and `$XDG_DATA_HOME/AIR-eda` (usually `~/.local/share/AIR-eda`) on Linux. Set `AIR_EDA_DATA_DIR` to use another folder or an existing local edition data directory. Use `--no-browser` for terminal-only startup or `AIR_EDA_API_PORT` to change the default port (18080).
+
+## Run from source
+
+Install Rust (including Cargo and rustup) and Node.js (including npm). From the repository root, start the API server in one terminal.
 
 ```sh
 cd backend
 cargo run --locked -p api-rs
 ```
 
-別のターミナルで、ソースのルートからWebエディタを起動します。
+Open a second terminal at the repository root and start the web editor.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -22,26 +37,30 @@ npm ci
 npm run dev
 ```
 
-[プロジェクト一覧](http://127.0.0.1:5174/)から名前を入力して「新規作成」を選びます。「保存版を開く」からコメント付きの履歴を残せます。APIの既定ポートは18080、保存先は `backend/data-local/` です。別の場所に保存する場合は `AIR_EDA_DATA_DIR` を指定してください。Webの配布用ビルドは `frontend/web` で `npm run build` を実行します。
+Open the [project dashboard](http://127.0.0.1:5174/), enter a project name, and create a project. Use the project's revision history to save a version with a comment.
 
-## 2段RCローパスフィルタを開く
+The API listens on port 18080 by default and stores data in `backend/data-local/` when started as shown above. Set `AIR_EDA_DATA_DIR` to choose another location. To build the web editor for distribution, run `npm run build` in `frontend/web`.
 
-[掲載サンプルをダウンロード](https://bolitecenv.github.io/air-eda-source/samples/rc-low-pass.air-eda.zip)し、ローカル版のプロジェクト一覧で「プロジェクトZIPを開く」からそのまま選択します。リポジトリ内の `docs/samples/rc-low-pass.air-eda.zip` も同じファイルです。開くたびに独立したプロジェクトが作成されます。
+## Try a sample project
 
-抵抗2個、コンデンサ2個、入出力コネクタ2個を搭載し、撮影後に確定したVOUT配線を含みます。シンボルとフットプリントは [KiCad Libraries](https://www.kicad.org/libraries/license/) からAIR-eda形式に変換し、プロジェクトに同梱しています。
+### Two-stage RC low-pass filter
 
-## 金属探知機を開く
+Download the [sample project](https://bolitecenv.github.io/air-eda-source/samples/rc-low-pass.air-eda.zip) or use `docs/samples/rc-low-pass.air-eda.zip` from this repository. Open the ZIP directly from the project dashboard. Each import creates an independent project.
 
-[紹介ページの金属探知機サンプル](https://bolitecenv.github.io/air-eda-source/#metal-detector)から空中基準と銅リングを5 mmに置いた条件のZIPをダウンロードし、それぞれ「プロジェクトZIPを開く」で読み込みます。回路図のシミュレーションで、150 kHzの受信電圧と位相を比較できます。[解析条件と結果](docs/samples/metal-detector/README.md)
+The board has two resistors, two capacitors, and input and output connectors. The sample includes the final VOUT trace, added after the screenshots were taken. Its symbols and footprints were converted to AIR-eda format and are bundled with the project. [KiCad Libraries](https://www.kicad.org/libraries/license/)
 
-## 高周波ローパスフィルターを開く
+### Metal detector
 
-[2ポート解析サンプル](docs/samples/rf-low-pass/README.md)には、50 Ωの直線配線、1 GHzを狙ったフィルター、入出力の解析条件が入っています。2枚のS21を比較し、周波数ごとの電界をPCBに重ねられます。
+Import both project ZIPs from the [metal detector example](https://bolitecenv.github.io/air-eda-source/#metal-detector). Run the schematic simulation for each to compare the received voltage and phase at 150 kHz in air and with a copper ring 5 mm away. [Simulation conditions and results](docs/samples/metal-detector/README.md)
 
-## 動作検証
+### RF low-pass filter
 
-`frontend/web` で `npm ci` と `npx playwright install chromium` を実行後、ルートで `bash scripts/test-projects.sh` を実行します。API・WASM・Webをビルドし、一時データベースで基板を編集・保存して、API再起動後に内容と履歴を照合します。
+Compare the S21 response of a straight 50 Ω transmission line with that of a filter designed for 1 GHz. The sample includes the two-port simulation settings and electric-field overlays for the PCB at selected frequencies. [Two-port analysis example](docs/samples/rf-low-pass/README.md)
 
-## 利用条件
+## Run the integration check
 
-個人は自身のために、商用を含む利用・改変・再配布ができます。企業の商用利用には別途許諾が必要です。派生版を配布したりサービスとして提供したりする場合は、README やアプリの情報画面などで AIR-eda が元であることを示してください。このソース公開版の自作コードの利用条件は [LICENSE](LICENSE)、同梱フォントの出典と個別条件は [フォントのNOTICE](backend/stroke-text-rs/data/NOTICE.md) に記載しています。
+In `frontend/web`, run `npm ci` and then `npx playwright install chromium`. From the repository root, run `bash scripts/test-projects.sh`. The check builds the API, WebAssembly module, and web editor, edits and saves a board in a temporary database, then restarts the API and checks the board and its revision history.
+
+## License
+
+Individuals may use, modify, and redistribute AIR-eda on their own behalf, including commercially. Commercial use by companies requires separate permission. If you distribute a derivative or offer it as a service, identify AIR-eda as its source in a place users can find, such as the README or the application's About screen. See the [license terms](LICENSE) and the [bundled font notices](backend/stroke-text-rs/data/NOTICE.md).

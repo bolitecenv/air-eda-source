@@ -1,0 +1,163 @@
+name: Release local server
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified packages to GitHub Releases
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-server-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Identify the synchronized source release
+        id: version
+        shell: bash
+        run: |
+          subject=$(git show -s --format=%s HEAD)
+          [[ "$subject" =~ ^AIR-eda\ source\ (v[0-9]+\.[0-9]+\.[0-9]+)$ ]]
+          tag=${BASH_REMATCH[1]}
+          tree=$(git show -s --format='%(trailers:key=Public-tree,valueonly)' HEAD)
+          [[ "$tree" == "$(git rev-parse 'HEAD^{tree}')" ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build the editor and WASM once for all platforms
+        working-directory: frontend/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          cmp ../../LICENSE dist-oss/LICENSE.txt
+          tar -czf "$RUNNER_TEMP/local-web.tar.gz" dist-oss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-web
+          path: ${{ runner.temp }}/local-web.tar.gz
+          overwrite: true
+          if-no-files-found: error
+
+  packages:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-x64, runner: windows-2022, binary: api-rs.exe, exe: air-eda.exe }
+          - { platform: linux-x64, runner: ubuntu-22.04, binary: api-rs, exe: air-eda }
+          - { platform: macos-arm64, runner: macos-15, binary: api-rs, exe: air-eda }
+          - { platform: macos-x64, runner: macos-15-intel, binary: api-rs, exe: air-eda }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Preserve source line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: air-eda-source
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: local-web
+      - name: Extract the tested web editor
+        run: tar -xzf local-web.tar.gz -C air-eda-source/frontend/web
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the native server
+        working-directory: air-eda-source/backend
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS='-C target-feature=+crt-static'
+            cargo build --locked --release --target x86_64-pc-windows-msvc -p api-rs --features local-web
+            cp target/x86_64-pc-windows-msvc/release/api-rs.exe .
+          else
+            cargo build --locked --release -p api-rs --features local-web
+            cp target/release/api-rs .
+          fi
+      - name: Install browser test dependencies
+        working-directory: air-eda-source/frontend/web
+        run: |
+          npm ci --no-audit --no-fund
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            npx --no-install playwright install --with-deps chromium
+          else
+            npx --no-install playwright install chromium
+          fi
+      - name: Package and test the extracted executable
+        working-directory: air-eda-source
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          BINARY: ${{ matrix.binary }}
+          EXE: ${{ matrix.exe }}
+        run: |
+          python scripts/package-local-server.py "$PLATFORM" "backend/$BINARY" ../packages
+          mkdir ../unpacked
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -m zipfile -e "../packages/air-eda-$PLATFORM.zip" ../unpacked
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            /usr/bin/tar -xf "../packages/air-eda-$PLATFORM.zip" -C ../unpacked
+          else
+            tar -xzf "../packages/air-eda-$PLATFORM.tar.gz" -C ../unpacked
+          fi
+          cd frontend/web
+          node scripts/check-oss-projects.mjs "../../../unpacked/air-eda-$PLATFORM/$EXE" \
+            ../../docs/samples/rc-low-pass.air-eda.zip --embedded
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.platform }}
+          path: packages/*
+          overwrite: true
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    needs: [verify, packages]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/publish-local-server.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: server-*
+          merge-multiple: true
+          path: packages
+      - name: Tag the tested public commit and publish its packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: python3 scripts/publish-local-server.py "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_SHA" packages

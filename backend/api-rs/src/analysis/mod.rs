@@ -3,6 +3,8 @@ mod admission;
 mod emc;
 mod geometry;
 mod pc_app;
+#[cfg(feature = "local-web")]
+pub(crate) use pc_app::open_browser;
 pub(crate) mod pc_pair;
 mod pc_runtime;
 #[cfg(windows)]

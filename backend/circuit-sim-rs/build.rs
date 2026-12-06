@@ -14,7 +14,8 @@ fn hash_sources(dir: &Path, hash: &mut Sha256) {
             hash_sources(&p, hash);
         } else {
             println!("cargo:rerun-if-changed={}", p.display());
-            hash.update(p.to_string_lossy().as_bytes());
+            // Native APIs and browser WASM may be built on different operating systems.
+            hash.update(p.to_string_lossy().replace('\\', "/").as_bytes());
             hash.update(fs::read(p).unwrap());
         }
     }

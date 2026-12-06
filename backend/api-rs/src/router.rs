@@ -16,7 +16,12 @@ use axum::{
 /// server are both built against this table, so it is also what the contract
 /// test walks to prove neither of them is calling a route that no longer exists.
 pub(crate) fn workspace_router(state: AppState) -> Router {
-    let router = build_router().layer(middleware::from_fn_with_state(
+    let router = build_router();
+    #[cfg(feature = "local-web")]
+    let router = router.fallback_service(
+        get(crate::local_web::asset).fallback(|| async { axum::http::StatusCode::NOT_FOUND }),
+    );
+    let router = router.layer(middleware::from_fn_with_state(
         state.clone(),
         crate::server_load::track,
     ));

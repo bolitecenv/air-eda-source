@@ -17,6 +17,9 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
 #[path = "../board-compute-rs/fingerprint.rs"]
 mod compute_fingerprint;
 fn main() {
+    if std::env::var_os("CARGO_FEATURE_LOCAL_WEB").is_some() {
+        println!("cargo:rerun-if-changed=../../frontend/web/dist-oss");
+    }
     compute_fingerprint::emit(Path::new(".."));
     let mut files = vec![PathBuf::from("../Cargo.lock")];
     collect(Path::new("src"), &mut files);

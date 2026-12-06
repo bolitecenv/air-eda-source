@@ -29,10 +29,16 @@ earcutr = "0.5"
 libc = "0.2"
 getrandom = "0.2"
 base64 = "0.22"
+directories-next = { version = "2", optional = true }
+rust-embed = { version = "8", features = ["debug-embed"], optional = true }
+mime_guess = { version = "2", optional = true }
 url = "2"
 
 [dev-dependencies]
 tower = "0.5"
+
+[features]
+local-web = ["dep:directories-next", "dep:rust-embed", "dep:mime_guess"]
 
 [build-dependencies]
 sha2 = "0.10"

@@ -5,6 +5,9 @@ use std::{fs, net::SocketAddr, path::PathBuf, sync::Arc};
 mod app_state;
 mod project_id;
 mod library_state;
+#[cfg(feature = "local-web")]
+#[path = "local/web.rs"]
+mod local_web;
 mod router;
 mod settings;
 use app_state::{project_revision, revision_header, AppState};
@@ -76,13 +79,18 @@ mod sheet;
 mod simulation;
 mod simulation_runs;
 
+#[cfg(not(feature = "local-web"))]
 const DEFAULT_DATA_DIR: &str = "../data-local";
 const DEFAULT_API_PORT: u16 = 18080;
 
 fn data_dir() -> PathBuf {
+    #[cfg(not(feature = "local-web"))]
+    let default = || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(DEFAULT_DATA_DIR);
+    #[cfg(feature = "local-web")]
+    let default = local_web::default_data_dir;
     std::env::var_os("AIR_EDA_DATA_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(DEFAULT_DATA_DIR))
+        .unwrap_or_else(default)
 }
 
 #[tokio::main]
@@ -346,7 +354,10 @@ async fn main() {
         .await
         .expect("failed to bind TCP listener");
 
-    tracing::info!("api-rs listening on {}", addr);
+    let bound_addr = listener.local_addr().expect("failed to read listening address");
+    tracing::info!("api-rs listening on {}", bound_addr);
+    #[cfg(feature = "local-web")]
+    local_web::ready(bound_addr, &data_dir);
 
     axum::serve(listener, app)
         .await

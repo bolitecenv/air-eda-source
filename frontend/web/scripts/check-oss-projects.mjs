@@ -2,14 +2,17 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { preview } from 'vite';
+import { verifyBuild } from './wasm-build-id.mjs';
 
-const binary = path.resolve(process.argv[2]);
+const embedded = process.argv.includes('--embedded');
+const [binaryPath, rcSample, airSample, ringSample] = process.argv.slice(2).filter(arg => arg !== '--embedded');
+const binary = path.resolve(binaryPath);
 const data = await mkdtemp(path.join(os.tmpdir(), 'air-oss-projects-'));
 const portProbe = net.createServer();
 portProbe.listen(0, '127.0.0.1');
@@ -21,8 +24,9 @@ let server, ui, browser;
 
 async function startApi() {
   // Deliberately do not inherit Stripe, OAuth, workspace settings or .env files.
-  server = spawn(binary, [], {
-    env: { PATH: process.env.PATH, AIR_EDA_API_PORT: String(port), AIR_EDA_DATA_DIR: data },
+  server = spawn(binary, embedded ? ['--no-browser'] : [], {
+    cwd: data,
+    env: { PATH: process.env.PATH, ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {}), AIR_EDA_API_PORT: String(port), AIR_EDA_DATA_DIR: data },
     stdio: 'inherit',
   });
   await expect.poll(async () => {
@@ -64,6 +68,23 @@ async function checkRcSample(sampleFile, url) {
   assert.equal(original.schematic.nets.length, 4);
   assert.equal(original.board.parts.length, 6);
   assert.equal(original.board.traces.length, 18);
+  if (embedded) {
+    const { pads } = await (await fetch(api + base + '/board/pads')).json();
+    const pad = pads.find(p => p.net);
+    const route = await post(base + '/board/interactive-route/context', {
+      x1: pad.x, y1: pad.y, x2: pad.x, y2: pad.y,
+    });
+    const board = await post(base + '/board/compute/context', { kind: 'autoroute' });
+    const assets = await readdir('dist-oss/assets');
+    for (const [kind, prefix, id] of [
+      ['board', 'board-compute-', board.snapshot.engine_build],
+      ['route', 'route-preview-', route.engine_build],
+    ]) {
+      const file = assets.find(name => name.startsWith(prefix) && name.endsWith('.wasm'));
+      assert.ok(file, prefix);
+      await verifyBuild(path.join('dist-oss/assets', file), id, kind);
+    }
+  }
 
   await page.getByRole('button', { name: 'Schematic', exact: true }).click();
   await expect(page.locator('.comp-ref')).toHaveCount(6);
@@ -143,8 +164,21 @@ async function checkMetalDetector(sampleFile, name, url) {
 try {
   await startApi();
   process.env.AIR_EDA_DEV_API_BASE = api;
-  ui = await preview({ mode: 'oss', preview: { host: '127.0.0.1', port: 0 } });
-  const url = `http://127.0.0.1:${ui.httpServer.address().port}`;
+  let url = api;
+  if (embedded) {
+    for (const name of await readdir('dist-oss', { recursive: true })) {
+      if (!path.extname(name)) continue;
+      const response = await fetch(new URL(name.split(path.sep).join('/'), api));
+      assert.equal(response.status, 200, name);
+      if (name.endsWith('.wasm')) assert.equal(response.headers.get('content-type'), 'application/wasm');
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(path.join('dist-oss', name)), name);
+    }
+    assert.equal((await fetch(api + '/missing.js')).status, 404);
+    assert.equal((await fetch(api + '/', { headers: { Origin: 'https://example.invalid' } })).status, 403);
+  } else {
+    ui = await preview({ mode: 'oss', preview: { host: '127.0.0.1', port: 0 } });
+    url = `http://127.0.0.1:${ui.httpServer.address().port}`;
+  }
   browser = await chromium.launch();
   let page = await browser.newPage();
   const hostedRequests = [];
@@ -196,9 +230,9 @@ try {
     assert.equal((await fetch(api + route, { method })).status, 404, route);
   }
   assert.equal((await fetch(api + base, { headers: { Origin: 'https://example.invalid' } })).status, 403);
-  if (process.argv[3]) await checkRcSample(process.argv[3], url);
-  if (process.argv[4]) await checkMetalDetector(process.argv[4], /Air reference/i, url);
-  if (process.argv[5]) await checkMetalDetector(process.argv[5], /Cu ring 5 mm/i, url);
+  if (rcSample) await checkRcSample(rcSample, url);
+  if (airSample) await checkMetalDetector(airSample, /Air reference/i, url);
+  if (ringSample) await checkMetalDetector(ringSample, /Cu ring 5 mm/i, url);
   console.log('OSS project creation, board save, restart, load, version history and edition isolation passed.');
 } finally {
   await browser?.close();

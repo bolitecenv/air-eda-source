@@ -125,7 +125,7 @@ fn post(server: &str, path: &str, token: Option<&str>, value: Value) -> Result<V
     }
     serde_json::from_slice(&body).map_err(|e| e.to_string())
 }
-fn open_browser(url: &str) -> Result<(), String> {
+pub(crate) fn open_browser(url: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let command = "/usr/bin/open";
     #[cfg(all(unix, not(target_os = "macos")))]

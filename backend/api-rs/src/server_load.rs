@@ -311,6 +311,7 @@ pub(crate) async fn track(
 }
 
 /// User plus system CPU time of this process, in seconds.
+#[cfg(unix)]
 fn cpu_seconds() -> f64 {
     // SAFETY: getrusage only writes the struct it is given.
     let usage = unsafe {
@@ -324,13 +325,37 @@ fn cpu_seconds() -> f64 {
     seconds(usage.ru_utime) + seconds(usage.ru_stime)
 }
 
-/// Resident memory in MiB, where the platform reports it cheaply.
+#[cfg(windows)]
+fn cpu_seconds() -> f64 {
+    use windows_sys::Win32::{
+        Foundation::FILETIME,
+        System::Threading::{GetCurrentProcess, GetProcessTimes},
+    };
+    let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: the pseudo-handle is for this process and the four outputs are writable.
+    let ok = unsafe {
+        GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user)
+    };
+    if ok == 0 {
+        return 0.0;
+    }
+    let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+    (ticks(kernel) + ticks(user)) as f64 / 10_000_000.0
+}
+
+/// Resident memory in MiB from the Linux process filesystem.
+#[cfg(target_os = "linux")]
 fn rss_mib() -> Option<u64> {
     let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
     let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
     // SAFETY: sysconf has no preconditions.
     let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     Some(pages * page.max(0) as u64 / (1024 * 1024))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn rss_mib() -> Option<u64> {
+    None
 }
 
 /// Every minute, log the CPU the process used when it was busy, with the
