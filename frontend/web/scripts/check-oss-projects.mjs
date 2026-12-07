@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { preview } from 'vite';
+import { checkLibraryManager } from './check-library-manager.mjs';
 import { verifyBuild } from './wasm-build-id.mjs';
 
 const embedded = process.argv.includes('--embedded');
@@ -231,6 +232,8 @@ try {
     assert.equal((await fetch(api + route, { method })).status, 404, route);
   }
   assert.equal((await fetch(api + base, { headers: { Origin: 'https://example.invalid' } })).status, 403);
+  const libraryPage = await browser.newPage();
+  try { await checkLibraryManager(libraryPage, url, api); } finally { await libraryPage.close(); }
   if (rcSample) await checkRcSample(rcSample, url);
   if (airSample) await checkMetalDetector(airSample, /Air reference/i, url);
   if (ringSample) await checkMetalDetector(ringSample, /Cu ring 5 mm/i, url);

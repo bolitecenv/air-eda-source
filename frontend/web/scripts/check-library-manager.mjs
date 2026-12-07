@@ -1,0 +1,50 @@
+// Exercise the pre-existing catalog and compare-and-set import over the local API.
+import assert from 'node:assert/strict';
+import { expect } from '@playwright/test';
+
+export async function checkLibraryManager(page, url, api) {
+  await page.goto(url);
+  await page.getByRole('button', { name: '部品ライブラリー', exact: true }).click();
+  await page.getByRole('button', { name: /^基本部品/ }).click();
+  await page.getByRole('searchbox', { name: '部品を検索' }).fill('device_r');
+  await expect(page.getByLabel('部品の詳細')).toContainText('Device:R');
+  await expect(page.getByLabel('シンボル形状')).toBeVisible();
+  await expect(page.getByLabel('フットプリント形状')).toBeVisible();
+  await page.getByRole('button', { name: 'ライブラリーを追加' }).click();
+  await expect(page.locator('#kicad-family')).toBeVisible();
+
+  const endpoint = api + '/api/v1/local-library/transfer';
+  const item = async (kind, id, path) => ({ kind, id, record: await (await fetch(api + path)).json() });
+  const resistor = await item('symbol', 'device_r', '/api/v1/components/device_r');
+  const fpId = resistor.record.footprint.name;
+  const fp = await item('footprint', fpId, '/api/v1/footprints/geometry?ref=' + encodeURIComponent(fpId));
+  const transfer = (items, expected) =>
+    fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'project', items, expected }),
+    });
+  const same = await (await transfer([resistor, fp])).json();
+  assert.deepEqual(
+    same.items.map((i) => i.status),
+    ['same', 'same'],
+  );
+  const a = {
+    kind: 'symbol',
+    id: 'manager_test',
+    record: { ...resistor.record, id: 'manager_test', name: 'Test:Original' },
+  };
+  const preview = await (await transfer([a])).json();
+  assert.equal(preview.items[0].status, 'new');
+  assert.equal((await transfer([a], preview.revision)).status, 200);
+  const b = { ...a, record: { ...a.record, name: 'Test:Updated' } };
+  const next = await (await transfer([b])).json();
+  assert.deepEqual(next.items[0].fields, ['name']);
+  const c = { ...a, record: { ...a.record, name: 'Test:Concurrent' } };
+  const other = await (await transfer([c])).json();
+  assert.equal((await transfer([c], other.revision)).status, 200);
+  assert.equal((await transfer([b], next.revision)).status, 409);
+  assert.equal((await (await fetch(api + '/api/v1/components/manager_test')).json()).name, 'Test:Concurrent');
+  const bad = { ...b, record: { ...b.record, footprint: { name: 'Missing:Pad' } } };
+  assert.equal((await transfer([bad])).status, 422);
+}

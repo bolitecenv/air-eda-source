@@ -1,4 +1,6 @@
 //! Offline starter parts and optional libraries for the single-user distribution.
+#[path = "managed_library.rs"]
+mod managed_library;
 use crate::{
     build_library,
     routes::{components, ApiError},
@@ -320,12 +322,25 @@ pub(crate) async fn initialize(state: &AppState) -> Result<(), ApiError> {
             tracing::warn!("Could not resume optional KiCad library {family}: {error:?}");
         }
     }
-    Ok(())
+    managed_library::recover(state).await
 }
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/local-library", get(status))
+        .route(
+            "/api/v1/local-library/official-model",
+            post(managed_library::official),
+        )
+        .route(
+            "/api/v1/local-library/catalog",
+            get(managed_library::catalog),
+        )
+        .route(
+            "/api/v1/local-library/transfer",
+            post(managed_library::transfer)
+                .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)),
+        )
         .route("/api/v1/local-library/license", get(license))
         .route("/api/v1/local-library/:family", post(install))
 }

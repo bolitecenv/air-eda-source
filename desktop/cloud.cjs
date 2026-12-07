@@ -10,7 +10,7 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
   const projectPath = id => '/api/v1/projects/' + encodeURIComponent(id);
   async function request(origin, route, options = {}) {
     const response = await fetch(origin + route, { ...options, redirect: 'error', signal: AbortSignal.timeout(90000),
-      headers: { ...options.headers, ...(origin === cloud ? { authorization: 'Bearer ' + session.token } : {}) } });
+      headers: { ...options.headers, ...(origin === cloud && session ? { authorization: 'Bearer ' + session.token } : {}) } });
     if (origin === cloud && response.status === 401) {
       session = undefined;
       throw new Error('クラウドへの接続期限が切れました。もう一度接続してください。');
@@ -24,6 +24,20 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       session = undefined;
       await checked(await fetch(cloud + '/oauth/revoke', { method: 'POST', redirect: 'error',
         signal: AbortSignal.timeout(15000), body: new URLSearchParams({client_id: closing.client, token: closing.token}) }));
+    }
+    // Read only the fixed catalog routes. Access decisions stay with the remote server.
+    if (action === 'library-components') {
+      if (!Number.isSafeInteger(id) || id < 0) throw new Error('Invalid catalog offset');
+      return (await request(cloud, '/api/v1/components?limit=1000&offset=' + id)).json();
+    }
+    if (action === 'library-footprints') {
+      if (!Number.isSafeInteger(id) || id < 0) throw new Error('Invalid catalog offset');
+      return (await request(cloud, '/api/v1/footprints?limit=50000&offset=' + id)).json();
+    }
+    if (action === 'library-symbol' || action === 'library-footprint') {
+      if (typeof id !== 'string' || !id || id.length > 400 || /[\\/\u0000-\u001f]/.test(id) || id.includes('..')) throw new Error('Invalid library identifier');
+      const route = action === 'library-symbol' ? '/api/v1/components/' : '/api/v1/footprints/geometry?ref=';
+      return (await request(cloud, route + encodeURIComponent(id))).json();
     }
     let all;
     try { all = JSON.parse(await fs.readFile(index, 'utf8')); }
@@ -137,7 +151,7 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
     throw new Error('Unknown desktop action');
   }
   return async (action, id) => {
-    if (['status', 'mine', 'public', 'preview'].includes(action)) return invoke(action, id);
+    if (['status', 'mine', 'public', 'preview','library-components','library-footprints','library-symbol','library-footprint'].includes(action)) return invoke(action, id);
     if (busy) throw new Error('実行中の操作が終わってから再度お試しください。');
     busy = true;
     try { return await invoke(action, id); } finally { busy = false; }

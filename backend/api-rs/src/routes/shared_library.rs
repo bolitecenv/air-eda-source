@@ -70,6 +70,9 @@ pub(crate) fn prepare(
     }
     let mut record = submitted.clone();
     if state.auth.is_none() {
+        if existing.as_ref().is_none_or(|r| r["air_eda_created_locally"] == true) {
+            record["air_eda_created_locally"] = json!(true);
+        }
         return Ok(record);
     }
     let account = &state.workspace.account;

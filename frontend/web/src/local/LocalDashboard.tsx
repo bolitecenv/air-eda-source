@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { WorkspaceIcon as Icon } from '../project/WorkspaceIcon';
 import { ProjectBrand, ProjectPreview, ProjectViewToggle } from '../project/ProjectHome';
 import { WorkspaceDialog } from '../project/WorkspaceDialog';
-import { KiCadLibraries } from './KiCadLibraries';
+import { LibraryManager } from '../library/LibraryManager';
 import { importProject } from '../common/projectTransfer';
 import { jsonRequest, workspaceApi, type ProjectSummary } from '../project/workspaceApi';
 import { cloudCall, type CloudState } from './cloudWorkspace';
@@ -100,7 +100,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       {error && <p className="home-error" role="alert">{error}</p>}
       {notice && <p className="home-notice" role="status">{notice} {sharedUrl && <a href={sharedUrl} target="_blank" rel="noreferrer">Webで開く</a>}</p>}
       {busy && <p role="status">処理中…</p>}
-      {section === 'library' ? <KiCadLibraries /> : remote && !cloud.connected ?
+      {section === 'library' ? <LibraryManager desktop={desktop} connected={cloud.connected} connect={connect}/> : remote && !cloud.connected ?
         <div className="home-empty"><Icon name={icons[section]} size={36} /><h2>{sections[section]}を開く</h2>
           <p>ブラウザーで AIR-eda Web にログインすると、ここから設計を取り込めます。</p>
           <button className="home-primary" disabled={busy} onClick={connect}>ブラウザーで接続</button></div> :

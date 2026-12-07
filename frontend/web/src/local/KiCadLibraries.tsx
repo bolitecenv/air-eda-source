@@ -3,7 +3,7 @@ import { useText } from '../common/language';
 import { invalidateComponentIndex, invalidateFootprintIndex } from '../common/libraryCatalog';
 import { workspaceApi } from '../project/workspaceApi';
 
-export function KiCadLibraries() {
+export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string) => void }) {
   const t = useText();
   const [families, setFamilies] = useState<Record<string, boolean> | null>(null);
   const [selected, setSelected] = useState('Timer');
@@ -26,6 +26,7 @@ export function KiCadLibraries() {
       invalidateComponentIndex();
       invalidateFootprintIndex();
       setFamilies(previous => ({ ...previous, [family]: true }));
+      onInstalled?.(family.replace(/^footprints-/, ''));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -34,7 +35,7 @@ export function KiCadLibraries() {
   }
 
   return <section className="local-libraries" aria-labelledby="local-libraries-heading">
-    <h2 id="local-libraries-heading">{t('部品ライブラリー', 'Parts libraries')}</h2>
+    <h2 id="local-libraries-heading">{t('KiCad公式から追加', 'Add from KiCad')}</h2>
     {families && <p>{t('抵抗・コンデンサ・LED・2ピンコネクタはオフラインで使えます。追加ライブラリーは KiCad からダウンロードします。', 'Resistors, capacitors, LEDs and two-pin headers are available offline. Download optional libraries from KiCad below.')}</p>}
     {families && <div className="local-library-download">
       <label htmlFor="kicad-family">{t('KiCad 9.0.0 ライブラリー', 'KiCad 9.0.0 library')}</label>

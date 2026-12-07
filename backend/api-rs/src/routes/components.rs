@@ -434,6 +434,7 @@ pub struct FootprintListQuery {
     query: Option<String>,
     #[serde(default)]
     limit: Option<usize>,
+    offset: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -441,6 +442,8 @@ pub struct FootprintGeometryQuery {
     /// Footprint ref in "Library:Name" form, e.g. "Resistor_SMD:R_0603_1608Metric".
     #[serde(rename = "ref")]
     footprint_ref: String,
+    #[serde(default)]
+    official_model_only: bool,
 }
 
 /// Footprint refs the library knows, filtered by substring.
@@ -456,7 +459,9 @@ pub async fn list_footprints(
     // size explicitly.
     let limit = params.limit.unwrap_or(5000).min(50_000);
     let geometry = state.footprint_geometry.read().await;
-    let results = filter_footprint_refs(&geometry, params.query.as_deref().unwrap_or(""), limit);
+    let results = filter_footprint_refs(
+        &geometry, params.query.as_deref().unwrap_or(""), limit, params.offset.unwrap_or(0),
+    );
     Json(results).into_response()
 }
 
@@ -464,11 +469,13 @@ fn filter_footprint_refs(
     geometry: &std::collections::BTreeMap<String, serde_json::Value>,
     query: &str,
     limit: usize,
+    offset: usize,
 ) -> Vec<String> {
     let query = query.to_lowercase();
     geometry
         .keys()
         .filter(|name| query.is_empty() || name.to_lowercase().contains(&query))
+        .skip(offset)
         .take(limit)
         .cloned()
         .collect()
@@ -484,6 +491,9 @@ pub async fn get_footprint_geometry(
     let footprint_ref = params.footprint_ref.trim();
     let geometry = state.footprint_geometry.read().await;
     match geometry.get(footprint_ref) {
+        Some(value) if params.official_model_only => {
+            Json(crate::design_routes::official_3d::reference(footprint_ref, value)).into_response()
+        }
         Some(value) => (StatusCode::OK, Json(value.clone())).into_response(),
         None => (
             StatusCode::NOT_FOUND,
