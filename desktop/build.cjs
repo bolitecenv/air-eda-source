@@ -25,7 +25,7 @@ async function main() {
       productName: 'AIR-eda',
       extraMetadata: { version },
       directories: { output: path.resolve(output) },
-      files: ['main.cjs', 'package.json'],
+      files: ['main.cjs', 'preload.cjs', 'cloud.cjs', 'cloud-auth.cjs', 'package.json'],
       extraResources: [
         { from: path.resolve(server), to: 'server' },
         { from: path.resolve(mcp), to: 'mcp', filter: [

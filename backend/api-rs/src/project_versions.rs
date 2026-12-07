@@ -216,6 +216,7 @@ pub async fn download_project(
             Err(e) => return failure(StatusCode::UNPROCESSABLE_ENTITY, e),
         }
     };
+    let archive_hash = checksum(&files);
     if q.include_history {
         let history: Vec<_> = versions.iter().rev().collect();
         files.insert(
@@ -257,6 +258,7 @@ pub async fn download_project(
                 StatusCode::OK,
                 [
                     (header::CONTENT_TYPE, "application/zip".to_string()),
+                    (header::ETAG, format!("\"{archive_hash}\"")),
                     (
                         header::CONTENT_DISPOSITION,
                         format!("attachment; filename=\"{name}{suffix}.air-eda.zip\""),
@@ -300,10 +302,7 @@ fn binding_schematic(
     let readable = crate::workspace::can_read_project(state, source, &state.workspace.account.id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     if !readable || !projects.contains_key(source) {
-        return Err((
-            StatusCode::NOT_FOUND,
-            "schematic project not found".into(),
-        ));
+        return Err((StatusCode::NOT_FOUND, "schematic project not found".into()));
     }
     let (files, label) = match q.bind_version.as_deref() {
         Some(raw) => {
@@ -339,8 +338,8 @@ fn binding_schematic(
             format!("bind_expected_hash does not match {source} {label} ({hash}); review that state and retry"),
         ));
     }
-    let schematic = archive::files_project(&files)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let schematic =
+        archive::files_project(&files).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let schematic = crate::schematic_binding::rooted(&schematic, q.bind_root.as_deref())
         .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok((schematic, hash, label))
@@ -587,12 +586,13 @@ pub async fn import_project(
     }) {
         return failure(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
+    let imported_hash = checksum(&archive::project_files(&project).unwrap());
     let revision = state.announce_revision(&project);
     projects.insert(id.clone(), project);
     (
         StatusCode::CREATED,
         crate::revision_header(revision),
-        Json(json!({"id":id,"source_id":source_id,"version_count":imported_history.len()})),
+        Json(json!({"id":id,"source_id":source_id,"version_count":imported_history.len(),"current_hash":imported_hash})),
     )
         .into_response()
 }
@@ -941,28 +941,99 @@ pub async fn restore_version(
         Ok(p) => p,
         Err(e) => return failure(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
+    replace_snapshot(
+        &state,
+        project,
+        candidate,
+        working,
+        old.files.clone(),
+        &versions,
+        "Before version restore (automatic checkpoint)",
+        format!("Restored from v{n}"),
+    )
+    .await
+}
+
+pub async fn receive_archive(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    bytes: Bytes,
+) -> Response {
+    let Some(expected) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()) else {
+        return failure(StatusCode::PRECONDITION_REQUIRED, "If-Match is required");
+    };
+    let mut candidate =
+        match archive::unzip_files(&bytes).and_then(|files| archive::files_project(&files)) {
+            Ok(p) => p,
+            Err(e) => return failure(StatusCode::BAD_REQUEST, e),
+        };
+    candidate.id = id.clone();
+    let mut projects = state.projects.write().await;
+    let Some(project) = projects.get_mut(&id) else {
+        return failure(StatusCode::NOT_FOUND, "project not found");
+    };
+    let _libraries = state.library_write.lock().await;
+    let (_, working) = match prepared(&state, project) {
+        Ok(v) => v,
+        Err(e) => return failure(StatusCode::UNPROCESSABLE_ENTITY, e),
+    };
+    if expected != format!("\"{}\"", checksum(&working)) {
+        return failure(
+            StatusCode::PRECONDITION_FAILED,
+            "更新先が変更されています。別のコピーとして取り込んでください。",
+        );
+    }
+    let (candidate, files) = match prepared(&state, &candidate) {
+        Ok(v) => v,
+        Err(e) => return failure(StatusCode::UNPROCESSABLE_ENTITY, e),
+    };
+    let versions = match read_versions(&state.project_db, &id) {
+        Ok(v) => v,
+        Err(e) => return failure(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    replace_snapshot(
+        &state,
+        project,
+        candidate,
+        working,
+        files,
+        &versions,
+        "Before project transfer",
+        "Transferred project archive".into(),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn replace_snapshot(
+    state: &AppState,
+    project: &mut Project,
+    candidate: Project,
+    working: Files,
+    files: Files,
+    versions: &[Snapshot],
+    checkpoint_message: &str,
+    message: String,
+) -> Response {
     let mut parent = versions.first().map(|s| s.meta.version);
     let mut added = Vec::new();
     if versions
         .first()
         .is_none_or(|s| s.meta.content_hash != checksum(&working))
     {
-        let saved = snapshot(
-            working,
-            parent,
-            "Before version restore (automatic checkpoint)".into(),
-        );
+        let saved = snapshot(working, parent, checkpoint_message.into());
         parent = Some(saved.meta.version);
         added.push(saved);
     }
-    let restored = snapshot(old.files.clone(), parent, format!("Restored from v{n}"));
+    let restored = snapshot(files, parent, message);
     let meta = restored.meta.clone();
     added.push(restored);
     if let Err(e) = commit(&state.project_db, &candidate, &added) {
         return failure(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
     *project = candidate;
-    state.project_history.write().await.remove(&id);
+    state.project_history.write().await.remove(&project.id);
     let revision = state.announce_revision(project);
     (
         StatusCode::OK,
@@ -1005,6 +1076,3 @@ pub async fn get_project_footprint(
         None => failure(StatusCode::NOT_FOUND, "footprint not found"),
     }
 }
-
-
-

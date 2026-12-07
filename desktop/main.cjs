@@ -1,4 +1,5 @@
-const { app, BrowserWindow, clipboard, dialog, Menu, MenuItem, session, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MenuItem, session, shell } = require('electron');
+const { createCloudWorkspace } = require('./cloud.cjs');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { createInterface } = require('node:readline');
@@ -49,9 +50,18 @@ async function openEditor(origin) {
   const window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 800, minHeight: 550,
     title: 'AIR-eda', show: false,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   editor = window;
+  const override = process.env.AIR_EDA_TEST_CLOUD_ORIGIN;
+  const cloud = override && /^http:\/\/127\.0\.0\.1:\d+$/.test(override) ? override : 'https://air-eda.bolitec.online';
+  const workspace = createCloudWorkspace({ local: origin, cloud, directory: app.getPath('userData'),
+    openBrowser: url => shell.openExternal(url) });
+  ipcMain.handle('air-workspace', (event, action, id) => {
+    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
+    return workspace(action, id);
+  });
   addMcpMenu(origin);
   window.webContents.on('will-navigate', (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault();

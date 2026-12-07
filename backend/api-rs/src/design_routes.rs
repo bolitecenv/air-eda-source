@@ -1,3 +1,5 @@
+#[path = "project_thumbnail.rs"]
+mod project_thumbnail;
 use crate::{auto_router::*, board::*, design_rules::*, export::*, projects::*, routes::*};
 use crate::{
     board_outline, board_text, dc_analysis, diff_pair_atomic, feedback, jlcdfm, jlcpcb_package,
@@ -73,6 +75,16 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
             "/api/v1/analysis/runner/finish",
             post(crate::analysis::runners::finish)
                 .layer(axum::extract::DefaultBodyLimit::max(33 * 1024 * 1024)),
+        )
+        .route(
+            "/api/v1/projects/:id/transfer",
+            put(project_versions::receive_archive).layer(axum::extract::DefaultBodyLimit::max(
+                project_archive::MAX_BYTES,
+            )),
+        )
+        .route(
+            "/api/v1/projects/:id/thumbnail.svg",
+            get(project_thumbnail::thumbnail),
         )
         .route("/health", get(health))
         .route(

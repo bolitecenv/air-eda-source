@@ -189,6 +189,7 @@ try {
   const name = 'ローカル検証基板';
   const message = 'シルクの基準線を保存';
   await page.goto(url);
+  await page.getByRole('button', { name: '新規プロジェクト' }).click();
   await page.getByLabel('プロジェクト名').fill(name);
   await page.getByRole('button', { name: '新規作成' }).click();
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
