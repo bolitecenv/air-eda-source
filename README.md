@@ -83,6 +83,14 @@ The server opens the editor in your default browser. If it does not open automat
 
 The server stores projects and revision history outside the installation folder, so you can replace the executable when updating. The default folder is `%LOCALAPPDATA%\AIR-eda` on Windows, `~/Library/Application Support/AIR-eda` on macOS, and `$XDG_DATA_HOME/AIR-eda` (usually `~/.local/share/AIR-eda`) on Linux. Set `AIR_EDA_DATA_DIR` to use another folder or an existing local edition data directory. Use `--no-browser` for terminal-only startup or `AIR_EDA_API_PORT` to change the default port (18080).
 
+## Parts libraries
+
+Every new project can use the bundled resistor, capacitor and LED (0603 / 1608 metric) and two-pin vertical header (2.54 mm pitch) offline. In the schematic editor, choose **Add parts** and search for `Device:R`, `Device:C`, `Device:LED` or `Connector_Generic:Conn_01x02`. Each comes with an assigned PCB footprint.
+
+On the local projects screen, choose a KiCad 9.0.0 family under **Parts libraries** and select **Download and add**. The selector includes the official symbol families (for example, `Timer` and `Interface_UART`) and standalone footprint families such as `Resistor_SMD`. Symbol downloads include the matching upstream footprints. AIR-eda verifies each file against its pinned SHA-256 and caches verified source files for retries. KiCad itself is optional. All projects can use the new entries immediately and offline after the download. Existing entries are preserved. Symbols without a usable upstream footprint remain unassigned. Only symbols with electrical pins and footprints with pads are imported. 3D models are outside these packs.
+
+The KiCad library records, including their converted versions, carry **CC BY-SA 4.0 with the KiCad design exception**. AIR-eda's application licensing terms apply separately. The local projects screen provides the license offline. [Attribution and original sources](backend/api-rs/src/local/kicad/NOTICE.txt) · [KiCad license and design exception](backend/api-rs/src/local/kicad/LICENSE-KiCad.md)
+
 ## Run from source
 
 Install Rust (including Cargo and rustup) and Node.js (including npm). From the repository root, start the API server in one terminal.

@@ -300,7 +300,7 @@ fn slugify(text: &str) -> String {
 
 /// The catalogue's category for a part, from its designator prefix — the same
 /// vocabulary the existing components and the Add Parts filter use.
-fn category_for(designator_prefix: Option<&str>) -> &'static str {
+pub(crate) fn category_for(designator_prefix: Option<&str>) -> &'static str {
     match designator_prefix.unwrap_or("").trim_end_matches('?') {
         "R" | "RV" | "RN" => "resistor",
         "C" | "CP" => "capacitor",

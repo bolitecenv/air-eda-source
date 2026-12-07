@@ -32,8 +32,8 @@ fn open(state: &AppState) -> Result<Store, String> {
         .map_err(|e| e.to_string())?;
     Ok(s)
 }
-fn origin(_state: &AppState) -> Result<String, String> {
-    let origin: Option<String> = None;
+fn origin(state: &AppState) -> Result<String, String> {
+    let origin = crate::edition::origin(state);
     let raw = origin.or_else(|| std::env::var("AIR_EDA_PUBLIC_ORIGIN").ok())
         .unwrap_or_else(|| "http://127.0.0.1:15173".into());
     super::pc_app::valid_server(&raw)

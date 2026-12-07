@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]  # Installed under scripts/ in the pu
 
 
 def notices(dest):
+    library = ROOT / 'backend/api-rs/src/local/kicad'
+    copy_licenses(library, dest / 'KiCad')
     fonts = ROOT / 'backend/stroke-text-rs/data'
     for name in ('NOTICE.md', 'hershey/hershey.txt', 'kst32b/KST32B.MAN', 'kst32b/KST32B.RDM'):
         target = dest / 'fonts' / name

@@ -85,6 +85,14 @@ bash -o pipefail -c 'mkdir -p "$HOME/.local/opt/air-eda" && curl -fsSL "https://
 
 データの保存先は Windows が `%LOCALAPPDATA%\AIR-eda`、macOS が `~/Library/Application Support/AIR-eda`、Linux が `$XDG_DATA_HOME/AIR-eda`（通常は `~/.local/share/AIR-eda`）です。実行ファイルを更新してもプロジェクトと保存履歴を引き継げます。既存のローカル版のデータを開く場合は、そのディレクトリを `AIR_EDA_DATA_DIR` で指定します。`--no-browser` でブラウザの自動起動を止められます。ポート（既定は 18080）は `AIR_EDA_API_PORT` で変更できます。
 
+## 部品ライブラリー
+
+新規プロジェクトでも、抵抗・コンデンサ・LED（0603／メートル法1608）と2ピンの垂直ピンヘッダー（2.54 mmピッチ）をオフラインで使えます。回路図の「部品を追加」から `Device:R`、`Device:C`、`Device:LED`、`Connector_Generic:Conn_01x02` で検索してください。それぞれに PCB フットプリントを割り当てています。
+
+ローカルプロジェクト画面の「部品ライブラリー」から KiCad 9.0.0 の系列を選び、「ダウンロードして追加」を押します。タイマーIC（Timer）や UART（Interface_UART）などの公式シンボル系列は、対応するフットプリントも一緒に取得します。Resistor_SMD などのフットプリント系列だけを追加することもできます。AIR-eda は各ファイルの SHA-256 を検証し、検証済みの原本を再試行時に再利用します。KiCad 本体のインストールは不要です。追加後はすべてのプロジェクトでオフラインでも利用できます。既存の登録部品は保持されます。使用できるフットプリントが原典にない場合は未割り当てになり、利用時に選択できます。取り込み対象は端子のあるシンボルとパッドのあるフットプリントです。3D モデルは含みません。
+
+KiCad 由来の部品データとその変換版には、**CC BY-SA 4.0 と KiCad の設計例外**が適用されます。AIR-eda アプリ本体の利用条件は別に定めています。ライセンス本文はプロジェクト画面からオフラインでも取得できます。[帰属表示・原典](backend/api-rs/src/local/kicad/NOTICE.txt)・[KiCad のライセンスと設計例外](backend/api-rs/src/local/kicad/LICENSE-KiCad.md)
+
 ## ソースから起動する
 
 Rust（Cargo、rustup）とNode.js（npm）が必要です。最初のターミナルでAPIを起動します。

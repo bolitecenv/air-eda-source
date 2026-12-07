@@ -35,8 +35,6 @@ pub async fn health() -> impl IntoResponse {
     })
 }
 
-
-
 /// Server-Sent Events stream for one project. Pushes a `revision` event
 /// whenever the project's content changes (via UI, API or MCP server), so the
 /// web editor live-syncs without polling. The first event carries the current

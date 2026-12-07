@@ -1,0 +1,16 @@
+KiCad Libraries 9.0.0
+KiCad Library team and contributors
+https://www.kicad.org/libraries/license/
+
+Symbols: https://gitlab.com/kicad/libraries/kicad-symbols/-/tree/a9012d8971ef2ea3243ffc9f19a5b4f153d8b334
+Footprints: https://gitlab.com/kicad/libraries/kicad-footprints/-/tree/e515f1c3213317d436e492c8c06620ef4caca84e
+
+AIR-eda converted selected KiCad symbols and footprint geometry into its JSON
+format. The starter kit assigns 0603 packages to R, C and LED, and a 2.54 mm
+vertical header to Conn_01x02. Library data, including the converted records,
+is distributed under CC BY-SA 4.0 with the KiCad design exception.
+See LICENSE-KiCad.md and LICENSE-CC-BY-SA-4.0.txt.
+
+The download catalog lists SHA-256 checksums of the original .kicad_sym and
+.pretty/*.kicad_mod files from these two revisions. Downloaded original
+files are cached by SHA-256 under library/kicad-9.0.0/sources.

@@ -830,7 +830,7 @@ pub(crate) fn atomic_write(path: &FsPath, bytes: &[u8]) -> std::io::Result<()> {
 // is returned rather than boxed, which would add an allocation and a layer of
 // unwrapping at every call site to satisfy a size lint.
 #[allow(clippy::result_large_err)]
-fn rewrite_index(components_dir: &std::path::Path) -> Result<(), ApiError> {
+pub(crate) fn rewrite_index(components_dir: &std::path::Path) -> Result<(), ApiError> {
     let Ok(entries) = fs::read_dir(components_dir) else {
         return Err(server_error("cannot read component library".to_string()));
     };
@@ -1199,7 +1199,7 @@ pub(crate) async fn store_footprint_with_mode(
 }
 
 /// Put one footprint into (or take it out of) the in-memory geometry.
-async fn refresh_footprint_in_memory(
+pub(crate) async fn refresh_footprint_in_memory(
     state: &AppState,
     footprint_ref: &str,
     footprint: Option<&serde_json::Value>,
@@ -1260,7 +1260,7 @@ fn update_footprint_index(
         .map_err(|error| server_error(format!("index write failed: {error}")))
 }
 
-fn rewrite_footprint_index(footprints_dir: &std::path::Path) -> Result<(), ApiError> {
+pub(crate) fn rewrite_footprint_index(footprints_dir: &std::path::Path) -> Result<(), ApiError> {
     let Ok(entries) = fs::read_dir(footprints_dir) else {
         return Err(server_error("cannot read footprint library".to_string()));
     };

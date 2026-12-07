@@ -26,12 +26,7 @@ pub(crate) fn now_secs() -> i64 {
 impl ProjectDb {
     pub fn open(path: &Path) -> Result<Self, String> {
         let conn = Connection::open(path).map_err(|error| error.to_string())?;
-        if conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='workspace_projects')",
-            [], |row| row.get::<_, bool>(0),
-        ).map_err(|e| e.to_string())? {
-            return Err("Use a local data directory, not a service workspace database".into());
-        }
+        crate::edition::check_database(&conn)?;
         conn.execute(
             "CREATE TABLE IF NOT EXISTS projects (
                 id TEXT PRIMARY KEY,
@@ -66,6 +61,7 @@ impl ProjectDb {
         )
         .map_err(|e| e.to_string())?;
         crate::project_activity::migrate(&conn)?;
+        crate::edition::migrate(&conn)?;
         Ok(Self {
             activity_events: tokio::sync::broadcast::channel(128).0,
             conn: Mutex::new(conn),
@@ -134,7 +130,7 @@ impl ProjectDb {
             "project_identities",
             "project_working_copies",
             "project_copy_reviews",
-        ] {
+        ].into_iter().chain(crate::edition::PROJECT_TABLES.iter().copied()) {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE project_id = ?1"),
                 params![id],

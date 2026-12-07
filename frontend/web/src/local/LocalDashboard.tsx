@@ -1,4 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { WorkspaceIcon } from '../project/WorkspaceIcon';
+import './local-projects.css';
+import { KiCadLibraries } from './KiCadLibraries';
 import { importProject } from '../common/projectTransfer';
 import { jsonRequest, workspaceApi, type ProjectSummary } from '../project/workspaceApi';
 
@@ -44,20 +47,32 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     }
   }
 
-  return <main className="project-overview project-light">
-    <h1>ローカルプロジェクト</h1>
-    <form onSubmit={create}>
-      <label>プロジェクト名 <input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} /></label>
-      <button type="submit" disabled={busy || !name.trim()}>新規作成</button>
-    </form>
-    <p><label>プロジェクトZIPを開く <input type="file" accept=".zip" disabled={busy} onChange={openArchive} /></label></p>
-    {busy && <p role="status">プロジェクトを開いています…</p>}
-    {error && <p role="alert">{error}</p>}
-    <h2>保存済みのプロジェクト</h2>
-    {projects === null && !error && <p role="status">読み込み中…</p>}
-    {projects?.length === 0 && <p>保存済みのプロジェクトはありません。</p>}
-    <ul>{projects?.map((project) => <li key={project.id}>
-      <button type="button" onClick={() => onOpen(project.id)}>{project.name}</button>
-    </li>)}</ul>
+  return <main className="local-projects project-light">
+    <div className="local-projects-inner">
+      <header>
+        <h1>ローカルプロジェクト</h1>
+      </header>
+      <div className="local-project-actions">
+        <form className="local-create" onSubmit={create}>
+          <label htmlFor="local-project-name">プロジェクト名</label>
+          <input id="local-project-name" required value={name} maxLength={120} onChange={(event) => setName(event.target.value)} />
+          <button type="submit" disabled={busy || !name.trim()}>新規作成</button>
+        </form>
+        <label className="local-import"><WorkspaceIcon name="upload" size={17} />プロジェクトZIPを開く <input type="file" accept=".zip" disabled={busy} onChange={openArchive} /></label>
+      </div>
+      {busy && <p role="status">プロジェクトを開いています…</p>}
+      {error && <p role="alert">{error}</p>}
+      <section aria-labelledby="saved-projects">
+        <h2 id="saved-projects">保存済みのプロジェクト</h2>
+        {projects === null && !error && <p role="status">読み込み中…</p>}
+        {projects?.length === 0 && <p className="local-empty">保存済みのプロジェクトはありません。</p>}
+        <ul className="local-project-list">{projects?.map((project) => <li key={project.id}>
+          <button type="button" disabled={busy} className="project-document-row" onClick={() => onOpen(project.id)}>
+            <WorkspaceIcon name="folder" size={20} /><span>{project.name}</span><WorkspaceIcon name="chevron" size={16} />
+          </button>
+        </li>)}</ul>
+      </section>
+      <KiCadLibraries />
+    </div>
   </main>;
 }

@@ -1,7 +1,9 @@
-# Working on the design engine
+# Working on the shared editor and design API
 
 Open pull requests against this repository for the shared circuit model
-(`backend/core-rs`) and board algorithms (`backend/board-engine-rs`).
+(`backend/core-rs`) and board algorithms (`backend/board-engine-rs`), the schematic and PCB editors
+(`frontend/web/src`), and the project and design endpoints listed in
+`backend/api-rs/src/shared_api.rs` and `design_routes.rs`.
 Include a regression test with a redistributable fixture for changes in design
 checks, connectivity or exports. Run the engine CI command locally:
 
@@ -10,7 +12,9 @@ cd backend
 cargo test --locked -p core-rs -p board-engine-rs
 ```
 
-The desktop application and cloud service consume the same engine. The cloud
+Run `bash scripts/test-projects.sh` to exercise the editor and project APIs with
+the sample boards (requires the wasm32 target and Playwright Chromium).
+The desktop application and cloud service consume these same sources. The cloud
 maintainers update their pinned Git commit in a separate change and compare
 saved-board results before deployment. Customer projects and account or billing
 code belong in the private repository.

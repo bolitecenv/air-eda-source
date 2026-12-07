@@ -1,15 +1,14 @@
-mod compute_jobs;
+include!("shared_api.rs");
+mod edition;
 use serde::Serialize;
 use std::{fs, net::SocketAddr, path::PathBuf, sync::Arc};
 
-mod app_state;
-mod project_id;
-mod library_state;
+#[path = "local/kicad_library.rs"]
+mod kicad_library;
 #[cfg(feature = "local-web")]
 #[path = "local/web.rs"]
 mod local_web;
 mod router;
-mod settings;
 use app_state::{project_revision, revision_header, AppState};
 pub(crate) use library_state::footprint_model_from_json;
 pub use library_state::LibraryPaths;
@@ -18,66 +17,11 @@ use settings::{
     load_kicad_settings_from_disk, migrate_project_json_files, DEFAULT_KICAD_ROOT_PATH,
 };
 
-mod build_library;
-mod footprint_models;
-mod kicad_import;
-mod kicad_symbol;
-mod kicad_symbol_parse;
-mod model_assets;
-mod schematic_binding;
-mod symbol_compare;
-
 #[path = "local/auth.rs"]
 mod auth;
-mod board_outline;
-mod db;
-mod feedback;
-mod project_activity;
-mod project_archive;
-mod project_versions;
-mod project_working_copies;
 #[path = "local/workspace.rs"]
 mod workspace;
 use db::ProjectDb;
-
-mod analysis;
-mod auto_router;
-mod common;
-
-/// One answer per manufacturing stage instead of a single "ready" flag.
-mod bga_fanout_plan;
-mod board;
-mod board_3d;
-/// Turning a whole-board write from the editor into ChangeSet operations.
-mod board_sync;
-mod board_text;
-mod dc_analysis;
-mod design_rules;
-mod design_stage;
-mod diff_pair_atomic;
-mod export;
-/// Read-only JLCDFM-style bands, separate from the manufacturing release gate.
-mod jlcdfm;
-/// Gerber, BOM, CPL and checklists for one JLCPCB order, from one revision.
-mod jlcpcb_package;
-mod manufacturing_status;
-mod mechanical_constraints;
-/// What a part move disturbs on every layer, and a bounded repair candidate.
-mod move_assist;
-/// Current, drop and Kelvin-sense evaluation of recorded power paths.
-mod power_paths;
-/// Reviewed board previews, applied by id against the revision they saw.
-mod preview_candidates;
-mod projects;
-mod route_probe;
-/// The editor's live selection, shared with an AI agent over MCP.
-mod selection;
-mod server_load;
-/// The schematic sheet as drawn (symbol layout, wire routing) and the design
-/// rules that read it.
-mod sheet;
-mod simulation;
-mod simulation_runs;
 
 #[cfg(not(feature = "local-web"))]
 const DEFAULT_DATA_DIR: &str = "../data-local";
@@ -342,6 +286,7 @@ async fn main() {
     );
 
     server_load::start_sampler(state.clone());
+    let library_state = state.clone();
     let app = router::workspace_router(state);
 
     // A second checkout (a git worktree) can serve beside the main one.
@@ -360,6 +305,9 @@ async fn main() {
 
     let bound_addr = listener.local_addr().expect("failed to read listening address");
     tracing::info!("api-rs listening on {}", bound_addr);
+    if let Err(error) = kicad_library::initialize(&library_state).await {
+        tracing::error!("Could not initialize the local parts library: {error:?}");
+    }
     #[cfg(feature = "local-web")]
     local_web::ready(bound_addr, &data_dir);
 
@@ -378,10 +326,3 @@ struct HealthResponse {
 struct ErrorResponse {
     error: String,
 }
-
-mod routes;
-
-
-
-
-mod browser_compute;

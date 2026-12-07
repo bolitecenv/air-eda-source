@@ -35,7 +35,8 @@ pub(crate) struct CreateOptions {
     team_id: Option<String>,
 }
 type Failure = (StatusCode, Json<ErrorResponse>);
-pub(crate) fn creation_access(_: &AppState, options: &CreateOptions) -> Result<(), Failure> {
+pub(crate) struct CreationAccess;
+pub(crate) fn creation_access(_: &AppState, options: &CreateOptions) -> Result<CreationAccess, Failure> {
     if options.team_id.is_some()
         || options
             .visibility
@@ -49,9 +50,9 @@ pub(crate) fn creation_access(_: &AppState, options: &CreateOptions) -> Result<(
             }),
         ));
     }
-    Ok(())
+    Ok(CreationAccess)
 }
-pub(crate) fn with_creation<R>(_: (), write: impl FnOnce() -> R) -> R {
+pub(crate) fn with_creation<R>(_: CreationAccess, write: impl FnOnce() -> R) -> R {
     write()
 }
 

@@ -68,6 +68,7 @@ pub(crate) fn read_versions(db: &crate::db::ProjectDb, id: &str) -> Result<Vec<S
     .collect()
 }
 pub(crate) fn write_project(tx: &Transaction<'_>, project: &Project) -> Result<(), String> {
+    crate::edition::record_creation(tx, &project.id)?;
     let mut value = serde_json::to_value(project).map_err(|e| e.to_string())?;
     if let Some(s) = value["schematic"].as_object_mut() {
         s.remove("components");

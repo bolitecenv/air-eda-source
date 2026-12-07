@@ -34,6 +34,42 @@ async function stop() {
 
 try {
   let page = await launch();
+  const dashboard = page.getByRole('main');
+  await expect(dashboard.getByRole('heading', { name: 'ローカルプロジェクト' })).toBeVisible();
+  // The dashboard must paint its light surface over the dark editor shell.
+  await expect(dashboard).toHaveCSS('background-color', 'rgb(245, 246, 248)');
+  await expect(dashboard).toHaveCSS('color', 'rgb(38, 51, 69)');
+  const catalog = await (await fetch(address + '/api/v1/components')).json();
+  assert.deepEqual(catalog.components.map(part => part.id).sort(),
+    ['connector_generic_conn_01x02', 'device_c', 'device_led', 'device_r']);
+  for (const part of catalog.components) {
+    const geometry = await (await fetch(address + '/api/v1/footprints/geometry?ref=' +
+      encodeURIComponent(part.footprint))).json();
+    assert.deepEqual(geometry.pads.map(pad => pad.pin).sort(), ['1', '2']);
+    assert.equal(part.pin_count, 2);
+  }
+  await page.getByLabel('プロジェクト名').fill('Starter library test');
+  await page.getByRole('button', { name: '新規作成' }).click();
+  await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+  await page.getByRole('button', { name: /^(Add parts|部品を追加)$/ }).click();
+  await page.locator('#library-global-search').fill('Device:R');
+  await page.locator('.library-browser-row').filter({ hasText: 'Device:R' }).first().click();
+  await page.getByRole('img', { name: 'Schematic canvas' }).click({ position: { x: 250, y: 160 } });
+  await expect(page.locator('.comp-ref')).toHaveText('R1');
+  const projectId = new URL(page.url()).searchParams.get('project');
+  assert.ok(projectId);
+  const projectUrl = address + '/api/v1/projects/' + encodeURIComponent(projectId);
+  await expect.poll(async () => {
+    const project = await (await fetch(projectUrl)).json();
+    return project.schematic.components[0]?.footprint_ref;
+  }).toBe('Resistor_SMD:R_0603_1608Metric');
+  const sync = await fetch(projectUrl + '/board/sync-from-schematic', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ apply: true }),
+  });
+  assert.equal(sync.status, 200);
+  const { pads } = await (await fetch(projectUrl + '/board/pads')).json();
+  assert.equal(pads.length, 2);
+  await page.goto(address);
   await page.getByLabel('プロジェクトZIPを開く').setInputFiles(sample);
   const name = 'RC ローパスフィルタ';
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();

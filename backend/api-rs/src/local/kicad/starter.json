@@ -1,0 +1,1074 @@
+{
+  "components": [
+    {
+      "$schema": "component-v1.schema.json",
+      "category": "resistor",
+      "description": "R from KiCad Device",
+      "footprint": {
+        "name": "Resistor_SMD:R_0603_1608Metric"
+      },
+      "id": "device_r",
+      "manufacturer": null,
+      "mpn": null,
+      "name": "Device:R",
+      "suppliers": [
+        {
+          "name": "kicad",
+          "part_number": "Device:R"
+        }
+      ],
+      "symbol": {
+        "designator_prefix": "R",
+        "footprint": null,
+        "name": "R",
+        "pins": [
+          {
+            "angle": 270.0,
+            "length": 1.27,
+            "name": null,
+            "number": "1",
+            "pin_type": "passive",
+            "x": 0.0,
+            "y": 3.81
+          },
+          {
+            "angle": 90.0,
+            "length": 1.27,
+            "name": null,
+            "number": "2",
+            "pin_type": "passive",
+            "x": 0.0,
+            "y": -3.81
+          }
+        ],
+        "primitives": [
+          {
+            "kind": "rectangle",
+            "x1": -1.016,
+            "x2": 1.016,
+            "y1": -2.54,
+            "y2": 2.54
+          }
+        ],
+        "reference": "R",
+        "source": "Device:R",
+        "symbol_name": "R",
+        "units": [
+          {
+            "pins": [
+              {
+                "angle": 270.0,
+                "length": 1.27,
+                "name": null,
+                "number": "1",
+                "pin_type": "passive",
+                "x": 0.0,
+                "y": 3.81
+              },
+              {
+                "angle": 90.0,
+                "length": 1.27,
+                "name": null,
+                "number": "2",
+                "pin_type": "passive",
+                "x": 0.0,
+                "y": -3.81
+              }
+            ],
+            "primitives": [
+              {
+                "kind": "rectangle",
+                "x1": -1.016,
+                "x2": 1.016,
+                "y1": -2.54,
+                "y2": 2.54
+              }
+            ],
+            "unit": 1
+          }
+        ]
+      },
+      "tags": [],
+      "version": 1,
+      "attribution": {
+        "source": "KiCad Library team and contributors",
+        "original": "https://gitlab.com/kicad/libraries/kicad-symbols/-/blob/a9012d8971ef2ea3243ffc9f19a5b4f153d8b334/Device.kicad_sym",
+        "version": "9.0.0",
+        "license": "CC-BY-SA-4.0 with KiCad design exception",
+        "url": "https://www.kicad.org/libraries/license/",
+        "changes": "Converted to AIR-eda format; assigned starter footprint"
+      }
+    },
+    {
+      "$schema": "component-v1.schema.json",
+      "category": "capacitor",
+      "description": "C from KiCad Device",
+      "footprint": {
+        "name": "Capacitor_SMD:C_0603_1608Metric"
+      },
+      "id": "device_c",
+      "manufacturer": null,
+      "mpn": null,
+      "name": "Device:C",
+      "suppliers": [
+        {
+          "name": "kicad",
+          "part_number": "Device:C"
+        }
+      ],
+      "symbol": {
+        "designator_prefix": "C",
+        "footprint": null,
+        "name": "C",
+        "pins": [
+          {
+            "angle": 270.0,
+            "length": 2.794,
+            "name": null,
+            "number": "1",
+            "pin_type": "passive",
+            "x": 0.0,
+            "y": 3.81
+          },
+          {
+            "angle": 90.0,
+            "length": 2.794,
+            "name": null,
+            "number": "2",
+            "pin_type": "passive",
+            "x": 0.0,
+            "y": -3.81
+          }
+        ],
+        "primitives": [
+          {
+            "kind": "polyline",
+            "points": [
+              [
+                -2.032,
+                0.762
+              ],
+              [
+                2.032,
+                0.762
+              ]
+            ]
+          },
+          {
+            "kind": "polyline",
+            "points": [
+              [
+                -2.032,
+                -0.762
+              ],
+              [
+                2.032,
+                -0.762
+              ]
+            ]
+          }
+        ],
+        "reference": "C",
+        "source": "Device:C",
+        "symbol_name": "C",
+        "units": [
+          {
+            "pins": [
+              {
+                "angle": 270.0,
+                "length": 2.794,
+                "name": null,
+                "number": "1",
+                "pin_type": "passive",
+                "x": 0.0,
+                "y": 3.81
+              },
+              {
+                "angle": 90.0,
+                "length": 2.794,
+                "name": null,
+                "number": "2",
+                "pin_type": "passive",
+                "x": 0.0,
+                "y": -3.81
+              }
+            ],
+            "primitives": [
+              {
+                "kind": "polyline",
+                "points": [
+                  [
+                    -2.032,
+                    0.762
+                  ],
+                  [
+                    2.032,
+                    0.762
+                  ]
+                ]
+              },
+              {
+                "kind": "polyline",
+                "points": [
+                  [
+                    -2.032,
+                    -0.762
+                  ],
+                  [
+                    2.032,
+                    -0.762
+                  ]
+                ]
+              }
+            ],
+            "unit": 1
+          }
+        ]
+      },
+      "tags": [],
+      "version": 1,
+      "attribution": {
+        "source": "KiCad Library team and contributors",
+        "original": "https://gitlab.com/kicad/libraries/kicad-symbols/-/blob/a9012d8971ef2ea3243ffc9f19a5b4f153d8b334/Device.kicad_sym",
+        "version": "9.0.0",
+        "license": "CC-BY-SA-4.0 with KiCad design exception",
+        "url": "https://www.kicad.org/libraries/license/",
+        "changes": "Converted to AIR-eda format; assigned starter footprint"
+      }
+    },
+    {
+      "$schema": "component-v1.schema.json",
+      "category": "led",
+      "description": "LED from KiCad Device",
+      "footprint": {
+        "name": "LED_SMD:LED_0603_1608Metric"
+      },
+      "id": "device_led",
+      "manufacturer": null,
+      "mpn": null,
+      "name": "Device:LED",
+      "suppliers": [
+        {
+          "name": "kicad",
+          "part_number": "Device:LED"
+        }
+      ],
+      "symbol": {
+        "designator_prefix": "D",
+        "footprint": null,
+        "name": "LED",
+        "pins": [
+          {
+            "angle": 0.0,
+            "length": 2.54,
+            "name": "K",
+            "number": "1",
+            "pin_type": "passive",
+            "x": -3.81,
+            "y": 0.0
+          },
+          {
+            "angle": 180.0,
+            "length": 2.54,
+            "name": "A",
+            "number": "2",
+            "pin_type": "passive",
+            "x": 3.81,
+            "y": 0.0
+          }
+        ],
+        "primitives": [
+          {
+            "kind": "polyline",
+            "points": [
+              [
+                -3.048,
+                -0.762
+              ],
+              [
+                -4.572,
+                -2.286
+              ],
+              [
+                -3.81,
+                -2.286
+              ],
+              [
+                -4.572,
+                -2.286
+              ],
+              [
+                -4.572,
+                -1.524
+              ]
+            ]
+          },
+          {
+            "kind": "polyline",
+            "points": [
+              [
+                -1.778,
+                -0.762
+              ],
+              [
+                -3.302,
+                -2.286
+              ],
+              [
+                -2.54,
+                -2.286
+              ],
+              [
+                -3.302,
+                -2.286
+              ],
+              [
+                -3.302,
+                -1.524
+              ]
+            ]
+          },
+          {
+            "kind": "polyline",
+            "points": [
+              [
+                -1.27,
+                0.0
+              ],
+              [
+                1.27,
+                0.0
+              ]
+            ]
+          },
+          {
+            "kind": "polyline",
+            "points": [
+              [
+                -1.27,
+                -1.27
+              ],
+              [
+                -1.27,
+                1.27
+              ]
+            ]
+          },
+          {
+            "kind": "polyline",
+            "points": [
+              [
+                1.27,
+                -1.27
+              ],
+              [
+                1.27,
+                1.27
+              ],
+              [
+                -1.27,
+                0.0
+              ],
+              [
+                1.27,
+                -1.27
+              ]
+            ]
+          }
+        ],
+        "reference": "D",
+        "source": "Device:LED",
+        "symbol_name": "LED",
+        "units": [
+          {
+            "pins": [
+              {
+                "angle": 0.0,
+                "length": 2.54,
+                "name": "K",
+                "number": "1",
+                "pin_type": "passive",
+                "x": -3.81,
+                "y": 0.0
+              },
+              {
+                "angle": 180.0,
+                "length": 2.54,
+                "name": "A",
+                "number": "2",
+                "pin_type": "passive",
+                "x": 3.81,
+                "y": 0.0
+              }
+            ],
+            "primitives": [
+              {
+                "kind": "polyline",
+                "points": [
+                  [
+                    -3.048,
+                    -0.762
+                  ],
+                  [
+                    -4.572,
+                    -2.286
+                  ],
+                  [
+                    -3.81,
+                    -2.286
+                  ],
+                  [
+                    -4.572,
+                    -2.286
+                  ],
+                  [
+                    -4.572,
+                    -1.524
+                  ]
+                ]
+              },
+              {
+                "kind": "polyline",
+                "points": [
+                  [
+                    -1.778,
+                    -0.762
+                  ],
+                  [
+                    -3.302,
+                    -2.286
+                  ],
+                  [
+                    -2.54,
+                    -2.286
+                  ],
+                  [
+                    -3.302,
+                    -2.286
+                  ],
+                  [
+                    -3.302,
+                    -1.524
+                  ]
+                ]
+              },
+              {
+                "kind": "polyline",
+                "points": [
+                  [
+                    -1.27,
+                    0.0
+                  ],
+                  [
+                    1.27,
+                    0.0
+                  ]
+                ]
+              },
+              {
+                "kind": "polyline",
+                "points": [
+                  [
+                    -1.27,
+                    -1.27
+                  ],
+                  [
+                    -1.27,
+                    1.27
+                  ]
+                ]
+              },
+              {
+                "kind": "polyline",
+                "points": [
+                  [
+                    1.27,
+                    -1.27
+                  ],
+                  [
+                    1.27,
+                    1.27
+                  ],
+                  [
+                    -1.27,
+                    0.0
+                  ],
+                  [
+                    1.27,
+                    -1.27
+                  ]
+                ]
+              }
+            ],
+            "unit": 1
+          }
+        ]
+      },
+      "tags": [],
+      "version": 1,
+      "attribution": {
+        "source": "KiCad Library team and contributors",
+        "original": "https://gitlab.com/kicad/libraries/kicad-symbols/-/blob/a9012d8971ef2ea3243ffc9f19a5b4f153d8b334/Device.kicad_sym",
+        "version": "9.0.0",
+        "license": "CC-BY-SA-4.0 with KiCad design exception",
+        "url": "https://www.kicad.org/libraries/license/",
+        "changes": "Converted to AIR-eda format; assigned starter footprint"
+      }
+    },
+    {
+      "$schema": "component-v1.schema.json",
+      "category": "connector",
+      "description": "Conn_01x02 from KiCad Connector_Generic",
+      "footprint": {
+        "name": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+      },
+      "id": "connector_generic_conn_01x02",
+      "manufacturer": null,
+      "mpn": null,
+      "name": "Connector_Generic:Conn_01x02",
+      "suppliers": [
+        {
+          "name": "kicad",
+          "part_number": "Connector_Generic:Conn_01x02"
+        }
+      ],
+      "symbol": {
+        "designator_prefix": "J",
+        "footprint": null,
+        "name": "Conn_01x02",
+        "pins": [
+          {
+            "angle": 0.0,
+            "length": 3.81,
+            "name": "Pin_1",
+            "number": "1",
+            "pin_type": "passive",
+            "x": -5.08,
+            "y": 0.0
+          },
+          {
+            "angle": 0.0,
+            "length": 3.81,
+            "name": "Pin_2",
+            "number": "2",
+            "pin_type": "passive",
+            "x": -5.08,
+            "y": -2.54
+          }
+        ],
+        "primitives": [
+          {
+            "kind": "rectangle",
+            "x1": -1.27,
+            "x2": 1.27,
+            "y1": 1.27,
+            "y2": -3.81
+          },
+          {
+            "kind": "rectangle",
+            "x1": -1.27,
+            "x2": 0.0,
+            "y1": 0.127,
+            "y2": -0.127
+          },
+          {
+            "kind": "rectangle",
+            "x1": -1.27,
+            "x2": 0.0,
+            "y1": -2.413,
+            "y2": -2.667
+          }
+        ],
+        "reference": "J",
+        "source": "Connector_Generic:Conn_01x02",
+        "symbol_name": "Conn_01x02",
+        "units": [
+          {
+            "pins": [
+              {
+                "angle": 0.0,
+                "length": 3.81,
+                "name": "Pin_1",
+                "number": "1",
+                "pin_type": "passive",
+                "x": -5.08,
+                "y": 0.0
+              },
+              {
+                "angle": 0.0,
+                "length": 3.81,
+                "name": "Pin_2",
+                "number": "2",
+                "pin_type": "passive",
+                "x": -5.08,
+                "y": -2.54
+              }
+            ],
+            "primitives": [
+              {
+                "kind": "rectangle",
+                "x1": -1.27,
+                "x2": 1.27,
+                "y1": 1.27,
+                "y2": -3.81
+              },
+              {
+                "kind": "rectangle",
+                "x1": -1.27,
+                "x2": 0.0,
+                "y1": 0.127,
+                "y2": -0.127
+              },
+              {
+                "kind": "rectangle",
+                "x1": -1.27,
+                "x2": 0.0,
+                "y1": -2.413,
+                "y2": -2.667
+              }
+            ],
+            "unit": 1
+          }
+        ]
+      },
+      "tags": [],
+      "version": 1,
+      "attribution": {
+        "source": "KiCad Library team and contributors",
+        "original": "https://gitlab.com/kicad/libraries/kicad-symbols/-/blob/a9012d8971ef2ea3243ffc9f19a5b4f153d8b334/Connector_Generic.kicad_sym",
+        "version": "9.0.0",
+        "license": "CC-BY-SA-4.0 with KiCad design exception",
+        "url": "https://www.kicad.org/libraries/license/",
+        "changes": "Converted to AIR-eda format; assigned starter footprint"
+      }
+    }
+  ],
+  "footprints": [
+    {
+      "body": {
+        "height": 13.5,
+        "width": 28.5,
+        "x": 3.0,
+        "y": 3.0
+      },
+      "height": 19.5,
+      "name": "Capacitor_SMD:C_0603_1608Metric",
+      "origin": [
+        17.25,
+        9.75
+      ],
+      "pads": [
+        {
+          "angle": 0.0,
+          "height": 9.5,
+          "hole_diameter": 0.0,
+          "hole_height": 0.0,
+          "hole_shape": null,
+          "hole_width": 0.0,
+          "pin": "1",
+          "plated_through": false,
+          "round": false,
+          "roundrect_rratio": 0.25,
+          "shape": "roundrect",
+          "width": 9.0,
+          "x": 5.0,
+          "y": 5.0
+        },
+        {
+          "angle": 0.0,
+          "height": 9.5,
+          "hole_diameter": 0.0,
+          "hole_height": 0.0,
+          "hole_shape": null,
+          "hole_width": 0.0,
+          "pin": "2",
+          "plated_through": false,
+          "round": false,
+          "roundrect_rratio": 0.25,
+          "shape": "roundrect",
+          "width": 9.0,
+          "x": 20.5,
+          "y": 5.0
+        }
+      ],
+      "ref": "Capacitor_SMD:C_0603_1608Metric",
+      "silk": [
+        {
+          "points": [
+            [
+              15.8442,
+              4.65
+            ],
+            [
+              18.6558,
+              4.65
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        },
+        {
+          "points": [
+            [
+              15.8442,
+              14.85
+            ],
+            [
+              18.6558,
+              14.85
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        }
+      ],
+      "units": "canvas",
+      "width": 34.5,
+      "attribution": {
+        "source": "KiCad Library team and contributors",
+        "original": "https://gitlab.com/kicad/libraries/kicad-footprints/-/blob/e515f1c3213317d436e492c8c06620ef4caca84e/Capacitor_SMD.pretty/C_0603_1608Metric.kicad_mod",
+        "version": "9.0.0",
+        "license": "CC-BY-SA-4.0 with KiCad design exception",
+        "url": "https://www.kicad.org/libraries/license/",
+        "changes": "Converted to AIR-eda format"
+      }
+    },
+    {
+      "body": {
+        "height": 53.2,
+        "width": 27.8,
+        "x": 4.1,
+        "y": 4.1
+      },
+      "height": 61.5,
+      "name": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+      "origin": [
+        18.0,
+        18.0
+      ],
+      "pads": [
+        {
+          "angle": 0.0,
+          "height": 17.0,
+          "hole_diameter": 10.0,
+          "hole_height": 10.0,
+          "hole_shape": "circle",
+          "hole_width": 10.0,
+          "pin": "1",
+          "plated_through": true,
+          "round": false,
+          "roundrect_rratio": 0.25,
+          "shape": "rect",
+          "width": 17.0,
+          "x": 9.5,
+          "y": 9.5
+        },
+        {
+          "angle": 0.0,
+          "height": 17.0,
+          "hole_diameter": 10.0,
+          "hole_height": 10.0,
+          "hole_shape": "circle",
+          "hole_width": 10.0,
+          "pin": "2",
+          "plated_through": true,
+          "round": true,
+          "roundrect_rratio": 0.25,
+          "shape": "oval",
+          "width": 17.0,
+          "x": 9.5,
+          "y": 34.9
+        }
+      ],
+      "ref": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+      "silk": [
+        {
+          "points": [
+            [
+              4.699999999999999,
+              4.699999999999999
+            ],
+            [
+              18.0,
+              4.699999999999999
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        },
+        {
+          "points": [
+            [
+              4.699999999999999,
+              18.0
+            ],
+            [
+              4.699999999999999,
+              4.699999999999999
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        },
+        {
+          "points": [
+            [
+              4.699999999999999,
+              30.7
+            ],
+            [
+              4.699999999999999,
+              56.7
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        },
+        {
+          "points": [
+            [
+              4.699999999999999,
+              30.7
+            ],
+            [
+              31.3,
+              30.7
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        },
+        {
+          "points": [
+            [
+              4.699999999999999,
+              56.7
+            ],
+            [
+              31.3,
+              56.7
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        },
+        {
+          "points": [
+            [
+              31.3,
+              30.7
+            ],
+            [
+              31.3,
+              56.7
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        }
+      ],
+      "units": "canvas",
+      "width": 36.0,
+      "attribution": {
+        "source": "KiCad Library team and contributors",
+        "original": "https://gitlab.com/kicad/libraries/kicad-footprints/-/blob/e515f1c3213317d436e492c8c06620ef4caca84e/Connector_PinHeader_2.54mm.pretty/PinHeader_1x02_P2.54mm_Vertical.kicad_mod",
+        "version": "9.0.0",
+        "license": "CC-BY-SA-4.0 with KiCad design exception",
+        "url": "https://www.kicad.org/libraries/license/",
+        "changes": "Converted to AIR-eda format"
+      }
+    },
+    {
+      "body": {
+        "height": 15.899999999999999,
+        "width": 29.700000000000003,
+        "x": 1.799999999999999,
+        "y": 1.8000000000000007
+      },
+      "height": 19.5,
+      "name": "LED_SMD:LED_0603_1608Metric",
+      "origin": [
+        17.25,
+        9.75
+      ],
+      "pads": [
+        {
+          "angle": 0.0,
+          "height": 9.5,
+          "hole_diameter": 0.0,
+          "hole_height": 0.0,
+          "hole_shape": null,
+          "hole_width": 0.0,
+          "pin": "1",
+          "plated_through": false,
+          "round": false,
+          "roundrect_rratio": 0.25,
+          "shape": "roundrect",
+          "width": 8.75,
+          "x": 5.0,
+          "y": 5.0
+        },
+        {
+          "angle": 0.0,
+          "height": 9.5,
+          "hole_diameter": 0.0,
+          "hole_height": 0.0,
+          "hole_shape": null,
+          "hole_width": 0.0,
+          "pin": "2",
+          "plated_through": false,
+          "round": false,
+          "roundrect_rratio": 0.25,
+          "shape": "roundrect",
+          "width": 8.75,
+          "x": 20.75,
+          "y": 5.0
+        }
+      ],
+      "ref": "LED_SMD:LED_0603_1608Metric",
+      "silk": [
+        {
+          "points": [
+            [
+              2.3999999999999986,
+              2.4000000000000004
+            ],
+            [
+              2.3999999999999986,
+              17.1
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        },
+        {
+          "points": [
+            [
+              2.3999999999999986,
+              17.1
+            ],
+            [
+              25.25,
+              17.1
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        },
+        {
+          "points": [
+            [
+              25.25,
+              2.4000000000000004
+            ],
+            [
+              2.3999999999999986,
+              2.4000000000000004
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        }
+      ],
+      "units": "canvas",
+      "width": 34.5,
+      "attribution": {
+        "source": "KiCad Library team and contributors",
+        "original": "https://gitlab.com/kicad/libraries/kicad-footprints/-/blob/e515f1c3213317d436e492c8c06620ef4caca84e/LED_SMD.pretty/LED_0603_1608Metric.kicad_mod",
+        "version": "9.0.0",
+        "license": "CC-BY-SA-4.0 with KiCad design exception",
+        "url": "https://www.kicad.org/libraries/license/",
+        "changes": "Converted to AIR-eda format"
+      }
+    },
+    {
+      "body": {
+        "height": 13.5,
+        "width": 28.5,
+        "x": 3.0,
+        "y": 3.0
+      },
+      "height": 19.5,
+      "name": "Resistor_SMD:R_0603_1608Metric",
+      "origin": [
+        17.25,
+        9.75
+      ],
+      "pads": [
+        {
+          "angle": 0.0,
+          "height": 9.5,
+          "hole_diameter": 0.0,
+          "hole_height": 0.0,
+          "hole_shape": null,
+          "hole_width": 0.0,
+          "pin": "1",
+          "plated_through": false,
+          "round": false,
+          "roundrect_rratio": 0.25,
+          "shape": "roundrect",
+          "width": 8.0,
+          "x": 5.0,
+          "y": 5.0
+        },
+        {
+          "angle": 0.0,
+          "height": 9.5,
+          "hole_diameter": 0.0,
+          "hole_height": 0.0,
+          "hole_shape": null,
+          "hole_width": 0.0,
+          "pin": "2",
+          "plated_through": false,
+          "round": false,
+          "roundrect_rratio": 0.25,
+          "shape": "roundrect",
+          "width": 8.0,
+          "x": 21.5,
+          "y": 5.0
+        }
+      ],
+      "ref": "Resistor_SMD:R_0603_1608Metric",
+      "silk": [
+        {
+          "points": [
+            [
+              14.87742,
+              4.525
+            ],
+            [
+              19.62258,
+              4.525
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        },
+        {
+          "points": [
+            [
+              14.87742,
+              14.975
+            ],
+            [
+              19.62258,
+              14.975
+            ]
+          ],
+          "side": "front",
+          "width": 1.2
+        }
+      ],
+      "units": "canvas",
+      "width": 34.5,
+      "attribution": {
+        "source": "KiCad Library team and contributors",
+        "original": "https://gitlab.com/kicad/libraries/kicad-footprints/-/blob/e515f1c3213317d436e492c8c06620ef4caca84e/Resistor_SMD.pretty/R_0603_1608Metric.kicad_mod",
+        "version": "9.0.0",
+        "license": "CC-BY-SA-4.0 with KiCad design exception",
+        "url": "https://www.kicad.org/libraries/license/",
+        "changes": "Converted to AIR-eda format"
+      }
+    }
+  ]
+}
