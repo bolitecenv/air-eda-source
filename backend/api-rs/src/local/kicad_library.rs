@@ -44,20 +44,40 @@ fn failure(e: impl std::fmt::Display) -> ApiError {
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
 }
 
-// The journal contains a fully downloaded and verified pack. On a crash it is
-// replayed before serving requests. Keep the library writer lock across both
-// catalogs; never replace user records, including edited starter parts.
-async fn apply(state: &AppState, dir: &FsPath, family: &str, pack: Pack) -> Result<(), ApiError> {
-    let _guard = state.library_write.lock().await;
-    let done = marker(dir, family);
-    if done.exists() {
+// Each verified pack has its own replayable journal. Rebuild the two indexes once
+// per batch, and mark families installed only after both indexes are available.
+fn stage(dir: &FsPath, family: &str, pack: &Pack) -> Result<(), ApiError> {
+    components::atomic_write(
+        &pending(dir, family),
+        &serde_json::to_vec(pack).map_err(failure)?,
+    )
+    .map_err(failure)
+}
+
+async fn apply_pending(
+    state: &AppState,
+    dir: &FsPath,
+    families: &[String],
+) -> Result<(), ApiError> {
+    if families.is_empty() {
         return Ok(());
     }
-    let journal = pending(dir, family);
-    if !journal.exists() {
-        components::atomic_write(&journal, &serde_json::to_vec(&pack).map_err(failure)?)
-            .map_err(failure)?;
+    let _guard = state.library_write.lock().await;
+    for family in families {
+        let bytes = fs::read(pending(dir, family)).map_err(failure)?;
+        let pack = serde_json::from_slice(&bytes).map_err(failure)?;
+        write_records(state, pack).await?;
     }
+    components::rewrite_footprint_index(&state.paths.root.join("footprints"))?;
+    components::rewrite_index(&state.paths.root.join("components"))?;
+    for family in families {
+        components::atomic_write(&marker(dir, family), b"installed\n").map_err(failure)?;
+        fs::remove_file(pending(dir, family)).map_err(failure)?;
+    }
+    Ok(())
+}
+
+async fn write_records(state: &AppState, pack: Pack) -> Result<(), ApiError> {
     let symbols = state.paths.root.join("components");
     let footprints = state.paths.root.join("footprints");
     for record in &pack.footprints {
@@ -102,10 +122,6 @@ async fn apply(state: &AppState, dir: &FsPath, family: &str, pack: Pack) -> Resu
                 .map_err(failure)?;
         }
     }
-    components::rewrite_footprint_index(&footprints)?;
-    components::rewrite_index(&symbols)?;
-    components::atomic_write(&done, b"installed\n").map_err(failure)?;
-    fs::remove_file(journal).map_err(failure)?;
     Ok(())
 }
 
@@ -129,12 +145,7 @@ pub(crate) async fn initialize(state: &AppState) -> Result<(), ApiError> {
                 fs::remove_file(path).map_err(failure)?;
                 continue;
             }
-            let resumed = async {
-                let pack =
-                    serde_json::from_slice(&fs::read(&path).map_err(failure)?).map_err(failure)?;
-                apply(state, &folder, family, pack).await
-            }
-            .await;
+            let resumed = apply_pending(state, &folder, &[family.to_owned()]).await;
             if let Err(error) = resumed {
                 if family == "starter" {
                     return Err(error);
@@ -148,7 +159,8 @@ pub(crate) async fn initialize(state: &AppState) -> Result<(), ApiError> {
         if !marker(&dir, family).exists() {
             let pack =
                 registry::decode(bytes, &registry::bundled().families[*family]).map_err(failure)?;
-            apply(state, &dir, family, pack).await?;
+            stage(&dir, family, &pack)?;
+            apply_pending(state, &dir, &[(*family).to_owned()]).await?;
         }
     }
     Ok(())
@@ -174,6 +186,7 @@ pub(crate) fn routes() -> Router<AppState> {
             post(managed_library::transfer)
                 .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
+        .route("/api/v1/local-library/install-batch", post(install_batch))
         .route("/api/v1/local-library/license", get(license))
         .route("/api/v1/local-library/:family", post(install))
 }
@@ -218,30 +231,57 @@ async fn install(
     State(state): State<AppState>,
     Path(family): Path<String>,
 ) -> Result<Json<bool>, ApiError> {
-    let _download = DOWNLOAD.lock().await;
-    let dir = metadata(&state);
-    let cat = registry::current(&dir);
-    let spec = cat
-        .families
-        .get(&family)
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Unknown AIR-eda library"))?
-        .clone();
-    if marker(&dir, &family).exists() {
-        return Ok(Json(true));
-    }
-    let pack = match fs::read(pending(&dir, &family)) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(failure)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let name = family.clone();
-            tokio::task::spawn_blocking(move || registry::fetch_pack(&cat.version, &name, &spec))
-                .await
-                .map_err(failure)?
-                .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e))?
-        }
-        Err(e) => return Err(failure(e)),
-    };
-    apply(&state, &dir, &family, pack).await?;
+    install_families(&state, &[family]).await?;
     Ok(Json(true))
+}
+
+async fn install_batch(
+    State(state): State<AppState>,
+    Json(families): Json<Vec<String>>,
+) -> Result<Json<bool>, ApiError> {
+    if families.is_empty() || families.len() > 12 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Expected 1 to 12 library families",
+        ));
+    }
+    install_families(&state, &families).await?;
+    Ok(Json(true))
+}
+
+async fn install_families(state: &AppState, families: &[String]) -> Result<(), ApiError> {
+    let _download = DOWNLOAD.lock().await;
+    let dir = metadata(state);
+    let old = legacy(state);
+    let cat = registry::current(&dir);
+    let mut staged = Vec::new();
+    for family in families {
+        let spec = cat
+            .families
+            .get(family)
+            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Unknown AIR-eda library"))?;
+        if marker(&dir, family).is_file()
+            || marker(&old, family).is_file()
+            || staged.contains(family)
+        {
+            continue;
+        }
+        if !pending(&dir, family).try_exists().map_err(failure)? {
+            let tag = cat.version.clone();
+            let spec = spec.clone();
+            let name = family.clone();
+            let directory = dir.clone();
+            tokio::task::spawn_blocking(move || {
+                let pack = registry::fetch_pack(&tag, &name, &spec)
+                    .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, format!("{name}: {e}")))?;
+                stage(&directory, &name, &pack)
+            })
+            .await
+            .map_err(failure)??;
+        }
+        staged.push(family.clone());
+    }
+    apply_pending(state, &dir, &staged).await
 }
 
 async fn license() -> &'static str {

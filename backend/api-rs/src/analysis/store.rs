@@ -219,6 +219,12 @@ impl Store {
             .map_err(|e| e.to_string())
     }
     pub fn claim(&mut self) -> Result<Option<(String, String, String)>> {
+        self.claim_for("server")
+    }
+    pub(super) fn claim_for(
+        &mut self,
+        execution: &str,
+    ) -> Result<Option<(String, String, String)>> {
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -226,8 +232,8 @@ impl Store {
         tx.execute("UPDATE jobs SET status='failed',finished=?1,error='Worker interrupted or lease expired; submit a new job' WHERE status='running' AND lease<?1",[now()]).map_err(|e|e.to_string())?;
         let row: Option<(String, String)> = tx
             .query_row(
-                "SELECT j.id,j.input FROM jobs j LEFT JOIN job_policy m ON m.job_id=j.id WHERE j.status='queued' AND (m.execution IS NULL OR m.execution='server') AND (m.owner IS NULL OR (SELECT COUNT(*) FROM jobs active JOIN job_policy a ON a.job_id=active.id WHERE a.owner=m.owner AND active.status='running')<m.max_active) ORDER BY j.created,j.rowid LIMIT 1",
-                [],
+                "SELECT j.id,j.input FROM jobs j LEFT JOIN job_policy m ON m.job_id=j.id WHERE j.status='queued' AND COALESCE(m.execution,'server')=?1 AND (m.owner IS NULL OR (SELECT COUNT(*) FROM jobs active JOIN job_policy a ON a.job_id=active.id WHERE a.owner=m.owner AND active.status='running')<m.max_active) ORDER BY j.created,j.rowid LIMIT 1",
+                [execution],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()

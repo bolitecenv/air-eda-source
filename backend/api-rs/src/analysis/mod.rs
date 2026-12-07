@@ -1,5 +1,7 @@
 //! Versioned analysis adapters, immutable snapshots and a durable worker queue.
 mod admission;
+#[cfg(feature = "local-web")]
+pub(crate) mod desktop;
 mod emc;
 mod geometry;
 mod pc_app;
@@ -37,6 +39,8 @@ pub fn directory() -> PathBuf {
 }
 pub fn command(args: &[String]) -> Option<Result<(), String>> {
     match args.first().map(String::as_str) {
+        #[cfg(feature = "local-web")]
+        Some("desktop-analysis-worker") => Some(desktop::work(&directory())),
         Some("pc-app") => Some(pc_app::command(&args[1..])),
         Some("analysis-capabilities") => Some({
             println!("{}", policy::capabilities());
@@ -123,6 +127,7 @@ pub async fn conditions(
     let available = match state.analysis_policy.mode.as_str() {
         "local" => store.local_available(&id, &state.workspace.account.id),
         "server" => store.available(),
+        "desktop" => Ok(true),
         _ => Ok(false),
     }
     .unwrap_or(false);
@@ -269,6 +274,12 @@ pub async fn submit(
     if let Err(e) = state.analysis_policy.timeout(&snapshot) {
         return error(StatusCode::UNPROCESSABLE_ENTITY, e);
     }
+    #[cfg(feature = "local-web")]
+    if state.analysis_policy.mode == "desktop" {
+        if let Err(e) = desktop::ensure_worker(&state.analysis_dir) {
+            return error(StatusCode::SERVICE_UNAVAILABLE, e);
+        }
+    }
     match store::Store::open(&state.analysis_dir).and_then(|mut s| {
         s.enqueue_for(
             &snapshot,
@@ -305,6 +316,12 @@ pub async fn get(
         s.get_raw(&id, &job)
     }) {
         Ok(Some(mut job)) => {
+            #[cfg(feature = "local-web")]
+            if state.analysis_policy.mode == "desktop" && job.metadata["execution"] == "desktop" && job.metadata["status"] == "queued" {
+                if let Err(e) = desktop::ensure_worker(&state.analysis_dir) {
+                    return error(StatusCode::SERVICE_UNAVAILABLE, e);
+                }
+            }
             job.metadata["stale"] = json!(
                 job.metadata["fingerprint"]
                     != crate::dc_analysis::design_fingerprint(&project, &library)

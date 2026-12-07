@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { WorkspaceIcon as Icon } from '../project/WorkspaceIcon';
 import { workspaceApi } from '../project/workspaceApi';
+import { useRegistryDownload } from '../local/registryDownloads';
 import { KiCadLibraries } from '../local/KiCadLibraries';
 import { invalidateComponentIndex, invalidateFootprintIndex } from '../common/libraryCatalog';
 import { ModelBrowser } from './ModelBrowser';
@@ -46,8 +47,9 @@ export function LibraryManager({
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [error, setError] = useState('');
   const [shared, setShared] = useState<''|'team'|'public'>('');
-  const [install, setInstall] = useState(false);
+  const bulk = useRegistryDownload();
   const [revision, setRevision] = useState(0);
+  const catalogRevision = place === 'pc' ? revision + bulk.revision : revision;
   const [openedFamily, setOpenedFamily] = useState('');
   useEffect(() => {
     if (place !== 'project') return;
@@ -83,7 +85,6 @@ export function LibraryManager({
               onClick={() => {
                 setShared('');
                 setPlace(p);
-                setInstall(false);
                 setError('');
                 setOpenedFamily('');
               }}
@@ -93,24 +94,18 @@ export function LibraryManager({
             </button>
           ))}
           {(hosted || desktop && connected) && (['team','public'] as const).map(tab =>
-            <button key={tab} aria-pressed={shared===tab} onClick={()=>{setShared(tab);setInstall(false);}}>
+            <button key={tab} aria-pressed={shared===tab} onClick={()=>{setShared(tab);}}>
               <Icon name={tab==='team'?'team':'globe'} size={16}/>{tab==='team'?'チームライブラリー':'公開共有ライブラリー'}
             </button>)}
         </div>
-        {!shared && place === 'pc' && (
-          <button className="home-primary" aria-expanded={install} onClick={() => setInstall(!install)}>
-            <Icon name="plus" size={15} /> ライブラリーを追加
-          </button>
-        )}
       </div>
       {shared && (hosted || connected) ? <SharedParts key={shared} pc={!hosted} publicCatalog={shared==='public'}/> : <>
-      {install && (
+      {place === 'pc' && (
         <KiCadLibraries
           onInstalled={(f, type) => {
             setKind(type);
             setOpenedFamily(f);
             setRevision((n) => n + 1);
-            setInstall(false);
           }}
         />
       )}
@@ -148,12 +143,12 @@ export function LibraryManager({
         ))}
       </div>
       {kind === 'model' ? (
-        <ModelBrowser key={[place, project, connected, revision].join('/')} source={source} />
+        <ModelBrowser key={[place, project, connected, catalogRevision].join('/')} source={source} />
       ) : (
         <CatalogBrowser
           canShare={hosted || desktop && connected}
           kind={kind}
-          key={[place, project, connected, revision, kind].join('/')}
+          key={[place, project, connected, catalogRevision, kind].join('/')}
           source={source}
           initialFamily={openedFamily}
         />

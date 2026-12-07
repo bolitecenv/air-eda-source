@@ -570,6 +570,8 @@ export function PcbWorkspace(props: Props) {
     { kind: 'vias', label: 'ビア' },
     { kind: 'graphics', label: '図形' },
   ];
+  const analysisMode = (dc.conditions?.execution ?? thermal.conditions?.execution ?? emc.conditions?.execution)?.mode;
+  const showRunnerSetup = analysisMode === undefined || analysisMode === 'local';
   const selectionFilterValues = Object.values(controller.selectionFilter);
   const allSelectable = selectionFilterValues.every(Boolean);
   const noneSelectable = selectionFilterValues.every((value) => !value);
@@ -582,7 +584,7 @@ export function PcbWorkspace(props: Props) {
       </EditorToolbar> : analysis ? <EditorToolbar label="解析ツールバー">
         <ToolbarGroup><strong>解析</strong><span className="pcb-analysis-type-buttons">{(Object.keys(analysisNames) as AnalysisKind[]).map(kind => <ToolbarButton key={kind} label={analysisNames[kind]} active={analysisKind === kind} icon={toolbarIcons.layers} onClick={() => { setAnalysisKind(kind); setAnalysisPanelOpen(true); }} />)}</span><select className="pcb-analysis-type-select" aria-label="解析の種類" value={analysisKind} onChange={e => { setAnalysisKind(e.target.value as AnalysisKind); setAnalysisPanelOpen(true); }}>{(Object.keys(analysisNames) as AnalysisKind[]).map(kind => <option key={kind} value={kind}>{analysisNames[kind]}</option>)}</select></ToolbarGroup>
         <ToolbarSpacer />
-        <ToolbarGroup><ToolbarButton label="全体表示" icon={toolbarIcons.preview} onClick={fitBoard} /><ToolbarButton label="解析結果" icon={toolbarIcons.netlist} active={analysisResultsOpen} onClick={() => { setAnalysisPanelOpen(false); setAnalysisResultsOpen(true); }} /><ToolbarButton label="PCを接続・管理する" icon={toolbarIcons.setup} onClick={() => { setRunnerSetupOpen(true); setAnalysisResultsOpen(false); setAnalysisPanelOpen(true); }} /><ToolbarButton label="解析条件" icon={toolbarIcons.setup} active={analysisPanelOpen} onClick={() => { setRunnerSetupOpen(false); setAnalysisResultsOpen(false); setAnalysisPanelOpen(true); }} /><ToolbarButton label="PCBで編集" icon={toolbarIcons.layers} onClick={() => props.onEditBoard?.()} /></ToolbarGroup>
+        <ToolbarGroup><ToolbarButton label="全体表示" icon={toolbarIcons.preview} onClick={fitBoard} /><ToolbarButton label="解析結果" icon={toolbarIcons.netlist} active={analysisResultsOpen} onClick={() => { setAnalysisPanelOpen(false); setAnalysisResultsOpen(true); }} />{showRunnerSetup && <ToolbarButton label="PCを接続・管理する" icon={toolbarIcons.setup} onClick={() => { setRunnerSetupOpen(true); setAnalysisResultsOpen(false); setAnalysisPanelOpen(true); }} />}<ToolbarButton label="解析条件" icon={toolbarIcons.setup} active={analysisPanelOpen} onClick={() => { setRunnerSetupOpen(false); setAnalysisResultsOpen(false); setAnalysisPanelOpen(true); }} /><ToolbarButton label="PCBで編集" icon={toolbarIcons.layers} onClick={() => props.onEditBoard?.()} /></ToolbarGroup>
       </EditorToolbar> : <EditorToolbar label="PCB toolbar">
         <ToolbarGroup label="History">
           <ToolbarButton iconOnly label="Undo" title="Undo (Ctrl/Cmd+Z)" icon={toolbarIcons.undo} onClick={() => { void controller.undo(); }} />

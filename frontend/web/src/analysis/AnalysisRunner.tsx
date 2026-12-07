@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import './pc-app.css';
 import { apiError } from '../common/projectTransfer';
-export type AnalysisExecution = { mode: 'local' | 'server' | 'disabled'; max_active_per_user: number; max_pending_per_user: number; max_runtime_seconds: number; retention_days: number };
+export type AnalysisExecution = { mode: 'desktop' | 'local' | 'server' | 'disabled'; max_active_per_user: number; max_pending_per_user: number; max_runtime_seconds: number; retention_days: number };
 type Runner = { id: string; created: number; expires: number; connected: boolean };
 type Info = { runners: Runner[]; policy: AnalysisExecution };
+export function desktopComputer() {
+  return navigator.platform.startsWith('Mac') ? 'このMac' : 'このPC';
+}
 export function AnalysisRunner({ projectId, active, initiallyExpanded = false }: { projectId: string; active: boolean; initiallyExpanded?: boolean }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   useEffect(() => { if (active && initiallyExpanded) setExpanded(true); }, [active, initiallyExpanded]);
@@ -15,13 +18,13 @@ export function AnalysisRunner({ projectId, active, initiallyExpanded = false }:
   const [appError, setAppError] = useState('');
   useEffect(() => {
     setApp(null); setAppError('');
-    if (!active) return;
+    if (!active || info?.policy.mode !== 'local') return;
     const abort = new AbortController();
     void fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/analysis/pc-app`, { signal: abort.signal }).then(async r => {
       if (!r.ok) throw await apiError(r); const value = await r.json(); if (!Array.isArray(value.packages)) throw new Error('解析アプリの配布情報を読み込めません。'); return value;
     }).then(v => { if (!abort.signal.aborted) setApp(v); }).catch(e => { if (!abort.signal.aborted) setAppError(e.message); });
     return () => abort.abort();
-  }, [projectId, active]);
+  }, [projectId, active, info?.policy.mode]);
   const base = `/api/v1/projects/${encodeURIComponent(projectId)}/analysis/runners`;
   useEffect(() => {
     setInfo(null); setError(''); setIssued(false);
@@ -69,8 +72,9 @@ export function AnalysisRunner({ projectId, active, initiallyExpanded = false }:
   }
   if (!active) return null;
   return <section className="pcb-analysis-runner" aria-label="解析するPC">
-    <strong>{!info ? '解析PCの接続を確認中…' : info.policy.mode === 'server' ? 'サーバーで計算' : 'お使いのPCで計算'}</strong>
+    <strong>{!info ? '解析PCの接続を確認中…' : info.policy.mode === 'desktop' ? desktopComputer() + 'で計算' : info.policy.mode === 'server' ? 'サーバーで計算' : 'お使いのPCで計算'}</strong>
     {info?.policy.mode === 'disabled' ? <p>新規解析は無効です。保存済みの結果は閲覧できます。</p> : <>
+      {info?.policy.mode === 'desktop' && <p>「解析する」を押すと、同梱の計算プログラムが自動で起動します。</p>}
       {info?.policy.mode === 'local' && <>
         <p role="status">{info.runners.some(r => r.connected) ? 'PCランナーが接続されています。' : 'PCランナーの接続待ちです。解析ジョブは接続後に計算されます。'}</p>
 

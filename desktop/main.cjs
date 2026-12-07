@@ -115,7 +115,7 @@ function start() {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
   const executable = process.platform === 'win32' ? 'air-eda.exe' : 'air-eda';
   child = spawn(path.join(process.resourcesPath, 'server', executable),
-    ['--no-browser', '--exit-with-parent'], {
+    ['--no-browser', '--exit-with-parent', '--desktop-analysis'], {
       env: { ...process.env, AIR_EDA_API_HOST: '127.0.0.1' },
       windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     });

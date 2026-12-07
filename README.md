@@ -17,6 +17,10 @@ Download the installer for your computer from [the desktop previews on GitHub Re
 
 If the browser edition is running, stop it with Ctrl+C before opening the desktop app. Both editions use the same project database and revision history. Closing the last desktop window stops its local server. The preview installers do not have Windows publisher signing or macOS Developer ID notarization.
 
+### Run a board analysis
+
+Open a local project, select **Analysis**, choose the calculation and its inputs, then run it. The desktop app starts its bundled solver on your computer for DC voltage drop, copper loss, thermal and electromagnetic analyses. Keep the app open during the calculation. Use **Analysis results** to reopen a saved result. When using the Web edition, connect the PC that will run the calculation first.
+
 ### Update the desktop app
 
 For the first upgrade from a build without **AIR-eda について**, run the installer once. On macOS use the PKG to install at `/Applications/AIR-eda.app`. The update panel shows the running path and offers to move older AIR-eda bundles in your Applications folder into a backup and link their original locations to the installed app.
@@ -106,6 +110,8 @@ The server opens the editor in your default browser. If it does not open automat
 The server stores projects and revision history outside the installation folder, so you can replace the executable when updating. The default folder is `%LOCALAPPDATA%\AIR-eda` on Windows, `~/Library/Application Support/AIR-eda` on macOS, and `$XDG_DATA_HOME/AIR-eda` (usually `~/.local/share/AIR-eda`) on Linux. Set `AIR_EDA_DATA_DIR` to use another folder or an existing local edition data directory. Use `--no-browser` for terminal-only startup or `AIR_EDA_API_PORT` to change the default port (18080).
 
 ## Parts libraries
+
+In the desktop library manager, open **This PC** and choose **Download all from AIR EDA** to install all missing symbol and footprint families. If interrupted, use the same button to resume.
 
 Every new project can use the bundled resistor, capacitor and LED (0603 / 1608 metric) and two-pin vertical header (2.54 mm pitch) offline. In the schematic editor, choose **Add parts** and search for `Device:R`, `Device:C`, `Device:LED` or `Connector_Generic:Conn_01x02`. Each comes with an assigned PCB footprint.
 

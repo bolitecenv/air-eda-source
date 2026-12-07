@@ -265,3 +265,20 @@
 .lm-shared-results ul { list-style: none; padding: 0; }
 .lm-shared-results p { overflow-wrap: anywhere; white-space: pre-line; }
 @media (max-width: 720px) { .lm-shared-results { grid-template-columns: 1fr; } }
+
+.lm-download-actions,
+.lm-download-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.lm-download-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.lm-download-actions small {
+  font-size: 0.8em;
+}

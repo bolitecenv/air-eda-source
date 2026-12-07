@@ -5,7 +5,7 @@ import { DcLegend, PcbDcPanel } from './PcbDcAnalysis';
 import { PcbThermalPanel, thermalOverlayData, type usePcbThermalAnalysis } from './PcbThermalAnalysis';
 import { PcbEmcPanel, relativeFieldDb, type EmcState } from './PcbEmcAnalysis';
 import './pcb-analysis-workspace.css';
-import { AnalysisRunner } from './AnalysisRunner';
+import { desktopComputer, AnalysisRunner } from './AnalysisRunner';
 import { useText } from '../common/language';
 import { layerLabel, type PcbLayerId } from '../pcb/types';
 
@@ -74,6 +74,7 @@ export function PcbAnalysisLegend({ kind, dc, thermal, emc, opacity, onOpacity, 
   const unverified = kind === 'dc' ? dc.report?.status !== 'estimated' : kind === 'thermal' ? thermal.job?.result?.status !== 'estimated' : emc.r?.status !== 'estimated';
   const data = thermalOverlayData(thermal);
   const job = kind === 'dc' ? dc.job : kind === 'thermal' ? thermal.job : kind === 'radiation' ? emc.job : null;
+  const embedded = (kind === 'dc' ? dc : kind === 'thermal' ? thermal : emc).conditions?.execution?.mode === 'desktop';
   const processing = kind === 'dc' ? dc.busy || !!dc.job && ['queued', 'running'].includes(dc.job.status) : job?.status === 'queued' || job?.status === 'running';
   const failed = job?.status === 'failed' || job?.status === 'cancelled';
   const jobError = job?.error || (kind === 'dc' ? dc.error : kind === 'thermal' ? thermal.error : emc.error);
@@ -95,7 +96,7 @@ export function PcbAnalysisLegend({ kind, dc, thermal, emc, opacity, onOpacity, 
       </label>}
     </header>
     {dcNotice && <p role="status">{dcNotice}</p>}
-    {processing && !dcNotice && <p role="status">{job?.status === 'queued' ? text('計算開始を待っています', 'Queued') : text('計算中…', 'Calculating…')}</p>}
+    {processing && !dcNotice && <p role="status">{job?.status === 'queued' ? text('計算開始を待っています', 'Queued') : embedded ? text(desktopComputer() + 'で計算中…', 'Calculating on this computer…') : text('計算中…', 'Calculating…')}</p>}
     {failed && !jobError && !dcNotice && <p role="status">{job?.status === 'cancelled' ? text('解析を中止しました', 'Cancelled') : text('解析に失敗しました', 'Analysis failed')}</p>}
     {jobError && <p className="pcb-analysis-warning" role="alert">{jobError}</p>}
     {stale && <p role="status">{text('設計・条件が変わったため、結果を再確認してください。', 'Design or settings changed. Recheck the result.')}</p>}

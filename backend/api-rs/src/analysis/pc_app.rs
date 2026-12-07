@@ -23,7 +23,14 @@ static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 extern "C" fn interrupted(_: libc::c_int) {
     STOP.store(true, std::sync::atomic::Ordering::Relaxed);
 }
-fn stopping(root: &Path) -> bool {
+#[cfg(feature = "local-web")]
+pub(super) fn stop_with_parent() {
+    std::thread::spawn(|| {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+        STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+}
+pub(super) fn stopping(root: &Path) -> bool {
     STOP.load(std::sync::atomic::Ordering::Relaxed) || root.join("stop").exists()
 }
 
@@ -346,7 +353,11 @@ fn size(path: &Path) -> u64 {
         })
         .sum()
 }
-fn execute(root: &Path, server: &str, token: &str, job: &Value) -> Result<(), String> {
+pub(super) fn solve(
+    root: &Path,
+    job: &Value,
+    mut renew: impl FnMut(Option<Value>) -> Result<bool, String>,
+) -> Result<Value, String> {
     let id = job["id"]
         .as_str()
         .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -362,20 +373,12 @@ fn execute(root: &Path, server: &str, token: &str, job: &Value) -> Result<(), St
         .ok_or("Invalid timeout")?;
     let work = root.join(format!("work-{id}"));
     private_dir(&work)?;
-    let control = json!({"job":id,"claim":job["claim"]});
     let result = (|| -> Result<Value, String> {
         if job["input"].to_string().len() as u64 > LIMIT {
             return Err("Input too large".into());
         }
         save(&work.join("input.json"), &job["input"])?;
-        if post(
-            server,
-            "/api/v1/analysis/runner/renew",
-            Some(token),
-            control.clone(),
-        )?["active"]
-            != true
-        {
+        if !renew(None)? {
             return Err("Job cancelled".into());
         }
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -494,21 +497,13 @@ fn execute(root: &Path, server: &str, token: &str, job: &Value) -> Result<(), St
                 memory_check = Instant::now();
             }
             if heartbeat.elapsed() > Duration::from_secs(5) {
-                let mut heartbeat_payload = control.clone();
-                let progress = work.join("emc-progress.json");
-                if fs::metadata(&progress).is_ok_and(|m| m.len() < 1024 * 1024) {
-                    if let Ok(v) = read(&progress) {
-                        heartbeat_payload["progress"] = v;
-                    }
-                }
-                if post(
-                    server,
-                    "/api/v1/analysis/runner/renew",
-                    Some(token),
-                    heartbeat_payload,
-                )?["active"]
-                    != true
-                {
+                let path = work.join("emc-progress.json");
+                let progress = if fs::metadata(&path).is_ok_and(|m| m.len() < 1024 * 1024) {
+                    read(&path).ok()
+                } else {
+                    None
+                };
+                if !renew(progress)? {
                     return Err("Job cancelled or access revoked".into());
                 }
                 heartbeat = Instant::now();
@@ -532,6 +527,23 @@ fn execute(root: &Path, server: &str, token: &str, job: &Value) -> Result<(), St
         Ok(value["result"].clone())
     })();
     let _ = fs::remove_dir_all(&work);
+    result
+}
+fn execute(root: &Path, server: &str, token: &str, job: &Value) -> Result<(), String> {
+    let control = json!({"job":job["id"],"claim":job["claim"]});
+    let result = solve(root, job, |progress| {
+        let mut request = control.clone();
+        if let Some(value) = progress {
+            request["progress"] = value;
+        }
+        Ok(post(
+            server,
+            "/api/v1/analysis/runner/renew",
+            Some(token),
+            request,
+        )?["active"]
+            == true)
+    });
     let mut payload = control;
     match result {
         Ok(v) => payload["result"] = v,
@@ -643,4 +655,3 @@ pub(super) fn await_solver_gate() -> Result<(), String> {
     }
     Ok(())
 }
-

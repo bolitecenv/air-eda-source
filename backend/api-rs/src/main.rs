@@ -258,6 +258,12 @@ async fn main() {
     state.auth = auth_config.map(Arc::new);
     state.analysis_dir = analysis::directory();
     state.analysis_policy = analysis::policy::Policy::from_env().expect("invalid analysis policy");
+    #[cfg(feature = "local-web")]
+    if args.iter().any(|arg| arg == "--desktop-analysis") && state.analysis_policy.mode == "local" {
+        let host = std::env::var("AIR_EDA_API_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+        assert!(host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()), "desktop analysis requires loopback");
+        state.analysis_policy.mode = "desktop".into();
+    }
     state.server_load = Arc::new(server_load::ServerLoad::from_env(state.auth.is_some()));
     if let Some(root) = std::env::var_os("AIR_EDA_MODEL_ASSETS_DIR") {
         state.model_assets = Some(Arc::new(
@@ -300,6 +306,8 @@ async fn main() {
 
     server_load::start_sampler(state.clone());
     let library_state = state.clone();
+    #[cfg(feature = "local-web")]
+    let desktop_analysis_dir = (state.analysis_policy.mode == "desktop").then(|| state.analysis_dir.clone());
     let app = router::workspace_router(state);
 
     // A second checkout (a git worktree) can serve beside the main one.
@@ -322,7 +330,14 @@ async fn main() {
         tracing::error!("Could not initialize the local parts library: {error:?}");
     }
     #[cfg(feature = "local-web")]
-    local_web::ready(bound_addr, &data_dir);
+    {
+        if let Some(dir) = desktop_analysis_dir {
+            if let Err(error) = analysis::desktop::resume(&dir) {
+                tracing::error!("Could not resume desktop analysis: {error}");
+            }
+        }
+        local_web::ready(bound_addr, &data_dir);
+    }
 
     axum::serve(listener, app)
         .await

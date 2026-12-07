@@ -13,7 +13,7 @@ python3 open_sample.py
 基板だけを開く場合は、プロジェクト一覧の「プロジェクトZIPを開く」で [フィルター](filter.air-eda.zip) または [直線配線](through.air-eda.zip) を選べます。ZIPに含まれるのは基板形状です。[条件ファイル](conditions.json) は上のスクリプトが設定します。
 
 1. 解析画面の「電磁解析」を選び、「2ポートで透過特性を計算」にチェックが入っていることを確認します。
-2. 計算に使うPCを接続して「解析する」を押します。ローカル開発ではAPI起動時の `AIR_EDA_PUBLIC_ORIGIN` をエディタのURL（公開版の標準は `http://127.0.0.1:5174`）に合わせます。ソースから起動するPCアプリは、同じリビジョンの `backend` で `cargo run --release -p api-rs -- pc-app connect --server http://127.0.0.1:5174 --project PROJECT_ID` を実行し、表示された接続要求をエディタで許可します。PROJECT_IDは編集画面のURLの `project=` に続く値です。
+2. デスクトップ版では「解析する」を押すと、このPCで計算が始まります。Web版では、計算に使うPCを接続してから「解析する」を押します。Web版をローカルで開発する場合はAPI起動時の `AIR_EDA_PUBLIC_ORIGIN` をエディタのURL（公開版の標準は `http://127.0.0.1:5174`）に合わせます。ソースから起動するPCアプリは、同じリビジョンの `backend` で `cargo run --release -p api-rs -- pc-app connect --server http://127.0.0.1:5174 --project PROJECT_ID` を実行し、表示された接続要求をエディタで許可します。PROJECT_IDは編集画面のURLの `project=` に続く値です。
 3. 凡例の「表示」を選び、グラフ上の点または周波数の選択欄で500 MHzと2000 MHzを切り替えます。橙の線が透過（S21）、青が入力反射（S11）です。基板上に重ねる色は、誘電体内の垂直電界成分 |Ez| の実効値です。各周波数は同じ入射電力・同じ色尺度で比較できます。
 
 | 500 MHz | 2000 MHz |

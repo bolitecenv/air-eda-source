@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiError } from '../common/projectTransfer';
 import './dc-analysis.css';
-import type { AnalysisExecution } from './AnalysisRunner';
+import { desktopComputer, type AnalysisExecution } from './AnalysisRunner';
 import { rememberAnalysisResult } from './analysisResults';
 
 type Layer = { layer: string; copper_um: number | null; z_mm: number | null };
@@ -142,7 +142,9 @@ export function usePcbDcAnalysis(projectId: string, designKey: string, flushPend
       setDraft(latest.cases.find(c => c.id === next.parameters.case_id) ?? null); setDirty(false);
       setNotice('PCでのDC解析が完了しました。');
     } else if (next.status === 'failed') setError(next.error || 'PCでの解析に失敗しました。');
-    else setNotice(next.status === 'queued' ? 'PCの接続・計算開始を待っています。' : next.status === 'running' ? 'PCでDC解析を計算中です。' : '解析を中止しました。');
+    else if (next.status === 'queued') setNotice(conditions?.execution?.mode === 'desktop' ? '計算開始を待っています。' : 'PCの接続・計算開始を待っています。');
+    else if (next.status === 'running') setNotice((conditions?.execution?.mode === 'desktop' ? desktopComputer() : 'PC') + 'でDC解析を計算中です。');
+    else setNotice('解析を中止しました。');
     return next;
   }
   useEffect(() => {

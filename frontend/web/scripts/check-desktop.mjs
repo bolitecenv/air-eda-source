@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron, expect } from '@playwright/test';
 
+import { checkDesktopAnalysis } from './check-desktop-analysis.mjs';
 import { checkCodexMcp } from './check-codex-mcp.mjs';
 
 const [executablePath, sample] = process.argv.slice(2);
@@ -200,6 +201,7 @@ try {
   await page.getByRole('button', { name, exact: true }).click();
   await page.getByRole('button', { name: 'PCB', exact: true }).click();
   await expect(page.locator('.pcb-part-body')).toHaveCount(6);
+  await checkDesktopAnalysis(page);
   await stop();
   console.log('Installed desktop application reopened the saved RC project after a full restart.');
 } finally {
