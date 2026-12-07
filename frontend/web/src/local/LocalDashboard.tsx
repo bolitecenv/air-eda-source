@@ -1,7 +1,7 @@
 import { DesktopUpdates } from './DesktopUpdates';
 import { useEffect, useState } from 'react';
 import { WorkspaceIcon as Icon } from '../project/WorkspaceIcon';
-import { ProjectBrand, ProjectPreview, ProjectViewToggle } from '../project/ProjectHome';
+import { ProjectPreview, ProjectViewToggle } from '../project/ProjectHome';
 import { WorkspaceDialog } from '../project/WorkspaceDialog';
 import { LibraryManager } from '../library/LibraryManager';
 import { importProject } from '../common/projectTransfer';
@@ -9,6 +9,7 @@ import { jsonRequest, workspaceApi, type ProjectSummary } from '../project/works
 import { cloudCall, type CloudState, type ProjectTeam } from './cloudWorkspace';
 import sampleZip from '../../../../docs/samples/rc-low-pass.air-eda.zip?url';
 import samplePreview from './rc-preview.svg?url';
+import appMark from './desktop-mark.svg?url';
 import './local-projects.css';
 
 const sections = { local: 'このPC', mine: 'マイクラウド', team: 'チーム', public: '公開プロジェクト', library: '部品ライブラリー' } as const;
@@ -90,25 +91,39 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       setDialog(null);
     });
   }
+  const recent = section === 'local' ? projects?.reduce<ProjectSummary | undefined>(
+    (latest, project) => !latest || project.updated_at > latest.updated_at ? project : latest, undefined,
+  ) : undefined;
+  const firstLaunch = section === 'local' && projects?.length === 0 && !error;
+  const projectActions = <>
+    <button className="home-primary" aria-label="新規プロジェクト" disabled={busy} onClick={() => { setName(''); setDialog({kind:'create'}); }}>
+      <Icon name="plus" size={18}/><span>新規プロジェクト{firstLaunch && <small>空の回路図から設計を始める</small>}</span>
+    </button>
+    <label className="home-file"><Icon name="upload" size={18} /><span>ZIPを開く{firstLaunch && <small>保存済みの設計をこのPCに取り込む</small>}</span>
+      <input type="file" aria-label="プロジェクトZIPを開く" accept=".zip" disabled={busy} onChange={e => {
+        const file = e.target.files?.[0]; e.target.value = ''; if (file) void run(async () => onOpen(await importProject(file,crypto.randomUUID())));
+      }} />
+    </label>
+  </>;
   return <main className="project-dashboard desktop-home project-light">
-    <header className="ws-topbar"><ProjectBrand /><span className="ws-topbar-section">プロジェクト</span>
-      {desktop && <button className="home-account" disabled={busy} onClick={() => cloud.connected
-        ? run(async () => { await cloudCall('logout'); }) : connect()}><Icon name={cloud.connected ? 'logout' : 'globe'} />
-        {cloud.connected ? 'クラウド接続を解除' : 'AIR-eda Web に接続'}</button>}
-      {desktop && <DesktopUpdates />}
+    <aside className="ws-sidebar">
+      <a className="desktop-brand" href="/" aria-label="AIR-eda ホーム"><img src={appMark} alt="" />AIR<span>eda</span></a>
+      <nav aria-label="プロジェクトの場所">
+        {(Object.keys(sections) as Section[]).filter(s => desktop || s === 'local' || s === 'library').map(s =>
+          <button key={s} disabled={busy} aria-current={s === section ? 'page' : undefined} className={s === section ? 'active' : ''}
+            onClick={() => navigate(s)}><Icon name={icons[s]} />{sections[s]}</button>)}
+      </nav>
+    </aside>
+    <header className="ws-topbar">
+      <div className="ws-breadcrumb">ワークスペース <Icon name="chevron" size={12} /> <strong>{sections[section]}</strong></div>
+      {desktop && <div className="desktop-account-tools"><button className="home-account" disabled={busy} onClick={() => cloud.connected
+        ? run(async () => { await cloudCall('logout'); }) : connect()}><Icon name={cloud.connected ? 'logout' : 'globe'} size={15} />
+        {cloud.connected ? 'クラウド接続を解除' : 'AIR-eda Web に接続'}</button>
+        <DesktopUpdates /></div>}
     </header>
-    <aside className="ws-sidebar"><nav aria-label="プロジェクトの場所">
-      {(Object.keys(sections) as Section[]).filter(s => desktop || s === 'local' || s === 'library').map(s =>
-        <button key={s} disabled={busy} aria-current={s === section ? 'page' : undefined} className={s === section ? 'active' : ''}
-          onClick={() => navigate(s)}><Icon name={icons[s]} />{sections[s]}</button>)}
-    </nav></aside>
     <section className="ws-main">
-      <header className="ws-page-heading"><div><div className="ws-breadcrumb">ワークスペース <Icon name="chevron" size={13} /> {sections[section]}</div>
-        <h1>{section === 'local' ? 'ローカルプロジェクト' : sections[section]}</h1></div>
-        {section === 'local' && <div className="home-actions"><label className="home-file"><Icon name="upload" size={16} /> ZIPを開く
-          <input type="file" aria-label="プロジェクトZIPを開く" accept=".zip" disabled={busy} onChange={e => {
-            const file = e.target.files?.[0]; e.target.value = ''; if (file) void run(async () => onOpen(await importProject(file,crypto.randomUUID())));
-          }} /></label><button className="home-primary" disabled={busy} onClick={() => { setName(''); setDialog({kind:'create'}); }}><Icon name="plus" size={16}/>新規プロジェクト</button></div>}
+      <header className="ws-page-heading"><h1>{section === 'local' ? 'ローカルプロジェクト' : sections[section]}</h1>
+        {section === 'local' && !firstLaunch && <div className="home-actions">{projectActions}</div>}
       </header>
       {section === 'team' && cloud.connected && teams.length > 0 && <label>表示するチーム
         <select value={teamId} disabled={busy} onChange={e => setTeamId(e.target.value)}>
@@ -122,14 +137,21 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           <p>ブラウザーで AIR-eda Web にログインすると、ここから設計を取り込めます。</p>
           <button className="home-primary" disabled={busy} onClick={connect}>ブラウザーで接続</button></div> :
         <>
-          {section === 'local' && projects?.length === 0 && !error && <div className="home-sample">
-            <div><h2>RC ローパスフィルタ</h2><p>サンプルの回路図と基板を、このPCで編集できます。</p>
-              <button disabled={busy} onClick={() => run(importSample)}>サンプルを開く <Icon name="chevron" size={15}/></button></div>
-            <img src={samplePreview} alt="RC ローパスフィルタの基板" /></div>}
-          <div className="home-tools"><h2>{section === 'local' ? '最近のプロジェクト' : 'プロジェクト一覧'}</h2>
+          {section === 'local' && projects && !error && <section className="home-feature" aria-label={recent ? '最近更新した設計' : 'サンプルプロジェクト'}>
+            <div className="home-feature-copy">
+              <span className="home-feature-kind"><Icon name={recent ? 'history' : 'board'} size={15} />{recent ? '最近更新した設計' : 'サンプルプロジェクト'}</span>
+              <h2>{recent ? recent.name || recent.id : 'RC ローパスフィルタ'}</h2>
+              <p>{recent ? `${recent.component_count} 部品 · ${recent.net_count} ネット` : '2段のRCフィルタで、回路図とPCBの編集を試せます。'}</p>
+              <button disabled={busy} onClick={() => recent ? onOpen(recent.id) : run(importSample)}>
+                {recent ? '設計を再開' : 'サンプルを開く'}<Icon name="chevron" size={15}/></button>
+            </div>
+            <div className={'home-feature-art' + (recent ? ' live' : '')}>{recent ? <ProjectPreview project={recent} /> :
+              <img src={samplePreview} alt="同梱のRCローパスフィルタの基板配線" />}</div>
+          </section>}
+          {firstLaunch ? <div className="home-start-actions">{projectActions}</div> : <div className="home-tools"><h2>{section === 'local' ? 'すべてのプロジェクト' : 'プロジェクト一覧'}</h2>
             <label className="ws-search"><Icon name="search" size={16}/><input type="search" aria-label="プロジェクトを検索" placeholder="プロジェクトを検索" value={query} onChange={e => setQuery(e.target.value)} /></label>
-            <ProjectViewToggle layout={layout} onChange={setLayout} /></div>
-          {projects === null ? <p role="status">読み込み中…</p> : !visible.length ? <p className="home-no-results">{query ? '一致するプロジェクトはありません。' : 'プロジェクトはまだありません。'}</p> :
+            <ProjectViewToggle layout={layout} onChange={setLayout} /></div>}
+          {firstLaunch ? null : projects === null ? <p role="status">読み込み中…</p> : !visible.length ? <p className="home-no-results">{query ? '一致するプロジェクトはありません。' : 'プロジェクトはまだありません。'}</p> :
           <ul className={'home-projects ' + layout}>{visible.map(p => {
             const link = cloud.links[p.id];
             const title = p.name || p.id;

@@ -111,8 +111,10 @@ try {
   const dashboard = page.getByRole('main');
   await expect(dashboard.getByRole('heading', { name: 'ローカルプロジェクト' })).toBeVisible();
   // The dashboard must paint its light surface over the dark editor shell.
-  await expect(dashboard).toHaveCSS('background-color', 'rgb(245, 246, 248)');
-  await expect(dashboard).toHaveCSS('color', 'rgb(38, 51, 69)');
+  await expect(dashboard).toHaveCSS('background-color', 'rgb(246, 247, 245)');
+  await expect(dashboard).toHaveCSS('color', 'rgb(32, 40, 50)');
+  await expect(dashboard.getByRole('button', { name: 'サンプルを開く' })).toBeVisible();
+  await expect(dashboard.getByRole('button', { name: '新規プロジェクト', exact: true })).toHaveCount(1);
   const catalog = await (await fetch(address + '/api/v1/components?limit=1000')).json();
   const partsById = new Map(catalog.components.map(part => [part.id, part]));
   const registry = await (await fetch(address + '/api/v1/local-library/registry')).json();
