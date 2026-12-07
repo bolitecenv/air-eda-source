@@ -177,6 +177,7 @@
 }
 
 .schematic-stage {
+  --schematic-tool-width: 60px;
   position: relative;
   flex: 1;
   min-width: 0;
@@ -202,6 +203,7 @@
 }
 
 .schematic-tool-button-icon {
+  width: var(--schematic-tool-width);
   display: inline-grid;
   place-items: center;
 }
@@ -385,7 +387,7 @@
 .schematic-select-filter {
   position: absolute;
   /* Leave the captioned tool rail and its scrollbar clear on short windows. */
-  left: 76px;
+  left: calc(var(--schematic-tool-width) + 34px);
   bottom: 12px;
   z-index: 7;
   display: flex;
