@@ -22,6 +22,14 @@ export async function checkLibraryManager(page, url, api) {
   await page.getByRole('button', { name: 'ライブラリーを追加' }).click();
   await expect(page.locator('#kicad-family')).toBeVisible();
 
+  const registry = await (await fetch(api + '/api/v1/local-library/registry')).json();
+  assert.equal(registry.families.starter, true);
+  assert.equal(registry.families.Device, true);
+  assert.equal(registry.families.Timer, false);
+  await expect(page.locator('#local-libraries-heading')).toHaveText('air-eda-libraries ' + registry.version);
+  const installed = await (await fetch(api + '/api/v1/local-library/catalog')).json();
+  assert.ok(installed.some(row => row.family === 'Device' && row.origin === 'air-eda-libraries'));
+
   const endpoint = api + '/api/v1/local-library/transfer';
   const item = async (kind, id, path) => ({ kind, id, record: await (await fetch(api + path)).json() });
   const resistor = await item('symbol', 'device_r', '/api/v1/components/device_r');

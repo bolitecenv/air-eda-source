@@ -104,6 +104,8 @@ pub(super) async fn catalog(State(state): State<AppState>) -> Result<Json<Vec<Va
             .unwrap_or_else(|| {
                 if starter {
                     "同梱"
+                } else if record["distribution"]["repository"] == "bolitecenv/air-eda-libraries" {
+                    "air-eda-libraries"
                 } else if record["attribution"]["source"].as_str()
                     == Some("KiCad Library team and contributors")
                 {

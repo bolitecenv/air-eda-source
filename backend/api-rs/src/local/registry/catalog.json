@@ -1,0 +1,2587 @@
+{
+  "default": [
+    "starter",
+    "Device"
+  ],
+  "families": {
+    "4xxx": {
+      "bytes": 36574,
+      "footprints": 1,
+      "json_bytes": 205316,
+      "sha256": "24fb80f142aee6b417dfde3410416b8a82eb2bd0010a762e6436c90cdc3ab174",
+      "symbols": 51
+    },
+    "4xxx_IEEE": {
+      "bytes": 49811,
+      "footprints": 0,
+      "json_bytes": 436650,
+      "sha256": "60f4baea4a250a29d02bc6620818c96011e933f342fe1b699828767c9fc7fb5a",
+      "symbols": 99
+    },
+    "74xGxx": {
+      "bytes": 48886,
+      "footprints": 7,
+      "json_bytes": 424400,
+      "sha256": "b7987c8029e9d1e15ca01ad6ed296fd1e7258cd858ae5a49cc9589164fa5fe61",
+      "symbols": 174
+    },
+    "74xx": {
+      "bytes": 130421,
+      "footprints": 10,
+      "json_bytes": 1325914,
+      "sha256": "79b84942783785993a8a2483ff014a0a5bbf073447d4d065c6027311867f62f6",
+      "symbols": 274
+    },
+    "74xx_IEEE": {
+      "bytes": 81933,
+      "footprints": 0,
+      "json_bytes": 895417,
+      "sha256": "fa9f7753933624735c9c83d479011a6b6c6ab74b25f72a5eec72720978c1625e",
+      "symbols": 185
+    },
+    "Amplifier_Audio": {
+      "bytes": 157477,
+      "footprints": 48,
+      "json_bytes": 741953,
+      "sha256": "e85bcdd0fdaadc5146db3fb9e45ba0c4518d6cdb6b76e8eb64b07163ce0b9ff8",
+      "symbols": 104
+    },
+    "Amplifier_Buffer": {
+      "bytes": 27903,
+      "footprints": 7,
+      "json_bytes": 64253,
+      "sha256": "e56c370413c2ac199e312150a6f47e153147f2fa80748253da7777c0f425ca83",
+      "symbols": 11
+    },
+    "Amplifier_Current": {
+      "bytes": 54133,
+      "footprints": 16,
+      "json_bytes": 403300,
+      "sha256": "a3ab9505cfbf5b1a12eb0279c157e8fe10015feaad5e6044aa3d19538ba67534",
+      "symbols": 140
+    },
+    "Amplifier_Difference": {
+      "bytes": 37157,
+      "footprints": 12,
+      "json_bytes": 126279,
+      "sha256": "fe781437805dd1f00a943bf71bf205e56d376e78587fe82954aba3197b45a415",
+      "symbols": 21
+    },
+    "Amplifier_Instrumentation": {
+      "bytes": 29345,
+      "footprints": 8,
+      "json_bytes": 135626,
+      "sha256": "2352a52e8ae5fbd843e6eb7d18b0ac415d728971f1fd7de458192728bc752315",
+      "symbols": 39
+    },
+    "Amplifier_Operational": {
+      "bytes": 182611,
+      "footprints": 65,
+      "json_bytes": 1295005,
+      "sha256": "760e81c4f29d04a8e5edd0580217f5162e5113f251a7ed9560fd426bd584ac82",
+      "symbols": 406
+    },
+    "Amplifier_Video": {
+      "bytes": 15138,
+      "footprints": 1,
+      "json_bytes": 15766,
+      "sha256": "91a0acd30c70f866da67596a5fbdc2bdbf471061306a6dec050791dac887e5c5",
+      "symbols": 3
+    },
+    "Analog": {
+      "bytes": 41279,
+      "footprints": 11,
+      "json_bytes": 138015,
+      "sha256": "ba6117cb98f271a2fbd302ede3478240cd1bc96e896f661a0035f702a7893f41",
+      "symbols": 21
+    },
+    "Analog_ADC": {
+      "bytes": 170436,
+      "footprints": 43,
+      "json_bytes": 1262794,
+      "sha256": "1ab2645028505ce049702a207ddaf5b1547b58cdb0ba5089aaaeafea83c87425",
+      "symbols": 167
+    },
+    "Analog_DAC": {
+      "bytes": 117260,
+      "footprints": 27,
+      "json_bytes": 873621,
+      "sha256": "1329ebd4f102244367bd374ec7a4ecde2dd1bfc83b0accf4a3b3ad61baf8fff5",
+      "symbols": 155
+    },
+    "Analog_Switch": {
+      "bytes": 178426,
+      "footprints": 50,
+      "json_bytes": 1216029,
+      "sha256": "bb28c48369a50ae4059813f72c845976c9c9ac6532903815640cfb7677ab766f",
+      "symbols": 148
+    },
+    "Audio": {
+      "bytes": 140639,
+      "footprints": 35,
+      "json_bytes": 903859,
+      "sha256": "a23dc4c76186bd8e233947a81f125f215db46d1b7fd7a79a0f7000f83a35c330",
+      "symbols": 107
+    },
+    "Battery_Management": {
+      "bytes": 188386,
+      "footprints": 65,
+      "json_bytes": 1012564,
+      "sha256": "2e88f5d33cf567ae90718cfbe0395ae239a3bd41b523245a75609226715d96d7",
+      "symbols": 148
+    },
+    "Buffer": {
+      "bytes": 15825,
+      "footprints": 2,
+      "json_bytes": 16097,
+      "sha256": "f68492ef8f406735de1c44500d2a679af747b9418f52cde7ca2a6b4c5e02fa98",
+      "symbols": 2
+    },
+    "CPLD_Altera": {
+      "bytes": 156079,
+      "footprints": 10,
+      "json_bytes": 998650,
+      "sha256": "8f8060816ca544b3d5201b5c48f00e9b345339a8c1038b6ea1fb12dadd737eb1",
+      "symbols": 26
+    },
+    "CPLD_Microchip": {
+      "bytes": 17325,
+      "footprints": 1,
+      "json_bytes": 81952,
+      "sha256": "e313ef1c719a83d3d0710fb68b415a32e7222df3ac0407b636a6219ad1572336",
+      "symbols": 7
+    },
+    "CPLD_Renesas": {
+      "bytes": 14040,
+      "footprints": 1,
+      "json_bytes": 11598,
+      "sha256": "9c6980b33c0abebfa457a5914ef5f85139ab74159053cd2df3417c1ab32a6650",
+      "symbols": 1
+    },
+    "CPLD_Xilinx": {
+      "bytes": 54288,
+      "footprints": 5,
+      "json_bytes": 433845,
+      "sha256": "c2fc1829dd1262ff1f405330d811be89df123d6171bf5f1cfc2fa655c10f1731",
+      "symbols": 17
+    },
+    "CPU": {
+      "bytes": 45485,
+      "footprints": 1,
+      "json_bytes": 200544,
+      "sha256": "706f2a68b1875dfa9f734d3a9eb1129b0fcc24d5fb0ba63dc16c4898effbdfa2",
+      "symbols": 6
+    },
+    "CPU_NXP_6800": {
+      "bytes": 17968,
+      "footprints": 1,
+      "json_bytes": 116283,
+      "sha256": "f91b2eda272737781b285ea446d33546ffbd16f68cb8948a95fefc546d30d458",
+      "symbols": 12
+    },
+    "CPU_NXP_68000": {
+      "bytes": 31949,
+      "footprints": 2,
+      "json_bytes": 126700,
+      "sha256": "a78e1c54d6644e5774c5c17c36634bf8ae10fd2dd318619e3bb05f8c0fb28351",
+      "symbols": 5
+    },
+    "CPU_NXP_IMX": {
+      "bytes": 149780,
+      "footprints": 1,
+      "json_bytes": 1684356,
+      "sha256": "c0bf8d3ed03b0caaea377835a9eec53b14eb2224464a255dd625cfb0d34f160b",
+      "symbols": 18
+    },
+    "CPU_PowerPC": {
+      "bytes": 34705,
+      "footprints": 0,
+      "json_bytes": 125438,
+      "sha256": "1cff502c691bd7da51f849c9b8dad8fcd393a07136cf4f87e0f6ff04d8dad283",
+      "symbols": 1
+    },
+    "Comparator": {
+      "bytes": 47741,
+      "footprints": 14,
+      "json_bytes": 211487,
+      "sha256": "0e7c07dabdeea4218999ebd4acf1153adf49177e57d7606df4283a70b026c405",
+      "symbols": 61
+    },
+    "Connector": {
+      "bytes": 466091,
+      "footprints": 28,
+      "json_bytes": 4256644,
+      "sha256": "3bbde6d52b30239768d5fbad519748ca2110df3b141ffae247de369d03f5a70e",
+      "symbols": 397
+    },
+    "Connector_Audio": {
+      "bytes": 921284,
+      "footprints": 184,
+      "json_bytes": 2738192,
+      "sha256": "190562190690300f80ab5236485192c3b9d6ccc8982db9e3d617d98e008ea8be",
+      "symbols": 233
+    },
+    "Connector_Generic": {
+      "bytes": 402471,
+      "footprints": 0,
+      "json_bytes": 5477870,
+      "sha256": "6c309325b88bc76e94b6880347202a5d4964e48be9a34c4d3c1fc20e97a506f4",
+      "symbols": 334
+    },
+    "Connector_Generic_MountingPin": {
+      "bytes": 420813,
+      "footprints": 0,
+      "json_bytes": 5628488,
+      "sha256": "b05f7bb6597a6364d148fc68044f7ffaf6d6b696b00fcf45ca6316cd0e533035",
+      "symbols": 334
+    },
+    "Connector_Generic_Shielded": {
+      "bytes": 426136,
+      "footprints": 0,
+      "json_bytes": 5759198,
+      "sha256": "6f6d126e1dadc623a6d67432fd8876640615c77f674eb1fcea95b055c507c991",
+      "symbols": 335
+    },
+    "Converter_ACDC": {
+      "bytes": 98574,
+      "footprints": 35,
+      "json_bytes": 802318,
+      "sha256": "b9857ecb37a878b7523bf6c60e96641889fee56a434ddf4be49a83337222c320",
+      "symbols": 213
+    },
+    "Converter_DCDC": {
+      "bytes": 190778,
+      "footprints": 67,
+      "json_bytes": 2353307,
+      "sha256": "2f6306ab5795f52527311c37d9cfa279a030e946f3a6b535644cb5ad1a4a51e3",
+      "symbols": 775
+    },
+    "DSP_AnalogDevices": {
+      "bytes": 21082,
+      "footprints": 2,
+      "json_bytes": 100514,
+      "sha256": "387d306096ea37f40f930828da076514e780a1b2e3995299f52f0aaa75303e79",
+      "symbols": 5
+    },
+    "DSP_Freescale": {
+      "bytes": 16655,
+      "footprints": 0,
+      "json_bytes": 45296,
+      "sha256": "3bf3ebc7ba2a8061afe7a165766a916018d8eced3856369a29eb175e329e7e23",
+      "symbols": 1
+    },
+    "DSP_Microchip_DSPIC33": {
+      "bytes": 37629,
+      "footprints": 3,
+      "json_bytes": 345031,
+      "sha256": "365302e5dce995b54d5ae36e1bcb7b19e590facacef2dd85892a9cb416543e8d",
+      "symbols": 19
+    },
+    "DSP_Motorola": {
+      "bytes": 21587,
+      "footprints": 1,
+      "json_bytes": 90878,
+      "sha256": "1f3a02fad22ca46795fd47d32e2e7ddb30f28baccb015402c95574a8285c1a61",
+      "symbols": 1
+    },
+    "DSP_Texas": {
+      "bytes": 14539,
+      "footprints": 0,
+      "json_bytes": 21648,
+      "sha256": "17e8b32545e644f05cb2341eff140b6c6154a2040559ba5934d12af4e5420b67",
+      "symbols": 1
+    },
+    "Device": {
+      "bytes": 155657,
+      "footprints": 11,
+      "json_bytes": 1801632,
+      "sha256": "d6830c69656e5d9c3329644176a3f7127db34562e01322a671df755c3eca0446",
+      "symbols": 531
+    },
+    "Diode": {
+      "bytes": 153308,
+      "footprints": 47,
+      "json_bytes": 1426387,
+      "sha256": "5ed2a62ca64afe1fa33a9edc2e1f2b31d54764eeb4954779edde32f357df9a00",
+      "symbols": 755
+    },
+    "Diode_Bridge": {
+      "bytes": 72215,
+      "footprints": 17,
+      "json_bytes": 710128,
+      "sha256": "6b8cfbb0768b8ea7bb853f62d4d55cd6f4cdb0976b3f9b13f1183afab75b6120",
+      "symbols": 212
+    },
+    "Diode_Laser": {
+      "bytes": 23008,
+      "footprints": 3,
+      "json_bytes": 34232,
+      "sha256": "57465a87f6daccd83a2c718a61e8937dc39e3c10972a919b9ed2e833bf6b98ee",
+      "symbols": 5
+    },
+    "Display_Character": {
+      "bytes": 205532,
+      "footprints": 60,
+      "json_bytes": 983124,
+      "sha256": "4cbce584b06ea05ec8646ba4fff17d0e81bf39cc5f9a1549ad09104a6287f2d3",
+      "symbols": 129
+    },
+    "Display_Graphic": {
+      "bytes": 94840,
+      "footprints": 18,
+      "json_bytes": 515134,
+      "sha256": "f533c22b1036df0b4398ef6020571ea91a22f03e252f8da1ff9c2450b0d70659",
+      "symbols": 39
+    },
+    "Driver_Display": {
+      "bytes": 31849,
+      "footprints": 6,
+      "json_bytes": 101377,
+      "sha256": "057fecbaa153a8323842224d8211360ad99fa64824bd0a9af5367a35ae888f56",
+      "symbols": 10
+    },
+    "Driver_FET": {
+      "bytes": 129272,
+      "footprints": 35,
+      "json_bytes": 887638,
+      "sha256": "f90dd83a59c6019fc0fdb7b0b880c093863869572aea8bb6ef739c15910b830d",
+      "symbols": 211
+    },
+    "Driver_Haptic": {
+      "bytes": 17714,
+      "footprints": 2,
+      "json_bytes": 20527,
+      "sha256": "af47e4aed259f82bc5403e5c55ba07bc9268d80fd912724fd0624de0dc9b45cb",
+      "symbols": 2
+    },
+    "Driver_LED": {
+      "bytes": 191894,
+      "footprints": 70,
+      "json_bytes": 1093877,
+      "sha256": "a6efe5e75067fa7c3a384c42cad8f431191d7d994efa1795747d09be57071c67",
+      "symbols": 119
+    },
+    "Driver_Motor": {
+      "bytes": 153476,
+      "footprints": 43,
+      "json_bytes": 853539,
+      "sha256": "40b8d27f1a5049e538b983516b5c82f0cae69baf09eaa45f3bd65409dd10e888",
+      "symbols": 88
+    },
+    "Driver_Relay": {
+      "bytes": 23208,
+      "footprints": 4,
+      "json_bytes": 52979,
+      "sha256": "171a2ddd696616c78bac25b7a16b5a33afa881d55f9d011dc967d1cecc5c300f",
+      "symbols": 5
+    },
+    "Driver_TEC": {
+      "bytes": 14367,
+      "footprints": 1,
+      "json_bytes": 21501,
+      "sha256": "30a4a5716ff57228acca5d84f6c178538fa32f62d611f779b9e2b5679081eaa9",
+      "symbols": 2
+    },
+    "FPGA_CologneChip_GateMate": {
+      "bytes": 22229,
+      "footprints": 1,
+      "json_bytes": 108669,
+      "sha256": "dff744eec62a3ae9f4bbe5cd38042451d368deb3382223cee5bfa161f73fe9cb",
+      "symbols": 1
+    },
+    "FPGA_Efinix_Trion": {
+      "bytes": 19142,
+      "footprints": 1,
+      "json_bytes": 53565,
+      "sha256": "ca85fe92d080cc02f9930339e60f87500e8cc1673fbcc41113a09182b326afbc",
+      "symbols": 1
+    },
+    "FPGA_Lattice": {
+      "bytes": 154301,
+      "footprints": 6,
+      "json_bytes": 1650471,
+      "sha256": "4ef634c813284281c332b486b812a08a01e88bcca3b7943802f0057ed50237ff",
+      "symbols": 24
+    },
+    "FPGA_Microsemi": {
+      "bytes": 109983,
+      "footprints": 8,
+      "json_bytes": 772659,
+      "sha256": "c60e5f9dff3f8d5329a0b717736dbd5aa377af6c0ec2fa4f7403723fea1bda48",
+      "symbols": 18
+    },
+    "FPGA_Xilinx": {
+      "bytes": 153137,
+      "footprints": 2,
+      "json_bytes": 1159820,
+      "sha256": "1a900f93f17fa373e5a00a0f15202013501a7b9da10971fd4086ef662d1b836a",
+      "symbols": 34
+    },
+    "FPGA_Xilinx_Artix7": {
+      "bytes": 244765,
+      "footprints": 0,
+      "json_bytes": 1531281,
+      "sha256": "7bd5c60ff043f0efbfe245c45fbddb5a632924afc2dbee84fcd9acf157ae017f",
+      "symbols": 27
+    },
+    "FPGA_Xilinx_Kintex7": {
+      "bytes": 279624,
+      "footprints": 0,
+      "json_bytes": 1803437,
+      "sha256": "a76c4ab267eb241bb3b71b7d14d861ce7da6a910448e79dd2c83e75907394152",
+      "symbols": 18
+    },
+    "FPGA_Xilinx_Spartan6": {
+      "bytes": 499097,
+      "footprints": 0,
+      "json_bytes": 2930841,
+      "sha256": "2a92214fddb16357a4f819b49dba7c1af8955f780d0702ad222fcd08c29733f4",
+      "symbols": 45
+    },
+    "FPGA_Xilinx_Virtex5": {
+      "bytes": 786594,
+      "footprints": 0,
+      "json_bytes": 5076984,
+      "sha256": "75fda02d9a32b3641859c47e44edf03e746c5bfa72ad4db25ff55fb811dc6470",
+      "symbols": 41
+    },
+    "FPGA_Xilinx_Virtex6": {
+      "bytes": 649318,
+      "footprints": 0,
+      "json_bytes": 4297871,
+      "sha256": "6141c5c0ba409e8120a02bc4ef022ebc677090ba3999ea4bbb088533e7c1223e",
+      "symbols": 28
+    },
+    "FPGA_Xilinx_Virtex7": {
+      "bytes": 902735,
+      "footprints": 0,
+      "json_bytes": 6455737,
+      "sha256": "e7c2d9e5d8d2d014f2797f7ea0ad34adcfd6341a36f807248bf67b05abe044d8",
+      "symbols": 34
+    },
+    "Fiber_Optic": {
+      "bytes": 12291,
+      "footprints": 0,
+      "json_bytes": 5980,
+      "sha256": "36814840b2bef721c3552b19b4b588bd2486cded9649dea5e6c3c273e14c226c",
+      "symbols": 2
+    },
+    "Filter": {
+      "bytes": 65617,
+      "footprints": 19,
+      "json_bytes": 356165,
+      "sha256": "1bbfbf14282d5c2774e26724d9f4ef0c5b3c1306362cdbe2afcb2bf2f8fc524a",
+      "symbols": 74
+    },
+    "GPU": {
+      "bytes": 15426,
+      "footprints": 1,
+      "json_bytes": 37806,
+      "sha256": "b99db93505f01c67262154467d36faf83b4cd0569f9fedeeeb79949be3c1e1f8",
+      "symbols": 3
+    },
+    "Interface": {
+      "bytes": 165146,
+      "footprints": 40,
+      "json_bytes": 1134366,
+      "sha256": "f6e1497d8d1f48e1ba532f9aff4e8530a5c2c0d77294fbc238b877f995d2b555",
+      "symbols": 116
+    },
+    "Interface_CAN_LIN": {
+      "bytes": 72553,
+      "footprints": 20,
+      "json_bytes": 427322,
+      "sha256": "06f148f71e66a1414bc81266281bcee07cd407e5916637a69b4d44aa28bc3723",
+      "symbols": 96
+    },
+    "Interface_CurrentLoop": {
+      "bytes": 15723,
+      "footprints": 2,
+      "json_bytes": 17201,
+      "sha256": "4ebde02951a10a2cf0f8eca77a5d0d59158e01b41ffd63482b6309f6b3d044b6",
+      "symbols": 3
+    },
+    "Interface_Ethernet": {
+      "bytes": 91032,
+      "footprints": 20,
+      "json_bytes": 634984,
+      "sha256": "f7fd3bc379a715abccab29b62c71ce30f6bef114a7e8ee856e4112fbd704b717",
+      "symbols": 35
+    },
+    "Interface_Expansion": {
+      "bytes": 114708,
+      "footprints": 39,
+      "json_bytes": 739068,
+      "sha256": "cf19b789fd9241f198ec3ab6838372aabbf20d6f8c60c240ba46d87edd85e44f",
+      "symbols": 84
+    },
+    "Interface_HDMI": {
+      "bytes": 18831,
+      "footprints": 2,
+      "json_bytes": 49230,
+      "sha256": "ddfe6df95a03ffdf391822c3c8b8118c6269b73b6373f50cc7f7c6d97ee12cb7",
+      "symbols": 2
+    },
+    "Interface_HID": {
+      "bytes": 13863,
+      "footprints": 0,
+      "json_bytes": 28364,
+      "sha256": "a5216b5ee5eb3302881651dc0643545dbcbd89ddb4ff3108f0e39b13ad0b2389",
+      "symbols": 5
+    },
+    "Interface_LineDriver": {
+      "bytes": 24391,
+      "footprints": 5,
+      "json_bytes": 94482,
+      "sha256": "37675c3823b0acca4dfd7d9e87a4d7bf8aab642008fa8190f5472f34b86a0a1c",
+      "symbols": 16
+    },
+    "Interface_Optical": {
+      "bytes": 40070,
+      "footprints": 8,
+      "json_bytes": 230425,
+      "sha256": "f69004ad01103ca373fb4039829df56edc0d06f7229b08cb1262df794f960685",
+      "symbols": 43
+    },
+    "Interface_Telecom": {
+      "bytes": 17765,
+      "footprints": 2,
+      "json_bytes": 33551,
+      "sha256": "389a901bc17a0e46ce2c06f11ac2a96e222467e74059beb46b642c57f49743da",
+      "symbols": 3
+    },
+    "Interface_UART": {
+      "bytes": 141214,
+      "footprints": 35,
+      "json_bytes": 1162852,
+      "sha256": "dc7909456bee6ecb61e9eae05a90c08b5171b2d9ca2babe10ab825b8cdd199f4",
+      "symbols": 162
+    },
+    "Interface_USB": {
+      "bytes": 209463,
+      "footprints": 58,
+      "json_bytes": 1254088,
+      "sha256": "c0d8042c90caba8641b3fce2d33f99fd94e66435c9b02132a90b2711de63e6ee",
+      "symbols": 127
+    },
+    "Isolator": {
+      "bytes": 194005,
+      "footprints": 40,
+      "json_bytes": 2666871,
+      "sha256": "bebf0023d1a52b111dbe632206fa22da04953fb785936f47c33a7fea5212c334",
+      "symbols": 410
+    },
+    "Isolator_Analog": {
+      "bytes": 25061,
+      "footprints": 5,
+      "json_bytes": 94504,
+      "sha256": "80e3f4c42e4903acf91b217dbe04cad055158b2727b0fd3f246c12825adf1857",
+      "symbols": 11
+    },
+    "Jumper": {
+      "bytes": 13409,
+      "footprints": 0,
+      "json_bytes": 23454,
+      "sha256": "a890fd0824445e14eedc85eb9ff82aa3be71a574cb1f0495f0eb0e316d016be8",
+      "symbols": 11
+    },
+    "LED": {
+      "bytes": 110598,
+      "footprints": 35,
+      "json_bytes": 369978,
+      "sha256": "b5e0e7aef1436acb73d5453f2de05538d014b12f15057fdcbb63086f53c78b29",
+      "symbols": 59
+    },
+    "Logic_LevelTranslator": {
+      "bytes": 90895,
+      "footprints": 30,
+      "json_bytes": 402749,
+      "sha256": "6439443fb9d3cef54b717932fa064b8b06dfe1dfbdcc349bc4c656cb9f3ae7c6",
+      "symbols": 55
+    },
+    "Logic_Programmable": {
+      "bytes": 19367,
+      "footprints": 2,
+      "json_bytes": 57709,
+      "sha256": "c5e4a3424bc1ee3c669be7ed48cf2da84b1d9ebb7271b6f5a4ceba8bcdc58a5a",
+      "symbols": 8
+    },
+    "MCU_AnalogDevices": {
+      "bytes": 19413,
+      "footprints": 2,
+      "json_bytes": 45409,
+      "sha256": "99e2ed8fd41136870f9961ac5fc35185187f4d1417573e23597c781014d045b0",
+      "symbols": 3
+    },
+    "MCU_Cypress": {
+      "bytes": 48779,
+      "footprints": 5,
+      "json_bytes": 555582,
+      "sha256": "b3915c8c53038c447f8cbd7fc4e3537635a040e7c94878578c59f6dcd837310e",
+      "symbols": 36
+    },
+    "MCU_Dialog": {
+      "bytes": 16493,
+      "footprints": 1,
+      "json_bytes": 58107,
+      "sha256": "0ee55019a24b8b9e457f09726ee8c97390f856ccfe66c79b72bf2a2c39d5157f",
+      "symbols": 2
+    },
+    "MCU_Espressif": {
+      "bytes": 25162,
+      "footprints": 4,
+      "json_bytes": 99324,
+      "sha256": "2c0a73057636e8dab17eca7179fb7520888fe8716f8b8e338218ce72f5c1adec",
+      "symbols": 5
+    },
+    "MCU_Intel": {
+      "bytes": 40389,
+      "footprints": 1,
+      "json_bytes": 362867,
+      "sha256": "18d2ea17e3776449327c73e2cc941ee01a13dc681de9a69742f61e38cbb089ec",
+      "symbols": 31
+    },
+    "MCU_Microchip_8051": {
+      "bytes": 29463,
+      "footprints": 5,
+      "json_bytes": 139636,
+      "sha256": "88da5db8ab0464d21be0565303e75d743b36363ac32a5efd9cb95f91879bb4d0",
+      "symbols": 15
+    },
+    "MCU_Microchip_ATmega": {
+      "bytes": 267192,
+      "footprints": 25,
+      "json_bytes": 5551613,
+      "sha256": "b0961c87b12026683c0b91886bd56c795c6accad8028463913f1bacab5b0f5f8",
+      "symbols": 440
+    },
+    "MCU_Microchip_ATtiny": {
+      "bytes": 106879,
+      "footprints": 28,
+      "json_bytes": 1251897,
+      "sha256": "de75d15e4a6d807968caa21a111ae8c37a09cc43da478c72cc1510528a339d3c",
+      "symbols": 223
+    },
+    "MCU_Microchip_AVR": {
+      "bytes": 37177,
+      "footprints": 6,
+      "json_bytes": 304127,
+      "sha256": "290f7aad0ede7ba80e870be9b95143834189010a4e85221d2d2eed0c2ffce164",
+      "symbols": 19
+    },
+    "MCU_Microchip_AVR_Dx": {
+      "bytes": 51483,
+      "footprints": 9,
+      "json_bytes": 566354,
+      "sha256": "94738c0cb822f5c4f100b9959ca56be7bdf6405c1785861c625d819395abde79",
+      "symbols": 50
+    },
+    "MCU_Microchip_PIC10": {
+      "bytes": 18361,
+      "footprints": 3,
+      "json_bytes": 64736,
+      "sha256": "c27884e2f68622c309cdd4518bccf9d2b57fcdd5247a36f6998f027af9f8c0a3",
+      "symbols": 24
+    },
+    "MCU_Microchip_PIC12": {
+      "bytes": 31075,
+      "footprints": 7,
+      "json_bytes": 331911,
+      "sha256": "5d89016e29b71c0fc09c8efbc9502e91db305f9bb1640a4d78ffe3f6d9725194",
+      "symbols": 114
+    },
+    "MCU_Microchip_PIC16": {
+      "bytes": 152638,
+      "footprints": 23,
+      "json_bytes": 2122383,
+      "sha256": "5a7c3106ca2b3e77d0a3ba8a211817bddbfbcfe18ff6f6fd9f4d1fe87c76ca59",
+      "symbols": 259
+    },
+    "MCU_Microchip_PIC18": {
+      "bytes": 133296,
+      "footprints": 15,
+      "json_bytes": 1730662,
+      "sha256": "8585f670b0ac25fdaa77bb21c4748ecbeb851bb56842d485a695a6abb07835c2",
+      "symbols": 172
+    },
+    "MCU_Microchip_PIC24": {
+      "bytes": 39117,
+      "footprints": 5,
+      "json_bytes": 212695,
+      "sha256": "ad3885a6c558dcc5ca68e73af4cb934bba5b89d132c57f8abb72142bd9ff201c",
+      "symbols": 7
+    },
+    "MCU_Microchip_PIC32": {
+      "bytes": 39839,
+      "footprints": 4,
+      "json_bytes": 289441,
+      "sha256": "ba70a177be1f7e1da3f8487cdb842b7d9da80537fc57934cc369d30e73b78ad2",
+      "symbols": 17
+    },
+    "MCU_Microchip_SAMA": {
+      "bytes": 20010,
+      "footprints": 1,
+      "json_bytes": 67960,
+      "sha256": "c53c1efd188bee74a9237d92a16bb5efaefdafc8f61cee2ed1be5e41609b9ff9",
+      "symbols": 1
+    },
+    "MCU_Microchip_SAMD": {
+      "bytes": 59004,
+      "footprints": 11,
+      "json_bytes": 1005761,
+      "sha256": "fc0aa85580c9d02cda1c925b73cebbfc23216754724cd898cbddfb36d6dec47a",
+      "symbols": 87
+    },
+    "MCU_Microchip_SAME": {
+      "bytes": 46186,
+      "footprints": 6,
+      "json_bytes": 441076,
+      "sha256": "e38ce887700aec9b6da1a56b938c1ffba834c8ef45c89c1b8258afc1e8b92580",
+      "symbols": 16
+    },
+    "MCU_Microchip_SAML": {
+      "bytes": 32744,
+      "footprints": 6,
+      "json_bytes": 291755,
+      "sha256": "1d02efb997f2bd453f97fc3178a9d069c8e05f6311931864d1d53d657ef6e43b",
+      "symbols": 20
+    },
+    "MCU_Microchip_SAMV": {
+      "bytes": 20126,
+      "footprints": 1,
+      "json_bytes": 127807,
+      "sha256": "80e2b5253e49bef5b45f2e627090d7d3521fd65e77023b04bfa0a24d9526553e",
+      "symbols": 3
+    },
+    "MCU_Module": {
+      "bytes": 258660,
+      "footprints": 23,
+      "json_bytes": 1576852,
+      "sha256": "81a5a5afb0fce6c20d4379e8fd3baaafcb1d9410c66f7b3295f792747ef4e1d6",
+      "symbols": 63
+    },
+    "MCU_NXP_ColdFire": {
+      "bytes": 40206,
+      "footprints": 1,
+      "json_bytes": 218577,
+      "sha256": "e4f01f864dd484ce3c4404ac523c15092478386d07a5a2fe34f2ac82c54cbfbe",
+      "symbols": 6
+    },
+    "MCU_NXP_HC11": {
+      "bytes": 25135,
+      "footprints": 1,
+      "json_bytes": 132818,
+      "sha256": "8f35e8d59ca119b4c18eee61b4d8ab5966ea83000ddb7f855d72cffd5381eede",
+      "symbols": 10
+    },
+    "MCU_NXP_HC12": {
+      "bytes": 17039,
+      "footprints": 0,
+      "json_bytes": 42596,
+      "sha256": "b8f25c5a2541e23040e872d6369ac46546e79073ab0458e0dfeb51af04f63f77",
+      "symbols": 2
+    },
+    "MCU_NXP_HCS12": {
+      "bytes": 15379,
+      "footprints": 0,
+      "json_bytes": 25595,
+      "sha256": "87c68c4b10aa7cf45e1b2d3fc9a3de5cb8068a3d9095f831ecc21ca53c537a4d",
+      "symbols": 1
+    },
+    "MCU_NXP_Kinetis": {
+      "bytes": 175925,
+      "footprints": 20,
+      "json_bytes": 2128828,
+      "sha256": "aa5673eec8c57c4611208e9878c773bee9cd336ddd46f57a279c8194ff8bceff",
+      "symbols": 155
+    },
+    "MCU_NXP_LPC": {
+      "bytes": 65503,
+      "footprints": 10,
+      "json_bytes": 1194695,
+      "sha256": "461c54b956191a4a5ba67bb637714c08ecfd022cd15ec7a7bb5b7a9357daa4a4",
+      "symbols": 105
+    },
+    "MCU_NXP_MAC7100": {
+      "bytes": 23692,
+      "footprints": 1,
+      "json_bytes": 98646,
+      "sha256": "866fc9e2ceaf03c61ef5b1cdc682347310dfc1defc077779bca5b72321ec793e",
+      "symbols": 2
+    },
+    "MCU_NXP_MCore": {
+      "bytes": 13963,
+      "footprints": 0,
+      "json_bytes": 21256,
+      "sha256": "d9dd82c9719939715eed7420e5fb2249293b97cd9c24bc6d9b0a31740cd34460",
+      "symbols": 1
+    },
+    "MCU_NXP_NTAG": {
+      "bytes": 14178,
+      "footprints": 1,
+      "json_bytes": 13632,
+      "sha256": "e49c516e893d5a9f784796501251b8895e010c98475f1c1d186a7ed5aa14169d",
+      "symbols": 1
+    },
+    "MCU_NXP_S08": {
+      "bytes": 132562,
+      "footprints": 24,
+      "json_bytes": 1890504,
+      "sha256": "06d0d8c242463f6663cc4164521be9c0051bf532304822a9d74498eeec352e58",
+      "symbols": 189
+    },
+    "MCU_Nordic": {
+      "bytes": 52175,
+      "footprints": 7,
+      "json_bytes": 274801,
+      "sha256": "e9817d39eeea923a36ec67a305b07f3bb78636d0c944769924143bc9eb4d3606",
+      "symbols": 11
+    },
+    "MCU_Parallax": {
+      "bytes": 22356,
+      "footprints": 3,
+      "json_bytes": 65533,
+      "sha256": "2f2a0e9b7b54493900f93ef64d20d693276d41b3668ed98d97d3f1cfa280705b",
+      "symbols": 3
+    },
+    "MCU_Puya": {
+      "bytes": 14061,
+      "footprints": 1,
+      "json_bytes": 11700,
+      "sha256": "55177dd95076aabf88839c48f6a5c24d08de6c0998165a43ad46262fd1dbe03e",
+      "symbols": 1
+    },
+    "MCU_RaspberryPi": {
+      "bytes": 15600,
+      "footprints": 1,
+      "json_bytes": 27796,
+      "sha256": "bea6c911b2a1d8708b9ccc97f3c7959538327c7d2dc2737b7b5a65a24e0cdf82",
+      "symbols": 1
+    },
+    "MCU_Renesas_Synergy_S1": {
+      "bytes": 15349,
+      "footprints": 1,
+      "json_bytes": 23654,
+      "sha256": "d6847b80d16fdca46804bc2899ab090ea70ea78fe69dae5d41925f9b53ae65d3",
+      "symbols": 1
+    },
+    "MCU_STC": {
+      "bytes": 19242,
+      "footprints": 3,
+      "json_bytes": 62330,
+      "sha256": "551b3150b874fc4cd001f3a63c386925d0703f9ab07036a6249ff4d745711446",
+      "symbols": 10
+    },
+    "MCU_ST_STM32C0": {
+      "bytes": 76410,
+      "footprints": 11,
+      "json_bytes": 564536,
+      "sha256": "ff16e0980e8c8219844d16a38327c54c675eb2afda2beecb8f11e11bc7432339",
+      "symbols": 57
+    },
+    "MCU_ST_STM32F0": {
+      "bytes": 173202,
+      "footprints": 15,
+      "json_bytes": 1792118,
+      "sha256": "7b03586840a624188a77256b89828a0934ef3ed4a75b8d18d3172ca9319528d9",
+      "symbols": 133
+    },
+    "MCU_ST_STM32F1": {
+      "bytes": 207979,
+      "footprints": 11,
+      "json_bytes": 3337027,
+      "sha256": "290dbc00f59b0c63762457f4f174fe585869e85e9265fd1b0826dcff463db74e",
+      "symbols": 178
+    },
+    "MCU_ST_STM32F2": {
+      "bytes": 153072,
+      "footprints": 6,
+      "json_bytes": 1860962,
+      "sha256": "7fb98a84c1c53c9d54c6c16e2afda4ba90ad301bbb2432730dde1d93b17f2e7f",
+      "symbols": 62
+    },
+    "MCU_ST_STM32F3": {
+      "bytes": 202976,
+      "footprints": 12,
+      "json_bytes": 2094648,
+      "sha256": "98908e9d97a05396c825d2eba0f3d832df6727543d60413700533d936668409f",
+      "symbols": 126
+    },
+    "MCU_ST_STM32F4": {
+      "bytes": 876691,
+      "footprints": 24,
+      "json_bytes": 8888578,
+      "sha256": "ff36563b5d010c640c292d10f6327b0c63a60e6e74d98b133c0666eddca28e3d",
+      "symbols": 300
+    },
+    "MCU_ST_STM32F7": {
+      "bytes": 753569,
+      "footprints": 12,
+      "json_bytes": 5664770,
+      "sha256": "3e9598dbb739c96e38e80b6217e7c0ad97fb9cb77476b10d8f7d17315841459f",
+      "symbols": 156
+    },
+    "MCU_ST_STM32G0": {
+      "bytes": 232928,
+      "footprints": 16,
+      "json_bytes": 2543480,
+      "sha256": "204999f8735233c438e01ad7e927051c1588ade0e597eb73e9e7d2d98db7256f",
+      "symbols": 228
+    },
+    "MCU_ST_STM32G4": {
+      "bytes": 367991,
+      "footprints": 15,
+      "json_bytes": 2966382,
+      "sha256": "d4696708c9f2f4ecfc64a9d6574196c47ef722e6b68538951ddcffc3cefc67ab",
+      "symbols": 165
+    },
+    "MCU_ST_STM32H5": {
+      "bytes": 464341,
+      "footprints": 14,
+      "json_bytes": 2172753,
+      "sha256": "1f955393e6d4146a28174ea4d3179fa434f60b52b2ee1d5899e5720b8e48d3ef",
+      "symbols": 73
+    },
+    "MCU_ST_STM32H7": {
+      "bytes": 1524957,
+      "footprints": 18,
+      "json_bytes": 8301905,
+      "sha256": "17fce51648029edf497919d69f637cee5c6a0298eb18f6c0e2136f3c05e6637a",
+      "symbols": 225
+    },
+    "MCU_ST_STM32L0": {
+      "bytes": 243368,
+      "footprints": 17,
+      "json_bytes": 3024579,
+      "sha256": "fdff71c6744874dc7e4cafd92d6ac6ef14bdd5c85cb3a5aabee7f956c60b4cbc",
+      "symbols": 245
+    },
+    "MCU_ST_STM32L1": {
+      "bytes": 292736,
+      "footprints": 12,
+      "json_bytes": 2974709,
+      "sha256": "ac12e9af2165d9b064fea03ec59a177f5523df58b0a705be58017f0bf6385685",
+      "symbols": 158
+    },
+    "MCU_ST_STM32L4": {
+      "bytes": 931597,
+      "footprints": 23,
+      "json_bytes": 6968192,
+      "sha256": "0f14e6ad04f7f45df97bb404a66b27d373b7442dc1df5f95803b630b9c1170ae",
+      "symbols": 320
+    },
+    "MCU_ST_STM32L5": {
+      "bytes": 159631,
+      "footprints": 7,
+      "json_bytes": 1007635,
+      "sha256": "2d8cd897e0d3d22ff9df4542ddbb00c3b98daf61eaf014def390411fcc021b16",
+      "symbols": 44
+    },
+    "MCU_ST_STM32MP1": {
+      "bytes": 1200341,
+      "footprints": 7,
+      "json_bytes": 6493395,
+      "sha256": "b8ef326a7802a5c7dab507abb799592115a2cbdc4a64a33ec538c6cac5630776",
+      "symbols": 84
+    },
+    "MCU_ST_STM32U0": {
+      "bytes": 111049,
+      "footprints": 10,
+      "json_bytes": 698526,
+      "sha256": "b12466ecf798997f56a9ad21f0102f9a1a5cd1a489c830493a5e6e9d525f663f",
+      "symbols": 48
+    },
+    "MCU_ST_STM32U5": {
+      "bytes": 870965,
+      "footprints": 18,
+      "json_bytes": 4199228,
+      "sha256": "15943ebb2594501e50cdf9c858f5efdfde33b25032e6ee4bfd8b5bf8def293bc",
+      "symbols": 162
+    },
+    "MCU_ST_STM32WB": {
+      "bytes": 95393,
+      "footprints": 9,
+      "json_bytes": 662935,
+      "sha256": "c2573dfdb331bf15a993bb3c11b51687f136672859c3496d97640b1c928dcd3a",
+      "symbols": 40
+    },
+    "MCU_ST_STM32WL": {
+      "bytes": 33856,
+      "footprints": 2,
+      "json_bytes": 249034,
+      "sha256": "adb468f030fe0c72463c6ba8473ad5b06e5ba41d4ad2348ad157dab7d14535b1",
+      "symbols": 16
+    },
+    "MCU_ST_STM8": {
+      "bytes": 52401,
+      "footprints": 7,
+      "json_bytes": 455143,
+      "sha256": "c86e3d92b4cc2c02923a952e6171a9d72e1e949b54f818ccbc23fdadf0c92300",
+      "symbols": 36
+    },
+    "MCU_SiFive": {
+      "bytes": 46577,
+      "footprints": 2,
+      "json_bytes": 207520,
+      "sha256": "989f83b73e14015410461e43280e30265074f25e5bcc46f65c5e4056fde12e71",
+      "symbols": 3
+    },
+    "MCU_SiliconLabs": {
+      "bytes": 50999,
+      "footprints": 11,
+      "json_bytes": 442687,
+      "sha256": "a5e07a6b80641df143977b99a5869c59913198469b33c55f87f23c21c958dd49",
+      "symbols": 48
+    },
+    "MCU_Texas": {
+      "bytes": 43715,
+      "footprints": 3,
+      "json_bytes": 445625,
+      "sha256": "904b683cea480a595d9f72532accccf4c8340e0ebbb599446456ba4c5e27eee5",
+      "symbols": 21
+    },
+    "MCU_Texas_MSP430": {
+      "bytes": 212792,
+      "footprints": 24,
+      "json_bytes": 3301283,
+      "sha256": "142f823ba1aec88012479ef7b626056e293f2a1a5b9e9969a18a4ddb2da0bb21",
+      "symbols": 361
+    },
+    "MCU_Texas_SimpleLink": {
+      "bytes": 15311,
+      "footprints": 1,
+      "json_bytes": 24009,
+      "sha256": "73eb6928ee51e78e3f4d927bfdbbe5171825f91bdd0a91f74b15c7d75f396084",
+      "symbols": 1
+    },
+    "MCU_WCH_CH32V0": {
+      "bytes": 20094,
+      "footprints": 4,
+      "json_bytes": 38607,
+      "sha256": "68bc3f44e873a9ca5ac5b5ab1d44ce3aab1073a6ee4b6d6b6b182ac8b9c78193",
+      "symbols": 4
+    },
+    "MCU_WCH_CH32V2": {
+      "bytes": 21007,
+      "footprints": 3,
+      "json_bytes": 50402,
+      "sha256": "2f5b9260e8f754524b2ca1be2b24e6b386313bdc3463c76c6e3df9fa465a261a",
+      "symbols": 3
+    },
+    "MCU_WCH_CH32V3": {
+      "bytes": 36137,
+      "footprints": 5,
+      "json_bytes": 143857,
+      "sha256": "709eff384f5f5c7d1df555facdfc6b0d1b7a8b96d87f40d69f53c667546ab550",
+      "symbols": 5
+    },
+    "MCU_WCH_CH32X0": {
+      "bytes": 14425,
+      "footprints": 1,
+      "json_bytes": 15507,
+      "sha256": "58b3dacc6eb076b6eedd1db99941d27fedd8b272516e71dcae93fecaac15c490",
+      "symbols": 1
+    },
+    "Mechanical": {
+      "bytes": 13978,
+      "footprints": 0,
+      "json_bytes": 12946,
+      "sha256": "a6085c9f9eb6f44d1705855c8bb03c1b24eb73c7fc2dcb5a3d553a5328d77b15",
+      "symbols": 6
+    },
+    "Memory_EEPROM": {
+      "bytes": 52791,
+      "footprints": 16,
+      "json_bytes": 319092,
+      "sha256": "b628c9022c99c6863d2fb2360e13fc188898589552897e2c8630c3285b4c66a0",
+      "symbols": 98
+    },
+    "Memory_EPROM": {
+      "bytes": 20379,
+      "footprints": 2,
+      "json_bytes": 103390,
+      "sha256": "dcbcb1382bbc9411d93e16231f44db9d7d489cbeda14f80c4a5418ccf4530860",
+      "symbols": 13
+    },
+    "Memory_Flash": {
+      "bytes": 60120,
+      "footprints": 17,
+      "json_bytes": 327243,
+      "sha256": "e0285cdffbfd6801ebb4fcbcc60710713909b031a2041960f76d34a04695ecf6",
+      "symbols": 59
+    },
+    "Memory_NVRAM": {
+      "bytes": 38956,
+      "footprints": 7,
+      "json_bytes": 225746,
+      "sha256": "23505be0fc079aa48cd96131cd6faeb5683938fcd68f54567f25344034140c4c",
+      "symbols": 31
+    },
+    "Memory_RAM": {
+      "bytes": 117003,
+      "footprints": 23,
+      "json_bytes": 981200,
+      "sha256": "686dc897d1fe2d55768ec4ef8435b3e00f62ecad0b665ea8d5202b2baadf68e7",
+      "symbols": 77
+    },
+    "Memory_ROM": {
+      "bytes": 13210,
+      "footprints": 0,
+      "json_bytes": 13209,
+      "sha256": "bd4bf15d5dd2cfd69df1f276ce95fe9429f107cf92f4a2107708e605c1802a41",
+      "symbols": 2
+    },
+    "Memory_UniqueID": {
+      "bytes": 16064,
+      "footprints": 2,
+      "json_bytes": 9490,
+      "sha256": "9862aa13bf886a617d629b5c47a3217009ad3728a3ad343c71f01ec5117a4d65",
+      "symbols": 2
+    },
+    "Motor": {
+      "bytes": 17586,
+      "footprints": 0,
+      "json_bytes": 71386,
+      "sha256": "75c8d5a3a5b9ce2492ab8083b9a0365e8ba1134fbc1a58303bf3b42704134dc4",
+      "symbols": 23
+    },
+    "Oscillator": {
+      "bytes": 135541,
+      "footprints": 51,
+      "json_bytes": 450396,
+      "sha256": "6d0cdca53520aa83e282766711ca1d204bac8cfc142e6fcfc72fabb776da2c6f",
+      "symbols": 121
+    },
+    "Potentiometer_Digital": {
+      "bytes": 61838,
+      "footprints": 18,
+      "json_bytes": 342842,
+      "sha256": "a7fd98bbb3fd2cbe344884a0c30cfacb8063a376771aa1d0defd7a7335eb0b9a",
+      "symbols": 60
+    },
+    "Power_Management": {
+      "bytes": 205833,
+      "footprints": 64,
+      "json_bytes": 1213204,
+      "sha256": "56d19b4e30562ceb6392bad89a72923c0ab2636897aeace183f09bfabef83ddc",
+      "symbols": 261
+    },
+    "Power_Protection": {
+      "bytes": 155199,
+      "footprints": 46,
+      "json_bytes": 826033,
+      "sha256": "b51661902023649713ca05d8705aa362d9bf8cd9172e4dbbbfd6da8c0e0e4999",
+      "symbols": 141
+    },
+    "Power_Supervisor": {
+      "bytes": 55293,
+      "footprints": 16,
+      "json_bytes": 266723,
+      "sha256": "acb629ad674a95e06c1d5414d8173e471d95877bdbe8d1e2ed5317482bb68bf5",
+      "symbols": 91
+    },
+    "RF": {
+      "bytes": 100930,
+      "footprints": 33,
+      "json_bytes": 456021,
+      "sha256": "a2514fb0c93c0ce67b62a2ec17507de4d1922d3d1f0bb56e7cd3334dd1f080ab",
+      "symbols": 64
+    },
+    "RF_AM_FM": {
+      "bytes": 31766,
+      "footprints": 6,
+      "json_bytes": 110853,
+      "sha256": "e7dbe5311769d593f7706b48f4db2c859d44cafe7a5478ec0eb9154d10ad2882",
+      "symbols": 13
+    },
+    "RF_Amplifier": {
+      "bytes": 42930,
+      "footprints": 12,
+      "json_bytes": 212537,
+      "sha256": "06a2189f839630865652fd0c436b5b78a1d41436b983594131a80159cf8cf411",
+      "symbols": 77
+    },
+    "RF_Bluetooth": {
+      "bytes": 53434,
+      "footprints": 9,
+      "json_bytes": 183267,
+      "sha256": "68be52dc8199317fa4697acbee381ee812736426c80de1e1e40d40cd5725afd9",
+      "symbols": 14
+    },
+    "RF_Filter": {
+      "bytes": 71089,
+      "footprints": 16,
+      "json_bytes": 648127,
+      "sha256": "784de4b6834cce5f0fbdd8768ff9a6f428e6a9c7184ee440cf68eea34e380c2e",
+      "symbols": 201
+    },
+    "RF_GPS": {
+      "bytes": 55118,
+      "footprints": 10,
+      "json_bytes": 233767,
+      "sha256": "2d24ce6e7408dc840e6ec506f33f4c3efaf590936fe38bb1029e84fcfc584ca0",
+      "symbols": 25
+    },
+    "RF_GSM": {
+      "bytes": 112758,
+      "footprints": 10,
+      "json_bytes": 599780,
+      "sha256": "dbe65d957b012618f57b4a9cae172017fe1bf569f9c6539767f3147171026e07",
+      "symbols": 22
+    },
+    "RF_Mixer": {
+      "bytes": 29294,
+      "footprints": 6,
+      "json_bytes": 67356,
+      "sha256": "41dca12bb439b108c4bdb822c24a7edf279875ddf71eb0e65b7fccb907d4a7df",
+      "symbols": 8
+    },
+    "RF_Module": {
+      "bytes": 233723,
+      "footprints": 40,
+      "json_bytes": 1051616,
+      "sha256": "6f31d1630575e628c8630c2aae5eac162a15ca3dd2f11a63d0bf086462f1526f",
+      "symbols": 80
+    },
+    "RF_NFC": {
+      "bytes": 25146,
+      "footprints": 5,
+      "json_bytes": 85121,
+      "sha256": "1c5d72b0085215f3bf8f4c4f78b939fc0cb351b98ccbba51941eea587e7ba13b",
+      "symbols": 9
+    },
+    "RF_RFID": {
+      "bytes": 16768,
+      "footprints": 2,
+      "json_bytes": 25159,
+      "sha256": "68000e64bae1ce588de689c854c6b0a68fd8df2a31788c1ff6efe0848ba00aca",
+      "symbols": 2
+    },
+    "RF_Switch": {
+      "bytes": 43799,
+      "footprints": 12,
+      "json_bytes": 208425,
+      "sha256": "cd11ba0f2c2e8b9731fa20610b32a61cc42f266572e0a40583cdd6ab312df494",
+      "symbols": 30
+    },
+    "RF_WiFi": {
+      "bytes": 17865,
+      "footprints": 1,
+      "json_bytes": 27367,
+      "sha256": "6b7cb01959aa7eb9fda688aff6a9290a0575b6fbdf60b941129f96d8385ac0b5",
+      "symbols": 2
+    },
+    "RF_ZigBee": {
+      "bytes": 28195,
+      "footprints": 4,
+      "json_bytes": 89651,
+      "sha256": "13dfa8a11d4c3ef5f21e225e00a714dcf4a8ec223705a28f97ac9011d258d1f7",
+      "symbols": 7
+    },
+    "Reference_Current": {
+      "bytes": 29096,
+      "footprints": 7,
+      "json_bytes": 65835,
+      "sha256": "0b16d2c7b95232d50fbeed7e2342cb1c50ea578d7927f0417e64c1be5d4973b3",
+      "symbols": 12
+    },
+    "Reference_Voltage": {
+      "bytes": 82918,
+      "footprints": 19,
+      "json_bytes": 843629,
+      "sha256": "2b91dd4c740032c94aa08926a6df5a55d756857f98b14f83358fb183db74cae7",
+      "symbols": 343
+    },
+    "Regulator_Controller": {
+      "bytes": 95472,
+      "footprints": 27,
+      "json_bytes": 648179,
+      "sha256": "36a05fb2b3741d1c53957f000d190773c2d97235a278cc3e5b78fb9d1cbada0b",
+      "symbols": 154
+    },
+    "Regulator_Current": {
+      "bytes": 13893,
+      "footprints": 1,
+      "json_bytes": 5786,
+      "sha256": "e9902dda06e9ebe8437fd767a5f80665db55d494f66944c3724c2e452b21ba07",
+      "symbols": 2
+    },
+    "Regulator_Linear": {
+      "bytes": 320313,
+      "footprints": 87,
+      "json_bytes": 3610235,
+      "sha256": "fbd4e0cb78dee9fbadb11021eec93cf91b5dead0ad6172647fabed20c5da5728",
+      "symbols": 1582
+    },
+    "Regulator_SwitchedCapacitor": {
+      "bytes": 41476,
+      "footprints": 13,
+      "json_bytes": 151563,
+      "sha256": "7e64f42a627d1914608f3d8cd53f3bec4288a83c40768be8ad221266a06645e0",
+      "symbols": 37
+    },
+    "Regulator_Switching": {
+      "bytes": 551632,
+      "footprints": 172,
+      "json_bytes": 4396775,
+      "sha256": "bda9f4ffead48fcda22754085407240c6bc8303a09cd6489e5cdd89c5b99963a",
+      "symbols": 1217
+    },
+    "Relay": {
+      "bytes": 263334,
+      "footprints": 78,
+      "json_bytes": 1585983,
+      "sha256": "3845686ee45c550d5313578102c76cb63d87112aa35649e5c2901db411378a88",
+      "symbols": 257
+    },
+    "Relay_SolidState": {
+      "bytes": 55892,
+      "footprints": 16,
+      "json_bytes": 487764,
+      "sha256": "f30a055a6124d90ade98f91941a8612a34e9095e55c778a69a10c985ba7dc123",
+      "symbols": 86
+    },
+    "Security": {
+      "bytes": 16587,
+      "footprints": 2,
+      "json_bytes": 25241,
+      "sha256": "d3bc620927a03eb46ff6c41c2c2a2ec469a5278863f9a47cc43e3d4c8d8fff10",
+      "symbols": 7
+    },
+    "Sensor": {
+      "bytes": 47299,
+      "footprints": 15,
+      "json_bytes": 121279,
+      "sha256": "d4e0582e1e52fb3e17263d3d79444e670d486c252b4caa7e8aed15d8cc6455e8",
+      "symbols": 17
+    },
+    "Sensor_Audio": {
+      "bytes": 31635,
+      "footprints": 7,
+      "json_bytes": 40128,
+      "sha256": "f15e75b731fa01c02016936b3ce953c9dd755ad6d65c5971cbedd3a2681bd6bf",
+      "symbols": 8
+    },
+    "Sensor_Current": {
+      "bytes": 146424,
+      "footprints": 37,
+      "json_bytes": 1020275,
+      "sha256": "b592cb0ecd490d766c7c9676ee20708001c8380eafe09814a930fde9d17ea1ad",
+      "symbols": 264
+    },
+    "Sensor_Distance": {
+      "bytes": 17190,
+      "footprints": 2,
+      "json_bytes": 25509,
+      "sha256": "00b31569139b3b162c497347662187926e1e4ed620773a4de998802dd50f39bc",
+      "symbols": 5
+    },
+    "Sensor_Energy": {
+      "bytes": 36138,
+      "footprints": 9,
+      "json_bytes": 222055,
+      "sha256": "f57c08ac526848726508748689fdc493b4abf13a3a930e0e622309ca2732d529",
+      "symbols": 43
+    },
+    "Sensor_Gas": {
+      "bytes": 34855,
+      "footprints": 8,
+      "json_bytes": 74255,
+      "sha256": "8860ba5a8b771a4f011a62a02b792e852df5a1c4edc89cd15917b159881fccbb",
+      "symbols": 15
+    },
+    "Sensor_Humidity": {
+      "bytes": 25897,
+      "footprints": 6,
+      "json_bytes": 49796,
+      "sha256": "6d580c906bc704948206a5be14dd19162fdf109ab99ecd84912c10b6970eceb6",
+      "symbols": 14
+    },
+    "Sensor_Magnetic": {
+      "bytes": 64579,
+      "footprints": 22,
+      "json_bytes": 260555,
+      "sha256": "e008b11b7ab040b87be14ffa033a6ebbcb3694d8a5a13ca55501ee9c942d2066",
+      "symbols": 68
+    },
+    "Sensor_Motion": {
+      "bytes": 63160,
+      "footprints": 16,
+      "json_bytes": 229113,
+      "sha256": "f36f90653e5f352960601f01c22362dc8908fadfcbd34e3fbb58a346cd9c83ac",
+      "symbols": 34
+    },
+    "Sensor_Optical": {
+      "bytes": 127304,
+      "footprints": 42,
+      "json_bytes": 355583,
+      "sha256": "78c63db67776043c4dab129fd127beb95500806f22de0eecec9d6a7dd71baa21",
+      "symbols": 73
+    },
+    "Sensor_Pressure": {
+      "bytes": 34452,
+      "footprints": 9,
+      "json_bytes": 94345,
+      "sha256": "c40b1511f148abe52d6b552de9a75f1b563ac0caa72c8d659a1735a0630ec15c",
+      "symbols": 22
+    },
+    "Sensor_Proximity": {
+      "bytes": 69661,
+      "footprints": 21,
+      "json_bytes": 245907,
+      "sha256": "55f4352f09200f7b98642f388ac70f84cadb4f5ab980733d8f9008e5cac738a2",
+      "symbols": 35
+    },
+    "Sensor_Temperature": {
+      "bytes": 106322,
+      "footprints": 35,
+      "json_bytes": 527449,
+      "sha256": "a73778d22103f556c5d4a3edc99a6eb3c43666ca3d0ae3e58c591de6348f4449",
+      "symbols": 118
+    },
+    "Sensor_Touch": {
+      "bytes": 42488,
+      "footprints": 13,
+      "json_bytes": 166622,
+      "sha256": "cd5f164a376969fdfce4f625bcb023f0a247410f7cc6eabdb45d6681eaf11662",
+      "symbols": 24
+    },
+    "Sensor_Voltage": {
+      "bytes": 14516,
+      "footprints": 1,
+      "json_bytes": 6911,
+      "sha256": "d53b36cf7220d8373fdd812901196b32c56cc57fdc2aba23b9d39c94181d206d",
+      "symbols": 1
+    },
+    "Simulation_SPICE": {
+      "bytes": 23293,
+      "footprints": 0,
+      "json_bytes": 88783,
+      "sha256": "93847462860e9b537395f2e388248490c33bddf832476ad8e2ff72e54149be8a",
+      "symbols": 41
+    },
+    "Switch": {
+      "bytes": 54614,
+      "footprints": 6,
+      "json_bytes": 296898,
+      "sha256": "a654a30454b34c65a85d686766f75f5831418355f2003c0fe4b7e6c6c500519b",
+      "symbols": 78
+    },
+    "Timer": {
+      "bytes": 57311,
+      "footprints": 18,
+      "json_bytes": 323974,
+      "sha256": "dea803c6b2dbcf9fd3c64654f54580771f576d37d6c8df7a39ade2679665d77e",
+      "symbols": 67
+    },
+    "Timer_PLL": {
+      "bytes": 39966,
+      "footprints": 8,
+      "json_bytes": 251124,
+      "sha256": "cf91c3f028624b27a0d7ce04bdec9c7c4232ee3a34114952a15939be75b491b8",
+      "symbols": 21
+    },
+    "Timer_RTC": {
+      "bytes": 45767,
+      "footprints": 15,
+      "json_bytes": 179681,
+      "sha256": "c9541c815a942a66a0f77bff7a5dae41471854fc1301ce5a4d8998ea8eed21c4",
+      "symbols": 42
+    },
+    "Transformer": {
+      "bytes": 150960,
+      "footprints": 43,
+      "json_bytes": 791169,
+      "sha256": "70e808f0cd885d0b04700071587606828748fcfc9200effced4320bdb83b71c2",
+      "symbols": 117
+    },
+    "Transistor_Array": {
+      "bytes": 25465,
+      "footprints": 5,
+      "json_bytes": 166978,
+      "sha256": "51b5566b795756772a03d4ab3a446a691e2bb9f3ea2a5e14c70fee7c519691c2",
+      "symbols": 24
+    },
+    "Transistor_BJT": {
+      "bytes": 96271,
+      "footprints": 22,
+      "json_bytes": 1154594,
+      "sha256": "1e11035506c4236ddf27397242dc0611064bd63476f0d3dda229404bfc8fb5f8",
+      "symbols": 389
+    },
+    "Transistor_FET": {
+      "bytes": 242066,
+      "footprints": 72,
+      "json_bytes": 2325320,
+      "sha256": "0c07a232e7521ef9d80e2fde4ed10ce0a50c6b7ded64bf83bdec1dae0bf09546",
+      "symbols": 588
+    },
+    "Transistor_FET_Other": {
+      "bytes": 19920,
+      "footprints": 3,
+      "json_bytes": 37648,
+      "sha256": "f080d01292f0eb8f8281ac2c755887cd52372f8943e40b58d3c58e1af49934fd",
+      "symbols": 9
+    },
+    "Transistor_IGBT": {
+      "bytes": 15328,
+      "footprints": 2,
+      "json_bytes": 11385,
+      "sha256": "88b68f876135897aed44ba0a196b97c0cf03cdb551b432c30310497f9d0cf503",
+      "symbols": 2
+    },
+    "Transistor_Power_Module": {
+      "bytes": 116614,
+      "footprints": 10,
+      "json_bytes": 370040,
+      "sha256": "59e4f8a7f9549669d7e802e4f8796253fb0c447809497ef720d996aeff53eb29",
+      "symbols": 31
+    },
+    "Triac_Thyristor": {
+      "bytes": 22928,
+      "footprints": 3,
+      "json_bytes": 119307,
+      "sha256": "6260af8480dd85cb67d38f996bc004f36de57e7e6eecffeb51f2768a9883d80a",
+      "symbols": 52
+    },
+    "Valve": {
+      "bytes": 35183,
+      "footprints": 5,
+      "json_bytes": 157649,
+      "sha256": "2732323cd2f259a1128c6e453a9775e64adb700e91a7f231811f77f82d3b3a79",
+      "symbols": 24
+    },
+    "Video": {
+      "bytes": 65107,
+      "footprints": 10,
+      "json_bytes": 341015,
+      "sha256": "ccd507eea2eb88bdfabd037391d5c833f0f8ae2bcf7d108c464ff21e19bc4670",
+      "symbols": 38
+    },
+    "footprints-Audio_Module": {
+      "bytes": 19162,
+      "footprints": 2,
+      "json_bytes": 18070,
+      "sha256": "2ae36f549c2764197bb9677cf7fad4cd7e635b1199564096b9c2ff8dd91fa379",
+      "symbols": 0
+    },
+    "footprints-Battery": {
+      "bytes": 173719,
+      "footprints": 49,
+      "json_bytes": 219596,
+      "sha256": "49bac6510d879e79e092a53607a73361151fee62a4b5fc310359ac3acd727691",
+      "symbols": 0
+    },
+    "footprints-Button_Switch_Keyboard": {
+      "bytes": 63099,
+      "footprints": 29,
+      "json_bytes": 62732,
+      "sha256": "43f55b707d1a7a3f9319365c2a044870b0b1e63dbfba5124c551a874809e2213",
+      "symbols": 0
+    },
+    "footprints-Button_Switch_SMD": {
+      "bytes": 302861,
+      "footprints": 156,
+      "json_bytes": 700093,
+      "sha256": "09d114c111a6b2e3150de21b4378b96313126ec460830458c53d3574d553b2a8",
+      "symbols": 0
+    },
+    "footprints-Button_Switch_THT": {
+      "bytes": 231776,
+      "footprints": 106,
+      "json_bytes": 533983,
+      "sha256": "f4abb6c1fabe86772544f6de2df274c95e42eae240fa50ddf39a62300876b543",
+      "symbols": 0
+    },
+    "footprints-Buzzer_Beeper": {
+      "bytes": 62799,
+      "footprints": 24,
+      "json_bytes": 80087,
+      "sha256": "49868e62da9708c763daa77eb3c544119cea15f3fb3daf0e423e86ffccaa042c",
+      "symbols": 0
+    },
+    "footprints-Capacitor_SMD": {
+      "bytes": 220401,
+      "footprints": 103,
+      "json_bytes": 225019,
+      "sha256": "45976a34635ad5d7fe1f62e48688c1f3abc1cd7f90bd211180aa43184a303a04",
+      "symbols": 0
+    },
+    "footprints-Capacitor_THT": {
+      "bytes": 1308737,
+      "footprints": 378,
+      "json_bytes": 2146579,
+      "sha256": "5a972fdf659eea41d6307d2829b8db5ebd6b84c1349165b6f76e4f6a31ce97de",
+      "symbols": 0
+    },
+    "footprints-Capacitor_Tantalum_SMD": {
+      "bytes": 101656,
+      "footprints": 56,
+      "json_bytes": 105953,
+      "sha256": "25e1c73a689d0fc16aedc4b3de21a22da568378a22b23c5f8ea91a47cc0a84b8",
+      "symbols": 0
+    },
+    "footprints-Connector": {
+      "bytes": 90302,
+      "footprints": 30,
+      "json_bytes": 133987,
+      "sha256": "d9257887aa5cd7b06ebc5d8bbfe3cbce071a7d0ae7d441e1edb4ecf40e5910c6",
+      "symbols": 0
+    },
+    "footprints-Connector_AMASS": {
+      "bytes": 47120,
+      "footprints": 14,
+      "json_bytes": 47943,
+      "sha256": "b1834c2ead93d99312aebda4b995276b2217f7088c4d7dbb786e1f2817c13419",
+      "symbols": 0
+    },
+    "footprints-Connector_Amphenol": {
+      "bytes": 12999,
+      "footprints": 1,
+      "json_bytes": 2530,
+      "sha256": "52a523127a3242f60a0424bff31f27567d05c0afb0ac40244ca5583b762dd51d",
+      "symbols": 0
+    },
+    "footprints-Connector_Audio": {
+      "bytes": 959949,
+      "footprints": 211,
+      "json_bytes": 2110226,
+      "sha256": "2d5dc5ca68a985576b9fe6e3e21769e3eb37d46ebf5198b34add2727e2b7f967",
+      "symbols": 0
+    },
+    "footprints-Connector_BarrelJack": {
+      "bytes": 46368,
+      "footprints": 15,
+      "json_bytes": 40950,
+      "sha256": "b07513e36397aeb0e73cbcf959186e36b3a3409fec0d5b25fc545896b758bbc0",
+      "symbols": 0
+    },
+    "footprints-Connector_Card": {
+      "bytes": 83444,
+      "footprints": 20,
+      "json_bytes": 129753,
+      "sha256": "519bfa11b0cf0c23fc5bba4681dd8e75a0a979ae18638183c9def3c4de39894c",
+      "symbols": 0
+    },
+    "footprints-Connector_Coaxial": {
+      "bytes": 91294,
+      "footprints": 37,
+      "json_bytes": 96281,
+      "sha256": "7a4f1a3b4b10d08fddd2119bcdde56b8782cfd24cdfa5a7b110f55aec5fc8da4",
+      "symbols": 0
+    },
+    "footprints-Connector_DIN": {
+      "bytes": 338454,
+      "footprints": 72,
+      "json_bytes": 927258,
+      "sha256": "0043daa16f4138687a956093cadf4e6ba5f46697e1b3ff1aa57a545231c6b0b2",
+      "symbols": 0
+    },
+    "footprints-Connector_Dsub": {
+      "bytes": 255377,
+      "footprints": 104,
+      "json_bytes": 1002526,
+      "sha256": "9e1924265a58dd0131ffee283a43af307e2ce42968a7b16e868dc50da094295d",
+      "symbols": 0
+    },
+    "footprints-Connector_FFC-FPC": {
+      "bytes": 714160,
+      "footprints": 231,
+      "json_bytes": 1810897,
+      "sha256": "39b4a7061d3fe27d98ffb1fab1b67483cf895483e86f9aaa496de428c1881299",
+      "symbols": 0
+    },
+    "footprints-Connector_Harting": {
+      "bytes": 91831,
+      "footprints": 33,
+      "json_bytes": 158320,
+      "sha256": "3c461df29d271c111dad1c79ee5f22880c268fec140ec4f74fd61cf9ca8730cc",
+      "symbols": 0
+    },
+    "footprints-Connector_Harwin": {
+      "bytes": 380060,
+      "footprints": 94,
+      "json_bytes": 732025,
+      "sha256": "19d0d2fc48dd74f620f063295f870c10eb0f34120543677731ad110879b62c92",
+      "symbols": 0
+    },
+    "footprints-Connector_Hirose": {
+      "bytes": 360271,
+      "footprints": 116,
+      "json_bytes": 652363,
+      "sha256": "d0f4756cf2bbca8944bf32245ff2dcc1572bbeac1fad28274138040aabfbf520",
+      "symbols": 0
+    },
+    "footprints-Connector_Hirose_FX8": {
+      "bytes": 40168,
+      "footprints": 12,
+      "json_bytes": 287340,
+      "sha256": "69b594b1a38f7a975add1f945faee9c94fd3814d90c1eb9fa9ea5b5b54ab548b",
+      "symbols": 0
+    },
+    "footprints-Connector_IDC": {
+      "bytes": 705695,
+      "footprints": 182,
+      "json_bytes": 1733879,
+      "sha256": "9b8c59a2cf4c4bb64481c665c827c2c60ee4bde8c069d508c0c1132ed7bfbcc5",
+      "symbols": 0
+    },
+    "footprints-Connector_JAE": {
+      "bytes": 184992,
+      "footprints": 44,
+      "json_bytes": 466655,
+      "sha256": "7a0d73d4e047d5721c6089f8321b88efc8aa6df7040b80314e07482335fdf1f1",
+      "symbols": 0
+    },
+    "footprints-Connector_JAE_WP7B": {
+      "bytes": 47656,
+      "footprints": 20,
+      "json_bytes": 285215,
+      "sha256": "bb055b54a1cf6cd6163d95c6b1cbf35cf37bfdbdde9a4d19ede12e49df5643ae",
+      "symbols": 0
+    },
+    "footprints-Connector_JST": {
+      "bytes": 1520001,
+      "footprints": 546,
+      "json_bytes": 2774635,
+      "sha256": "7906ea579f46f8d0a651b25797065af78fad2021db4e8f801cc28b2add2edde0",
+      "symbols": 0
+    },
+    "footprints-Connector_Molex": {
+      "bytes": 2406708,
+      "footprints": 787,
+      "json_bytes": 4834726,
+      "sha256": "5e3f37f2f7fedbf17db558dcb99567de404e45fdf03a24df7ea33844bdd2d606",
+      "symbols": 0
+    },
+    "footprints-Connector_PCBEdge": {
+      "bytes": 498055,
+      "footprints": 100,
+      "json_bytes": 1947716,
+      "sha256": "eef2733995ea572e29e8774c2a2c359bc53e0e68db047e46ac6435ea430451a6",
+      "symbols": 0
+    },
+    "footprints-Connector_Phoenix_GMSTB": {
+      "bytes": 418122,
+      "footprints": 88,
+      "json_bytes": 1143275,
+      "sha256": "e4349af306b2029ff734c6f82928889adf96e6915491ede60492de4b5591f64f",
+      "symbols": 0
+    },
+    "footprints-Connector_Phoenix_MC": {
+      "bytes": 1008144,
+      "footprints": 180,
+      "json_bytes": 2255286,
+      "sha256": "79261cfce8143c8b20324fd9cf4a6dce6dc2b70b1389f235137903286218e106",
+      "symbols": 0
+    },
+    "footprints-Connector_Phoenix_MC_HighVoltage": {
+      "bytes": 328792,
+      "footprints": 66,
+      "json_bytes": 695669,
+      "sha256": "4a319e5b8d0a46a531e2294cf81bff7f4909dc84a814b6ee023b1dc6439bd371",
+      "symbols": 0
+    },
+    "footprints-Connector_Phoenix_MSTB": {
+      "bytes": 1058439,
+      "footprints": 180,
+      "json_bytes": 2906458,
+      "sha256": "b17b826d11a2b5a68fb42a09cf64f301d95ad2c232d99d63d3bf0a29aca55495",
+      "symbols": 0
+    },
+    "footprints-Connector_Phoenix_SPT": {
+      "bytes": 242449,
+      "footprints": 69,
+      "json_bytes": 583087,
+      "sha256": "3ece5a6d946f1a0d1499c7fbe28122a8dd13aa39c36f9df2a22958e3b9239510",
+      "symbols": 0
+    },
+    "footprints-Connector_Pin": {
+      "bytes": 31128,
+      "footprints": 13,
+      "json_bytes": 23111,
+      "sha256": "34ddd9d5771f45e0d4af7d1f1dcafac11ea570e5e71f0dd676b4dd02401f7294",
+      "symbols": 0
+    },
+    "footprints-Connector_PinHeader_1.00mm": {
+      "bytes": 1773813,
+      "footprints": 278,
+      "json_bytes": 3098401,
+      "sha256": "0d4d17c77bb08feea6f21b1a5c20a1528c0d692120e119e7dac8f6f28bf03d6a",
+      "symbols": 0
+    },
+    "footprints-Connector_PinHeader_1.27mm": {
+      "bytes": 1871594,
+      "footprints": 278,
+      "json_bytes": 3082808,
+      "sha256": "09d54523b21b41f931026f21f2e4eb0bb6ee0730522ddf4754f954aabedd9454",
+      "symbols": 0
+    },
+    "footprints-Connector_PinHeader_2.00mm": {
+      "bytes": 1952019,
+      "footprints": 278,
+      "json_bytes": 3404432,
+      "sha256": "5047c3d7fdedd5ecdff54b68d9756d2beb6200655b1962e50df5d0014cf8e424",
+      "symbols": 0
+    },
+    "footprints-Connector_PinHeader_2.54mm": {
+      "bytes": 2068192,
+      "footprints": 278,
+      "json_bytes": 3500403,
+      "sha256": "3061956db1242773192523b822d443436a8b9730ada8144e673b3ca0ca100ea3",
+      "symbols": 0
+    },
+    "footprints-Connector_PinSocket_1.00mm": {
+      "bytes": 810075,
+      "footprints": 156,
+      "json_bytes": 1335845,
+      "sha256": "e00b9657b92bb0c91e938a7e97e2f0eb658fbf756d5e6d8e9eb6788010bee3b4",
+      "symbols": 0
+    },
+    "footprints-Connector_PinSocket_1.27mm": {
+      "bytes": 1363852,
+      "footprints": 246,
+      "json_bytes": 2564340,
+      "sha256": "f12bfa5e4297d5d0b26d465153db247876b8be2ce713d1253ada4aab609ecc9b",
+      "symbols": 0
+    },
+    "footprints-Connector_PinSocket_2.00mm": {
+      "bytes": 1675767,
+      "footprints": 278,
+      "json_bytes": 3140082,
+      "sha256": "a2fa756b36101b97536e1cb7034b05747fcb1f3bcf9b1126ca3337d2604edfef",
+      "symbols": 0
+    },
+    "footprints-Connector_PinSocket_2.54mm": {
+      "bytes": 1794064,
+      "footprints": 278,
+      "json_bytes": 3205223,
+      "sha256": "2044bf095c945561fc8d979958d8c379b18fb39ce2186fc44241e5570f5c9035",
+      "symbols": 0
+    },
+    "footprints-Connector_RJ": {
+      "bytes": 119339,
+      "footprints": 38,
+      "json_bytes": 216563,
+      "sha256": "1908fe3264a5f719cbcaf6c2715676872fe8135074e7dd7cfbfc143f8458b828",
+      "symbols": 0
+    },
+    "footprints-Connector_SATA_SAS": {
+      "bytes": 19226,
+      "footprints": 2,
+      "json_bytes": 21345,
+      "sha256": "a27652dca52c02360dbbe24baf095f4683c71c2ab050f19045ad5dc1304dfdf2",
+      "symbols": 0
+    },
+    "footprints-Connector_Samtec": {
+      "bytes": 78194,
+      "footprints": 15,
+      "json_bytes": 401219,
+      "sha256": "387e13eaaf46e7300905a0c263fe47b307a9b7cfd831ce7bf34e528548a8af09",
+      "symbols": 0
+    },
+    "footprints-Connector_Samtec_HLE_SMD": {
+      "bytes": 2001484,
+      "footprints": 290,
+      "json_bytes": 7204057,
+      "sha256": "8cf4d60dc378c0b8fbd66533dc4da9c497dd0fb18dae696d0d262e5b10155140",
+      "symbols": 0
+    },
+    "footprints-Connector_Samtec_HLE_THT": {
+      "bytes": 757339,
+      "footprints": 141,
+      "json_bytes": 3389074,
+      "sha256": "5c5aa74cdd6be455e6ce2406ca1da5f3a769d08e17ac018741111bc8256bfdbb",
+      "symbols": 0
+    },
+    "footprints-Connector_Samtec_HPM_THT": {
+      "bytes": 89414,
+      "footprints": 38,
+      "json_bytes": 162628,
+      "sha256": "e4b6e8ee29c8d182601b8d205801810581e49cb44bd4cc59134cfa4e2e672f00",
+      "symbols": 0
+    },
+    "footprints-Connector_Samtec_HSEC8": {
+      "bytes": 859795,
+      "footprints": 133,
+      "json_bytes": 3317887,
+      "sha256": "fad749cc143012f54e24f61ba739d60aa0638b327b1c2c8e1496d85166e3b738",
+      "symbols": 0
+    },
+    "footprints-Connector_Samtec_MicroMate": {
+      "bytes": 210677,
+      "footprints": 76,
+      "json_bytes": 377503,
+      "sha256": "cd33e13968d0acd4684882ffaeb4eb0c11d2aaee37888eee12f05b2e90db7069",
+      "symbols": 0
+    },
+    "footprints-Connector_Samtec_MicroPower": {
+      "bytes": 58576,
+      "footprints": 36,
+      "json_bytes": 133103,
+      "sha256": "fcb0a12fae19dfd572ffe031d6abade4e0451218d06740a32958e9bc45c36bbc",
+      "symbols": 0
+    },
+    "footprints-Connector_Stocko": {
+      "bytes": 70024,
+      "footprints": 20,
+      "json_bytes": 113620,
+      "sha256": "038dac3f862db00be9383a78c270eaf17ac5083808e317e4ae2edef2f5bda734",
+      "symbols": 0
+    },
+    "footprints-Connector_TE-Connectivity": {
+      "bytes": 207395,
+      "footprints": 65,
+      "json_bytes": 357714,
+      "sha256": "10b5f207f4f5005ac0b6193e79d56894fe4c1023b6371dc8645a2adae65bc8bd",
+      "symbols": 0
+    },
+    "footprints-Connector_USB": {
+      "bytes": 214407,
+      "footprints": 75,
+      "json_bytes": 371975,
+      "sha256": "a4329c3990f8ef51635085d06cb63d73b239476d2a363edeeea19d6e8c68a1c7",
+      "symbols": 0
+    },
+    "footprints-Connector_Video": {
+      "bytes": 42588,
+      "footprints": 9,
+      "json_bytes": 72562,
+      "sha256": "c458775020837c146fad94c574b01dc81c5687fd58ef496acd57dcd1933a7edf",
+      "symbols": 0
+    },
+    "footprints-Connector_Wago": {
+      "bytes": 94389,
+      "footprints": 34,
+      "json_bytes": 158888,
+      "sha256": "a7c4b417624bd7f968b2f5a6daba1a8b9f4fbb4b2cdd20dede866a01cf609003",
+      "symbols": 0
+    },
+    "footprints-Connector_Wire": {
+      "bytes": 946252,
+      "footprints": 290,
+      "json_bytes": 844931,
+      "sha256": "6a812257f996d4065da92d28cc3cd568e22d8ad0b3c86a0494b2b2ed97cc60eb",
+      "symbols": 0
+    },
+    "footprints-Connector_Wuerth": {
+      "bytes": 98180,
+      "footprints": 46,
+      "json_bytes": 455123,
+      "sha256": "87b8e4435ed06676a36ba55bff8761e60adaa95ee0b91d25fd7c02bb287c965b",
+      "symbols": 0
+    },
+    "footprints-Converter_ACDC": {
+      "bytes": 78366,
+      "footprints": 37,
+      "json_bytes": 102169,
+      "sha256": "d6e0348b6a581b84e330d9ad4d1386ec93e55852b1d54208b64e23c5d5e11427",
+      "symbols": 0
+    },
+    "footprints-Converter_DCDC": {
+      "bytes": 201280,
+      "footprints": 104,
+      "json_bytes": 341920,
+      "sha256": "94605542770aafca0f345524488c401ee05bff715f6d8c7dce924f13e060a0ba",
+      "symbols": 0
+    },
+    "footprints-Crystal": {
+      "bytes": 365405,
+      "footprints": 183,
+      "json_bytes": 463379,
+      "sha256": "492ff7a68a5fabd508a4ecdd98eb872b38a477dd764e16fb778b648e98931b01",
+      "symbols": 0
+    },
+    "footprints-Diode_SMD": {
+      "bytes": 152866,
+      "footprints": 84,
+      "json_bytes": 151629,
+      "sha256": "39ffb660320cd19f8cd23b20e1b46818e50471e97c1e4a03c2ef2c935ddd41eb",
+      "symbols": 0
+    },
+    "footprints-Diode_THT": {
+      "bytes": 252994,
+      "footprints": 111,
+      "json_bytes": 326456,
+      "sha256": "fb29c9711006ccc0676ca15b24bc3d65a27c22ccd978b795fba0a35c07c392e5",
+      "symbols": 0
+    },
+    "footprints-Display": {
+      "bytes": 152383,
+      "footprints": 41,
+      "json_bytes": 366537,
+      "sha256": "f5343f68357359e0af3a50b218063ac5dac8fb263d6dd93254cc5b88a7591d3c",
+      "symbols": 0
+    },
+    "footprints-Display_7Segment": {
+      "bytes": 136480,
+      "footprints": 53,
+      "json_bytes": 291538,
+      "sha256": "26e4573558fcef63f105888f0ae3726c80e9789d426f841d96c60dfb96597e60",
+      "symbols": 0
+    },
+    "footprints-Ferrite_THT": {
+      "bytes": 14799,
+      "footprints": 1,
+      "json_bytes": 6453,
+      "sha256": "6ad53fa4d6de2212ef6ddd02da381a0d73b988161542946afc3a973768872a32",
+      "symbols": 0
+    },
+    "footprints-Fiducial": {
+      "bytes": 18887,
+      "footprints": 8,
+      "json_bytes": 8066,
+      "sha256": "cd3bce383e30f67c3a46f572c6c94f3b7c5d323626084b34f3a0e85d32fa1760",
+      "symbols": 0
+    },
+    "footprints-Filter": {
+      "bytes": 55592,
+      "footprints": 20,
+      "json_bytes": 68839,
+      "sha256": "44abe383ceff61eb49bd241706923611284b3f17689f8fb134f47d9216c0d772",
+      "symbols": 0
+    },
+    "footprints-Fuse": {
+      "bytes": 232128,
+      "footprints": 120,
+      "json_bytes": 251111,
+      "sha256": "00b89c7e8bc29ce0ada1a6ece79915e924cc0f54e6feec0444a422544616f26a",
+      "symbols": 0
+    },
+    "footprints-Heatsink": {
+      "bytes": 79442,
+      "footprints": 16,
+      "json_bytes": 86874,
+      "sha256": "3cf1fe2484994c4a87784c0d7c8db064ddda9bd319d08e8b3d9f8d9178f92632",
+      "symbols": 0
+    },
+    "footprints-Inductor_SMD": {
+      "bytes": 805378,
+      "footprints": 583,
+      "json_bytes": 1176365,
+      "sha256": "6ff1f2ad8add422c74770cb4f9a96f5d5ed44449f20ebd19f0db80bfb7b56ba1",
+      "symbols": 0
+    },
+    "footprints-Inductor_SMD_Wurth": {
+      "bytes": 16841,
+      "footprints": 4,
+      "json_bytes": 7004,
+      "sha256": "186ab32bb4f072213c41cbc56e0f5dad745058006516eeae6c3ca6b1c6eee79c",
+      "symbols": 0
+    },
+    "footprints-Inductor_THT": {
+      "bytes": 684686,
+      "footprints": 269,
+      "json_bytes": 1090520,
+      "sha256": "c17f3c50c6fb4a976257e70c5eca6ad32a9337b643af7c018468d40c5c03ffb8",
+      "symbols": 0
+    },
+    "footprints-Inductor_THT_Wurth": {
+      "bytes": 26657,
+      "footprints": 10,
+      "json_bytes": 22852,
+      "sha256": "555644a811b6db18d46f3dddfa98f775ffa57f51ed14da2c333f7a01a50604d8",
+      "symbols": 0
+    },
+    "footprints-Jumper": {
+      "bytes": 45546,
+      "footprints": 21,
+      "json_bytes": 48353,
+      "sha256": "6af55af319efb0e51b4e0503f259d7c5366d91e16311cc275df2ae46699aedc6",
+      "symbols": 0
+    },
+    "footprints-LED_SMD": {
+      "bytes": 176793,
+      "footprints": 91,
+      "json_bytes": 182824,
+      "sha256": "0a6f06aa84c9888464be24f29be6865d1142bd3a4f132b00b8a94a60beb1ea2b",
+      "symbols": 0
+    },
+    "footprints-LED_THT": {
+      "bytes": 155658,
+      "footprints": 81,
+      "json_bytes": 361174,
+      "sha256": "e949fb316f12932ec3bb2a3f44d66cfc372cccd9348da9063a8ebfc6f5cf2a08",
+      "symbols": 0
+    },
+    "footprints-Module": {
+      "bytes": 314471,
+      "footprints": 47,
+      "json_bytes": 714119,
+      "sha256": "26dfa61b148921dfc2291d78336384cf9526611e1a8a62824cbb6942f4d97569",
+      "symbols": 0
+    },
+    "footprints-Motors": {
+      "bytes": 13772,
+      "footprints": 1,
+      "json_bytes": 3199,
+      "sha256": "9eec35e5d295e14389cd3724c49d7af208fb0abbb88d68c73f5461c5ce24e1f5",
+      "symbols": 0
+    },
+    "footprints-MountingEquipment": {
+      "bytes": 13546,
+      "footprints": 1,
+      "json_bytes": 5303,
+      "sha256": "7d47ae1561a554a941b7a1a5bbb115b930e1d0fb257340efe58828719e1efd9d",
+      "symbols": 0
+    },
+    "footprints-MountingHole": {
+      "bytes": 191789,
+      "footprints": 167,
+      "json_bytes": 224367,
+      "sha256": "b9ae79358dc194f2bb4e53c64d4910fe870742d3b751fa6bacf999a536ed62ea",
+      "symbols": 0
+    },
+    "footprints-Mounting_Wuerth": {
+      "bytes": 317880,
+      "footprints": 165,
+      "json_bytes": 391476,
+      "sha256": "248bf2e42ea91d518eecf48f58df3d131e2acda42e6f9c9c6f16a8574b0345a4",
+      "symbols": 0
+    },
+    "footprints-NetTie": {
+      "bytes": 22722,
+      "footprints": 12,
+      "json_bytes": 16249,
+      "sha256": "6c8605e8bd9e57ee09433db3315fbbef2ed0857cca30f776d5c6403fefc418a2",
+      "symbols": 0
+    },
+    "footprints-OptoDevice": {
+      "bytes": 260168,
+      "footprints": 102,
+      "json_bytes": 316637,
+      "sha256": "ff7b69025b09146ae395cddc42fd21908a57cbaf4dae0e035d25da0db4bf60da",
+      "symbols": 0
+    },
+    "footprints-Oscillator": {
+      "bytes": 149042,
+      "footprints": 69,
+      "json_bytes": 168954,
+      "sha256": "03873dd4110cd4a6e26a9d8d2d4b0db896d80138869de18dacad1ac3ed53efe5",
+      "symbols": 0
+    },
+    "footprints-Package_BGA": {
+      "bytes": 1141290,
+      "footprints": 200,
+      "json_bytes": 14359355,
+      "sha256": "dd379a5fa750b0bd7d49f4c065b884155d7026944d8dc3448259719d1bbe4426",
+      "symbols": 0
+    },
+    "footprints-Package_CSP": {
+      "bytes": 339583,
+      "footprints": 172,
+      "json_bytes": 2167887,
+      "sha256": "f0ab537a33ef13b130e7895ab0cc2f28d8cde65873bf22e0affce8d6137c8146",
+      "symbols": 0
+    },
+    "footprints-Package_DFN_QFN": {
+      "bytes": 1362873,
+      "footprints": 694,
+      "json_bytes": 6594853,
+      "sha256": "3b78c084ecba3b6998e5ad0d2170474f9890c2a19206bb56772efda619b2d3e6",
+      "symbols": 0
+    },
+    "footprints-Package_DIP": {
+      "bytes": 455796,
+      "footprints": 275,
+      "json_bytes": 2044972,
+      "sha256": "8213fae8178f497fa81753a841728e7b1984aa73b1e202e16dd035747e1f83cf",
+      "symbols": 0
+    },
+    "footprints-Package_DirectFET": {
+      "bytes": 78042,
+      "footprints": 29,
+      "json_bytes": 97836,
+      "sha256": "07bd78bec62acdd76bdd6094fbdf3a181dd1b4f847097ea64407a585df6b36fa",
+      "symbols": 0
+    },
+    "footprints-Package_LCC": {
+      "bytes": 95105,
+      "footprints": 24,
+      "json_bytes": 301810,
+      "sha256": "5c66ea9c4c8dcfbcffe726938f78edc7af6e41772554c37b60f1a46b912e1760",
+      "symbols": 0
+    },
+    "footprints-Package_LGA": {
+      "bytes": 85987,
+      "footprints": 35,
+      "json_bytes": 218436,
+      "sha256": "a5ae8662de80416e7bdf5e06a9aedf7f973e9bcecb791ec198dd718c90f60503",
+      "symbols": 0
+    },
+    "footprints-Package_QFP": {
+      "bytes": 348482,
+      "footprints": 94,
+      "json_bytes": 2354609,
+      "sha256": "176995b1b747b4bcbfc1fcabfeabe44d989ccafbbb6e661b6fa4bd45d1ae1dc3",
+      "symbols": 0
+    },
+    "footprints-Package_SIP": {
+      "bytes": 51233,
+      "footprints": 16,
+      "json_bytes": 75978,
+      "sha256": "1aa9389945bd887d9b0594073e1504ae7ca39ff1644d8b09fd06a3844bc1bbf7",
+      "symbols": 0
+    },
+    "footprints-Package_SO": {
+      "bytes": 711818,
+      "footprints": 388,
+      "json_bytes": 2870494,
+      "sha256": "7929295636fb8b2db612f2fea86cb98e719a62008cb2ea7b8ecb899f77e39cc0",
+      "symbols": 0
+    },
+    "footprints-Package_SON": {
+      "bytes": 207506,
+      "footprints": 106,
+      "json_bytes": 455721,
+      "sha256": "ed1cff7f4e46e0fe4a0e67d2a9c3f95429f636ce9330d8fa065d75b56e1ed419",
+      "symbols": 0
+    },
+    "footprints-Package_SO_J-Lead": {
+      "bytes": 12783,
+      "footprints": 1,
+      "json_bytes": 3022,
+      "sha256": "c6205413ff73f4aa8c3dda6efd77686a4e38e5d31656753df3b33b38b2d957d0",
+      "symbols": 0
+    },
+    "footprints-Package_TO_SOT_SMD": {
+      "bytes": 273950,
+      "footprints": 140,
+      "json_bytes": 468196,
+      "sha256": "7cf92fb994e4319dccc5edf897e51ecb896e190cb2554ca0f83e8a2e55e7013f",
+      "symbols": 0
+    },
+    "footprints-Package_TO_SOT_THT": {
+      "bytes": 382976,
+      "footprints": 238,
+      "json_bytes": 914771,
+      "sha256": "0bff228f8a3bb6a44c30e4fee9418efdb07d1fa0e091b648a220095fd1faae20",
+      "symbols": 0
+    },
+    "footprints-Potentiometer_SMD": {
+      "bytes": 60095,
+      "footprints": 26,
+      "json_bytes": 58056,
+      "sha256": "56824d8f6daab1fb03b2a88b1ffaea7ab679dc9f460d7e8fb3bb5752ebe50152",
+      "symbols": 0
+    },
+    "footprints-Potentiometer_THT": {
+      "bytes": 260330,
+      "footprints": 111,
+      "json_bytes": 365645,
+      "sha256": "657c6cfa5dee64270e9f0732347dab8a6f4802555b4634e3bb69bf1405e821fe",
+      "symbols": 0
+    },
+    "footprints-RF": {
+      "bytes": 15266,
+      "footprints": 2,
+      "json_bytes": 7089,
+      "sha256": "2dd7125112fe96b6fbf341dee5851229cc9ac97496133f9edb85a2ba6d107461",
+      "symbols": 0
+    },
+    "footprints-RF_Antenna": {
+      "bytes": 47735,
+      "footprints": 16,
+      "json_bytes": 38759,
+      "sha256": "2223b57fbbce9cd06b60f95ca48b0a2d72be7aa5c46bd5a07bad6c8173c5e1d8",
+      "symbols": 0
+    },
+    "footprints-RF_Converter": {
+      "bytes": 22136,
+      "footprints": 7,
+      "json_bytes": 19450,
+      "sha256": "eb7d6fa48fb7531361118d26cd24ba7cb7554e5bcb0e527184609c84fd78302c",
+      "symbols": 0
+    },
+    "footprints-RF_GPS": {
+      "bytes": 59903,
+      "footprints": 16,
+      "json_bytes": 124556,
+      "sha256": "e029ca73b908fa7e750230646524f823d91fde4c59d6e38e6d8d88a005ccceca",
+      "symbols": 0
+    },
+    "footprints-RF_GSM": {
+      "bytes": 93269,
+      "footprints": 11,
+      "json_bytes": 233944,
+      "sha256": "cc56a60b666a2f917d8f9927c756bb349db0ff97a520e0a89c3476abebe408d5",
+      "symbols": 0
+    },
+    "footprints-RF_Mini-Circuits": {
+      "bytes": 85255,
+      "footprints": 31,
+      "json_bytes": 170273,
+      "sha256": "022eb0a671c97e1ea0208c83e7a91b59984c1adf4dfa180f6ab3d87b8003283a",
+      "symbols": 0
+    },
+    "footprints-RF_Module": {
+      "bytes": 266571,
+      "footprints": 67,
+      "json_bytes": 643521,
+      "sha256": "a0b57462f18a4f939c845e70a1f37db643227c91893448b199f654e23c0092aa",
+      "symbols": 0
+    },
+    "footprints-RF_Shielding": {
+      "bytes": 106788,
+      "footprints": 30,
+      "json_bytes": 246814,
+      "sha256": "80bb3eea9c40df584c33714b701b983bbfe5562f875baa5232097c326f8c590b",
+      "symbols": 0
+    },
+    "footprints-RF_WiFi": {
+      "bytes": 14702,
+      "footprints": 1,
+      "json_bytes": 11698,
+      "sha256": "a40b2ce09bdd3df8768ab63661dfb4b63300bde2e308261f191a9b9f204634e8",
+      "symbols": 0
+    },
+    "footprints-Relay_SMD": {
+      "bytes": 59172,
+      "footprints": 21,
+      "json_bytes": 90431,
+      "sha256": "72b52abdf15ab2149e7ac35cf64709fe884e6ae18b5837d3a8454959ba5e9a43",
+      "symbols": 0
+    },
+    "footprints-Relay_THT": {
+      "bytes": 303396,
+      "footprints": 116,
+      "json_bytes": 479668,
+      "sha256": "260f903c9a4245ba13aac2e4c55a48badf1a363033ceb10799d3cb43327d40a5",
+      "symbols": 0
+    },
+    "footprints-Resistor_SMD": {
+      "bytes": 113133,
+      "footprints": 63,
+      "json_bytes": 132975,
+      "sha256": "d545db0bf3336930b26bf95cbf77061e083f6995710844d06cc6b6cb9a0ca816",
+      "symbols": 0
+    },
+    "footprints-Resistor_THT": {
+      "bytes": 204859,
+      "footprints": 104,
+      "json_bytes": 260550,
+      "sha256": "6db0e3bdd180b9ec10efdeb58e36b29774e697e3bdcc3f10427b4ec2a19b7294",
+      "symbols": 0
+    },
+    "footprints-Rotary_Encoder": {
+      "bytes": 76521,
+      "footprints": 23,
+      "json_bytes": 83158,
+      "sha256": "0642c6a6794356ab1b16dd38abd070e97e0e1eafa3f336278d3d395ff7b69584",
+      "symbols": 0
+    },
+    "footprints-Sensor": {
+      "bytes": 46403,
+      "footprints": 15,
+      "json_bytes": 58061,
+      "sha256": "83e85ebb0fa27b4933ec7ceb8172bd3b6d4d385a8675e3f3cdb6a4c6d0a28a92",
+      "symbols": 0
+    },
+    "footprints-Sensor_Audio": {
+      "bytes": 32772,
+      "footprints": 9,
+      "json_bytes": 28256,
+      "sha256": "0759a18c18f63e270dc4f10574a835d93eb4860f1802332ae4cf563024a59148",
+      "symbols": 0
+    },
+    "footprints-Sensor_Current": {
+      "bytes": 107840,
+      "footprints": 36,
+      "json_bytes": 159912,
+      "sha256": "698f9b44089ed7cff9181b62da48761f38603b9316b6d01cb0df6c65e9ac6dc7",
+      "symbols": 0
+    },
+    "footprints-Sensor_Distance": {
+      "bytes": 15118,
+      "footprints": 2,
+      "json_bytes": 8755,
+      "sha256": "04ba7453ff0b0d1dd00a4b50071d5117d68a604787e7df4ed78db60a49d26db4",
+      "symbols": 0
+    },
+    "footprints-Sensor_Humidity": {
+      "bytes": 17097,
+      "footprints": 3,
+      "json_bytes": 7637,
+      "sha256": "c40f2f0a0b7e7a42e0e2eca58d54f6935cd3f718e618310948d23b63988fd641",
+      "symbols": 0
+    },
+    "footprints-Sensor_Motion": {
+      "bytes": 26002,
+      "footprints": 5,
+      "json_bytes": 32112,
+      "sha256": "63569f463273723c7f25d4abede4d48dbc0f205d81b51fe9915f7157b0628b5f",
+      "symbols": 0
+    },
+    "footprints-Sensor_Pressure": {
+      "bytes": 30146,
+      "footprints": 8,
+      "json_bytes": 25293,
+      "sha256": "4b9a25b3dc33b83e525174b9a787a2bf918c547c2f71c6f894ee3f580dbbb402",
+      "symbols": 0
+    },
+    "footprints-Sensor_Voltage": {
+      "bytes": 12841,
+      "footprints": 1,
+      "json_bytes": 2929,
+      "sha256": "4b461e17a09f5f00fdc4da060a60e0f96b8e78cc7e0b9c55bdde296809e85d86",
+      "symbols": 0
+    },
+    "footprints-Socket": {
+      "bytes": 69177,
+      "footprints": 15,
+      "json_bytes": 159086,
+      "sha256": "7e08a01cb680d8c937fa5f1579561a45e2e8b8a404319551012411397a7fd272",
+      "symbols": 0
+    },
+    "footprints-TerminalBlock": {
+      "bytes": 172339,
+      "footprints": 56,
+      "json_bytes": 694849,
+      "sha256": "d3690d5a2943e52dae937d7b558488476d1b6ff152fff96c6aba61325b0b457c",
+      "symbols": 0
+    },
+    "footprints-TerminalBlock_4Ucon": {
+      "bytes": 88039,
+      "footprints": 28,
+      "json_bytes": 350414,
+      "sha256": "8d570707c175e7033240aedd48771efdbddaca9aef38f9e004a190f6717c7461",
+      "symbols": 0
+    },
+    "footprints-TerminalBlock_Altech": {
+      "bytes": 63710,
+      "footprints": 46,
+      "json_bytes": 213076,
+      "sha256": "520e1d1726ff608813bdc062eeb6cbf76f470e25fe97b686513b771735db8358",
+      "symbols": 0
+    },
+    "footprints-TerminalBlock_CUI": {
+      "bytes": 116051,
+      "footprints": 23,
+      "json_bytes": 574387,
+      "sha256": "71b72de3236fbeac2d56b1a07ce1a8d0a2b2d34400f864dc1c53c0d408ebca19",
+      "symbols": 0
+    },
+    "footprints-TerminalBlock_Dinkle": {
+      "bytes": 414777,
+      "footprints": 29,
+      "json_bytes": 139887,
+      "sha256": "409df927924a672878f31e1406eb78fee2245d120d0425e90ae7b3bd7b9fa15d",
+      "symbols": 0
+    },
+    "footprints-TerminalBlock_MetzConnect": {
+      "bytes": 155780,
+      "footprints": 61,
+      "json_bytes": 487877,
+      "sha256": "8e80425bcc935389a7e2b21cc7798afcc742b889c6ba0f0adba738c252fb33e1",
+      "symbols": 0
+    },
+    "footprints-TerminalBlock_Philmore": {
+      "bytes": 14624,
+      "footprints": 2,
+      "json_bytes": 9355,
+      "sha256": "33629257895923d07a4217580b2d1bd149ddfc2a780fe9475149c5d5cb44b1b3",
+      "symbols": 0
+    },
+    "footprints-TerminalBlock_Phoenix": {
+      "bytes": 362239,
+      "footprints": 114,
+      "json_bytes": 1380783,
+      "sha256": "f132b17361d4588b545216d5ff4d767eb19a9c28bc5bed6111d578555661030f",
+      "symbols": 0
+    },
+    "footprints-TerminalBlock_RND": {
+      "bytes": 375171,
+      "footprints": 132,
+      "json_bytes": 2147564,
+      "sha256": "96fa953480aa81c43639788c4e30db43a33ca8314de68c8a7b97c9fc32e1631b",
+      "symbols": 0
+    },
+    "footprints-TerminalBlock_TE-Connectivity": {
+      "bytes": 28872,
+      "footprints": 11,
+      "json_bytes": 34814,
+      "sha256": "755e1cc8c0634056580ba1c9a9b877be677f272864cd0e4bc4cb5cb556e8ed27",
+      "symbols": 0
+    },
+    "footprints-TerminalBlock_WAGO": {
+      "bytes": 759344,
+      "footprints": 147,
+      "json_bytes": 3376273,
+      "sha256": "b6543998fdae4cfbb31cca421e423106d72d8658d16646a8f0e97e6a34792f15",
+      "symbols": 0
+    },
+    "footprints-TerminalBlock_Wuerth": {
+      "bytes": 37444,
+      "footprints": 13,
+      "json_bytes": 43319,
+      "sha256": "c649d1ccaa87c76acd17a7fdded3dbd7e7dd69e5eb7b4754691ac3638ea53596",
+      "symbols": 0
+    },
+    "footprints-TestPoint": {
+      "bytes": 89492,
+      "footprints": 57,
+      "json_bytes": 104703,
+      "sha256": "5150409381a349e7682f363b5b2ba07fc58012db1b84bbd09016a26b0b41e8fb",
+      "symbols": 0
+    },
+    "footprints-Transformer_SMD": {
+      "bytes": 94490,
+      "footprints": 40,
+      "json_bytes": 159159,
+      "sha256": "6a98e887a156a2e809ff6105af899d95090daa8a5e6f8e03027e0e67fd989358",
+      "symbols": 0
+    },
+    "footprints-Transformer_THT": {
+      "bytes": 227220,
+      "footprints": 61,
+      "json_bytes": 264009,
+      "sha256": "e55f4a7827758872b91e6cd697eae0628f78e06489467d1cfdba82acd9ed1f8c",
+      "symbols": 0
+    },
+    "footprints-Transistor_Power": {
+      "bytes": 16749,
+      "footprints": 3,
+      "json_bytes": 6382,
+      "sha256": "ddf8fc9c4908d906a53e7e0a4ccc8aff228110ce00c84d1254e8cde5a708260c",
+      "symbols": 0
+    },
+    "footprints-Transistor_Power_Module": {
+      "bytes": 130132,
+      "footprints": 14,
+      "json_bytes": 232401,
+      "sha256": "820b7e2e8b802a40b1f581abf0d993662d80f4856e10ad6f142fc39069fe34ad",
+      "symbols": 0
+    },
+    "footprints-Valve": {
+      "bytes": 49464,
+      "footprints": 10,
+      "json_bytes": 93720,
+      "sha256": "cdd28bdeb6cddf24cfe4a6d2e03085df465b3646b7dffcaa4d9e456e8acd7f0f",
+      "symbols": 0
+    },
+    "footprints-Varistor": {
+      "bytes": 164815,
+      "footprints": 102,
+      "json_bytes": 185601,
+      "sha256": "d0e60724e6f69758d3313840984385f621268a395c484700855b0c624cebbcb6",
+      "symbols": 0
+    },
+    "power": {
+      "bytes": 18728,
+      "footprints": 0,
+      "json_bytes": 128299,
+      "sha256": "59d798d7c973e87272f455555a0024a413ebefc488407206925bbd9920aefdef",
+      "symbols": 101
+    },
+    "starter": {
+      "bytes": 319957,
+      "footprints": 4,
+      "json_bytes": 14329,
+      "sha256": "17090c6a3d9df4e12d37c06b0eae47a3e60799e3ae141b1414ac37f87a34085a",
+      "symbols": 4
+    }
+  },
+  "kicad": "9.0.0",
+  "schema": 1,
+  "version": "v1.0.0"
+}

@@ -349,6 +349,9 @@ function PartDetail({ row, source, data }: { row: Row; source: Source; data: Dat
         <dd>{placeName[source.place]}</dd>
         <dt>原典</dt>
         <dd>{record.attribution?.source || record.symbol?.source || '出典未登録'}</dd>
+        {record.distribution?.repository === 'bolitecenv/air-eda-libraries' && (
+          <><dt>配布元</dt><dd>air-eda-libraries {record.distribution.version}</dd></>
+        )}
         {record.attribution?.license && (
           <>
             <dt>ライセンス</dt>

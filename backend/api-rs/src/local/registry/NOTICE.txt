@@ -1,0 +1,17 @@
+AIR-eda libraries v1.0.0, derived from the official KiCad 9.0.0 libraries.
+Original authors: KiCad Library team and contributors.
+KiCad symbols: https://gitlab.com/kicad/libraries/kicad-symbols/-/tree/a9012d8971ef2ea3243ffc9f19a5b4f153d8b334
+KiCad footprints: https://gitlab.com/kicad/libraries/kicad-footprints/-/tree/e515f1c3213317d436e492c8c06620ef4caca84e
+KiCad 3D model references: https://gitlab.com/kicad/libraries/kicad-packages3D/-/tree/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca
+
+AIR-eda converted symbol graphics, units, electrical pins and footprint geometry
+to AIR-eda JSON. Symbol packs include assigned footprints where convertible.
+The starter pack assigns example footprints to a resistor, capacitor, LED and
+two-pin header. Model references identify official upstream STEP files.
+
+The library data is distributed under CC BY-SA 4.0 with the original KiCad
+design exception. See both upstream license files and the full CC license
+under licenses/. Author credits, descriptions and original URLs for a record
+can also be found in its attribution and the accompanying upstream files.
+https://www.kicad.org/libraries/license/
+https://creativecommons.org/licenses/by-sa/4.0/

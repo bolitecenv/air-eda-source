@@ -5,6 +5,8 @@ use std::{fs, net::SocketAddr, path::PathBuf, sync::Arc};
 
 #[path = "local/kicad_library.rs"]
 mod kicad_library;
+#[path = "local/pack_export.rs"]
+mod pack_export;
 #[cfg(feature = "local-web")]
 #[path = "local/web.rs"]
 mod local_web;
@@ -112,7 +114,7 @@ async fn main() {
             eprintln!("Usage: api-rs export-kicad-family FAMILY SOURCE_CACHE OUTPUT_JSON");
             std::process::exit(2);
         }
-        if let Err(e) = kicad_library::export_family(&args[1], args[2].as_ref(), args[3].as_ref()) {
+        if let Err(e) = pack_export::export_family(&args[1], args[2].as_ref(), args[3].as_ref()) {
             eprintln!("{e}");
             std::process::exit(1);
         }
