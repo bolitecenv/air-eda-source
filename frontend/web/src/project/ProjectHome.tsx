@@ -38,7 +38,7 @@ export function ProjectPreview({ project, loadRemote }: { project: ProjectSummar
     observer.observe(ref.current);
     return () => { active = false; observer.disconnect(); if (url) URL.revokeObjectURL(url); };
   }, [project.id, project.updated_at, loadRemote]);
-  const url = loadRemote ? remoteUrl : '/api/v1/projects/' + encodeURIComponent(project.id) + '/thumbnail.svg?t=' + project.updated_at;
+  const url = loadRemote ? remoteUrl : `/api/v1/projects/${encodeURIComponent(project.id)}/thumbnail.svg?t=${project.updated_at}`;
   return <span ref={ref} className={'home-preview' + (project.board_part_count ? ' pcb-preview' : '')} aria-hidden="true">
     {url && <img loading="lazy" alt="" src={url} />}
     {(!url || (!project.board_part_count && !project.component_count)) && <Icon name="schematic" size={32} />}
