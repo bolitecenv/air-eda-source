@@ -1,0 +1,4 @@
+# Native and browser engines hash these source bytes across operating systems.
+*.rs text eol=lf
+Cargo.toml text eol=lf
+Cargo.lock text eol=lf
