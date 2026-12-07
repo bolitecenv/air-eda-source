@@ -10,6 +10,16 @@ export async function checkLibraryManager(page, url, api) {
   await expect(page.getByLabel('部品の詳細')).toContainText('Device:R');
   await expect(page.getByLabel('シンボル形状')).toBeVisible();
   await expect(page.getByLabel('フットプリント形状')).toBeVisible();
+  // Both leads of the bundled connector enter the left edge at their own Y.
+  // Aiming them at the body centre instead makes them converge diagonally.
+  await page.getByRole('searchbox', { name: '部品を検索' }).fill('connector_generic_conn_01x02');
+  await expect(page.getByLabel('部品の詳細')).toContainText('Connector_Generic:Conn_01x02');
+  const leads = page.getByLabel('シンボル形状').locator('line');
+  await expect(leads).toHaveCount(2);
+  const endpoints = await leads.evaluateAll(lines => lines.map(line =>
+    ['x1', 'y1', 'x2', 'y2'].map(attr => Number(line.getAttribute(attr))),
+  ));
+  assert.deepEqual(endpoints, [[-5.08, 0, -1.27, 0], [-5.08, -2.54, -1.27, -2.54]]);
   const kinds = page.getByRole('group', { name: 'ライブラリーの種類' });
   await kinds.getByRole('button', { name: 'フットプリント', exact: true }).click();
   await page.getByRole('searchbox', { name: '部品を検索' }).fill('Resistor_SMD');

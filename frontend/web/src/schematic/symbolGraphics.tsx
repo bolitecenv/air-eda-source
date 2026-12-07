@@ -287,11 +287,24 @@ export function renderSymbolGhost(
   cy: number,
   size: number,
 ): JSX.Element | null {
-  const primitives = graphic?.primitives ?? [];
-  const pins = graphic?.pins ?? [];
-  if (primitives.length === 0 && pins.length === 0) {
-    return null;
-  }
+  const primitives = (graphic?.primitives ?? []).map(primitive => {
+    if (primitive.kind !== 'arc') return primitive;
+    const start: Point = [primitive.x1, primitive.y1];
+    const mid: Point = [primitive.xm, primitive.ym];
+    const end: Point = [primitive.x2, primitive.y2];
+    return { kind: 'polyline' as const, points: sampleArc(start, mid, end) ?? [start, mid, end] };
+  });
+  // Symbol records use KiCad coordinates: the pin starts at the connection
+  // point and its angle points into the symbol, before the SVG Y-axis flip.
+  const leads = (graphic?.pins ?? []).map(pin => {
+    const radians = pin.angle * Math.PI / 180;
+    return {
+      x1: pin.x, y1: pin.y,
+      x2: pin.x + pin.length * Math.cos(radians),
+      y2: pin.y + pin.length * Math.sin(radians),
+    };
+  });
+  if (!primitives.length && !leads.length) return null;
 
   let minX = Infinity;
   let minY = Infinity;
@@ -309,16 +322,14 @@ export function renderSymbolGhost(
       include(primitive.x2, primitive.y2);
     } else if (primitive.kind === 'polyline') {
       for (const [x, y] of primitive.points) include(x, y);
-    } else if (primitive.kind === 'circle') {
+    } else {
       include(primitive.cx - primitive.r, primitive.cy - primitive.r);
       include(primitive.cx + primitive.r, primitive.cy + primitive.r);
-    } else {
-      include(primitive.x1, primitive.y1);
-      include(primitive.x2, primitive.y2);
     }
   }
-  for (const pin of pins) {
-    include(pin.x, pin.y);
+  for (const lead of leads) {
+    include(lead.x1, lead.y1);
+    include(lead.x2, lead.y2);
   }
   if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
     return null;
@@ -331,9 +342,8 @@ export function renderSymbolGhost(
   //
   // The box is sized from the longer span, not from each axis: a part whose
   // pins run straight up and down has no width at all to scale against.
-  const bodyless = primitives.length === 0 || maxX - minX < 0.01 || maxY - minY < 0.01;
   let body: { x: number; y: number; width: number; height: number } | null = null;
-  if (bodyless && pins.length > 0) {
+  if (!primitives.length && leads.length) {
     const span = Math.max(maxX - minX, maxY - minY, 0.1);
     const midX = (minX + maxX) / 2;
     const midY = (minY + maxY) / 2;
@@ -346,8 +356,6 @@ export function renderSymbolGhost(
 
   const width = Math.max(maxX - minX, 0.1);
   const height = Math.max(maxY - minY, 0.1);
-  const centreX = (minX + maxX) / 2;
-  const centreY = (minY + maxY) / 2;
   // The library draws with y up; the sheet draws with y down.
   const flip = `matrix(1 0 0 -1 0 ${minY + maxY})`;
   const lineWidth = Math.max(width, height) / 30;
@@ -374,27 +382,9 @@ export function renderSymbolGhost(
             strokeWidth={lineWidth}
           />
         ) : null}
-        {/* Leads drawn toward the middle rather than along the pin's own angle:
-            the direction convention differs between libraries, and a ghost only
-            has to show how many connections the part brings and roughly where
-            they sit. */}
-        {pins.map((pin, index) => {
-          const dx = centreX - pin.x;
-          const dy = centreY - pin.y;
-          const distance = Math.hypot(dx, dy) || 1;
-          const reach = Math.min(pin.length || distance * 0.4, distance);
-          return (
-            <line
-              key={`pin-${index}`}
-              x1={pin.x}
-              y1={pin.y}
-              x2={pin.x + (dx / distance) * reach}
-              y2={pin.y + (dy / distance) * reach}
-              stroke="currentColor"
-              strokeWidth={lineWidth}
-            />
-          );
-        })}
+        {leads.map((lead, index) => (
+          <line key={`pin-${index}`} {...lead} stroke="currentColor" strokeWidth={lineWidth} />
+        ))}
         {primitives.map((primitive, index) => {
           const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: lineWidth };
           if (primitive.kind === 'rectangle') {
@@ -412,14 +402,7 @@ export function renderSymbolGhost(
           if (primitive.kind === 'polyline') {
             return <polyline key={index} points={primitive.points.map(([x, y]) => `${x},${y}`).join(' ')} {...stroke} />;
           }
-          if (primitive.kind === 'circle') {
-            return <circle key={index} cx={primitive.cx} cy={primitive.cy} r={primitive.r} {...stroke} />;
-          }
-          // Arcs are drawn as their chord: this is a ghost, and the shape only
-          // has to be recognisable enough to say which part is in hand.
-          return (
-            <line key={index} x1={primitive.x1} y1={primitive.y1} x2={primitive.x2} y2={primitive.y2} {...stroke} />
-          );
+          return <circle key={index} cx={primitive.cx} cy={primitive.cy} r={primitive.r} {...stroke} />;
         })}
       </g>
     </svg>
