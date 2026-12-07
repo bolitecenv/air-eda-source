@@ -1,6 +1,6 @@
 // A small, script-free drawing of saved geometry for project browsers. Keep the
 // work bounded on large routed boards; opening a card must not run a pour/DRC.
-use crate::{auth::State, AppState};
+use crate::{auth::State, project_versions::failure, AppState};
 use axum::{
     extract::Path,
     http::{header, StatusCode},
@@ -11,7 +11,7 @@ use std::fmt::Write;
 pub async fn thumbnail(Path(id): Path<String>, State(state): State<AppState>) -> Response {
     let projects = state.projects.read().await;
     let Some(p) = projects.get(&id) else {
-        return StatusCode::NOT_FOUND.into_response();
+        return failure(StatusCode::NOT_FOUND, "project not found");
     };
     // Render the same pads, outline and copper as the editor for typical boards.
     // For very large boards, the bounded overview below avoids building a full render model.
@@ -28,7 +28,7 @@ pub async fn thumbnail(Path(id): Path<String>, State(state): State<AppState>) ->
         .await
         {
             Ok(svg) => image(svg),
-            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            Err(_) => failure(StatusCode::INTERNAL_SERVER_ERROR, "could not render preview"),
         };
     }
     let mut min = (f64::INFINITY, f64::INFINITY);
