@@ -4,7 +4,7 @@ const { createHash, randomBytes } = require('node:crypto');
 async function checked(response) {
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.error_description || body.error || `HTTP ${response.status}`);
+    throw Object.assign(new Error(body.error_description || body.error || `HTTP ${response.status}`), {status: response.status});
   }
   return response;
 }
@@ -17,7 +17,9 @@ async function signIn(origin, openBrowser) {
   let done;
   const code = new Promise(resolve => { done = resolve; });
   const server = http.createServer((request, response) => {
-    const url = new URL(request.url, 'http://127.0.0.1');
+    let url;
+    try { url = new URL(request.url, 'http://127.0.0.1'); }
+    catch { response.writeHead(400).end(); return; }
     if (request.method !== 'GET' || url.pathname !== '/callback' || url.searchParams.get('state') !== nonce) {
       response.writeHead(400).end();
       return;
@@ -49,7 +51,7 @@ async function signIn(origin, openBrowser) {
     const identity = await (await checked(await fetch(origin + '/api/v1/mcp/identity',
       { headers, redirect: 'error', signal: AbortSignal.timeout(20000) }))).json();
     if (!identity.user_id) throw new Error('アカウントを確認できませんでした。');
-    return { token: tokens.access_token, account: identity.user_id };
+    return { token: tokens.access_token, account: identity.user_id, client: client_id };
   } finally {
     clearTimeout(timer);
     server.close();

@@ -25,3 +25,10 @@ pub(crate) fn record_creation(_: &Transaction<'_>, _: &str) -> Result<(), String
 pub(crate) fn origin(_: &crate::AppState) -> Option<String> {
     None
 }
+
+pub(crate) fn check_transfer_target(
+    _: &crate::AppState,
+    _: &str,
+) -> Result<(), (axum::http::StatusCode, String)> {
+    Ok(())
+}

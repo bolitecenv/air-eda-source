@@ -273,6 +273,7 @@ pub async fn download_project(
 }
 #[derive(Deserialize)]
 pub struct ImportQuery {
+    pub transfer_receipt: Option<String>,
     pub project_id: Option<String>,
     /// Bind the uploaded KiCad board to this project's schematic instead of
     /// reconstructing one from pad nets. The source project is only read.
@@ -578,7 +579,13 @@ pub async fn import_project(
         imported_history.push(snapshot(
             archive::project_files(&project).unwrap(),
             None,
-            bound_message.unwrap_or_else(|| format!("Imported from {source_id}")),
+            bound_message.unwrap_or_else(|| {
+                if q.transfer_receipt.as_deref() == Some("1") {
+                    format!("Desktop transfer {}", checksum(&files))
+                } else {
+                    format!("Imported from {source_id}")
+                }
+            }),
         ));
     }
     if let Err(e) = crate::workspace::with_creation(access, || {
@@ -973,21 +980,28 @@ pub async fn receive_archive(
     let Some(project) = projects.get_mut(&id) else {
         return failure(StatusCode::NOT_FOUND, "project not found");
     };
+    if let Err((status, why)) = crate::edition::check_transfer_target(&state, &id) {
+        return failure(status, why);
+    }
     let _libraries = state.library_write.lock().await;
     let (_, working) = match prepared(&state, project) {
         Ok(v) => v,
         Err(e) => return failure(StatusCode::UNPROCESSABLE_ENTITY, e),
     };
-    if expected != format!("\"{}\"", checksum(&working)) {
+    let (candidate, files) = match prepared(&state, &candidate) {
+        Ok(v) => v,
+        Err(e) => return failure(StatusCode::UNPROCESSABLE_ENTITY, e),
+    };
+    let working_hash = checksum(&working);
+    if checksum(&files) == working_hash {
+        return Json(json!({"version":{"content_hash":working_hash}})).into_response();
+    }
+    if expected != format!("\"{}\"", working_hash) {
         return failure(
             StatusCode::PRECONDITION_FAILED,
             "更新先が変更されています。別のコピーとして取り込んでください。",
         );
     }
-    let (candidate, files) = match prepared(&state, &candidate) {
-        Ok(v) => v,
-        Err(e) => return failure(StatusCode::UNPROCESSABLE_ENTITY, e),
-    };
     let versions = match read_versions(&state.project_db, &id) {
         Ok(v) => v,
         Err(e) => return failure(StatusCode::INTERNAL_SERVER_ERROR, e),

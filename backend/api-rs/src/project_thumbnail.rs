@@ -13,6 +13,24 @@ pub async fn thumbnail(Path(id): Path<String>, State(state): State<AppState>) ->
     let Some(p) = projects.get(&id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    // Render the same pads, outline and copper as the editor for typical boards.
+    // For very large boards, the bounded overview below avoids building a full render model.
+    if (!p.board.parts.is_empty() || p.board.outline.is_some() || !p.board.traces.is_empty())
+        && p.board.parts.len() <= 400
+        && p.board.traces.len() <= 2000
+    {
+        let project = p.clone();
+        drop(projects);
+        let footprints = state.project_footprints(&project).await;
+        return match tokio::task::spawn_blocking(move || {
+            crate::board::render_board_svg(&project, &footprints).svg
+        })
+        .await
+        {
+            Ok(svg) => image(svg),
+            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        };
+    }
     let mut min = (f64::INFINITY, f64::INFINITY);
     let mut max = (f64::NEG_INFINITY, f64::NEG_INFINITY);
     let mut line = String::new();
@@ -80,10 +98,19 @@ pub async fn thumbnail(Path(id): Path<String>, State(state): State<AppState>) ->
     let svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{viewport}"><path d="{line}" fill="none" stroke="#43878d" stroke-width="1.8"/><g fill="#c4ddda" stroke="#276c75" stroke-width="1.5">{bodies}</g></svg>"##
     );
+    image(svg)
+}
+
+fn image(svg: String) -> Response {
     (
         [
             (header::CONTENT_TYPE, "image/svg+xml"),
             (header::CACHE_CONTROL, "private, no-cache"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+            ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
         svg,
     )

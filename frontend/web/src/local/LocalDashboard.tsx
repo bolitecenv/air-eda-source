@@ -14,8 +14,9 @@ const sections = { local: 'このPC', mine: 'マイクラウド', public: '公�
 const icons = { local: 'folder', mine: 'lock', public: 'globe', library: 'symbol' } as const;
 type Section = keyof typeof sections;
 type Dialog = { kind: 'create' } | { kind: 'publish'; project: ProjectSummary };
+const remotePreview = (id: string) => cloudCall<string>('preview', id);
 const formatDate = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'short', day: 'numeric' });
-const initialCloud: CloudState = { connected: false, origin: '', links: {} };
+const initialCloud: CloudState = { connected: false, origin: '', links: {}, sources: {} };
 
 export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const [section, setSection] = useState<Section>('local');
@@ -112,9 +113,9 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           <ul className={'home-projects ' + layout}>{visible.map(p => {
             const link = cloud.links[p.id];
             const title = p.name || p.id;
-            const source = link?.fork ? link : link?.source;
+            const source = cloud.sources[p.id];
             return <li key={p.id}><button className="home-open" aria-label={title} disabled={busy} onClick={() => remote ? openWeb(p.id) : onOpen(p.id)}>
-              {!remote ? <ProjectPreview project={p}/> : <span className="home-cloud-icon"><Icon name={icons[section]} size={26}/></span>}
+              <ProjectPreview project={p} loadRemote={remote ? remotePreview : undefined} />
               <span className="home-info"><strong>{title}</strong><small>{remote && p.owner_name + ' · '}{p.component_count} 部品 · {p.net_count} ネット</small>
                 <small>{p.updated_at ? formatDate.format(p.updated_at*1000) + ' 更新' : '作成直後'}</small></span></button>
               {source && <button disabled={busy} onClick={() => openWeb(source.remote)}>元の設計 · {source.author}</button>}

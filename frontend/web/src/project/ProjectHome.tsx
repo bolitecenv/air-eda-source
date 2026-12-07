@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { WorkspaceIcon as Icon } from './WorkspaceIcon';
 import type { ProjectSummary } from './workspaceApi';
 import './project-home.css';
@@ -17,9 +18,29 @@ export function ProjectViewToggle({ layout, onChange }: {
       onClick={() => onChange(value)}><Icon name={value} /></button>)}</div>;
 }
 
-export function ProjectPreview({ project }: { project: ProjectSummary }) {
-  return <span className="home-preview" aria-hidden="true">
-    <img loading="lazy" alt="" src={'/api/v1/projects/' + encodeURIComponent(project.id) + '/thumbnail.svg?t=' + project.updated_at} />
-    {!project.board_part_count && !project.component_count && <Icon name="schematic" size={32} />}
+export function ProjectPreview({ project, loadRemote }: { project: ProjectSummary; loadRemote?: (id: string) => Promise<string> }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [remoteUrl, setRemoteUrl] = useState('');
+  useEffect(() => {
+    if (!loadRemote || !ref.current) return;
+    let active = true;
+    let url = '';
+    setRemoteUrl('');
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      loadRemote(project.id).then(svg => {
+        if (!active) return;
+        url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+        setRemoteUrl(url);
+      }).catch(() => { /* Older services may not have previews yet. */ });
+    });
+    observer.observe(ref.current);
+    return () => { active = false; observer.disconnect(); if (url) URL.revokeObjectURL(url); };
+  }, [project.id, project.updated_at, loadRemote]);
+  const url = loadRemote ? remoteUrl : '/api/v1/projects/' + encodeURIComponent(project.id) + '/thumbnail.svg?t=' + project.updated_at;
+  return <span ref={ref} className={'home-preview' + (project.board_part_count ? ' pcb-preview' : '')} aria-hidden="true">
+    {url && <img loading="lazy" alt="" src={url} />}
+    {(!url || (!project.board_part_count && !project.component_count)) && <Icon name="schematic" size={32} />}
   </span>;
 }

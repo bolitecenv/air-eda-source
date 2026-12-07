@@ -19,28 +19,55 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
   }
   async function invoke(action, id) {
     if (action === 'login') session = await signIn(cloud, openBrowser);
-    if (action === 'logout') session = undefined;
+    if (action === 'logout' && session) {
+      const closing = session;
+      session = undefined;
+      await checked(await fetch(cloud + '/oauth/revoke', { method: 'POST', redirect: 'error',
+        signal: AbortSignal.timeout(15000), body: new URLSearchParams({client_id: closing.client, token: closing.token}) }));
+    }
     let all;
     try { all = JSON.parse(await fs.readFile(index, 'utf8')); }
     catch (e) { if (e.code !== 'ENOENT') throw e; all = {}; }
     const key = JSON.stringify([cloud, session?.account, process.env.AIR_EDA_DATA_DIR || '']);
     const entries = new Map(all[key] || []);
-    async function save(id, entry) {
-      entries.set(id, entry);
+    const pending = all.pending ||= {};
+    const originKey = JSON.stringify([cloud,process.env.AIR_EDA_DATA_DIR || '']);
+    const sources = new Map(all.sources?.[originKey] || []);
+    async function persist() {
       all[key] = [...entries];
+      all.sources ||= {};
+      all.sources[originKey] = [...sources];
       const tmp = index + '.tmp';
       await fs.writeFile(tmp, JSON.stringify(all), { mode: 0o600 });
       await fs.rename(tmp, index);
     }
-    const status = () => ({ connected: !!session, origin: cloud, links: Object.fromEntries(entries) });
+    async function reserve(source, hash) {
+      const operation = JSON.stringify([key,action,source,hash]);
+      const target = pending[operation] ||= randomUUID();
+      await persist();
+      return {operation,target};
+    }
+    async function finish(operation, id, entry) {
+      if (entry) {
+        entries.set(id, entry);
+        if (entry.fork) sources.set(id,{remote:entry.remote,author:entry.author});
+      }
+      if (operation) delete pending[operation];
+      await persist();
+    }
+    const status = () => ({ connected: !!session, origin: cloud, links: Object.fromEntries(entries), sources: Object.fromEntries(sources) });
     if (['status', 'login', 'logout'].includes(action)) return status();
-    if (!session) throw new Error('AIR-eda Web に接続してください。');
+    if (!session && action !== 'web') throw new Error('AIR-eda Web に接続してください。');
     if (action === 'mine' || action === 'public') {
       return (await request(cloud, '/api/v1/projects?scope=' + action)).json();
     }
     if (typeof id !== 'string' || !id || id.length > 200 || /[\\/\u0000-\u001f]/.test(id) || ['.', '..'].includes(id)) throw new Error('プロジェクト ID が無効です。');
     const webUrl = remote => cloud + '/?project=' + encodeURIComponent(remote);
     if (action === 'web') { await openBrowser(webUrl(id)); return; }
+    if (action === 'preview') {
+      const res = await request(cloud, projectPath(id) + '/thumbnail.svg');
+      return res.text();
+    }
     const currentHash = async (origin, id) => {
       const { current_hash } = await (await request(origin, projectPath(id) + '/versions')).json();
       if (!current_hash) throw new Error('設計のバージョンを確認できません。');
@@ -55,11 +82,18 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       if (bytes.byteLength > 64 * 1024 * 1024 || actual !== hash) throw new Error('転送中に設計が変わったか、上限サイズを超えました。');
       return { bytes, hash };
     };
-    const send = async (origin, id, bytes, expected, visibility) => {
+    const send = async (origin, id, bytes, expected, visibility, description = '', sourceHash) => {
       const route = expected ? projectPath(id) + '/transfer' :
-        '/api/v1/projects/import?' + new URLSearchParams({ project_id: id, visibility });
-      const result = await (await request(origin, route, { method: expected ? 'PUT' : 'POST', body: bytes,
-        headers: { 'content-type': 'application/zip', ...(expected ? { 'if-match': '"' + expected + '"' } : {}) } })).json();
+        '/api/v1/projects/import?' + new URLSearchParams({ project_id: id, visibility, description, transfer_receipt: '1' });
+      let result;
+      try { result = await (await request(origin, route, { method: expected ? 'PUT' : 'POST', body: bytes,
+        headers: { 'content-type': 'application/zip', ...(expected ? { 'if-match': '"' + expected + '"' } : {}) } })).json(); } catch (e) {
+        if (e.status !== 409 || expected || !sourceHash) throw e;
+        const {versions} = await (await request(origin, projectPath(id) + '/versions')).json();
+        const receipt = versions.find(v => v.version === 1 && v.message === 'Desktop transfer ' + sourceHash);
+        if (!receipt) throw e;
+        return receipt.content_hash;
+      }
       if (expected) return result.version.content_hash;
       if (result.current_hash) return result.current_hash;
       // Older services return only the import id. The immutable first
@@ -74,9 +108,9 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       const source = list.find(project => project.id === id);
       if (!source) throw new Error('このプロジェクトは利用できません。');
       const remote = await read(cloud, id);
-      const localId = randomUUID();
-      const localHash = await send(local, localId, remote.bytes, null, 'private');
-      await save(localId, { remote: id, author: source.owner_name, fork: action === 'copy',
+      const {operation,target:localId} = await reserve(id,remote.hash);
+      const localHash = await send(local, localId, remote.bytes, null, 'private', '', remote.hash);
+      await finish(operation, localId, { remote: id, author: source.owner_name, fork: source.visibility === 'public',
         remoteHash: remote.hash, localHash });
       return { id: localId };
     }
@@ -85,23 +119,25 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       if (!link) throw new Error('クラウド保存先がありません。');
       const remote = await read(cloud, link.remote);
       const localHash = await send(local, id, remote.bytes, link.localHash);
-      await save(id, { ...link, remoteHash: remote.hash, localHash });
+      await finish(null, id, { ...link, remoteHash: remote.hash, localHash });
       return status();
     }
     if (action === 'push' || action === 'publish') {
       const publishing = action === 'publish';
       const existing = !publishing && link && !link.fork ? link : null;
-      const remoteId = existing?.remote || randomUUID();
       const snapshot = await read(local, id);
-      const remoteHash = await send(cloud, remoteId, snapshot.bytes, existing?.remoteHash, publishing ? 'public' : 'private');
-      if (!publishing) await save(id, { remote: remoteId, fork: false, localHash: snapshot.hash, remoteHash,
-        source: link?.fork ? { remote: link.remote, author: link.author } : link?.source });
+      const {operation,target:remoteId} = existing ? {target:existing.remote} : await reserve(id,snapshot.hash);
+      const source = sources.get(id);
+      const description = source ? '元の設計 · ' + source.author + ' · ' + webUrl(source.remote) : '';
+      const remoteHash = await send(cloud, remoteId, snapshot.bytes, existing?.remoteHash, publishing ? 'public' : 'private', description, snapshot.hash);
+      await finish(operation, id, publishing ? null : { remote: remoteId, fork: false, localHash: snapshot.hash, remoteHash,
+        source });
       return { url: webUrl(remoteId) };
     }
     throw new Error('Unknown desktop action');
   }
   return async (action, id) => {
-    if (['status', 'mine', 'public'].includes(action)) return invoke(action, id);
+    if (['status', 'mine', 'public', 'preview'].includes(action)) return invoke(action, id);
     if (busy) throw new Error('実行中の操作が終わってから再度お試しください。');
     busy = true;
     try { return await invoke(action, id); } finally { busy = false; }
