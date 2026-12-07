@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { loadComponentIndex, searchComponents, type SymbolIndexEntry } from '../common/libraryCatalog';
+import { loadComponentIndex, searchComponents, normalizeSymbolCategory, type SymbolIndexEntry } from '../common/libraryCatalog';
 import { librarySymbolGraphic } from './librarySymbol';
 import { parseSymbolRef, type SymbolGraphic } from './symbolGraphics';
 import type { LibraryPart, SchematicProjectDto } from './types';
@@ -60,7 +60,13 @@ export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
   const [libraryParts, setLibraryParts] = useState<LibraryPart[]>([]);
   const [symbolGraphics, setSymbolGraphics] = useState<Record<string, SymbolGraphic>>({});
   const [symbolGraphicsVersion, setSymbolGraphicsVersion] = useState(0);
-  const [symbolIndex, setSymbolIndex] = useState<SymbolIndexEntry[]>([]);
+  const [globalIndex, setSymbolIndex] = useState<SymbolIndexEntry[]>([]);
+  const adopted = useMemo<SymbolIndexEntry[]>(() => Object.entries(project?.library?.components || {})
+    .filter(([, record]) => record.shared_library)
+    .map(([key, r]) => ({key, name:r.name || key, library:r.shared_library!.publisher,
+      reference:r.symbol?.designator_prefix || 'U', footprint:r.footprint?.name || null,
+      pin_count:r.symbol?.pins?.length || 0, category:normalizeSymbolCategory(r.category)})), [project?.library]);
+  const symbolIndex = useMemo(() => [...adopted, ...globalIndex.filter(e => !adopted.some(a => a.key === e.key))], [adopted, globalIndex]);
   const [symbolIndexLoaded, setSymbolIndexLoaded] = useState(false);
   // Picking a symbol starts a fetch for its cursor preview. Dropping it must await
   // that same result, even before React has rendered the newly loaded graphics.
@@ -191,7 +197,10 @@ export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
   /// Search the component library on the backend by id / name / tags.
   /// Returns up to `limit` matching entries.
   async function searchSymbols(query: string, limit = 200): Promise<SymbolIndexEntry[]> {
-    return searchComponents(query, limit);
+    const q = query.trim().toLowerCase();
+    const local = adopted.filter(r => [r.key,r.name,r.library,r.footprint].some(s => s?.toLowerCase().includes(q)));
+    const global = await searchComponents(query, limit);
+    return [...local,...global.filter(r => !local.some(a => a.key === r.key))].slice(0,limit);
   }
 
 

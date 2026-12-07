@@ -18,6 +18,7 @@ import {
   type Row,
   type Source,
 } from './managedCatalog';
+import { SharedParts, SharePart } from './SharedParts';
 import './library-manager.css';
 
 type Data = Awaited<ReturnType<typeof catalog>>;
@@ -44,6 +45,7 @@ export function LibraryManager({
   const [project, setProject] = useState('');
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [error, setError] = useState('');
+  const [shared, setShared] = useState<''|'team'|'public'>('');
   const [install, setInstall] = useState(false);
   const [revision, setRevision] = useState(0);
   const [openedFamily, setOpenedFamily] = useState('');
@@ -70,15 +72,16 @@ export function LibraryManager({
       <div className="lm-nav">
         <div className="lm-tabs" aria-label="ライブラリーの場所">
           {(hosted
-            ? (['server'] as const)
+            ? (['server','project'] as const)
             : desktop
               ? (['pc', 'server', 'project'] as const)
               : (['pc', 'project'] as const)
           ).map((p) => (
             <button
               key={p}
-              aria-pressed={place === p}
+              aria-pressed={!shared && place === p}
               onClick={() => {
+                setShared('');
                 setPlace(p);
                 setInstall(false);
                 setError('');
@@ -89,13 +92,18 @@ export function LibraryManager({
               {placeName[p]}
             </button>
           ))}
+          {(hosted || desktop && connected) && (['team','public'] as const).map(tab =>
+            <button key={tab} aria-pressed={shared===tab} onClick={()=>{setShared(tab);setInstall(false);}}>
+              <Icon name={tab==='team'?'team':'globe'} size={16}/>{tab==='team'?'チームライブラリー':'公開共有ライブラリー'}
+            </button>)}
         </div>
-        {place === 'pc' && (
+        {!shared && place === 'pc' && (
           <button className="home-primary" aria-expanded={install} onClick={() => setInstall(!install)}>
             <Icon name="plus" size={15} /> ライブラリーを追加
           </button>
         )}
       </div>
+      {shared && (hosted || connected) ? <SharedParts key={shared} pc={!hosted} publicCatalog={shared==='public'}/> : <>
       {install && (
         <KiCadLibraries
           onInstalled={(f, type) => {
@@ -143,24 +151,26 @@ export function LibraryManager({
         <ModelBrowser key={[place, project, connected, revision].join('/')} source={source} />
       ) : (
         <CatalogBrowser
+          canShare={hosted || desktop && connected}
           kind={kind}
           key={[place, project, connected, revision, kind].join('/')}
           source={source}
           initialFamily={openedFamily}
         />
-      )}
+      )}</>}
     </section>
   );
 }
 
 function CatalogBrowser({
-  source,
+  canShare, source,
   initialFamily,
   kind,
 }: {
   source: Source;
   initialFamily: string;
   kind: Row['kind'];
+  canShare: boolean;
 }) {
   const [data, setData] = useState<Data>();
   const [error, setError] = useState('');
@@ -301,14 +311,14 @@ function CatalogBrowser({
             onClose={() => setBatch(false)}
           />
         ) : (
-          current && <PartDetail key={rowKey(current)} row={current} source={source} data={data} />
+          current && <PartDetail canShare={canShare} key={rowKey(current)} row={current} source={source} data={data} />
         )}
       </section>
     </div>
   );
 }
 
-function PartDetail({ row, source, data }: { row: Row; source: Source; data: Data }) {
+function PartDetail({ row, source, data, canShare }: { canShare: boolean; row: Row; source: Source; data: Data }) {
   const [details, setDetails] = useState<{ record: Definition; fp?: Definition; missing?: string }>();
   const [error, setError] = useState('');
 
@@ -365,6 +375,7 @@ function PartDetail({ row, source, data }: { row: Row; source: Source; data: Dat
           </>
         )}
       </dl>
+      {canShare && row.kind === 'symbol' && fp && <SharePart pc={!source.hosted} component={record} footprint={fp}/>}
       {source.place !== 'pc' && !source.hosted && !missing && (
         <ImportReview
           source={source}

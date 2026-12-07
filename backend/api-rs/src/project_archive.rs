@@ -218,7 +218,9 @@ pub fn project_files(project: &Project) -> Result<Files, String> {
     if let Some(report) = &project.import_report {
         insert(&mut files, "import-report.json", report)?;
     }
-    let (components, mut footprints) = used_refs(&project);
+    let (mut components, mut footprints) = used_refs(&project);
+    // A part explicitly adopted by the designer also travels before its first placement.
+    components.extend(project.library.components.iter().filter(|(_, r)| r["shared_library"]["entry"].is_string()).map(|(id, _)| id.clone()));
     for id in components {
         let record = project.library.components.get(&id).ok_or_else(|| {
             format!("missing component definition: {id}; restore the library before exporting")

@@ -40,7 +40,7 @@ async function signIn(origin, openBrowser) {
     }), { 'content-type': 'application/json' });
     const resource = origin + '/mcp';
     const params = new URLSearchParams({ client_id, resource, response_type: 'code', redirect_uri: redirect,
-      state: nonce, scope: 'mcp:read mcp:write', code_challenge_method: 'S256',
+      state: nonce, scope: 'mcp:read mcp:write mcp:library:write', code_challenge_method: 'S256',
       code_challenge: createHash('sha256').update(verifier).digest('base64url') });
     await openBrowser(origin + '/oauth/authorize?' + params);
     const value = await code;

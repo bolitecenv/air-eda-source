@@ -256,3 +256,12 @@
 .lm-model-browser { grid-template-columns: minmax(190px, 1fr) minmax(230px, 1.5fr); }
 .lm-step-preview:not(:empty) { height: 280px; margin-top: 12px; background: #edf2ee; border-radius: 5px; }
 .lm-step-preview canvas { display: block; }
+
+.lm-sharing form, .lm-sharing label { display: grid; gap: .4rem; }
+.lm-sharing form, .lm-shared-results > section { display: grid; align-content: start; gap: .7rem; }
+.lm-sharing { padding: .75rem 0; }
+.lm-sharing input, .lm-sharing select, .lm-sharing textarea { max-width: 100%; font: inherit; }
+.lm-shared-results { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr); gap: 1rem; }
+.lm-shared-results ul { list-style: none; padding: 0; }
+.lm-shared-results p { overflow-wrap: anywhere; white-space: pre-line; }
+@media (max-width: 720px) { .lm-shared-results { grid-template-columns: 1fr; } }

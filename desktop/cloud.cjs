@@ -30,6 +30,20 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
         signal: AbortSignal.timeout(15000), body: new URLSearchParams({client_id: closing.client, token: closing.token}) }));
     }
     // Read only the fixed catalog routes. Access decisions stay with the remote server.
+    if (['part-list','part-detail','part-save','part-publish'].includes(action)) {
+      if (!session) throw new Error('AIR-eda Web に接続してください。');
+      const base = '/api/v1/workspace/parts';
+      if (action === 'part-list') {
+        return (await request(cloud, base + (id ? '?' + new URLSearchParams({team_id:id}) : ''))).json();
+      }
+      if (action === 'part-detail') {
+        if (!/^[a-f0-9]{64}$/.test(id?.entry) || !Number.isSafeInteger(id.version)) throw new Error('無効な部品版です。');
+        return (await request(cloud, base + '/' + id.entry + '/' + id.version + (id.portable ? '?portable=true' : ''))).json();
+      }
+      return (await request(cloud, action === 'part-publish' ? base + '/publish' : base, {
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(id),
+      })).json();
+    }
     if (action === 'library-models') return (await request(cloud, '/api/v1/library/models')).json();
     if (action === 'library-model-file') {
       if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) throw new Error('Invalid model ID');
