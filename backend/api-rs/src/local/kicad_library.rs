@@ -195,6 +195,9 @@ fn fetch_pack(family: &str, cache: &FsPath) -> Result<Pack, String> {
         record["name"] = json!(reference);
         record["units"] = json!("canvas");
         record["attribution"] = attribution(&url);
+        if let Some(pin) = crate::design_routes::official_3d::reference(reference, &record) {
+            record["official_3d"] = pin;
+        }
         footprints.push(record);
     }
     if parts.is_empty() && footprints.is_empty() {
@@ -210,6 +213,16 @@ fn fetch_pack(family: &str, cache: &FsPath) -> Result<Pack, String> {
         components: parts,
         footprints,
     })
+}
+
+/// Generate a single data pack from verified, content-addressed upstream files.
+pub(crate) fn export_family(family: &str, cache: &FsPath, output: &FsPath) -> Result<(), String> {
+    if !library_names().contains(family) {
+        return Err(format!("Unknown KiCad family: {family}"));
+    }
+    let pack = fetch_pack(family, cache)?;
+    let file = fs::File::create(output).map_err(|e| e.to_string())?;
+    serde_json::to_writer(std::io::BufWriter::new(file), &pack).map_err(|e| e.to_string())
 }
 
 fn metadata(state: &AppState) -> PathBuf {

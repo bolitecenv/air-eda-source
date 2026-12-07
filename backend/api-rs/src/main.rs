@@ -107,6 +107,17 @@ async fn main() {
         );
         return;
     }
+    if args.first().map(String::as_str) == Some("export-kicad-family") {
+        if args.len() != 4 {
+            eprintln!("Usage: api-rs export-kicad-family FAMILY SOURCE_CACHE OUTPUT_JSON");
+            std::process::exit(2);
+        }
+        if let Err(e) = kicad_library::export_family(&args[1], args[2].as_ref(), args[3].as_ref()) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.first().map(String::as_str) == Some("build-model-assets") {
         if args.len() != 4 {
             eprintln!("Usage: api-rs build-model-assets KICAD_ROOT OUTPUT_DIR SOURCE_REVISION");
