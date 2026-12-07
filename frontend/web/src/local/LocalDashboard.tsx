@@ -50,6 +50,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   }, [section, remote, reload, desktop]);
 
   function navigate(next: Section) {
+    if (next !== section) setProjects(null);
     setSection(next); setQuery(''); setError(''); setNotice(''); setSharedUrl('');
   }
   async function run(work: () => Promise<void>) {
