@@ -11,11 +11,17 @@ Download the installer for your computer from [the desktop previews on GitHub Re
 | Platform | Installer | Install and launch |
 | --- | --- | --- |
 | Windows x64 | `air-eda-desktop-windows-x64.exe` | Run the installer, then open **AIR-eda** from Start. |
-| macOS Apple Silicon | `air-eda-desktop-macos-arm64.dmg` | Open the disk image, drag **AIR-eda** to Applications, then open it. |
-| macOS Intel | `air-eda-desktop-macos-x64.dmg` | Open the disk image, drag **AIR-eda** to Applications, then open it. |
+| macOS Apple Silicon | `air-eda-desktop-macos-arm64.pkg` | Run the package and open **AIR-eda** in Applications. |
+| macOS Intel | `air-eda-desktop-macos-x64.pkg` | Run the package and open **AIR-eda** in Applications. |
 | Ubuntu 22.04 x64 | `air-eda-desktop-linux-x64.deb` | Run `sudo apt install ./air-eda-desktop-linux-x64.deb` in the download folder, then open **AIR-eda** from Applications. |
 
 If the browser edition is running, stop it with Ctrl+C before opening the desktop app. Both editions use the same project database and revision history. Closing the last desktop window stops its local server. The preview installers do not have Windows publisher signing or macOS Developer ID notarization.
+
+### Update the desktop app
+
+For the first upgrade from a build without **AIR-eda について**, run the installer once. On macOS use the PKG to install at `/Applications/AIR-eda.app`. The update panel shows the running path and offers to move older AIR-eda bundles in your Applications folder into a backup and link their original locations to the installed app.
+
+Open **AIR-eda について** on the home screen, or **AIR-eda 更新** in the application menu. The app checks GitHub Releases at startup. Choose stable releases or include previews, then download a newer installer for your platform. Once you have saved and returned home, choose **終了して更新する**. AIR-eda verifies the installer against GitHub’s SHA-256 digest before opening it. Complete the OS installer and reopen AIR-eda. Your projects and bundled MCP use the same locations after the upgrade. Preview Mac packages are not Developer ID signed or notarized.
 
 ### Work across the desktop and Web editions
 

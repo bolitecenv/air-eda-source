@@ -49,3 +49,9 @@
 .desktop-home .workspace-dialog label {display:grid;gap:6px}
 @media(max-width:850px){.desktop-home {grid-template-columns:160px 1fr}.desktop-home .ws-main{padding:24px 18px}.desktop-home .ws-sidebar{padding:18px 8px}.home-sample{grid-template-columns:1fr 40%}}
 @media(max-width:650px){.desktop-home{display:flex;flex-direction:column;height:auto;min-height:100dvh}.desktop-home .ws-topbar{padding:12px}.desktop-home .ws-sidebar{border:0;padding:4px}.desktop-home .ws-sidebar nav{display:flex;overflow:auto}.desktop-home .ws-sidebar nav button{width:auto;white-space:nowrap}.desktop-home .ws-sidebar nav button:last-child{margin:2px 0;border:0}.desktop-home .ws-page-heading,.home-tools{align-items:flex-start;flex-wrap:wrap}.home-sample{grid-template-columns:1fr}.home-sample img{height:125px}}
+
+.home-about,.air-updates button,.air-updates select {color:#273c52;border:1px solid #cbd5df;border-radius:6px;background:white;padding:8px 12px;cursor:pointer}
+.air-updates {display:grid;gap:12px;justify-items:start;max-height:70vh;overflow:auto;color:#263345}
+.air-updates small,.air-updates li {overflow-wrap:anywhere}
+.air-release-notes {white-space:pre-wrap;max-height:15em;overflow:auto}
+.air-updates button:disabled {opacity:.6;cursor:wait}

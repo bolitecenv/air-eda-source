@@ -2,6 +2,7 @@
   "name": "air-eda-desktop",
   "version": "0.0.0",
   "private": true,
+  "releaseChannel": "preview",
   "productName": "AIR-eda",
   "description": "AIR-eda schematic and PCB editor",
   "author": "AIR-eda contributors",

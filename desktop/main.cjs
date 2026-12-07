@@ -63,6 +63,12 @@ async function openEditor(origin) {
     return workspace(action, id);
   });
   addMcpMenu(origin);
+  const updater = require('./update-controller.cjs').createUpdater(window);
+  ipcMain.handle('air-update', (event, action) => {
+    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== origin || action === 'init') throw new Error('Invalid update request');
+    return updater.invoke(action);
+  });
   window.webContents.on('will-navigate', (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault();
   });
@@ -75,6 +81,7 @@ async function openEditor(origin) {
   window.on('closed', () => { editor = undefined; });
   await window.loadURL(origin);
   window.show();
+  void updater.invoke('init');
 }
 
 function start() {

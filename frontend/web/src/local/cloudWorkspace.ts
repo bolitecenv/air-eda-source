@@ -1,8 +1,13 @@
+import type { UpdateAction, UpdateState } from './DesktopUpdates';
 export type Link = { remote: string; author?: string; fork: boolean; source?: {remote: string; author: string} };
 export type CloudState = { connected: boolean; origin: string; links: Record<string, Link>; sources: Record<string,{remote:string; author:string}> };
 type Action = 'status'|'login'|'logout'|'mine'|'public'|'pull'|'push'|'publish'|'copy'|'checkout'|'web'|'preview';
 declare global {
-  interface Window { airDesktop?: { workspace: (action: Action, id?: string) => Promise<unknown> } }
+  interface Window { airDesktop?: {
+    update: (action: UpdateAction) => Promise<UpdateState>;
+    onUpdate: (callback: (state: UpdateState) => void) => () => void;
+    onUpdateOpen: (callback: () => void) => () => void;
+    workspace: (action: Action, id?: string) => Promise<unknown> } }
 }
 export function cloudCall<T>(action: Action, id?: string): Promise<T> {
   if (!window.airDesktop) throw new Error('デスクトップ版で開いてください。');

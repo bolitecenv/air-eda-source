@@ -7,7 +7,7 @@ import re
 import subprocess
 
 PACKAGES = ('air-eda-desktop-linux-x64.deb', 'air-eda-desktop-macos-arm64.dmg',
-            'air-eda-desktop-macos-x64.dmg', 'air-eda-desktop-windows-x64.exe',
+            'air-eda-desktop-macos-x64.dmg', 'air-eda-desktop-macos-arm64.pkg', 'air-eda-desktop-macos-x64.pkg', 'air-eda-desktop-windows-x64.exe',
             'air-eda-linux-x64.tar.gz', 'air-eda-macos-arm64.zip',
             'air-eda-macos-x64.zip', 'air-eda-windows-x64.zip')
 
@@ -27,6 +27,7 @@ def main():
     parser.add_argument('tag')
     parser.add_argument('commit')
     parser.add_argument('assets', type=Path)
+    parser.add_argument('--channel', required=True, choices=['stable', 'preview'])
     args = parser.parse_args()
     if not re.fullmatch(r'v\d+\.\d+\.\d+', args.tag) or not re.fullmatch(r'[a-f0-9]{40}', args.commit):
         raise ValueError('Expected a release tag and public commit SHA')
@@ -62,9 +63,9 @@ def main():
     current = read_release()
     if current is None:
         release('create', args.tag, '--verify-tag', '--target', args.commit, '--draft', '--title', 'AIR-eda ' + args.tag,
-                '--notes', 'Install AIR-eda Desktop using the EXE (Windows), DMG (macOS), or DEB (Linux). '
+                '--notes', 'Install AIR-eda Desktop using the EXE (Windows), PKG (macOS), or DEB (Linux). '
                 'For the browser edition, extract the archive for your OS and run air-eda '
-                '(air-eda.exe on Windows). The editor opens in your browser. SHA256SUMS lists the archive checksums.')
+                '(air-eda.exe on Windows). The editor opens in your browser. The macOS preview has no Developer ID signature or notarization. SHA256SUMS lists the archive checksums.')
         current = read_release()
     if not current:
         raise RuntimeError('Cannot read the draft release')
@@ -75,7 +76,7 @@ def main():
     if uploaded != {name: 'sha256:' + value for name, value in hashes.items()}:
         raise ValueError('Release asset names or SHA-256 digests differ from the verified packages')
     if current['isDraft']:
-        release('edit', args.tag, '--draft=false')
+        release('edit', args.tag, '--prerelease=' + str(args.channel == 'preview').lower(), '--draft=false')
 
 
 if __name__ == '__main__':

@@ -1,3 +1,4 @@
+import { DesktopUpdates } from './DesktopUpdates';
 import { useEffect, useState } from 'react';
 import { WorkspaceIcon as Icon } from '../project/WorkspaceIcon';
 import { ProjectBrand, ProjectPreview, ProjectViewToggle } from '../project/ProjectHome';
@@ -81,6 +82,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       {desktop && <button className="home-account" disabled={busy} onClick={() => cloud.connected
         ? run(async () => { await cloudCall('logout'); }) : connect()}><Icon name={cloud.connected ? 'logout' : 'globe'} />
         {cloud.connected ? 'クラウド接続を解除' : 'AIR-eda Web に接続'}</button>}
+      {desktop && <DesktopUpdates />}
     </header>
     <aside className="ws-sidebar"><nav aria-label="プロジェクトの場所">
       {(Object.keys(sections) as Section[]).filter(s => desktop || s === 'local' || s === 'library').map(s =>

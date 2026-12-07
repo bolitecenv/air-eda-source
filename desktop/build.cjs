@@ -23,9 +23,9 @@ async function main() {
     config: {
       appId: 'online.bolitec.air-eda.desktop',
       productName: 'AIR-eda',
-      extraMetadata: { version },
+      extraMetadata: { version, releaseChannel: require('./package.json').releaseChannel },
       directories: { output: path.resolve(output) },
-      files: ['main.cjs', 'preload.cjs', 'cloud.cjs', 'cloud-auth.cjs', 'package.json'],
+      files: ['main.cjs', 'preload.cjs', 'cloud.cjs', 'cloud-auth.cjs', 'updates.cjs', 'update-controller.cjs', 'mac-installation.cjs', 'package.json'],
       extraResources: [
         { from: path.resolve(server), to: 'server' },
         { from: path.resolve(mcp), to: 'mcp', filter: [
@@ -34,9 +34,11 @@ async function main() {
         { from: path.resolve(mcp, 'node_modules'), to: 'mcp/node_modules', filter: ['**/*', '!.bin/**/*'] },
       ],
       icon: path.join(__dirname, 'icon.png'),
-      mac: { target: 'dmg', category: 'public.app-category.productivity', identity: '-', hardenedRuntime: false,
-        artifactName: 'air-eda-desktop-macos-${arch}.dmg' },
-      nsis: { runAfterFinish: false },
+      mac: { target: ['dmg', 'pkg'], category: 'public.app-category.productivity', identity: '-', hardenedRuntime: false,
+        artifactName: 'air-eda-desktop-macos-${arch}.${ext}' },
+      pkg: { installLocation: '/Applications', isRelocatable: false, isVersionChecked: true,
+        overwriteAction: 'upgrade', allowAnywhere: false, allowCurrentUserHome: false, allowRootDirectory: true },
+      nsis: { runAfterFinish: true },
       win: { target: 'nsis', artifactName: 'air-eda-desktop-windows-x64.exe' },
       linux: { target: 'deb', executableName: 'air-eda-desktop', category: 'Graphics',
         maintainer: 'AIR-eda contributors <releases@users.noreply.github.com>',

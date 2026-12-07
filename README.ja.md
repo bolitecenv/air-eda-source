@@ -13,11 +13,17 @@
 | OS | インストーラー | インストールと起動 |
 | --- | --- | --- |
 | Windows x64 | `air-eda-desktop-windows-x64.exe` | インストーラーを実行し、スタートメニューから **AIR-eda** を開きます。 |
-| macOS Apple Silicon | `air-eda-desktop-macos-arm64.dmg` | DMG を開き、**AIR-eda** を「アプリケーション」にドラッグして起動します。 |
-| macOS Intel | `air-eda-desktop-macos-x64.dmg` | DMG を開き、**AIR-eda** を「アプリケーション」にドラッグして起動します。 |
+| macOS Apple Silicon | `air-eda-desktop-macos-arm64.pkg` | PKGを実行し、アプリケーションから AIR-eda を開きます。 |
+| macOS Intel | `air-eda-desktop-macos-x64.pkg` | PKGを実行し、アプリケーションから AIR-eda を開きます。 |
 | Ubuntu 22.04 x64 | `air-eda-desktop-linux-x64.deb` | ダウンロード先で `sudo apt install ./air-eda-desktop-linux-x64.deb` を実行し、アプリ一覧から **AIR-eda** を開きます。 |
 
 ブラウザ版を使っている場合は、Ctrl+C で終了してからデスクトップ版を起動してください。両方で同じプロジェクトと保存履歴を使えます。最後のウィンドウを閉じるとローカルサーバーも終了します。プレビュー版は Windows の発行元署名と macOS の Developer ID による公証を行っていません。
+
+### アプリ内で更新する
+
+旧版からの初回移行はインストーラーを一度実行します。Mac の PKG は `/Applications/AIR-eda.app` を更新します。「AIR-eda について」で起動場所を確認できます。ユーザーのアプリケーションフォルダに旧版がある場合は、一覧を確認して退避し、元の場所から新版を開くようにできます。
+
+起動時に GitHub Releases を確認します。ホームの「AIR-eda について」またはメニューの「AIR-eda 更新」で安定版・プレビュー版を選び、「アップデートを確認」を押します。新版をダウンロードしたら、設計を保存してホームに戻り、「終了して更新する」を選んでください。アプリは SHA-256 を検証して OS のインストーラーを開きます。インストール後も、同じプロジェクトと MCP 設定を使えます。
 
 ### デスクトップと Web で同じ設計を使う
 
