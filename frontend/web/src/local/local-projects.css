@@ -224,3 +224,68 @@
   background: linear-gradient(90deg, #fafbfa 50%, #235c49 50%);
 }
 .home-theme-options [data-swatch="graphite"] span { background: linear-gradient(90deg, #242628 50%, #e4ad83 50%); }
+
+.desktop-window {
+  --title-height: max(36px, env(titlebar-area-height, 0px));
+  display: grid;
+  grid-template-rows: var(--title-height) minmax(0, 1fr);
+  height: 100dvh;
+}
+.desktop-window > :is(.desktop-home, .project-workspace) { height: 100%; min-height: 0; }
+.desktop-titlebar {
+  position: relative;
+  background: #292c2e;
+  color: #f3f2ee;
+  font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  app-region: drag;
+  user-select: none;
+}
+.desktop-titlebar-inner {
+  margin-left: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, 100%);
+  height: 100%;
+  padding: 0 10px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.desktop-window-name {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #d8dad8;
+  font-weight: 550;
+}
+.desktop-version {
+  app-region: no-drag;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #dedfdd;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.desktop-version:hover,.desktop-version:focus-visible { background: #434749; color: white; }
+.desktop-version strong { border-radius: 4px; padding: 2px 6px; background: #e4ad83; color: #33271e; }
+.home-account-panel {
+  margin-top: auto;
+  padding: 14px 8px 2px;
+  border-top: 1px solid var(--ws-line);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.home-account-panel > svg { flex: none; color: var(--ws-muted); }
+.home-account-panel > div { min-width: 0; }
+.home-account-panel strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-account-panel button {
+  display: block; padding: 3px 0; border: 0; background: transparent;
+  color: var(--ws-blue); font-size: 12px; cursor: pointer;
+}
+.home-account-panel button:hover { text-decoration: underline; }

@@ -50,7 +50,9 @@ function addMcpMenu(origin) {
 async function openEditor(origin) {
   const window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 800, minHeight: 550,
-    title: 'AIR-eda', show: false,
+    title: 'AIR-eda', show: false, titleBarStyle: 'hidden',
+    titleBarOverlay: process.platform === 'darwin' ? true :
+      { color: '#292c2e', symbolColor: '#f3f2ee', height: 36 },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   editor = window;

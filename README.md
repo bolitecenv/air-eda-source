@@ -27,7 +27,7 @@ Open **AIR-eda について** on the home screen, or **AIR-eda 更新** in the a
 
 Open **This PC** to resume a project, start the RC low-pass sample, or open an AIR-eda ZIP. The desktop home works offline. **Parts libraries** opens the KiCad library manager.
 
-In desktop builds with **Connect to AIR-eda Web**, sign in through your browser. **Save to My Cloud** creates a private project under your account and follows your cloud plan’s private-project allowance. Open the resulting link to edit it in the Web service. Use the desktop card to send changes or pull updates. The receiving edition checks its saved revision and keeps a checkpoint before replacement. If both copies changed, open My Cloud and copy the other version to this PC to review it separately.
+On the desktop project screen, choose **Log in** in the account area at the bottom left and sign in through your browser. **Save to My Cloud** creates a private project under your account and follows your cloud plan’s private-project allowance. Open the resulting link to edit it in the Web service. Use the desktop card to send changes or pull updates. The receiving edition checks its saved revision and keeps a checkpoint before replacement. If both copies changed, open My Cloud and copy the other version to this PC to review it separately.
 
 **Publish** creates a separate public copy of the current design, including the parts it uses. Review the confirmation before publishing. Anyone with access to the public gallery can copy it. Copying a public design records the original author and link on this PC. Updating an existing cloud project requires a Web service with desktop transfer support.
 

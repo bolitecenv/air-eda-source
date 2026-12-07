@@ -1,4 +1,5 @@
 export type IconName =
+  | 'account'
   | 'analysis'
   | 'schematic'
   | 'history'
@@ -24,6 +25,7 @@ export type IconName =
   | 'refresh'
   | 'download';
 const paths: Record<IconName, React.ReactNode> = {
+  account: <><circle cx="12" cy="8" r="3.3"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></>,
   analysis: <><path d="M3 20h18M4 17l5-6 4 3 7-10" /><circle cx="9" cy="11" r="1" /></>,
   schematic: <><path d="M3 6h5m8 0h5M3 18h5m8 0h5M5 6v12m14-12v12M8 3h8v6H8zM8 15h8v6H8z" /></>,
   history: <><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v5l3 2" /></>,

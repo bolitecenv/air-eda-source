@@ -13,7 +13,7 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       headers: { ...options.headers, ...(origin === cloud && session ? { authorization: 'Bearer ' + session.token } : {}) } });
     if (origin === cloud && response.status === 401) {
       session = undefined;
-      throw new Error('クラウドへの接続期限が切れました。もう一度接続してください。');
+      throw new Error('ログインの有効期限が切れました。もう一度ログインしてください。');
     }
     return checked(response);
   }
@@ -31,7 +31,7 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
     }
     // Read only the fixed catalog routes. Access decisions stay with the remote server.
     if (['part-list','part-detail','part-save','part-publish'].includes(action)) {
-      if (!session) throw new Error('AIR-eda Web に接続してください。');
+      if (!session) throw new Error('ログインしてください。');
       const base = '/api/v1/workspace/parts';
       if (action === 'part-list') {
         return (await request(cloud, base + (id ? '?' + new URLSearchParams({team_id:id}) : ''))).json();
@@ -92,9 +92,9 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       if (operation) delete pending[operation];
       await persist();
     }
-    const status = () => ({ connected: !!session, origin: cloud, links: Object.fromEntries(entries), sources: Object.fromEntries(sources) });
+    const status = () => ({ connected: !!session, accountName: session?.displayName, origin: cloud, links: Object.fromEntries(entries), sources: Object.fromEntries(sources) });
     if (['status', 'login', 'logout'].includes(action)) return status();
-    if (!session && action !== 'web') throw new Error('AIR-eda Web に接続してください。');
+    if (!session && action !== 'web') throw new Error('ログインしてください。');
     if (action === 'teams') return (await request(cloud, '/api/v1/workspace/project-teams')).json();
     if (action === 'team-projects') return (await request(cloud, '/api/v1/projects?' + teamQuery())).json();
     if (action === 'mine' || action === 'public') {

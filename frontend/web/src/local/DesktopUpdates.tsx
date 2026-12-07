@@ -8,7 +8,7 @@ export type UpdateState = {
 };
 export type UpdateAction = 'status' | 'check' | 'download' | 'install' | 'stable' | 'preview' | 'canonical' | 'migrate';
 
-export function DesktopUpdates({ menuOnly = false }: { menuOnly?: boolean }) {
+export function DesktopUpdates() {
   const desktop = window.airDesktop;
   const [state, setState] = useState<UpdateState>();
   const [open, setOpen] = useState(false);
@@ -17,10 +17,10 @@ export function DesktopUpdates({ menuOnly = false }: { menuOnly?: boolean }) {
     if (!desktop?.update) return;
     let active = true;
     const stop = desktop.onUpdate(value => { if (active) setState(value); });
-    const stopMenu = desktop.onUpdateOpen(() => { if (menuOnly) setOpen(true); });
+    const stopMenu = desktop.onUpdateOpen(() => setOpen(true));
     desktop.update('status').then(value => { if (active) setState(value); }).catch(e => setFailure(e.message));
     return () => { active = false; stop(); stopMenu(); };
-  }, [desktop, menuOnly]);
+  }, [desktop]);
   if (!desktop?.update) return null;
   async function run(action: UpdateAction) {
     setFailure('');
@@ -30,9 +30,15 @@ export function DesktopUpdates({ menuOnly = false }: { menuOnly?: boolean }) {
   const location = state?.migration;
   const outside = location && location.running !== location.canonical;
   return <>
-    {!menuOnly && <button className="home-about" onClick={() => setOpen(true)}>
-      {state?.available ? '更新あり · ' + state.available : outside || location?.old.length ? 'インストール先を確認' : 'AIR-eda について'}
-    </button>}
+    <header className="desktop-titlebar">
+      <div className="desktop-titlebar-inner"><span className="desktop-window-name">AIR-eda</span>
+        <button className="desktop-version" title={state?.available ? `v${state.available} に更新` : 'バージョンと更新を確認'}
+          aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          {state ? `v${state.version}` : 'バージョン'}
+          {state?.available && <strong>更新あり</strong>}
+        </button>
+      </div>
+    </header>
     {open && <WorkspaceDialog title="AIR-eda について" onClose={() => setOpen(false)}>
       <div className="air-updates">
         {state && <>

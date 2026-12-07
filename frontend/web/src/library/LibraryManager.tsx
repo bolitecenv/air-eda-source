@@ -129,7 +129,7 @@ export function LibraryManager({
       )}
       {place === 'server' && desktop && !connected && (
         <button className="lm-connect" onClick={connect}>
-          アカウントでAIR-eda Webに接続
+          ログイン
         </button>
       )}
       {error && <p role="alert">{error}</p>}

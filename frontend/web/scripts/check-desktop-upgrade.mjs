@@ -79,11 +79,15 @@ try {
     dialog.showMessageBox = async()=>({response:1});
     shell.openPath = async file => { await realFetch(base+'/handoff',{method:'POST',body:file}); return ''; };
   },fixture);
-  await page.locator('.home-about').click();
+  await page.getByRole('button',{name:/^v0\.0\.0/}).click();
   const panel = page.getByRole('dialog',{name:'AIR-eda について'});
   await panel.getByLabel('更新チャンネル').selectOption('preview');
   await panel.getByRole('button',{name:'アップデートを確認'}).click();
   await expect(panel.getByRole('heading',{name:'0.0.0 → '+version})).toBeVisible();
+  await panel.getByRole('button',{name:'閉じる'}).click();
+  const updateButton = page.getByRole('button',{name:/^v0\.0\.0.*更新あり/});
+  await expect(updateButton).toBeVisible();
+  await updateButton.click();
   await panel.getByRole('button',{name:'更新をダウンロード'}).click();
   await panel.getByRole('button',{name:'終了して更新する'}).waitFor({timeout:120000});
   const closed = app.waitForEvent('close');

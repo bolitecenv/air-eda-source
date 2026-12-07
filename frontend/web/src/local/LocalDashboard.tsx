@@ -1,4 +1,3 @@
-import { DesktopUpdates } from './DesktopUpdates';
 import { useEffect, useState } from 'react';
 import { WorkspaceIcon as Icon } from '../project/WorkspaceIcon';
 import { ProjectPreview, ProjectViewToggle } from '../project/ProjectHome';
@@ -145,15 +144,22 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           <button key={s} disabled={busy} aria-current={s === section ? 'page' : undefined} className={s === section ? 'active' : ''}
             onClick={() => navigate(s)}><Icon name={icons[s]} />{sections[s]}</button>)}
       </nav>
+      {desktop && <section className="home-account-panel" aria-label="アカウント">
+        <Icon name="account" size={23} />
+        <div>
+          <strong title={cloud.accountName}>{cloud.connected ? cloud.accountName || 'ログイン中' : 'ゲスト'}</strong>
+          <button disabled={busy} onClick={() => cloud.connected
+            ? run(async () => { await cloudCall('logout'); }) : connect()}>
+            {cloud.connected ? 'ログアウト' : 'ログイン'}
+          </button>
+        </div>
+      </section>}
     </aside>
     <header className="ws-topbar">
       <div className="ws-breadcrumb">ワークスペース <Icon name="chevron" size={12} /> <strong>{sections[section]}</strong></div>
       <div className="desktop-account-tools">
         <button className="home-about" onClick={() => setAppearanceOpen(true)}>設定</button>
-        {desktop && <><button className="home-account" disabled={busy} onClick={() => cloud.connected
-        ? run(async () => { await cloudCall('logout'); }) : connect()}><Icon name={cloud.connected ? 'logout' : 'globe'} size={15} />
-        {cloud.connected ? 'クラウド接続を解除' : 'AIR-eda Web に接続'}</button>
-        <DesktopUpdates /></>}</div>
+      </div>
     </header>
     <section className="ws-main">
       <header className="ws-page-heading"><h1>{section === 'local' ? 'ローカルプロジェクト' : sections[section]}</h1>
@@ -169,7 +175,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       {section === 'library' ? <LibraryManager desktop={desktop} connected={cloud.connected} connect={connect}/> : remote && !cloud.connected ?
         <div className="home-empty"><Icon name={icons[section]} size={36} /><h2>{sections[section]}を開く</h2>
           <p>ブラウザーで AIR-eda Web にログインすると、ここから設計を取り込めます。</p>
-          <button className="home-primary" disabled={busy} onClick={connect}>ブラウザーで接続</button></div> :
+          <button className="home-primary" disabled={busy} onClick={connect}>ログイン</button></div> :
         <>
           {section === 'local' && projects && !error && <section className="home-feature" aria-label={recent ? '最近更新した設計' : 'サンプルプロジェクト'}>
             <div className="home-feature-copy">

@@ -109,6 +109,12 @@ async function checkBundledMcp(projectId) {
 try {
   let page = await launch();
   const dashboard = page.getByRole('main');
+  const version = await app.evaluate(({ app }) => app.getVersion());
+  const versionButton = page.getByRole('button', { name: new RegExp('^v' + version.replaceAll('.', '\\.')) });
+  await expect(versionButton).toBeVisible();
+  const account = dashboard.getByRole('region', { name: 'アカウント' });
+  await expect(account).toContainText('ゲスト');
+  await expect(account.getByRole('button', { name: 'ログイン', exact: true })).toBeVisible();
   await expect(dashboard.getByRole('heading', { name: 'ローカルプロジェクト' })).toBeVisible();
   await expect(dashboard).toHaveCSS('background-color', 'rgb(250, 251, 250)');
   await expect(dashboard).toHaveCSS('color', 'rgb(32, 43, 39)');
@@ -171,6 +177,11 @@ try {
   assert.equal(sync.status, 200);
   const { pads } = await (await fetch(projectUrl + '/board/pads')).json();
   assert.equal(pads.length, 2);
+  await expect(versionButton).toBeVisible();
+  await versionButton.click();
+  const about = page.getByRole('dialog', { name: 'AIR-eda について' });
+  await expect(about).toContainText('AIR-eda ' + version);
+  await about.getByRole('button', { name: '閉じる' }).click();
   await checkBundledMcp(projectId);
   await page.goto(address);
   await page.getByLabel('プロジェクトZIPを開く').setInputFiles(sample);

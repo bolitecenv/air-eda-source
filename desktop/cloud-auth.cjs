@@ -26,7 +26,7 @@ async function signIn(origin, openBrowser) {
     }
     const value = url.searchParams.get('code');
     response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
-      .end(value ? 'AIR-eda に戻ってください。' : '接続をキャンセルしました。');
+      .end(value ? 'AIR-eda に戻ってください。' : 'ログインをキャンセルしました。');
     done(value);
   });
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
@@ -44,14 +44,14 @@ async function signIn(origin, openBrowser) {
       code_challenge: createHash('sha256').update(verifier).digest('base64url') });
     await openBrowser(origin + '/oauth/authorize?' + params);
     const value = await code;
-    if (!value) throw new Error('接続をキャンセルしたか、有効時間を過ぎました。');
+    if (!value) throw new Error('ログインをキャンセルしたか、有効時間を過ぎました。');
     const tokens = await post('/oauth/token', new URLSearchParams({ client_id, resource, grant_type: 'authorization_code',
       redirect_uri: redirect, code: value, code_verifier: verifier }));
     const headers = { authorization: 'Bearer ' + tokens.access_token };
     const identity = await (await checked(await fetch(origin + '/api/v1/mcp/identity',
       { headers, redirect: 'error', signal: AbortSignal.timeout(20000) }))).json();
     if (!identity.user_id) throw new Error('アカウントを確認できませんでした。');
-    return { token: tokens.access_token, account: identity.user_id, client: client_id };
+    return { token: tokens.access_token, account: identity.user_id, displayName: identity.display_name || identity.user_id, client: client_id };
   } finally {
     clearTimeout(timer);
     server.close();
