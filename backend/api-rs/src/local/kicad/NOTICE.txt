@@ -14,3 +14,10 @@ See LICENSE-KiCad.md and LICENSE-CC-BY-SA-4.0.txt.
 The download catalog lists SHA-256 checksums of the original .kicad_sym and
 .pretty/*.kicad_mod files from these two revisions. Downloaded original
 files are cached by SHA-256 under library/kicad-9.0.0/sources.
+
+The official 3D model lookup indexes contain file names, byte counts and SHA-256
+checksums from KiCad 9.0.0, plus model references and placement transforms
+extracted from the footprint revision listed above. The same library license
+and attribution apply to these converted records. STEP files are fetched from
+the upstream repository on the user's device.
+3D models: https://gitlab.com/kicad/libraries/kicad-packages3D/-/tree/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca

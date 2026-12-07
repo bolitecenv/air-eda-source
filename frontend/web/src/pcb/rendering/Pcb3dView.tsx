@@ -1,10 +1,11 @@
+import { repository, validStep, type OfficialStep } from './officialStep';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { FootprintGeometry } from '../footprints';
 import { isNonPlatedHole, transformFootprintPoint } from '../footprints';
 import { clipKnockout, edgeStripKnockouts } from './pourClip';
 import type { PcbLayerId, PcbPart, PcbSegment, PcbVia, RenderMask, RenderPour, RenderSilk } from '../types';
-import { fetchBoardModels, loadBoardModel, loadFootprintModel } from './stepModels';
+import { fetchBoardModels, loadBoardModel, loadFootprintModel, loadOfficialModel, type LoadedModel } from './stepModels';
 import { mergeBoardMeshes, disposeBoard } from './mergeBoardMeshes';
 import { fallbackInstanceMatrix } from './pcb3dGeometry';
 
@@ -137,6 +138,12 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
   const drawRef = useRef<() => void>(() => {});
   const framedRef = useRef(false);
   const [status, setStatus] = useState<string>('');
+
+  const [missing, setMissing] = useState<OfficialStep[]>([]);
+  const [approved, setApproved] = useState<Set<string>>(() => new Set());
+  const [automatic, setAutomatic] = useState(() => localStorage.getItem('air-eda-auto-official-step') === 'yes');
+  const [dismissed, setDismissed] = useState(false);
+  const [modelError, setModelError] = useState('');
 
   // One-time renderer / scene / camera setup with orbit + zoom controls.
   useEffect(() => {
@@ -585,6 +592,10 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
         : `3Dモデル ${withModel} / ${parts.length} 件を表示`);
     report();
     const boardModels = projectId ? fetchBoardModels(projectId) : Promise.resolve(null);
+    const needed = new Map<string, OfficialStep>();
+    const attempts = new Map<string, Promise<LoadedModel | null>>();
+    setModelError('');
+    setMissing([]);
     const worker = async () => {
       const chosen = await boardModels;
       while (next < prepared.length && !cancelled) {
@@ -592,11 +603,30 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
         // The server's choice when it names a model; otherwise the
         // footprint's own lookup (e.g. a KiCad install without a pack).
         const meta = chosen?.[part.footprint];
-        const loaded = meta?.model_id
-          ? await loadBoardModel(meta)
-          : await loadFootprintModel(part.footprint, geometry.model3d);
-        const sourceRotation = meta?.model_id ? meta.source_rotation ?? 0 : geometry.model3d?.source_rotation ?? 0;
-        const sourceBack = meta?.model_id ? Boolean(meta.source_back) : Boolean(geometry.model3d?.source_back);
+        const pin = geometry.official3d ?? meta?.official_3d;
+        let loaded: LoadedModel | null = null;
+        let sourceRotation = meta?.model_id ? meta.source_rotation ?? 0 : geometry.model3d?.source_rotation ?? 0;
+        let sourceBack = meta?.model_id ? Boolean(meta.source_back) : Boolean(geometry.model3d?.source_back);
+        if (pin && meta?.source !== 'contributed') {
+          if (validStep(pin)) {
+            let attempt = attempts.get(pin.sha256);
+            if (!attempt) {
+              attempt = loadOfficialModel(pin, automatic || approved.has(pin.sha256));
+              attempts.set(pin.sha256, attempt);
+            }
+            try {
+              const result = await attempt;
+              if (result) loaded = {object: result.object, offset: pin.offset, scale: pin.scale, rotate: pin.rotate};
+            } catch (error) {
+              if (!cancelled) setModelError(String((error as Error).message));
+            }
+            if (!loaded) needed.set(pin.sha256, pin);
+            sourceRotation = pin.source_rotation;
+            sourceBack = pin.source_back;
+          } else if (!cancelled) setModelError('公式モデルの参照情報が無効です。');
+        } else {
+          loaded = meta?.model_id ? await loadBoardModel(meta) : await loadFootprintModel(part.footprint, geometry.model3d);
+        }
         if (cancelled) return;
         if (loaded) {
           const model = loaded.object.clone(true);
@@ -616,18 +646,34 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
         if (completed % 12 === 0) await new Promise(resolve => setTimeout(resolve, 0));
       }
     };
-    void Promise.all(Array.from({ length: Math.min(6, prepared.length) }, worker));
+    void Promise.all(Array.from({ length: Math.min(6, prepared.length) }, worker)).then(() => {
+      if (!cancelled) setMissing([...needed.values()]);
+    });
     return () => {
       cancelled = true;
       scene.remove(group);
       fallback.dispose(); fallbackGeometry.dispose(); fallbackMaterial.dispose();
       // Real models share the cache's GPU buffers and materials; do not dispose them.
     };
-  }, [parts, getPartFootprintGeometry, projectId]);
+  }, [parts, getPartFootprintGeometry, projectId, automatic, approved]);
 
   return (
     <div className="pcb-3d-host" ref={hostRef}>
-      {status ? <div className="pcb-3d-status">{status}</div> : null}
+      {status ? <div className="pcb-3d-status" role="status">{status}</div> : null}
+      {(missing.length > 0 || automatic || modelError) && <div className="pcb-model-download">
+        {dismissed ? <button onClick={() => setDismissed(false)}>3Dモデルの取得設定</button> : <>
+          {missing.length > 0 && <><strong>この基板の公式3Dモデル</strong>
+            <span>{missing.length} 種類 · {(missing.reduce((n, m) => n + m.size, 0) / (1024 * 1024)).toFixed(2)} MiB</span>
+            <button onClick={() => setApproved(new Set(missing.map(m => m.sha256)))}>この基板のモデルを取得</button></>}
+          <label><input type="checkbox" checked={automatic} onChange={e => {
+            setAutomatic(e.target.checked);
+            localStorage.setItem('air-eda-auto-official-step', e.target.checked ? 'yes' : 'no');
+          }}/> 今後は必要なモデルを自動取得</label>
+          {modelError && <span role="alert">{modelError}</span>}
+          <small><a href={repository} target="_blank" rel="noreferrer">KiCad Library team and contributors</a> · <a href="https://www.kicad.org/libraries/license/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></small>
+          <button onClick={() => setDismissed(true)}>{missing.length ? '今回はスキップ' : '閉じる'}</button>
+        </>}
+      </div>}
     </div>
   );
 }

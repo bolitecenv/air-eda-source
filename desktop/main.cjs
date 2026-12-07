@@ -57,6 +57,11 @@ async function openEditor(origin) {
   const cloud = override && /^http:\/\/127\.0\.0\.1:\d+$/.test(override) ? override : 'https://air-eda.bolitec.online';
   const workspace = createCloudWorkspace({ local: origin, cloud, directory: app.getPath('userData'),
     openBrowser: url => shell.openExternal(url) });
+  ipcMain.handle('air-local-kicad-model', (event, file, digest, size) => {
+    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
+    return require('./kicad-models.cjs').localStep(file, digest, size);
+  });
   ipcMain.handle('air-workspace', (event, action, id) => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
         new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');

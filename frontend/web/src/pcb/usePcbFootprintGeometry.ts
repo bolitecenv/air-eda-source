@@ -1,3 +1,4 @@
+import type { OfficialStep } from './rendering/officialStep';
 import { useEffect, useMemo, useState } from 'react';
 import {
   buildFootprintModelMap,
@@ -12,6 +13,7 @@ export type FootprintGeometryResponse = {
   height: number;
   origin?: [number, number];
   model_3d?: ImportedModel3d;
+  official_3d?: OfficialStep;
   body: { x: number; y: number; width: number; height: number };
   pads: Array<{
     pin: string;
@@ -37,6 +39,7 @@ function fromApiGeometry(data: FootprintGeometryResponse): FootprintGeometry {
     height: data.height,
     originX: data.origin?.[0],
     originY: data.origin?.[1],
+    official3d: data.official_3d,
     model3d: data.model_3d?.source_path ? data.model_3d : undefined,
     bodyX: data.body.x,
     bodyY: data.body.y,

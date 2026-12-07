@@ -1,3 +1,5 @@
+#[path = "official_3d/mod.rs"]
+pub(crate) mod official_3d;
 #[path = "project_thumbnail.rs"]
 mod project_thumbnail;
 use crate::{auto_router::*, board::*, design_rules::*, export::*, projects::*, routes::*};

@@ -1171,13 +1171,14 @@ pub(crate) async fn board_models(
     };
     let library = state.project_footprints(project).await;
     let models = state.server_models();
+    let geometry = state.footprint_geometry.read().await;
     let mut out = BTreeMap::new();
     for part in &project.board.parts {
         if out.contains_key(&part.footprint_ref) {
             continue;
         }
         let choice = choose_model(part, &library, Some(&models));
-        let value = match &choice.model {
+        let mut value = match &choice.model {
             Ok((m, rotation, mirrored)) => json!({
                 "model_id": m.id, "format": "step", "offset": m.offset, "scale": m.scale,
                 "rotate": m.rotate, "source_rotation": rotation, "source_back": mirrored,
@@ -1190,6 +1191,16 @@ pub(crate) async fn board_models(
                 "contribution": choice.contribution.as_ref().map(|c| c.tag()),
             }),
         };
+        let record = project
+            .library
+            .footprints
+            .get(&part.footprint_ref)
+            .or_else(|| geometry.get(&part.footprint_ref));
+        if let Some(pin) = record
+            .and_then(|r| crate::design_routes::official_3d::reference(&part.footprint_ref, r))
+        {
+            value["official_3d"] = pin;
+        }
         out.insert(part.footprint_ref.clone(), value);
     }
     Json(json!({"models": out})).into_response()

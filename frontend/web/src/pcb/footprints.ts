@@ -1,3 +1,4 @@
+import type { OfficialStep } from './rendering/officialStep';
 export type FootprintPad = {
   pin: string;
   x: number;
@@ -29,6 +30,7 @@ export type FootprintGeometry = {
   originX?: number;
   originY?: number;
   model3d?: ImportedModel3d;
+  official3d?: OfficialStep;
   bodyX: number;
   bodyY: number;
   bodyW: number;
@@ -51,6 +53,7 @@ export type FootprintModelInput = {
   height: number;
   origin?: [number, number];
   model_3d?: ImportedModel3d;
+  official_3d?: OfficialStep;
   body: {
     x: number;
     y: number;
@@ -82,6 +85,7 @@ function toGeometry(model: FootprintModelInput): FootprintGeometry {
     height: model.height,
     originX: model.origin?.[0],
     originY: model.origin?.[1],
+    official3d: model.official_3d,
     model3d: model.model_3d?.source_path ? model.model_3d : undefined,
     bodyX: model.body.x,
     bodyY: model.body.y,

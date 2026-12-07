@@ -13,3 +13,7 @@ contextBridge.exposeInMainWorld('airDesktop', {
   },
   workspace: (action, id) => ipcRenderer.invoke('air-workspace', action, id),
 });
+
+contextBridge.exposeInMainWorld('airKicadModels', {
+  read: (file, digest, size) => ipcRenderer.invoke('air-local-kicad-model', file, digest, size),
+});

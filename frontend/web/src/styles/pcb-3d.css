@@ -147,3 +147,10 @@
   color: #9fada8;
   font-size: 14px;
 }
+.pcb-model-download {
+  position: absolute; bottom: 12px; left: 14px; z-index: 1; max-width: calc(100% - 28px);
+  display: grid; gap: 6px; padding: 10px; border: 1px solid #495854; border-radius: 8px;
+  background: #151d1c; color: #e7eeeb; font-size: 12px;
+}
+.pcb-model-download button { cursor: pointer; padding: 4px 9px; }
+.pcb-model-download a { color: #9fdcc7; }

@@ -1,3 +1,4 @@
+import { officialBytes, type OfficialStep } from './officialStep';
 import * as THREE from 'three';
 import type { ImportedModel3d } from '../footprints';
 import { tessellateStep } from './stepWorkerClient';
@@ -141,6 +142,7 @@ export function modelObject(result: OcctResult): THREE.Group {
 /// choice the STEP export and the board check make): bundled, or a shared
 /// contribution registered onto this footprint's pads.
 export type BoardModel = {
+  official_3d?: OfficialStep;
   model_id: string | null;
   format?: string;
   offset?: [number, number, number];
@@ -191,4 +193,23 @@ export function loadFootprintModel(footprintRef: string, imported?: ImportedMode
   const promise = fetchModel(footprintRef, imported).catch(() => { cache.delete(key); return null; });
   cache.set(key, promise);
   return promise;
+}
+
+export async function loadOfficialModel(pin: OfficialStep, allowDownload: boolean): Promise<LoadedModel | null> {
+  const key = 'official:' + pin.sha256;
+  let model = objects.get(key);
+  if (!model) {
+    model = (async () => {
+      const bytes = await officialBytes(pin, allowDownload);
+      if (!bytes) return null;
+      const result = await tessellateStep(bytes);
+      if (!result?.success || !result.meshes?.length) throw new Error('公式STEPを変換できません');
+      return modelObject(result);
+    })();
+    objects.set(key, model);
+    const clear = () => { if (objects.get(key) === model) objects.delete(key); };
+    void model.then(value => { if (!value) clear(); }, clear);
+  }
+  const object = await model;
+  return object ? { object, offset: pin.offset, scale: pin.scale, rotate: pin.rotate } : null;
 }

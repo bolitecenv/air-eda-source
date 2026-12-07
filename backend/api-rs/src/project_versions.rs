@@ -556,6 +556,7 @@ pub async fn import_project(
         return failure(StatusCode::BAD_REQUEST, "invalid project id");
     }
     project.id = id.clone();
+    crate::design_routes::official_3d::pin(&mut project);
     for s in &mut imported_history {
         let mut p = archive::files_project(&s.files).unwrap();
         if p.id != source_id {
@@ -694,10 +695,11 @@ pub async fn refresh_kicad_import(
             "only original KiCad board imports can be refreshed",
         );
     };
-    let base = match archive::files_project(&first.files) {
+    let mut base = match archive::files_project(&first.files) {
         Ok(v) => v,
         Err(e) => return failure(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
+    crate::design_routes::official_3d::pin(&mut base);
     let equal = |a: &Value, b: &Value| a == b;
     let current_value = serde_json::to_value(&current).unwrap();
     let base_value = serde_json::to_value(&base).unwrap();

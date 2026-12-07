@@ -25,7 +25,7 @@ async function main() {
       productName: 'AIR-eda',
       extraMetadata: { version, releaseChannel: require('./package.json').releaseChannel },
       directories: { output: path.resolve(output) },
-      files: ['main.cjs', 'preload.cjs', 'cloud.cjs', 'cloud-auth.cjs', 'updates.cjs', 'update-controller.cjs', 'mac-installation.cjs', 'package.json'],
+      files: ['main.cjs', 'preload.cjs', 'kicad-models.cjs', 'cloud.cjs', 'cloud-auth.cjs', 'updates.cjs', 'update-controller.cjs', 'mac-installation.cjs', 'package.json'],
       extraResources: [
         { from: path.resolve(server), to: 'server' },
         { from: path.resolve(mcp), to: 'mcp', filter: [

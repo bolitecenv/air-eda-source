@@ -110,7 +110,7 @@ pub fn pin_library(project: &mut Project, root: &Path) -> bool {
             }
         }
     }
-    changed
+    crate::design_routes::official_3d::pin(project) || changed
 }
 pub(crate) fn overlay_footprints(
     library: &mut HashMap<String, ComponentFootprint>,
