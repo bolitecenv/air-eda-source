@@ -70,7 +70,9 @@ pub(crate) fn prepare(
     }
     let mut record = submitted.clone();
     if state.auth.is_none() {
-        if existing.as_ref().is_none_or(|r| r["air_eda_created_locally"] == true) {
+        if (create_only && existing.is_none())
+            || existing.as_ref().is_some_and(|r| r["air_eda_created_locally"] == true)
+        {
             record["air_eda_created_locally"] = json!(true);
         }
         return Ok(record);

@@ -28,7 +28,7 @@ export async function catalog(s: Source): Promise<{ rows: Row[]; pinned?: Projec
   if (s.place === 'project') {
     if (!s.project) return { rows: [] };
     const project = await workspaceApi<{ library: ProjectParts }>(
-      '/api/v1/projects/' + encodeURIComponent(s.project),
+      `/api/v1/projects/${encodeURIComponent(s.project)}`,
     );
     const pinned = project.library;
     const rows: Row[] = [];
@@ -91,8 +91,8 @@ export async function definition(
   }
   if (s.place === 'server' && !s.hosted)
     return cloudCall(kind === 'symbol' ? 'library-symbol' : 'library-footprint', id);
-  const path = kind === 'symbol' ? '/api/v1/components/' : '/api/v1/footprints/geometry?ref=';
-  return workspaceApi(path + encodeURIComponent(id));
+  const encoded = encodeURIComponent(id);
+  return workspaceApi(kind === 'symbol' ? `/api/v1/components/${encoded}` : `/api/v1/footprints/geometry?ref=${encoded}`);
 }
 export async function collect(s: Source, rows: Row[], pinned?: ProjectParts): Promise<Item[]> {
   const records = new Map<string, Promise<Item>>();

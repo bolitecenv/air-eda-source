@@ -327,6 +327,7 @@ pub(super) async fn transfer(
         t.items
             .retain(|_| decisions.next().unwrap()["status"] != "same");
         if !t.items.is_empty() {
+            t.items.sort_by_key(|item| item.kind); // Install referenced footprints before symbols.
             let previous = rows
                 .iter()
                 .filter(|r| r["status"] != "same")
