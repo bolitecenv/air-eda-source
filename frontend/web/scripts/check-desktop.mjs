@@ -48,6 +48,8 @@ try {
     assert.deepEqual(geometry.pads.map(pad => pad.pin).sort(), ['1', '2']);
     assert.equal(part.pin_count, 2);
   }
+  // The selection filter and the tool palette must both work in a short window.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1000, 650));
   await page.getByLabel('プロジェクト名').fill('Starter library test');
   await page.getByRole('button', { name: '新規作成' }).click();
   await page.getByRole('button', { name: 'Schematic', exact: true }).click();

@@ -6,7 +6,7 @@ AIR-eda is a browser-based schematic and PCB editor that runs on your computer. 
 
 ## AIR-eda Desktop
 
-Download the installer for your computer from [the v0.1.10 desktop preview](https://github.com/bolitecenv/air-eda-source/releases/tag/v0.1.10). The app opens the schematic and PCB editors in its own window and works offline.
+Download the installer for your computer from [the v0.1.12 desktop preview](https://github.com/bolitecenv/air-eda-source/releases/tag/v0.1.12). The app opens the schematic and PCB editors in its own window and works offline.
 
 | Platform | Installer | Install and launch |
 | --- | --- | --- |

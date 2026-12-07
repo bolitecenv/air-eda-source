@@ -8,7 +8,7 @@
 
 ## AIR-eda デスクトップ版
 
-[v0.1.10 デスクトッププレビュー版](https://github.com/bolitecenv/air-eda-source/releases/tag/v0.1.10) から、PC に合うインストーラーを選びます。起動すると専用ウィンドウで回路図と PCB を編集できます。インストール後はオフラインで利用できます。
+[v0.1.12 デスクトッププレビュー版](https://github.com/bolitecenv/air-eda-source/releases/tag/v0.1.12) から、PC に合うインストーラーを選びます。起動すると専用ウィンドウで回路図と PCB を編集できます。インストール後はオフラインで利用できます。
 
 | OS | インストーラー | インストールと起動 |
 | --- | --- | --- |
