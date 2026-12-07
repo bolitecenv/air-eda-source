@@ -62,9 +62,9 @@ export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
   const [symbolGraphicsVersion, setSymbolGraphicsVersion] = useState(0);
   const [symbolIndex, setSymbolIndex] = useState<SymbolIndexEntry[]>([]);
   const [symbolIndexLoaded, setSymbolIndexLoaded] = useState(false);
-  // Libraries whose full graphics have already been fetched (or are in flight),
-  // so we never re-request the same subcategory.
-  const loadedSymbolLibrariesRef = useRef<Set<string>>(new Set());
+  // Picking a symbol starts a fetch for its cursor preview. Dropping it must await
+  // that same result, even before React has rendered the newly loaded graphics.
+  const symbolRequests = useRef(new Map<string, Promise<SymbolGraphic | null>>());
   const [loadingLibrary, setLoadingLibrary] = useState(false);
   const [kicadFootprintHints, setKicadFootprintHints] = useState<string[]>([]);
   const symbolLibraryItems = useMemo(() => buildSymbolLibraryItems(libraryParts), [libraryParts]);
@@ -142,39 +142,29 @@ export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project]);
 
-  // Fetch full drawing geometry for the given component IDs (slugs).
-  // Skips already-loaded IDs. Loads symbol data from /api/v1/components/:id.
   async function loadSymbolGraphics(ids: string[]): Promise<Record<string, SymbolGraphic>> {
-    const uniqueIds = Array.from(new Set(ids.map((s) => s.trim()).filter(Boolean)))
-      .filter((id) => !loadedSymbolLibrariesRef.current.has(id));
-    if (uniqueIds.length === 0) return {};
-
-    for (const id of uniqueIds) {
-      loadedSymbolLibrariesRef.current.add(id);
-    }
-
+    const requests = symbolRequests.current;
+    const uniqueIds = [...new Set(ids.map(id => id.trim()).filter(Boolean))];
     const graphics: Record<string, SymbolGraphic> = {};
     const batchSize = 20;
     for (let i = 0; i < uniqueIds.length; i += batchSize) {
-      const batch = uniqueIds.slice(i, i + batchSize);
-      const results = await Promise.all(
-        batch.map(async (id): Promise<[string, SymbolGraphic] | null> => {
-          try {
-            const resp = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/library/components/${encodeURIComponent(id)}`);
-            if (!resp.ok) return null;
-            const comp = await resp.json() as any;
-            const graphic = librarySymbolGraphic(id, comp);
-            return graphic ? [id, graphic] : null;
-          } catch { return null; }
-        })
-      );
-      for (const item of results) {
-        if (item) graphics[item[0]] = item[1];
-      }
+      await Promise.all(uniqueIds.slice(i, i + batchSize).map(async id => {
+        let request = requests.get(id);
+        if (!request) {
+          request = fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/library/components/${encodeURIComponent(id)}`)
+            .then(async response => response.ok ? librarySymbolGraphic(id, await response.json()) : null)
+            .catch(() => null);
+          requests.set(id, request);
+        }
+        const graphic = await request;
+        if (graphic) graphics[id] = graphic;
+        else if (requests.get(id) === request) requests.delete(id);
+      }));
     }
+    if (requests !== symbolRequests.current) return {};
     if (Object.keys(graphics).length > 0) {
-      setSymbolGraphics((prev) => ({ ...prev, ...graphics }));
-      setSymbolGraphicsVersion((v) => v + 1);
+      setSymbolGraphics(prev => ({ ...prev, ...graphics }));
+      setSymbolGraphicsVersion(v => v + 1);
     }
     return graphics;
   }
@@ -208,7 +198,7 @@ export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
   // Ensure the full graphics for a component are loaded by its slug ID.
   // Drop every cached symbol and reload from scratch using component IDs.
   async function reloadSymbolData() {
-    loadedSymbolLibrariesRef.current = new Set();
+    symbolRequests.current = new Map();
     setSymbolGraphics({});
     setSymbolIndexLoaded(false);
 

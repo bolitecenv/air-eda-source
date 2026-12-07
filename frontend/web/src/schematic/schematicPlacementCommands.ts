@@ -123,7 +123,11 @@ export function createSchematicPlacementCommands({
         graphic = fetched[id] ?? symbolGraphics[id];
       }
     }
-    const referencePrefix = (graphic?.reference || 'U').replace(/[0-9]+$/, '').trim() || 'U';
+    if (!graphic) {
+      setStatus(`部品情報を読み込めませんでした: ${key}。部品を選び直してください。`);
+      return;
+    }
+    const referencePrefix = (graphic.reference || 'U').replace(/[0-9]+$/, '').trim() || 'U';
     const footprintRef = graphic?.footprint || 'UNKNOWN_FOOTPRINT';
     const shortName = base.includes(':') ? base.split(':').pop() ?? base : base;
 

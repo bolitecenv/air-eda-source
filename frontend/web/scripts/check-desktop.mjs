@@ -130,9 +130,21 @@ try {
   await page.getByRole('button', { name: 'Schematic', exact: true }).click();
   await page.getByRole('button', { name: /^(Add parts|部品を追加)$/ }).click();
   await page.locator('#library-global-search').fill('Device:R');
+  // Hold the cursor preview's request until after the drop to exercise a fast placement.
+  let releaseGraphic;
+  const graphicGate = new Promise(resolve => { releaseGraphic = resolve; });
+  const graphicUrl = '**/library/components/device_r';
+  await page.route(graphicUrl, async route => {
+    await graphicGate;
+    await route.continue();
+  });
+  const graphicRequested = page.waitForRequest(graphicUrl);
   await page.locator('.library-browser-row').filter({ hasText: 'Device:R' }).first().click();
+  await graphicRequested;
   await page.getByRole('img', { name: 'Schematic canvas' }).click({ position: { x: 250, y: 160 } });
+  releaseGraphic();
   await expect(page.locator('.comp-ref')).toHaveText('R1');
+  await page.unroute(graphicUrl);
   const projectId = new URL(page.url()).searchParams.get('project');
   assert.ok(projectId);
   const projectUrl = address + '/api/v1/projects/' + encodeURIComponent(projectId);
