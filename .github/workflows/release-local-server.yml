@@ -2,11 +2,11 @@ name: Release local server
 
 on:
   push:
-    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the verified packages to GitHub Releases
+        description: Publish the verified packages (select an existing release tag)
         required: true
         type: boolean
         default: false
@@ -29,16 +29,18 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Identify the synchronized source release
+          fetch-depth: 0
+      - name: Select a desktop release version
         id: version
         shell: bash
         run: |
-          subject=$(git show -s --format=%s HEAD)
-          [[ "$subject" =~ ^AIR-eda\ source\ (v[0-9]+\.[0-9]+\.[0-9]+)$ ]]
-          tag=${BASH_REMATCH[1]}
-          tree=$(git show -s --format='%(trailers:key=Public-tree,valueonly)' HEAD)
-          [[ "$tree" == "$(git rev-parse 'HEAD^{tree}')" ]]
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            git merge-base --is-ancestor HEAD origin/main
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v0.0.0" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -181,7 +183,7 @@ jobs:
 
   publish:
     needs: [verify, packages]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+    if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
     runs-on: ubuntu-24.04
     permissions:
       contents: write
