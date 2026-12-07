@@ -113,10 +113,15 @@ try {
   // The dashboard must paint its light surface over the dark editor shell.
   await expect(dashboard).toHaveCSS('background-color', 'rgb(245, 246, 248)');
   await expect(dashboard).toHaveCSS('color', 'rgb(38, 51, 69)');
-  const catalog = await (await fetch(address + '/api/v1/components')).json();
-  assert.deepEqual(catalog.components.map(part => part.id).sort(),
-    ['connector_generic_conn_01x02', 'device_c', 'device_led', 'device_r']);
-  for (const part of catalog.components) {
+  const catalog = await (await fetch(address + '/api/v1/components?limit=1000')).json();
+  const partsById = new Map(catalog.components.map(part => [part.id, part]));
+  const registry = await (await fetch(address + '/api/v1/local-library/registry')).json();
+  assert.equal(registry.families.starter, true);
+  assert.equal(registry.families.Device, true);
+  assert.equal(partsById.get('device_ammeter_ac')?.name, 'Device:Ammeter_AC');
+  for (const id of ['connector_generic_conn_01x02', 'device_c', 'device_led', 'device_r']) {
+    const part = partsById.get(id);
+    assert.ok(part, id);
     const geometry = await (await fetch(address + '/api/v1/footprints/geometry?ref=' +
       encodeURIComponent(part.footprint))).json();
     assert.deepEqual(geometry.pads.map(pad => pad.pin).sort(), ['1', '2']);
@@ -139,7 +144,7 @@ try {
     await route.continue();
   });
   const graphicRequested = page.waitForRequest(graphicUrl);
-  await page.locator('.library-browser-row').filter({ hasText: 'Device:R' }).first().click();
+  await page.locator('.library-browser-row').filter({ has: page.getByText('Device:R', { exact: true }) }).click();
   await graphicRequested;
   await page.getByRole('img', { name: 'Schematic canvas' }).click({ position: { x: 250, y: 160 } });
   releaseGraphic();
