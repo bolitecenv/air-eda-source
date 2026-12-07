@@ -1,5 +1,7 @@
 #[path = "official_3d/mod.rs"]
 pub(crate) mod official_3d;
+#[path = "library_models.rs"]
+mod library_models;
 #[path = "project_thumbnail.rs"]
 mod project_thumbnail;
 use crate::{auto_router::*, board::*, design_rules::*, export::*, projects::*, routes::*};
@@ -649,6 +651,7 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
             "/api/v1/library/footprint-model",
             get(get_kicad_footprint_model),
         )
+        .route("/api/v1/library/models", get(library_models::list))
         .route("/api/v1/models3d/:id", get(get_model_asset))
         .route(
             "/api/v1/footprint-models",

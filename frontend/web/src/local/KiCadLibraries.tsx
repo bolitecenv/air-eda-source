@@ -3,7 +3,7 @@ import { useText } from '../common/language';
 import { invalidateComponentIndex, invalidateFootprintIndex } from '../common/libraryCatalog';
 import { workspaceApi } from '../project/workspaceApi';
 
-export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string) => void }) {
+export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string, kind: 'footprint' | 'symbol') => void }) {
   const t = useText();
   const [families, setFamilies] = useState<Record<string, boolean> | null>(null);
   const [selected, setSelected] = useState('Timer');
@@ -26,7 +26,7 @@ export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string)
       invalidateComponentIndex();
       invalidateFootprintIndex();
       setFamilies(previous => ({ ...previous, [family]: true }));
-      onInstalled?.(family.replace(/^footprints-/, ''));
+      onInstalled?.(family.replace(/^footprints-/, ''), family.startsWith('footprints-') ? 'footprint' : 'symbol');
     } catch (e) {
       setError((e as Error).message);
     } finally {

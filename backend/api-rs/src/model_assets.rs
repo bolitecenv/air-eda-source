@@ -81,6 +81,16 @@ impl ModelAssets {
         })
     }
 
+    pub(crate) fn catalog(&self) -> Vec<serde_json::Value> {
+        let names: BTreeMap<_, _> = self.manifest.models.iter().map(|(name, id)| (id, name)).collect();
+        self.manifest.footprints.iter().map(|(footprint, model)| {
+            let name = names.get(&model.model_id).map_or(footprint.as_str(), |s| s.as_str());
+            serde_json::json!({"footprint": footprint, "path": format!("{name}.step"),
+                "asset": model.model_id, "origin": "同梱モデルパック", "license": self.manifest.license,
+                "attribution": self.manifest.source})
+        }).collect()
+    }
+
     pub fn footprint(&self, reference: &str) -> Option<&Model> {
         self.manifest.footprints.get(reference)
     }

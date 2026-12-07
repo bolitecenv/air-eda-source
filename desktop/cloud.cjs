@@ -26,6 +26,11 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
         signal: AbortSignal.timeout(15000), body: new URLSearchParams({client_id: closing.client, token: closing.token}) }));
     }
     // Read only the fixed catalog routes. Access decisions stay with the remote server.
+    if (action === 'library-models') return (await request(cloud, '/api/v1/library/models')).json();
+    if (action === 'library-model-file') {
+      if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) throw new Error('Invalid model ID');
+      return (await request(cloud, '/api/v1/models3d/' + id)).arrayBuffer();
+    }
     if (action === 'library-components') {
       if (!Number.isSafeInteger(id) || id < 0) throw new Error('Invalid catalog offset');
       return (await request(cloud, '/api/v1/components?limit=1000&offset=' + id)).json();
@@ -151,7 +156,7 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
     throw new Error('Unknown desktop action');
   }
   return async (action, id) => {
-    if (['status', 'mine', 'public', 'preview','library-components','library-footprints','library-symbol','library-footprint'].includes(action)) return invoke(action, id);
+    if (['status', 'mine', 'public', 'preview','library-models','library-model-file','library-components','library-footprints','library-symbol','library-footprint'].includes(action)) return invoke(action, id);
     if (busy) throw new Error('実行中の操作が終わってから再度お試しください。');
     busy = true;
     try { return await invoke(action, id); } finally { busy = false; }

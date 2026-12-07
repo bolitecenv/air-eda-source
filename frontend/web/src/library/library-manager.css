@@ -252,3 +252,7 @@
     align-items: stretch;
   }
 }
+.lm-kinds { margin: 0 0 12px; }
+.lm-model-browser { grid-template-columns: minmax(190px, 1fr) minmax(230px, 1.5fr); }
+.lm-step-preview:not(:empty) { height: 280px; margin-top: 12px; background: #edf2ee; border-radius: 5px; }
+.lm-step-preview canvas { display: block; }

@@ -142,7 +142,7 @@ impl FootprintModelStore {
         self.records.read().ok()?.get(id).cloned()
     }
 
-    fn all(&self) -> Vec<Value> {
+    pub(crate) fn all(&self) -> Vec<Value> {
         self.records
             .read()
             .map(|r| r.values().cloned().collect())

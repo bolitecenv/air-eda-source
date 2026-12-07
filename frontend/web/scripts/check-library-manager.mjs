@@ -10,6 +10,15 @@ export async function checkLibraryManager(page, url, api) {
   await expect(page.getByLabel('部品の詳細')).toContainText('Device:R');
   await expect(page.getByLabel('シンボル形状')).toBeVisible();
   await expect(page.getByLabel('フットプリント形状')).toBeVisible();
+  const kinds = page.getByRole('group', { name: 'ライブラリーの種類' });
+  await kinds.getByRole('button', { name: 'フットプリント', exact: true }).click();
+  await page.getByRole('searchbox', { name: '部品を検索' }).fill('Resistor_SMD');
+  await expect(page.getByLabel('フットプリント形状')).toBeVisible();
+  await expect(page.getByLabel('シンボル形状')).toHaveCount(0);
+  await kinds.getByRole('button', { name: '3Dモデル' }).click();
+  await page.getByRole('searchbox', { name: '3Dモデルを検索' }).fill('R_0603_1608Metric');
+  await expect(page.getByLabel('3Dモデルの詳細')).toContainText('R_0603_1608Metric.step');
+  await expect(page.getByLabel('3Dモデルの詳細')).toContainText('Resistor_SMD:R_0603_1608Metric');
   await page.getByRole('button', { name: 'ライブラリーを追加' }).click();
   await expect(page.locator('#kicad-family')).toBeVisible();
 

@@ -3,6 +3,7 @@ import { WorkspaceIcon as Icon } from '../project/WorkspaceIcon';
 import { workspaceApi } from '../project/workspaceApi';
 import { KiCadLibraries } from '../local/KiCadLibraries';
 import { invalidateComponentIndex, invalidateFootprintIndex } from '../common/libraryCatalog';
+import { ModelBrowser } from './ModelBrowser';
 import { LibraryGeometry } from './LibraryGeometry';
 import {
   catalog,
@@ -38,6 +39,7 @@ export function LibraryManager({
   connected?: boolean;
   connect?: () => void;
 }) {
+  const [kind, setKind] = useState<'symbol' | 'footprint' | 'model'>('symbol');
   const [place, setPlace] = useState<Place>(hosted ? 'server' : 'pc');
   const [project, setProject] = useState('');
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
@@ -96,7 +98,8 @@ export function LibraryManager({
       </div>
       {install && (
         <KiCadLibraries
-          onInstalled={(f) => {
+          onInstalled={(f, type) => {
+            setKind(type);
             setOpenedFamily(f);
             setRevision((n) => n + 1);
             setInstall(false);
@@ -122,16 +125,43 @@ export function LibraryManager({
         </button>
       )}
       {error && <p role="alert">{error}</p>}
-      <CatalogBrowser
-        key={[place, project, connected, revision].join('/')}
-        source={source}
-        initialFamily={openedFamily}
-      />
+      <div className="lm-tabs lm-kinds" role="group" aria-label="ライブラリーの種類">
+        {(['symbol', 'footprint', 'model'] as const).map((k) => (
+          <button
+            key={k}
+            aria-pressed={kind === k}
+            onClick={() => {
+              setKind(k);
+              setOpenedFamily('');
+            }}
+          >
+            {k === 'model' ? '3Dモデル' : kindName[k]}
+          </button>
+        ))}
+      </div>
+      {kind === 'model' ? (
+        <ModelBrowser key={[place, project, connected, revision].join('/')} source={source} />
+      ) : (
+        <CatalogBrowser
+          kind={kind}
+          key={[place, project, connected, revision, kind].join('/')}
+          source={source}
+          initialFamily={openedFamily}
+        />
+      )}
     </section>
   );
 }
 
-function CatalogBrowser({ source, initialFamily }: { source: Source; initialFamily: string }) {
+function CatalogBrowser({
+  source,
+  initialFamily,
+  kind,
+}: {
+  source: Source;
+  initialFamily: string;
+  kind: Row['kind'];
+}) {
   const [data, setData] = useState<Data>();
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
@@ -160,16 +190,17 @@ function CatalogBrowser({ source, initialFamily }: { source: Source; initialFami
       (data?.rows || []).slice().sort((a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind)),
     [data],
   );
+  const typedRows = useMemo(() => rows.filter((r) => r.kind === kind), [rows, kind]);
   const families = useMemo(() => {
-    const groups = new Map<string, { symbol: number; footprint: number }>();
-    for (const row of rows) {
-      const group = groups.get(row.family) || { symbol: 0, footprint: 0 };
-      group[row.kind]++;
-      groups.set(row.family, group);
-    }
+    const groups = new Map<string, number>();
+    for (const row of typedRows) groups.set(row.family, (groups.get(row.family) ?? 0) + 1);
     return [...groups].sort(([a], [b]) => a.localeCompare(b, 'ja'));
-  }, [rows]);
-  const group = useMemo(() => (family ? rows.filter((r) => r.family === family) : rows), [rows, family]);
+  }, [typedRows]);
+  const activeFamily = families.some(([name]) => name === family) ? family : '';
+  const group = useMemo(
+    () => (activeFamily ? typedRows.filter((r) => r.family === activeFamily) : typedRows),
+    [typedRows, activeFamily],
+  );
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q
@@ -198,15 +229,15 @@ function CatalogBrowser({ source, initialFamily }: { source: Source; initialFami
         <h2>
           ライブラリー <span>{families.length}</span>
         </h2>
-        <button aria-pressed={!family} onClick={() => selectFamily('')}>
-          すべての部品 <b>{rows.length}</b>
+        <button aria-pressed={!activeFamily} onClick={() => selectFamily('')}>
+          すべての{kindName[kind]} <b>{typedRows.length}</b>
         </button>
         {families.map(([f, n]) => (
           <button key={f} aria-pressed={family === f} onClick={() => selectFamily(f)}>
             <span>
               {f}
               <small>
-                {n.symbol} シンボル · {n.footprint} フットプリント
+                {n} {kindName[kind]}
               </small>
             </span>
           </button>
@@ -214,8 +245,8 @@ function CatalogBrowser({ source, initialFamily }: { source: Source; initialFami
       </aside>
       <div className="lm-list">
         <div className="lm-list-head">
-          <h2>{family || 'すべての部品'}</h2>
-          {family && source.place !== 'pc' && !source.hosted && (
+          <h2>{activeFamily || 'すべての' + kindName[kind]}</h2>
+          {activeFamily && source.place !== 'pc' && !source.hosted && (
             <button onClick={() => setBatch(true)}>系列をこのPCに追加</button>
           )}
         </div>
@@ -261,11 +292,11 @@ function CatalogBrowser({ source, initialFamily }: { source: Source; initialFami
         )}
       </div>
       <section className="lm-detail" aria-label="部品の詳細">
-        {batch ? (
+        {batch && activeFamily ? (
           <ImportReview
-            key={'batch' + family}
+            key={'batch' + activeFamily + kind}
             source={source}
-            rows={group}
+            rows={rows.filter((r) => r.family === activeFamily)}
             data={data}
             onClose={() => setBatch(false)}
           />
