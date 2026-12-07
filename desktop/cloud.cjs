@@ -17,7 +17,11 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
     }
     return checked(response);
   }
-  async function invoke(action, id) {
+  async function invoke(action, id, teamId) {
+    const teamAction = ['push-team', 'team-projects', 'team-checkout'].includes(action);
+    if (teamAction && (typeof teamId !== 'string' || !teamId || teamId.length > 200))
+      throw new Error('チームを選択してください。');
+    const teamQuery = () => new URLSearchParams({ scope: 'team', team_id: teamId });
     if (action === 'login') session = await signIn(cloud, openBrowser);
     if (action === 'logout' && session) {
       const closing = session;
@@ -61,7 +65,7 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       await fs.rename(tmp, index);
     }
     async function reserve(source, hash) {
-      const operation = JSON.stringify([key,action,source,hash]);
+      const operation = JSON.stringify([key,action,source,hash, ...(teamAction ? [teamId] : [])]);
       const target = pending[operation] ||= randomUUID();
       await persist();
       return {operation,target};
@@ -77,6 +81,8 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
     const status = () => ({ connected: !!session, origin: cloud, links: Object.fromEntries(entries), sources: Object.fromEntries(sources) });
     if (['status', 'login', 'logout'].includes(action)) return status();
     if (!session && action !== 'web') throw new Error('AIR-eda Web に接続してください。');
+    if (action === 'teams') return (await request(cloud, '/api/v1/workspace/project-teams')).json();
+    if (action === 'team-projects') return (await request(cloud, '/api/v1/projects?' + teamQuery())).json();
     if (action === 'mine' || action === 'public') {
       return (await request(cloud, '/api/v1/projects?scope=' + action)).json();
     }
@@ -101,12 +107,12 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       if (bytes.byteLength > 64 * 1024 * 1024 || actual !== hash) throw new Error('転送中に設計が変わったか、上限サイズを超えました。');
       return { bytes, hash };
     };
-    const send = async (origin, id, bytes, expected, visibility, description = '', sourceHash) => {
+    const send = async (origin, id, bytes, expected, visibility, description = '', sourceHash, destinationTeam) => {
       const route = expected ? projectPath(id) + '/transfer' :
-        '/api/v1/projects/import?' + new URLSearchParams({ project_id: id, visibility, description, transfer_receipt: '1' });
+        '/api/v1/projects/import?' + new URLSearchParams({ project_id: id, visibility, description, transfer_receipt: '1', ...(destinationTeam ? { team_id: destinationTeam } : {}) });
       let result;
       try { result = await (await request(origin, route, { method: expected ? 'PUT' : 'POST', body: bytes,
-        headers: { 'content-type': 'application/zip', ...(expected ? { 'if-match': '"' + expected + '"' } : {}) } })).json(); } catch (e) {
+        headers: { 'content-type': 'application/zip', ...(expected && destinationTeam ? { 'x-air-eda-team-id': destinationTeam } : {}), ...(expected ? { 'if-match': '"' + expected + '"' } : {}) } })).json(); } catch (e) {
         if (e.status !== 409 || expected || !sourceHash) throw e;
         const {versions} = await (await request(origin, projectPath(id) + '/versions')).json();
         const receipt = versions.find(v => v.version === 1 && v.message === 'Desktop transfer ' + sourceHash);
@@ -122,14 +128,16 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       if (!first) throw new Error('取り込んだ版を確認できませんでした。');
       return first.content_hash;
     };
-    if (action === 'copy' || action === 'checkout') {
-      const list = await (await request(cloud, '/api/v1/projects?scope=' + (action === 'copy' ? 'public' : 'mine'))).json();
+    if (action === 'copy' || action === 'checkout' || action === 'team-checkout') {
+      const query = teamAction ? teamQuery() : new URLSearchParams({ scope: action === 'copy' ? 'public' : 'mine' });
+      const list = await (await request(cloud, '/api/v1/projects?' + query)).json();
       const source = list.find(project => project.id === id);
       if (!source) throw new Error('このプロジェクトは利用できません。');
       const remote = await read(cloud, id);
       const {operation,target:localId} = await reserve(id,remote.hash);
       const localHash = await send(local, localId, remote.bytes, null, 'private', '', remote.hash);
       await finish(operation, localId, { remote: id, author: source.owner_name, fork: source.visibility === 'public',
+        ...(teamAction ? { teamId } : {}),
         remoteHash: remote.hash, localHash });
       return { id: localId };
     }
@@ -141,25 +149,27 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       await finish(null, id, { ...link, remoteHash: remote.hash, localHash });
       return status();
     }
-    if (action === 'push' || action === 'publish') {
+    if (action === 'push' || action === 'publish' || action === 'push-team') {
+      if (teamAction && link && !link.fork) throw new Error('このプロジェクトにはすでに保存先があります。');
       const publishing = action === 'publish';
       const existing = !publishing && link && !link.fork ? link : null;
       const snapshot = await read(local, id);
       const {operation,target:remoteId} = existing ? {target:existing.remote} : await reserve(id,snapshot.hash);
       const source = sources.get(id);
       const description = source ? '元の設計 · ' + source.author + ' · ' + webUrl(source.remote) : '';
-      const remoteHash = await send(cloud, remoteId, snapshot.bytes, existing?.remoteHash, publishing ? 'public' : 'private', description, snapshot.hash);
+      const destinationTeam = teamAction ? teamId : existing?.teamId;
+      const remoteHash = await send(cloud, remoteId, snapshot.bytes, existing?.remoteHash, publishing ? 'public' : 'private', description, snapshot.hash, destinationTeam);
       await finish(operation, id, publishing ? null : { remote: remoteId, fork: false, localHash: snapshot.hash, remoteHash,
-        source });
+        source, teamId: destinationTeam });
       return { url: webUrl(remoteId) };
     }
     throw new Error('Unknown desktop action');
   }
-  return async (action, id) => {
-    if (['status', 'mine', 'public', 'preview','library-models','library-model-file','library-components','library-footprints','library-symbol','library-footprint'].includes(action)) return invoke(action, id);
+  return async (action, id, teamId) => {
+    if (['status', 'mine', 'public', 'teams', 'team-projects', 'preview','library-models','library-model-file','library-components','library-footprints','library-symbol','library-footprint'].includes(action)) return invoke(action, id, teamId);
     if (busy) throw new Error('実行中の操作が終わってから再度お試しください。');
     busy = true;
-    try { return await invoke(action, id); } finally { busy = false; }
+    try { return await invoke(action, id, teamId); } finally { busy = false; }
   };
 }
 module.exports = { createCloudWorkspace };

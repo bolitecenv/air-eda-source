@@ -29,6 +29,7 @@ pub(crate) fn origin(_: &crate::AppState) -> Option<String> {
 pub(crate) fn check_transfer_target(
     _: &crate::AppState,
     _: &str,
+    _: &axum::http::HeaderMap,
 ) -> Result<(), (axum::http::StatusCode, String)> {
     Ok(())
 }

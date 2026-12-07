@@ -6,15 +6,15 @@ import { WorkspaceDialog } from '../project/WorkspaceDialog';
 import { LibraryManager } from '../library/LibraryManager';
 import { importProject } from '../common/projectTransfer';
 import { jsonRequest, workspaceApi, type ProjectSummary } from '../project/workspaceApi';
-import { cloudCall, type CloudState } from './cloudWorkspace';
+import { cloudCall, type CloudState, type ProjectTeam } from './cloudWorkspace';
 import sampleZip from '../../../../docs/samples/rc-low-pass.air-eda.zip?url';
 import samplePreview from './rc-preview.svg?url';
 import './local-projects.css';
 
-const sections = { local: 'このPC', mine: 'マイクラウド', public: '公開プロジェクト', library: '部品ライブラリー' } as const;
-const icons = { local: 'folder', mine: 'lock', public: 'globe', library: 'symbol' } as const;
+const sections = { local: 'このPC', mine: 'マイクラウド', team: 'チーム', public: '公開プロジェクト', library: '部品ライブラリー' } as const;
+const icons = { local: 'folder', mine: 'lock', team: 'team', public: 'globe', library: 'symbol' } as const;
 type Section = keyof typeof sections;
-type Dialog = { kind: 'create' } | { kind: 'publish'; project: ProjectSummary };
+type Dialog = { kind: 'create' } | { kind: 'publish'; project: ProjectSummary } | { kind: 'team'; project: ProjectSummary; choices: ProjectTeam[] };
 const remotePreview = (id: string) => cloudCall<string>('preview', id);
 const formatDate = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'short', day: 'numeric' });
 const initialCloud: CloudState = { connected: false, origin: '', links: {}, sources: {} };
@@ -24,6 +24,9 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [cloud, setCloud] = useState(initialCloud);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [teams, setTeams] = useState<ProjectTeam[]>([]);
+  const [teamId, setTeamId] = useState('');
+  const [destination, setDestination] = useState('');
   const [name, setName] = useState('');
   const [query, setQuery] = useState('');
   const [layout, setLayout] = useState<'list' | 'grid'>('grid');
@@ -33,7 +36,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const desktop = !!window.airDesktop;
-  const remote = section === 'mine' || section === 'public';
+  const remote = section === 'mine' || section === 'public' || section === 'team';
 
   useEffect(() => {
     let active = true;
@@ -42,13 +45,23 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       const state = desktop ? await cloudCall<CloudState>('status') : initialCloud;
       if (!active) return;
       setCloud(state);
+      if (section === 'team' && state.connected) {
+        const choices = await cloudCall<ProjectTeam[]>('teams');
+        if (!active) return;
+        setTeams(choices);
+        const selected = choices.find(t => t.id === teamId) || choices[0];
+        if (selected && selected.id !== teamId) { setTeamId(selected.id); return; }
+        const list = selected ? await cloudCall<ProjectSummary[]>('team-projects', undefined, selected.id) : [];
+        if (active) setProjects(list);
+        return;
+      }
       const list = section === 'local' ? await workspaceApi<ProjectSummary[]>('/api/v1/projects') :
         remote && state.connected ? await cloudCall<ProjectSummary[]>(section as 'mine' | 'public') : [];
       if (active) setProjects(list);
     }
     load().catch(e => { if (active) { setError(e.message); setProjects([]); } });
     return () => { active = false; };
-  }, [section, remote, reload, desktop]);
+  }, [section, remote, reload, desktop, teamId]);
 
   function navigate(next: Section) {
     if (next !== section) setProjects(null);
@@ -69,11 +82,11 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   }
   const connect = () => run(async () => { await cloudCall('login'); });
   const openWeb = (id: string) => run(async () => { await cloudCall('web', id); });
-  function transfer(action: 'push' | 'pull' | 'publish', id: string) {
+  function transfer(action: 'push' | 'pull' | 'publish' | 'push-team', id: string, team?: string) {
     return run(async () => {
-      const result = await cloudCall<{url?: string}>(action, id);
+      const result = await cloudCall<{url?: string}>(action, id, team);
       setSharedUrl(result.url || '');
-      setNotice(action === 'publish' ? 'この版の公開コピーを作成しました。' : action === 'pull' ? 'このPCに更新を取り込みました。' : 'マイクラウドに保存しました。');
+      setNotice(action === 'publish' ? 'この版の公開コピーを作成しました。' : action === 'pull' ? 'このPCに更新を取り込みました。' : action === 'push-team' || cloud.links[id]?.teamId ? 'チームに保存しました。' : 'マイクラウドに保存しました。');
       setDialog(null);
     });
   }
@@ -97,6 +110,10 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
             const file = e.target.files?.[0]; e.target.value = ''; if (file) void run(async () => onOpen(await importProject(file,crypto.randomUUID())));
           }} /></label><button className="home-primary" disabled={busy} onClick={() => { setName(''); setDialog({kind:'create'}); }}><Icon name="plus" size={16}/>新規プロジェクト</button></div>}
       </header>
+      {section === 'team' && cloud.connected && teams.length > 0 && <label>表示するチーム
+        <select value={teamId} disabled={busy} onChange={e => setTeamId(e.target.value)}>
+          {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select></label>}
       {error && <p className="home-error" role="alert">{error}</p>}
       {notice && <p className="home-notice" role="status">{notice} {sharedUrl && <a href={sharedUrl} target="_blank" rel="noreferrer">Webで開く</a>}</p>}
       {busy && <p role="status">処理中…</p>}
@@ -123,9 +140,14 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
                 <small>{p.updated_at ? formatDate.format(p.updated_at*1000) + ' 更新' : '作成直後'}</small></span></button>
               {source && <button disabled={busy} onClick={() => openWeb(source.remote)}>元の設計 · {source.author}</button>}
               {remote ? <button disabled={busy} onClick={() => run(async () => {
-                const result = await cloudCall<{id:string}>(section === 'mine' ? 'checkout' : 'copy',p.id); onOpen(result.id);
+                const result = await cloudCall<{id:string}>(section === 'team' ? 'team-checkout' : section === 'mine' ? 'checkout' : 'copy', p.id, section === 'team' ? teamId : undefined); onOpen(result.id);
               })}>このPCにコピー</button> : desktop && cloud.connected && <div className="home-card-actions">
                 <button disabled={busy} onClick={() => transfer('push',p.id)}>{link && !link.fork ? '変更を送る' : 'マイクラウドに保存'}</button>
+                {(!link || link.fork) && <button disabled={busy} onClick={() => run(async () => {
+                  const choices = (await cloudCall<ProjectTeam[]>('teams')).filter(t => t.role === 'owner' || t.role === 'editor');
+                  setDestination(choices.length === 1 ? choices[0].id : '');
+                  setDialog({kind:'team', project:p, choices});
+                })}>チームに保存</button>}
                 {link && <button disabled={busy} onClick={() => transfer('pull',p.id)}>更新を取り込む</button>}
                 {link && !link.fork && <button disabled={busy} onClick={() => openWeb(link.remote)}>Webで開く</button>}
                 <button disabled={busy} onClick={() => setDialog({kind:'publish',project:p})}>公開する</button>
@@ -134,11 +156,18 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           })}</ul>}
         </>}
     </section>
-    {dialog && <WorkspaceDialog title={dialog.kind === 'create' ? '新規プロジェクト' : 'この版を公開する'} busy={busy} onClose={() => setDialog(null)}>
+    {dialog && <WorkspaceDialog title={dialog.kind === 'create' ? '新規プロジェクト' : dialog.kind === 'team' ? 'チームに保存' : 'この版を公開する'} busy={busy} onClose={() => setDialog(null)}>
       {dialog.kind === 'create' ? <form onSubmit={e => { e.preventDefault(); if (name.trim()) void run(async () => {
         const p = await workspaceApi<{id:string}>('/api/v1/projects',jsonRequest('POST',{ id:crypto.randomUUID(),name:name.trim(),visibility:'private' })); onOpen(p.id);
       }); }}><label>プロジェクト名<input autoFocus required maxLength={120} value={name} onChange={e => setName(e.target.value)}/></label><button disabled={busy || !name.trim()} className="home-primary">新規作成</button></form> :
-        <><p>「{dialog.project.name}」の現在の回路図・基板・使用部品を公開ギャラリーに掲載します。他の利用者がコピーできます。</p>
+        dialog.kind === 'team' ? <form onSubmit={e => { e.preventDefault(); if (destination) void transfer('push-team', dialog.project.id, destination); }}>
+          <p>「{dialog.project.name}」をチーム限定で共有します。</p>
+          {dialog.choices.length ? <label>保存先チーム<select value={destination} onChange={e => setDestination(e.target.value)} required>
+            <option value="">チームを選択</option>
+            {dialog.choices.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select></label> : <p>保存にはチームのオーナーまたは編集者権限が必要です。</p>}
+          <button className="home-primary" disabled={busy || !destination}>チームに保存</button>
+        </form> : <><p>「{dialog.project.name}」の現在の回路図・基板・使用部品を公開ギャラリーに掲載します。他の利用者がコピーできます。</p>
         <button disabled={busy} className="home-primary" onClick={() => transfer('publish',dialog.project.id)}>公開コピーを作成</button></>}
       {error && <p className="home-error" role="alert">{error}</p>}
     </WorkspaceDialog>}

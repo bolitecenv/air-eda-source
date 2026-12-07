@@ -62,10 +62,10 @@ async function openEditor(origin) {
         new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
     return require('./kicad-models.cjs').localStep(file, digest, size);
   });
-  ipcMain.handle('air-workspace', (event, action, id) => {
+  ipcMain.handle('air-workspace', (event, action, id, teamId) => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
         new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
-    return workspace(action, id);
+    return workspace(action, id, teamId);
   });
   addMcpMenu(origin);
   const updater = require('./update-controller.cjs').createUpdater(window);

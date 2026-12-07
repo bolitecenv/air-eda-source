@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('airDesktop', {
     ipcRenderer.on('air-update-open', listener);
     return () => ipcRenderer.removeListener('air-update-open', listener);
   },
-  workspace: (action, id) => ipcRenderer.invoke('air-workspace', action, id),
+  workspace: (action, id, teamId) => ipcRenderer.invoke('air-workspace', action, id, teamId),
 });
 
 contextBridge.exposeInMainWorld('airKicadModels', {

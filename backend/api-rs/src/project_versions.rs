@@ -982,7 +982,7 @@ pub async fn receive_archive(
     let Some(project) = projects.get_mut(&id) else {
         return failure(StatusCode::NOT_FOUND, "project not found");
     };
-    if let Err((status, why)) = crate::edition::check_transfer_target(&state, &id) {
+    if let Err((status, why)) = crate::edition::check_transfer_target(&state, &id, &headers) {
         return failure(status, why);
     }
     let _libraries = state.library_write.lock().await;
