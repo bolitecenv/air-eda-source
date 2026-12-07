@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, session, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, Menu, MenuItem, session, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { createInterface } = require('node:readline');
@@ -19,6 +19,32 @@ function fail(message) {
   app.quit();
 }
 
+function addMcpMenu(origin) {
+  const command = process.execPath;
+  const args = [path.join(process.resourcesPath, 'mcp', 'dist', 'index.js')];
+  const env = { ELECTRON_RUN_AS_NODE: '1', AIR_EDA_API_BASE: origin };
+  const config = { mcpServers: { 'air-eda-local': { command, args, env } } };
+  const toml = [
+    '[mcp_servers.air-eda-local]',
+    `command = ${JSON.stringify(command)}`,
+    `args = ${JSON.stringify(args)}`,
+    '[mcp_servers.air-eda-local.env]',
+    ...Object.entries(env).map(([key, value]) => `${key} = ${JSON.stringify(value)}`),
+  ].join('\n');
+  const ja = app.getLocale().startsWith('ja');
+  const menu = Menu.getApplicationMenu() ?? Menu.buildFromTemplate([
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    { role: 'fileMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
+  ]);
+  menu.append(new MenuItem({ label: 'MCP', submenu: [
+    { id: 'copy-mcp-json', label: ja ? '接続設定をコピー（JSON）' : 'Copy connection settings (JSON)',
+      click: () => clipboard.writeText(JSON.stringify(config, null, 2)) },
+    { id: 'copy-mcp-toml', label: ja ? 'Codex 用の設定をコピー（TOML）' : 'Copy Codex settings (TOML)',
+      click: () => clipboard.writeText(toml) },
+  ] }));
+  Menu.setApplicationMenu(menu);
+}
+
 async function openEditor(origin) {
   const window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 800, minHeight: 550,
@@ -26,6 +52,7 @@ async function openEditor(origin) {
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   editor = window;
+  addMcpMenu(origin);
   window.webContents.on('will-navigate', (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault();
   });

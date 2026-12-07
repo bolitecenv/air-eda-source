@@ -4,13 +4,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 async function main() {
-  const [server, version, output] = process.argv.slice(2);
+  const [server, version, output, mcp = '../mcp-server'] = process.argv.slice(2);
   if (!server || !/^\d+\.\d+\.\d+$/.test(version) || !output) {
-    throw new Error('Usage: node build.cjs <server-bundle-directory> <version> <output-directory>');
+    throw new Error('Usage: node build.cjs <server-bundle-directory> <version> <output-directory> [built-mcp-directory]');
   }
   const exe = process.platform === 'win32' ? 'air-eda.exe' : 'air-eda';
   for (const name of [exe, 'LICENSE', 'ThirdPartyNotices']) {
     fs.accessSync(path.join(server, name));
+  }
+  for (const name of ['dist/index.js', 'dist/circuitSimWorker.js', 'generated/circuit-sim.wasm',
+    'skills/air-eda-board-workflow/SKILL.md', 'node_modules/@modelcontextprotocol/server/package.json']) {
+    fs.accessSync(path.join(mcp, name));
   }
   await build({
     projectDir: __dirname,
@@ -22,7 +26,13 @@ async function main() {
       extraMetadata: { version },
       directories: { output: path.resolve(output) },
       files: ['main.cjs', 'package.json'],
-      extraResources: [{ from: path.resolve(server), to: 'server' }],
+      extraResources: [
+        { from: path.resolve(server), to: 'server' },
+        { from: path.resolve(mcp), to: 'mcp', filter: [
+          'package.json', 'dist/**/*.js', 'generated/circuit-sim.wasm', 'skills/**/*',
+        ] },
+        { from: path.resolve(mcp, 'node_modules'), to: 'mcp/node_modules', filter: ['**/*', '!.bin/**/*'] },
+      ],
       icon: path.join(__dirname, 'icon.png'),
       mac: { target: 'dmg', category: 'public.app-category.productivity', identity: '-', hardenedRuntime: false,
         artifactName: 'air-eda-desktop-macos-${arch}.dmg' },

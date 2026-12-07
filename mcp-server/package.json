@@ -1,0 +1,31 @@
+{
+  "name": "air-eda-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server for AIR-eda: schematic design, parts/library search, and ERC/DRC over the api-rs HTTP API.",
+  "bin": {
+    "air-eda-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "node scripts/build-circuit-wasm.mjs && tsc",
+    "build:wasm": "node scripts/build-circuit-wasm.mjs",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.3.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.3.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.5.4"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

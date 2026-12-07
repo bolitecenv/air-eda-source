@@ -53,7 +53,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           cmp ../../LICENSE dist-oss/LICENSE.txt
-          tar -czf "$RUNNER_TEMP/local-web.tar.gz" dist-oss
+          tar -czf "$RUNNER_TEMP/local-web.tar.gz" dist-oss src/simulation/generated/circuit-sim.wasm
       - uses: actions/upload-artifact@v4
         with:
           name: local-web
@@ -136,8 +136,23 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
+          (cd ../mcp-server && npm ci --no-audit --no-fund &&
+            mkdir -p generated && cp ../frontend/web/src/simulation/generated/circuit-sim.wasm generated/ &&
+            AIR_EDA_WASM_PREBUILT=1 npm test && npm prune --omit=dev --no-audit --no-fund)
           npm ci --no-audit --no-fund
           node build.cjs "../../unpacked/air-eda-$PLATFORM" "${TAG#v}" ../../desktop-dist
+      - name: Install the Codex client for the desktop integration test
+        run: |
+          npm install --prefix "$RUNNER_TEMP/codex-cli" --no-save --no-audit --no-fund @openai/codex@0.149.0
+          python - <<'PYTHON'
+          import os
+          from pathlib import Path
+          packages = Path(os.environ['RUNNER_TEMP']) / 'codex-cli/node_modules/@openai'
+          binary = 'codex.exe' if os.name == 'nt' else 'codex'
+          [executable] = packages.glob('codex-*/vendor/*/bin/' + binary)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
+              print(f'AIR_EDA_CODEX_EXECUTABLE={executable}', file=env)
+          PYTHON
       - name: Install the desktop app and exercise its window
         working-directory: air-eda-source/frontend/web
         env:

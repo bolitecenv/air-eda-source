@@ -8,7 +8,7 @@
 
 ## AIR-eda デスクトップ版
 
-[v0.1.12 デスクトッププレビュー版](https://github.com/bolitecenv/air-eda-source/releases/tag/v0.1.12) から、PC に合うインストーラーを選びます。起動すると専用ウィンドウで回路図と PCB を編集できます。インストール後はオフラインで利用できます。
+[GitHub Releases のデスクトッププレビュー版](https://github.com/bolitecenv/air-eda-source/releases) から、PC に合うインストーラーを選びます。起動すると専用ウィンドウで回路図と PCB を編集できます。インストール後はオフラインで利用できます。
 
 | OS | インストーラー | インストールと起動 |
 | --- | --- | --- |
@@ -18,6 +18,14 @@
 | Ubuntu 22.04 x64 | `air-eda-desktop-linux-x64.deb` | ダウンロード先で `sudo apt install ./air-eda-desktop-linux-x64.deb` を実行し、アプリ一覧から **AIR-eda** を開きます。 |
 
 ブラウザ版を使っている場合は、Ctrl+C で終了してからデスクトップ版を起動してください。両方で同じプロジェクトと保存履歴を使えます。最後のウィンドウを閉じるとローカルサーバーも終了します。プレビュー版は Windows の発行元署名と macOS の Developer ID による公証を行っていません。
+
+### Codex からデスクトップ版に接続する
+
+1. **MCP** メニューのあるデスクトッププレビュー版をインストールし、AIR-eda を開いて **MCP → Codex 用の設定をコピー（TOML）** を選びます。
+2. Codex のユーザー設定（macOS・Linux は `~/.codex/config.toml`、Windows は `%USERPROFILE%\.codex\config.toml`）に貼り付け、Codex を再起動します。以前の `air-eda-local` の設定がある場合は置き換えてください。
+3. AIR-eda を開いたまま、Codex に「`air-eda-local` の `list_projects` を呼んで」と頼むと、エディタと同じローカルプロジェクトを取得できます。
+
+Codex がアプリ同梱のランタイムで MCP プロセスを起動し、標準入出力で通信します。利用者による Node.js のインストールやサーバーの別途起動は不要です。アプリの場所や API ポートを変更した場合は設定をコピーし直してください。他の stdio 対応クライアント用には **MCP → 接続設定をコピー（JSON）** を使えます。
 
 ## GitHub Releases からインストールして起動する
 

@@ -6,7 +6,7 @@ AIR-eda is a browser-based schematic and PCB editor that runs on your computer. 
 
 ## AIR-eda Desktop
 
-Download the installer for your computer from [the v0.1.12 desktop preview](https://github.com/bolitecenv/air-eda-source/releases/tag/v0.1.12). The app opens the schematic and PCB editors in its own window and works offline.
+Download the installer for your computer from [the desktop previews on GitHub Releases](https://github.com/bolitecenv/air-eda-source/releases). The app opens the schematic and PCB editors in its own window and works offline.
 
 | Platform | Installer | Install and launch |
 | --- | --- | --- |
@@ -16,6 +16,14 @@ Download the installer for your computer from [the v0.1.12 desktop preview](http
 | Ubuntu 22.04 x64 | `air-eda-desktop-linux-x64.deb` | Run `sudo apt install ./air-eda-desktop-linux-x64.deb` in the download folder, then open **AIR-eda** from Applications. |
 
 If the browser edition is running, stop it with Ctrl+C before opening the desktop app. Both editions use the same project database and revision history. Closing the last desktop window stops its local server. The preview installers do not have Windows publisher signing or macOS Developer ID notarization.
+
+### Connect Codex to the desktop app
+
+1. Install the desktop preview with the **MCP** menu, open AIR-eda, and choose **MCP → Copy Codex settings (TOML)**.
+2. Paste the block into your Codex user configuration (`~/.codex/config.toml`, or `%USERPROFILE%\.codex\config.toml` on Windows). Replace any previous `air-eda-local` block. Restart Codex.
+3. Keep AIR-eda open and ask Codex to call `list_projects` on `air-eda-local`. It reads the same local projects as the editor.
+
+Codex starts the MCP process over standard input/output using the runtime installed with AIR-eda. No separate Node.js installation or server command is required. Copy the settings again if you move the app or change its local API port. Other stdio clients can use **MCP → Copy connection settings (JSON)**.
 
 ## Install and run from GitHub Releases
 

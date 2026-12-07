@@ -9,3 +9,6 @@ frontend/web/src/simulation/generated/
 .DS_Store
 desktop/node_modules/
 desktop/dist/
+mcp-server/node_modules/
+mcp-server/dist/
+mcp-server/generated/

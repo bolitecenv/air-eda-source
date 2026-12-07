@@ -1,9 +1,14 @@
 // Exercise the installed application, its bundled server and the shared project database.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron, expect } from '@playwright/test';
+
+import { checkCodexMcp } from './check-codex-mcp.mjs';
 
 const [executablePath, sample] = process.argv.slice(2);
 const temp = await mkdtemp(path.join(os.tmpdir(), 'air-eda-desktop-'));
@@ -30,6 +35,75 @@ async function stop() {
   await closed;
   app = undefined;
   await expect.poll(() => fetch(address + '/health').then(() => false, () => true)).toBe(true);
+}
+
+async function checkBundledMcp(projectId) {
+  // Capture the actual menu action without changing the user's clipboard.
+  const copied = await app.evaluate(({ Menu, clipboard }) => {
+    let text;
+    const write = clipboard.writeText;
+    try {
+      clipboard.writeText = value => { text = value; };
+      Menu.getApplicationMenu().getMenuItemById('copy-mcp-json').click();
+      const json = JSON.parse(text);
+      Menu.getApplicationMenu().getMenuItemById('copy-mcp-toml').click();
+      return { json, toml: text };
+    } finally { clipboard.writeText = write; }
+  });
+  if (process.env.AIR_EDA_CODEX_EXECUTABLE) {
+    await checkCodexMcp(process.env.AIR_EDA_CODEX_EXECUTABLE, copied.toml, temp, projectId);
+    const saved = await (await fetch(address + '/api/v1/projects/codex-desktop-test')).json();
+    assert.equal(saved.id, 'codex-desktop-test');
+  }
+  const { command, args, env } = copied.json.mcpServers['air-eda-local'];
+  assert.equal(env.AIR_EDA_API_BASE, address);
+  assert.ok(copied.toml.includes('command = ' + JSON.stringify(command)));
+  assert.ok(copied.toml.includes('args = ' + JSON.stringify(args)));
+  const isolated = Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => !['PATH', 'NODE_PATH', 'NODE_OPTIONS'].includes(key.toUpperCase())));
+  const child = spawn(command, args, {
+    env: { ...isolated, PATH: temp, ...env }, cwd: temp, stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  const exited = once(child, 'exit');
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const timeout = setTimeout(() => child.kill(), 45000);
+  let id = 0;
+  const send = message => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+  async function rpc(method, params) {
+    send({ id: ++id, method, params });
+    for (;;) {
+      const line = await lines.next();
+      assert.ok(!line.done, 'Bundled MCP exited before replying to ' + method);
+      const reply = JSON.parse(line.value);
+      if (reply.id !== id) continue;
+      assert.ok(!reply.error, JSON.stringify(reply.error));
+      return reply.result;
+    }
+  }
+  async function call(name, args = {}) {
+    const result = await rpc('tools/call', { name, arguments: args });
+    assert.ok(!result.isError, result.content[0]?.text);
+    return result.content;
+  }
+  try {
+    const hello = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {},
+      clientInfo: { name: 'desktop-install-test', version: '1' } });
+    assert.equal(hello.serverInfo.name, 'air-eda');
+    send({ method: 'notifications/initialized' });
+    assert.ok((await rpc('tools/list', {})).tools.some(tool => tool.name === 'search_library'));
+    assert.ok((await call('list_projects'))[0].text.includes(projectId));
+    const part = JSON.parse((await call('get_library_part', { component_id: 'device_r' }))[0].text);
+    assert.equal(part.symbol.pins.length, 2);
+    const drawing = await call('render_schematic', { project_id: projectId, max_dimension: 256 });
+    assert.ok(drawing.some(item => item.type === 'image' && item.mimeType === 'image/png'));
+    const created = JSON.parse((await call('ensure_project', { project_id: 'desktop-mcp-test' }))[0].text);
+    assert.equal(created.id, 'desktop-mcp-test');
+    const stored = await (await fetch(address + '/api/v1/projects/desktop-mcp-test')).json();
+    assert.equal(stored.id, created.id);
+  } finally {
+    child.stdin.end();
+    try { await exited; } finally { clearTimeout(timeout); }
+  }
 }
 
 try {
@@ -71,6 +145,7 @@ try {
   assert.equal(sync.status, 200);
   const { pads } = await (await fetch(projectUrl + '/board/pads')).json();
   assert.equal(pads.length, 2);
+  await checkBundledMcp(projectId);
   await page.goto(address);
   await page.getByLabel('プロジェクトZIPを開く').setInputFiles(sample);
   const name = 'RC ローパスフィルタ';
