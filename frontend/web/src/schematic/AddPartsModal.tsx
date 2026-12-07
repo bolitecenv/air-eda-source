@@ -10,6 +10,7 @@ import {
 type Props = {
   open: boolean;
   symbolIndex: SymbolIndexEntry[];
+  indexState: 'loading' | 'ready' | 'error';
   onSearchSymbols: (query: string, limit: number) => Promise<SymbolIndexEntry[]>;
   onClose: () => void;
   onPlaceSymbolGraphic: (symbolKey: string) => void;
@@ -28,7 +29,23 @@ const rowText = (row: SymbolCatalogEntry) => `${row.key} ${row.name} ${row.refer
 /// "Add parts": the shared library browser over the symbol index. Picking a
 /// row puts that symbol in hand for placing on the sheet.
 export function AddPartsModal(props: Props) {
-  const categories = useMemo(() => symbolBrowserCategories(props.symbolIndex), [props.symbolIndex]);
+  const categories = useMemo(() => {
+    const byCategory = symbolBrowserCategories(props.symbolIndex);
+    if (!byCategory.length) return [];
+    // A family such as Device can contain symbols from several electrical categories.
+    const families = new Map<string, SymbolCatalogEntry[]>();
+    for (const category of byCategory) {
+      for (const group of category.groups) {
+        const family = families.get(group.label);
+        if (family) family.push(...group.rows);
+        else families.set(group.label, [...group.rows]);
+      }
+    }
+    const groups = [...families].sort(([a], [b]) => a.localeCompare(b)).map(([label, rows]) => ({
+      id: `lib:${label}`, label, rows: rows.sort((a, b) => a.name.localeCompare(b.name)),
+    }));
+    return [{ id: 'all', label: '全ライブラリ', count: props.symbolIndex.length, groups }, ...byCategory];
+  }, [props.symbolIndex]);
   const { onSearchSymbols } = props;
   const search = useMemo(
     () => async (query: string, limit: number) => (await onSearchSymbols(query, limit)).map(symbolCatalogEntry),
@@ -40,7 +57,8 @@ export function AddPartsModal(props: Props) {
       title="部品を追加"
       noun="シンボル"
       categories={categories}
-      loading={props.open && props.symbolIndex.length === 0}
+      loading={props.indexState === 'loading' && props.symbolIndex.length === 0}
+      loadError={props.indexState === 'error' ? '「部品を追加」を開き直してください' : null}
       columns={COLUMNS}
       rowKey={(row) => row.key}
       rowText={rowText}

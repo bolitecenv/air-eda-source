@@ -184,7 +184,7 @@ function toIndexEntry(c: ComponentRecord): SymbolIndexEntry {
   return {
     key: c.id,
     name: c.name,
-    library: c.category,
+    library: c.name?.includes(':') ? c.name.split(':', 1)[0] || c.category : c.category,
     reference: c.designator_prefix || 'U',
     footprint: c.footprint || null,
     pin_count: c.pin_count || 0,
@@ -192,30 +192,43 @@ function toIndexEntry(c: ComponentRecord): SymbolIndexEntry {
   };
 }
 
-/// The whole component index (a few thousand rows). Earlier callers asked for
-/// 1000, which left most of the library out of the browse tree.
-const COMPONENT_INDEX_LIMIT = 20000;
+const COMPONENT_PAGE_SIZE = 20000;
 
 let componentIndex: Promise<SymbolIndexEntry[]> | null = null;
+const componentIndexListeners = new Set<() => void>();
+
+async function fetchComponentIndex(): Promise<SymbolIndexEntry[]> {
+  const entries: SymbolIndexEntry[] = [];
+  do {
+    const response = await fetch(`/api/v1/components?limit=${COMPONENT_PAGE_SIZE}&offset=${entries.length}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const { components, total } = await response.json() as { components: ComponentRecord[]; total: number };
+    entries.push(...components.map(toIndexEntry));
+    if (!components.length || entries.length >= total) return entries;
+  } while (true);
+}
 
 /// Loaded once per page and shared; a failed load is retried next time.
 export function loadComponentIndex(): Promise<SymbolIndexEntry[]> {
-  componentIndex ??= fetch(`/api/v1/components?limit=${COMPONENT_INDEX_LIMIT}`)
-    .then(async (response) => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json() as { components?: ComponentRecord[] };
-      return (data.components ?? []).map(toIndexEntry);
-    })
-    .catch((error) => {
-      componentIndex = null;
+  if (!componentIndex) {
+    const request = fetchComponentIndex().catch((error) => {
+      if (componentIndex === request) componentIndex = null;
       throw error;
     });
+    componentIndex = request;
+  }
   return componentIndex;
+}
+
+export function onComponentIndexInvalidated(listener: () => void) {
+  componentIndexListeners.add(listener);
+  return () => { componentIndexListeners.delete(listener); };
 }
 
 /// The library changed (a symbol was created or renamed): load it afresh next time.
 export function invalidateComponentIndex() {
   componentIndex = null;
+  componentIndexListeners.forEach(listener => listener());
 }
 
 /// Backend search over id / name / tags, independent of any category.

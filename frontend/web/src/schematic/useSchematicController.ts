@@ -62,9 +62,9 @@ export function useSchematicController({
   const {
     loadSymbolGraphics, libraryParts, symbolLibraryItems, availableFootprints,
     availableSymbols, symbolGraphics, symbolGraphicsVersion, symbolIndex,
-    loadingLibrary, loadSymbolIndex, ensureSymbolIndexLoaded, searchSymbols,
+    loadingLibrary, indexState, searchSymbols,
     reloadSymbolData, searchKicadFootprints, loadLibraryParts, ensureSymbolGraphic,
-  } = useSchematicLibrary({ projectId, project, setStatus });
+  } = useSchematicLibrary({ projectId, project, setStatus, browsing: showAddPartsOverlay });
   const activeScope = useRef({ projectId, stateScopeKey });
   activeScope.current = { projectId, stateScopeKey };
   const groupWrite = useRef<Promise<void> | null>(null);
@@ -316,8 +316,7 @@ export function useSchematicController({
     symbolGraphics,
     symbolGraphicsVersion,
     symbolIndex,
-    loadSymbolIndex,
-    ensureSymbolIndexLoaded,
+    indexState,
     searchSymbols,
     reloadSymbolData,
     loadingLibrary,

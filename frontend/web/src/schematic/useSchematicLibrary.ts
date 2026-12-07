@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { loadComponentIndex, searchComponents, normalizeSymbolCategory, type SymbolIndexEntry } from '../common/libraryCatalog';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { loadComponentIndex, onComponentIndexInvalidated, searchComponents, normalizeSymbolCategory, type SymbolIndexEntry } from '../common/libraryCatalog';
 import { librarySymbolGraphic } from './librarySymbol';
 import { parseSymbolRef, type SymbolGraphic } from './symbolGraphics';
 import type { LibraryPart, SchematicProjectDto } from './types';
 
 type Params = {
+  browsing: boolean;
   projectId: string;
   project: SchematicProjectDto | null;
   setStatus: (status: string) => void;
@@ -56,7 +57,7 @@ function buildSymbolLibraryItems(parts: LibraryPart[]): Array<{ symbol_ref: stri
 }
 
 /** Owns catalog searches and the lazy symbol-geometry cache. */
-export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
+export function useSchematicLibrary({ projectId, project, setStatus, browsing }: Params) {
   const [libraryParts, setLibraryParts] = useState<LibraryPart[]>([]);
   const [symbolGraphics, setSymbolGraphics] = useState<Record<string, SymbolGraphic>>({});
   const [symbolGraphicsVersion, setSymbolGraphicsVersion] = useState(0);
@@ -67,7 +68,8 @@ export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
       reference:r.symbol?.designator_prefix || 'U', footprint:r.footprint?.name || null,
       pin_count:r.symbol?.pins?.length || 0, category:normalizeSymbolCategory(r.category)})), [project?.library]);
   const symbolIndex = useMemo(() => [...adopted, ...globalIndex.filter(e => !adopted.some(a => a.key === e.key))], [adopted, globalIndex]);
-  const [symbolIndexLoaded, setSymbolIndexLoaded] = useState(false);
+  const [indexState, setIndexState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const indexRequest = useRef(0);
   // Picking a symbol starts a fetch for its cursor preview. Dropping it must await
   // that same result, even before React has rendered the newly loaded graphics.
   const symbolRequests = useRef(new Map<string, Promise<SymbolGraphic | null>>());
@@ -178,30 +180,37 @@ export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
   // Legacy wrapper — kept for backward compat with existing callers.
   // Lightweight catalog loaded from the new component-based library.
   // Each component entry provides symbol metadata without full geometry.
-  async function loadSymbolIndex() {
+  const loadSymbolIndex = useCallback(async () => {
+    const request = ++indexRequest.current;
+    setIndexState('loading');
     try {
-      setSymbolIndex(await loadComponentIndex());
-      setSymbolIndexLoaded(true);
+      const entries = await loadComponentIndex();
+      if (request !== indexRequest.current) return;
+      setSymbolIndex(entries);
+      setIndexState('ready');
     } catch {
-      // keep the current index on failure
+      if (request === indexRequest.current) setIndexState('error');
     }
-  }
+  }, []);
 
-  async function ensureSymbolIndexLoaded() {
-    if (symbolIndexLoaded && symbolIndex.length > 0) {
-      return;
-    }
-    await loadSymbolIndex();
-  }
+  useEffect(() => {
+    if (!browsing) return;
+    void loadSymbolIndex();
+    const unsubscribe = onComponentIndexInvalidated(loadSymbolIndex);
+    return () => {
+      unsubscribe();
+      ++indexRequest.current;
+    };
+  }, [browsing, loadSymbolIndex]);
 
   /// Search the component library on the backend by id / name / tags.
   /// Returns up to `limit` matching entries.
-  async function searchSymbols(query: string, limit = 200): Promise<SymbolIndexEntry[]> {
+  const searchSymbols = useCallback(async (query: string, limit = 200): Promise<SymbolIndexEntry[]> => {
     const q = query.trim().toLowerCase();
     const local = adopted.filter(r => [r.key,r.name,r.library,r.footprint].some(s => s?.toLowerCase().includes(q)));
     const global = await searchComponents(query, limit);
     return [...local,...global.filter(r => !local.some(a => a.key === r.key))].slice(0,limit);
-  }
+  }, [adopted]);
 
 
   // Ensure the full graphics for a component are loaded by its slug ID.
@@ -209,7 +218,6 @@ export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
   async function reloadSymbolData() {
     symbolRequests.current = new Map();
     setSymbolGraphics({});
-    setSymbolIndexLoaded(false);
 
     // Collect unique component IDs from the project's symbol_refs
     const ids = new Set<string>();
@@ -304,7 +312,7 @@ export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
   return {
     loadSymbolGraphics, libraryParts, symbolLibraryItems, availableFootprints,
     availableSymbols, symbolGraphics, symbolGraphicsVersion, symbolIndex,
-    loadingLibrary, loadSymbolIndex, ensureSymbolIndexLoaded, searchSymbols,
+    loadingLibrary, indexState, searchSymbols,
     reloadSymbolData, searchKicadFootprints, loadLibraryParts, ensureSymbolGraphic,
   };
 }

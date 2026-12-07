@@ -5,7 +5,7 @@ import type { useFootprintMap } from './useFootprintMap';
 import type { useSchematicNetlist } from './useSchematicNetlist';
 import type { SchematicWorkspaceProps } from './workspaceTypes';
 
-type Props = Pick<SchematicWorkspaceProps, 'availableFootprints' | 'availableSymbols' | 'busy' | 'onCloseAddParts' | 'onSearchKicadFootprints' | 'onSearchSymbols' | 'showAddPartsOverlay' | 'symbolIndex'>
+type Props = Pick<SchematicWorkspaceProps, 'availableFootprints' | 'availableSymbols' | 'busy' | 'onCloseAddParts' | 'onSearchKicadFootprints' | 'onSearchSymbols' | 'showAddPartsOverlay' | 'symbolIndex' | 'symbolIndexState'>
   & ReturnType<typeof useSchematicNetlist> & {
     footprintMap: Pick<ReturnType<typeof useFootprintMap>, 'modal'>;
     showNetlistOverlay: boolean;
@@ -37,6 +37,7 @@ export function SchematicLibraryDialogs(props: Props) {
 
     <AddPartsModal
       symbolIndex={props.symbolIndex}
+      indexState={props.symbolIndexState}
       onSearchSymbols={props.onSearchSymbols}
       open={props.showAddPartsOverlay}
       onClose={props.onCloseAddParts}

@@ -66,11 +66,13 @@ export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string,
   const disabled = Boolean(busy) || bulk.running;
   return <>
     <div className="lm-download-actions">
-      <button className="home-primary" type="button" disabled={disabled || remaining === 0}
+      {remaining === 0 && !bulk.running ? (
+        <span role="status">{t('すべてのシンボル・フットプリント系列を取り込み済みです。', 'All symbol and footprint families are installed.')}</span>
+      ) : <button className="home-primary" type="button" disabled={disabled} aria-busy={bulk.running}
         onClick={() => void downloadMissingFamilies()}>
         {t('AIR EDAから一括ダウンロード', 'Download all from AIR EDA')}
         {remaining !== undefined && !bulk.running && <small>{t(`残り${remaining}系列`, `${remaining} remaining`)}</small>}
-      </button>
+      </button>}
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         <Icon name="plus" size={15} /> {t('ライブラリーを追加', 'Add a library')}
       </button>
@@ -82,8 +84,6 @@ export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string,
          `Downloading symbols and footprints (${bulk.completed} / ${bulk.total} families)`)}
     </div>}
     {bulk.error && <p role="alert">{t('一括ダウンロードを中断しました。もう一度押すと未取得の系列から再開します。', 'Download interrupted. Click again to resume the remaining families.')} {bulk.error}</p>}
-    {!bulk.running && !bulk.error && remaining === 0 &&
-      <p role="status">{t('すべてのシンボル・フットプリント系列を取り込み済みです。', 'All symbol and footprint families are installed.')}</p>}
     {error && <p role="alert">{error}</p>}
     {expanded && <section className="local-libraries" aria-labelledby="local-libraries-heading">
     <h2 id="local-libraries-heading">air-eda-libraries {version}</h2>

@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron, expect } from '@playwright/test';
+import { checkSchematicCatalog } from './check-schematic-catalog.mjs';
 
 const [executablePath] = process.argv.slice(2);
 if (!executablePath) throw new Error('Pass the packaged AIR-eda executable');
@@ -52,16 +53,21 @@ try {
   await expect(complete.or(failure)).toBeVisible({ timeout: 30 * 60 * 1000 });
   if (await failure.isVisible()) throw new Error(await failure.innerText());
   await expect(complete).toBeVisible();
+  await expect(bulk(page)).toHaveCount(0);
+  await expect(page.getByRole('progressbar', { name: '系列の取得状況' })).toHaveCount(0);
   assert.deepEqual(requests.slice(2).flat().sort(), missing.filter(id => !partial.families[id]).sort());
   assert.deepEqual(starter, await read(page, 'components/device_r'));
   await app.close();
   page = await openLibrary();
-  await expect(bulk(page)).toBeDisabled({ timeout: 60000 });
+  await expect(page.getByText('すべてのシンボル・フットプリント系列を取り込み済みです。')).toBeVisible({ timeout: 60000 });
+  await expect(bulk(page)).toHaveCount(0);
   const finished = await read(page, 'local-library/registry');
   assert.ok(Object.values(finished.families).every(Boolean));
   const catalog = await read(page, 'local-library/catalog');
   for (const family of ['Timer', 'Resistor_SMD']) assert.ok(catalog.some(row => row.family === family));
+  const schematic = await checkSchematicCatalog(page);
   console.log(JSON.stringify({
+    schematic,
     families: Object.keys(finished.families).length, downloaded: missing.length,
     symbols: catalog.filter(row => row.kind === 'symbol').length,
     footprints: catalog.filter(row => row.kind === 'footprint').length,

@@ -1305,6 +1305,7 @@ export function SchematicWorkspace(props: Props) {
         onSearchSymbols={props.onSearchSymbols}
         showAddPartsOverlay={props.showAddPartsOverlay}
         symbolIndex={props.symbolIndex}
+        symbolIndexState={props.symbolIndexState}
       />
     </section>
   );

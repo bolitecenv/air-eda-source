@@ -461,6 +461,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
               symbolGraphics={schematic.symbolGraphics}
               symbolGraphicsVersion={schematic.symbolGraphicsVersion}
               symbolIndex={schematic.symbolIndex}
+              symbolIndexState={schematic.indexState}
               onNudgeSelected={(dx, dy) => schematic.nudgeSelected(dx, dy)}
               onMoveGroup={schematic.moveGroup}
               onMoveComponent={(id, x, y) => schematic.moveComponentTo(id, x, y)}
@@ -501,11 +502,8 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
                 setStatus(`Module extracted: ${moduleId}`);
               }}
               onSelectNetLine={schematic.setSelectedNetLineKey}
-              onOpenAddParts={() => {
-                void schematic.ensureSymbolIndexLoaded();
-                schematic.setShowAddPartsOverlay(true);
-              }}
-              onSearchSymbols={(query, limit) => schematic.searchSymbols(query, limit)}
+              onOpenAddParts={() => schematic.setShowAddPartsOverlay(true)}
+              onSearchSymbols={schematic.searchSymbols}
               onCloseAddParts={() => schematic.setShowAddPartsOverlay(false)}
               onPlaceSymbolGraphic={(symbolKey, at) => {
                 void schematic.placeSymbolGraphicToSchematic(symbolKey, at);

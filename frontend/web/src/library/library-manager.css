@@ -17,6 +17,9 @@
 }
 .lm button:disabled {
   opacity: 0.55;
+  cursor: default;
+}
+.lm button[aria-busy="true"] {
   cursor: wait;
 }
 .lm button:focus-visible,

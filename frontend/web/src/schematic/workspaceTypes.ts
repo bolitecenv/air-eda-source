@@ -130,6 +130,7 @@ export type SchematicWorkspaceProps = {
   symbolGraphics: Record<string, SymbolGraphic>;
   symbolGraphicsVersion: number;
   symbolIndex: SymbolIndexEntry[];
+  symbolIndexState: 'loading' | 'ready' | 'error';
   onNudgeSelected: (dx: number, dy: number) => void;
   onMoveGroup: (move: SchematicGroupMove) => Promise<void>;
   onMoveComponent: (id: string, x: number, y: number) => void;
