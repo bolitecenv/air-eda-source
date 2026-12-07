@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 export function WorkspaceDialog({
   title,
@@ -13,6 +14,7 @@ export function WorkspaceDialog({
   /** For side-by-side content such as the plan picker. */
   wide?: boolean;
 }) {
+  const t = useText();
   const ref = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef(document.activeElement as HTMLElement | null);
   useLayoutEffect(() => {
@@ -39,7 +41,7 @@ export function WorkspaceDialog({
         <button
           type="button"
           className="ws-icon-button"
-          aria-label="閉じる"
+          aria-label={t('閉じる', 'Close')}
           disabled={busy}
           onClick={onClose}
         >

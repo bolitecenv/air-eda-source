@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { tracePaths } from './tracePaths';
-import { isNonPlatedHole,transformFootprintPoint } from '../footprints';
+import { isFootprintUnassigned,isNonPlatedHole,transformedFootprintAabb,transformFootprintPoint } from '../footprints';
+import { footprintPadArtwork } from './footprintPadArtwork';
 import { isBackSidePart,layerColor,padTextLayout,resolvePadShape,shortNetName,trackNameLabels,type RenderPad } from '../pcbHelpers';
 import { isEditableText,textLayerId } from './pcbText';
 import { livePourEntries,pourEntryTitle } from '../pourEntries';
@@ -444,11 +445,13 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                       // Real geometry not loaded yet (or backend unreachable):
                       // draw a placeholder instead of an invented footprint.
                       const failed = controller.geometryErrors.includes(item.footprint);
+                      const unassigned = isFootprintUnassigned(item.footprint);
                       return (
                         <g key={item.id} data-part-id={item.id} className={`pcb-part${isSelected ? ' pcb-part-selected' : ''}`} transform={`translate(${item.x}, ${item.y})`}>
-                          <rect x={-15} y={-10} width={30} height={20} rx={2} className={`pcb-part-missing${failed ? ' pcb-part-missing-failed' : ''}`} />
+                          {unassigned && <title>{item.refdes} フットプリント未割り当て</title>}
+                          <rect x={-15} y={-10} width={30} height={20} rx={2} className={`pcb-part-missing${failed || unassigned ? ' pcb-part-missing-failed' : ''}`} />
                           <text x={0} y={0} textAnchor="middle" dominantBaseline="middle" className="pcb-part-missing-icon">
-                            {failed ? '⚠' : '⏳'}
+                            {unassigned ? '—' : failed ? '⚠' : '⏳'}
                           </text>
                           {partText.refdes && !project?.board?.texts?.some((text) => text.owner_part_id === item.id && text.role === 'reference') ? (
                             <text x={0} y={20} textAnchor="middle" className="pcb-layer-subtext">
@@ -473,8 +476,9 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                     // Labels stay upright: transform their anchor in maths instead of SVG.
                     const labelPoint = (lx: number, ly: number) =>
                       transformFootprintPoint(shape, item, lx, ly);
-                    const refdesAnchor = labelPoint(4, 12);
-                    const footprintAnchor = labelPoint(4, 26);
+                    const bounds = transformedFootprintAabb(shape, item);
+                    const artwork = footprintPadArtwork(shape.pads, isBackSidePart(item),
+                      controller.visibleLayers.has('front_copper'), controller.visibleLayers.has('back_copper'), activeSide === 'back');
                     return (
                       <g
                         key={item.id}
@@ -505,13 +509,12 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                           className="pcb-part-body"
                         />
                         <g className="pcb-part-pads">
-                        {shape.pads.map((pad, index) => {
-                          // A non-plated hole has no copper: only its drill is drawn.
-                          if (isNonPlatedHole(pad)) return null;
+                        {artwork.copper.map((pad, index) => {
                           const isHoveredPad = isSelected && hoveredPinNumber !== null && String(pad.pin) === hoveredPinNumber;
                           const padDimmed = routingPadKeys !== null
                             && !routingPadKeys.has(`${item.componentPath ?? item.componentId}:${String(pad.pin).trim()}`);
-                          const padClass = `pcb-part-pad ${pad.platedThrough ? 'pcb-part-pad-through' : 'pcb-part-pad-smd'} ${isHoveredPad ? 'pcb-part-pad-hovered' : ''}${padDimmed ? ' pcb-part-pad-dimmed' : ''}`;
+                          const backCopper = !pad.platedThrough && isBackSidePart(item) !== Boolean(pad.oppositeSide);
+                          const padClass = `pcb-part-pad ${pad.platedThrough ? 'pcb-part-pad-through' : 'pcb-part-pad-smd'}${backCopper ? ' pcb-pad-back-copper' : ''}${artwork.compound.has(pad) ? ' pcb-pad-compound' : ''} ${isHoveredPad ? 'pcb-part-pad-hovered' : ''}${padDimmed ? ' pcb-part-pad-dimmed' : ''}`;
                           const cx = pad.x + pad.w / 2;
                           const cy = pad.y + pad.h / 2;
                           const rotation = pad.angle ?? 0;
@@ -532,21 +535,9 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                               />
                             );
                           }
-                          if (shapeKind === 'oval') {
-                            return (
-                              <ellipse
-                                key={`${item.id}-${pad.pin}-${index}`}
-                                cx={cx}
-                                cy={cy}
-                                rx={pad.w / 2}
-                                ry={pad.h / 2}
-                                transform={transform}
-                                className={padClass}
-                              />
-                            );
-                          }
-                          if (shapeKind === 'roundrect') {
-                            const radius = Math.max(0, Math.min(Math.min(pad.w, pad.h) / 2, Math.min(pad.w, pad.h) * (pad.roundrectRatio ?? 0.25)));
+                          if (shapeKind === 'oval' || shapeKind === 'roundrect') {
+                            const radius = Math.min(pad.w, pad.h) * (shapeKind === 'oval'
+                              ? 0.5 : Math.max(0, Math.min(0.5, pad.roundrectRatio ?? 0.25)));
                             return (
                               <rect
                                 key={`${item.id}-${pad.pin}-${index}`}
@@ -609,17 +600,19 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                         </g>
                       </g>
                       <g transform={`translate(${item.x}, ${item.y})`}>
-                        {(partText.padNumbers || partText.netNames) && shape.pads.map((pad, index) => {
+                        {(partText.padNumbers || partText.netNames) && artwork.labels.map((pad, index) => {
                           const pin = String(pad.pin).trim();
                           const padKey = `${item.componentPath ?? item.componentId}:${pin}`;
                           const net = partText.netNames ? controller.padNets.get(padKey) : undefined;
+                          const free = artwork.thermalLabels.get(pad);
                           const layout = padTextLayout(
                             partText.padNumbers ? pin : null,
                             net ? shortNetName(net) : null,
-                            ...(((rotation + (pad.angle ?? 0)) % 180 + 180) % 180 === 90 ? [pad.h, pad.w] as const : [pad.w, pad.h] as const),
+                            ...(free ? [free.size, free.size] as const :
+                              ((rotation + (pad.angle ?? 0)) % 180 + 180) % 180 === 90 ? [pad.h, pad.w] as const : [pad.w, pad.h] as const),
                           );
                           if (!layout.pin && !layout.net) return null;
-                          const center = labelPoint(pad.x + pad.w / 2, pad.y + pad.h / 2);
+                          const center = labelPoint(free?.x ?? pad.x + pad.w / 2, free?.y ?? pad.y + pad.h / 2);
                           const dimmed = routingPadKeys !== null && !routingPadKeys.has(padKey);
                           return (
                             <g
@@ -653,12 +646,12 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                           );
                         })}
                         {partText.refdes && !project?.board?.texts?.some((text) => text.owner_part_id === item.id && text.role === 'reference') ? (
-                          <text x={refdesAnchor.x} y={refdesAnchor.y} className="pcb-layer-text">
+                          <text x={bounds.minX} y={bounds.minY - 3} className="pcb-layer-text">
                             {item.refdes}
                           </text>
                         ) : null}
                         {partText.footprint && !project?.board?.texts?.some((text) => text.owner_part_id === item.id) ? (
-                          <text x={footprintAnchor.x} y={footprintAnchor.y} className="pcb-layer-subtext">
+                          <text x={bounds.minX} y={bounds.maxY + 10} className="pcb-layer-subtext">
                             {item.footprint}
                           </text>
                         ) : null}

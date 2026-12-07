@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LanguageSelect, useText } from '../common/language';
 import { WorkspaceIcon as Icon } from '../project/WorkspaceIcon';
 import { ProjectPreview, ProjectViewToggle } from '../project/ProjectHome';
 import { WorkspaceDialog } from '../project/WorkspaceDialog';
@@ -24,6 +25,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [savingTheme, setSavingTheme] = useState(false);
   const [themeError, setThemeError] = useState('');
+  const t = useText();
   const [section, setSection] = useState<Section>('local');
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [cloud, setCloud] = useState(initialCloud);
@@ -158,7 +160,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     <header className="ws-topbar">
       <div className="ws-breadcrumb">ワークスペース <Icon name="chevron" size={12} /> <strong>{sections[section]}</strong></div>
       <div className="desktop-account-tools">
-        <button className="home-about" onClick={() => setAppearanceOpen(true)}>設定</button>
+        <button className="home-about" onClick={() => setAppearanceOpen(true)}>{t('設定', 'Settings')}</button>
       </div>
     </header>
     <section className="ws-main">
@@ -218,12 +220,13 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           })}</ul>}
         </>}
     </section>
-    {appearanceOpen && <WorkspaceDialog title="設定" busy={savingTheme} onClose={() => setAppearanceOpen(false)}>
+    {appearanceOpen && <WorkspaceDialog title={t('設定', 'Settings')} busy={savingTheme} onClose={() => setAppearanceOpen(false)}>
+      <LanguageSelect />
       <fieldset className="home-theme-options" disabled={savingTheme}>
-        <legend>プロジェクト画面の配色</legend>
+        <legend>{t('プロジェクト画面の配色', 'Workspace colors')}</legend>
         {(['porcelain', 'graphite'] as const).map(value => <label data-swatch={value} key={value}>
           <input type="radio" name="home-theme" checked={theme === value} onChange={() => void chooseTheme(value)} />
-          {value === 'porcelain' ? '白磁色と深緑' : 'グラファイトと銅色'}
+          {value === 'porcelain' ? t('白磁色と深緑', 'Porcelain and green') : t('グラファイトと銅色', 'Graphite and copper')}
           <span aria-hidden="true" />
         </label>)}
       </fieldset>

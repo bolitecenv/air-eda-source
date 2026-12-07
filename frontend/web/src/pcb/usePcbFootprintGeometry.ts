@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   buildFootprintModelMap,
   getFootprintGeometry,
+  isFootprintUnassigned,
   type FootprintGeometry,
   type ImportedModel3d,
 } from './footprints';
@@ -26,6 +27,7 @@ export type FootprintGeometryResponse = {
     angle?: number;
     roundrect_rratio?: number;
     plated_through: boolean;
+    opposite_side?: boolean;
     hole_diameter: number;
     hole_shape?: string;
     hole_width?: number;
@@ -57,6 +59,7 @@ function fromApiGeometry(data: FootprintGeometryResponse): FootprintGeometry {
       angle: pad.angle,
       roundrectRatio: pad.roundrect_rratio,
       platedThrough: pad.plated_through,
+      oppositeSide: pad.opposite_side,
       holeDiameter: pad.hole_diameter,
       holeShape: pad.hole_shape,
       holeWidth: pad.hole_width,
@@ -82,7 +85,8 @@ export function usePcbFootprintGeometry(
     .map(([ref, value]) => [ref, fromApiGeometry(value)])), [embedded]);
   const [fetched, setFetched] = useState<{ owner: string | null; geometry: Record<string, FootprintGeometry>; errors: string[] }>({ owner: projectId, geometry: {}, errors: [] });
   const [retry, setRetry] = useState(0);
-  const refsKey = JSON.stringify([...new Set(parts.map(part => part.footprint))].sort());
+  const unassignedRefdes = useMemo(() => parts.filter(part => isFootprintUnassigned(part.footprint)).map(part => part.refdes), [parts]);
+  const refsKey = JSON.stringify([...new Set(parts.map(part => part.footprint).filter(ref => !isFootprintUnassigned(ref)))].sort());
   useEffect(() => {
     const controller = new AbortController();
     const refs = (JSON.parse(refsKey) as string[]).filter(ref => !embeddedGeometry[ref]);
@@ -112,7 +116,6 @@ export function usePcbFootprintGeometry(
     return () => controller.abort();
   }, [refsKey, projectId, embeddedGeometry, retry]);
 
-  const geometryErrors = fetched.owner === projectId ? fetched.errors : [];
   const retryGeometry = () => setRetry(value => value + 1);
   const footprintModelMap = useMemo(() => ({
     ...(!projectId ? libraryModelMap : {}),
@@ -122,10 +125,13 @@ export function usePcbFootprintGeometry(
   const missingGeometryRefs = useMemo(() => {
     const missing = new Set<string>();
     for (const part of parts) {
-      if (!getFootprintGeometry(part.footprint, footprintModelMap)) missing.add(part.footprint);
+      if (!isFootprintUnassigned(part.footprint) && !getFootprintGeometry(part.footprint, footprintModelMap)) missing.add(part.footprint);
     }
     return Array.from(missing);
   }, [parts, footprintModelMap]);
 
-  return { footprintModelMap, missingGeometryRefs, geometryErrors, retryGeometry };
+  const geometryErrors = useMemo(() => fetched.owner === projectId
+    ? fetched.errors.filter(ref => missingGeometryRefs.includes(ref))
+    : [], [fetched, projectId, missingGeometryRefs]);
+  return { footprintModelMap, unassignedRefdes, missingGeometryRefs, geometryErrors, retryGeometry };
 }

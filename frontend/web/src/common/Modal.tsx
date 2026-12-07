@@ -1,3 +1,4 @@
+import { useText } from './language';
 import { useEffect, type ReactNode } from 'react';
 
 type Props = {
@@ -13,6 +14,7 @@ type Props = {
 /// The app's dialog shell: a backdrop that closes on click, a titled panel,
 /// and Escape to close. Callers render it only while it is open.
 export function Modal({ title, onClose, children, className, headerActions }: Props) {
+  const uiText = useText();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -32,7 +34,7 @@ export function Modal({ title, onClose, children, className, headerActions }: Pr
           <h3>{title}</h3>
           <div className="overlay-header-actions">
             {headerActions}
-            <button type="button" className="overlay-close" onClick={onClose} aria-label="閉じる">✕</button>
+            <button type="button" className="overlay-close" onClick={onClose} aria-label={uiText('閉じる', 'Close')}>✕</button>
           </div>
         </div>
         {children}

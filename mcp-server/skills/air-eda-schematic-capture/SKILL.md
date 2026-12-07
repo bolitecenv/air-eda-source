@@ -53,7 +53,7 @@ visual verification; named blocks alone are only the initial arrangement.
    equal to the returned `source_fingerprint`. Stale previews are rejected. Do not delete
    wires or labels to bypass a rejected migration. Saved placement territories currently
    need a separate migration and are rejected without mutation.
-1. Add parts (`add_component`, or `apply_changeset` for a batch).
+1. Use the exact `id` from `search_library.items[]` as `symbol_ref` for `add_component`, `add_module_component`, and batch additions. For example, the library part `device_r` can have the project instance ID `r1` and reference designator `R1`. Inspect that library ID with `get_library_part` before placing it.
 2. `arrange_schematic` (top) or `arrange_module_schematic` (child page) with `blocks`:
    each entry has `name` and `component_ids` in reading order. Include every physical
    component on that page exactly once; all symbol units follow. Group an IC and its

@@ -166,7 +166,7 @@
   stroke-dasharray: 5 3;
 }
 
-.pcb-part-back .pcb-part-pad-smd {
+.pcb-part-pad-smd.pcb-pad-back-copper:not(.pcb-part-pad-hovered) {
   fill: #4d7fc4;
   stroke: #2b5491;
 }
@@ -203,7 +203,7 @@
   stroke: #ffe7a3;
 }
 
-.pcb-part-back.pcb-part-selected .pcb-part-pad-smd:not(.pcb-part-pad-hovered) {
+.pcb-part-selected .pcb-pad-back-copper:not(.pcb-part-pad-hovered) {
   fill: #8db5f5;
   stroke: #c4dbff;
 }
@@ -216,6 +216,12 @@
 
 .pcb-part-selected .pcb-part-missing {
   stroke: #e7edf3;
+}
+
+/* Overlapping pieces form a single copper land. Borders between the pieces
+   and the thermal via rings would draw seams that do not exist on the PCB. */
+.pcb-part .pcb-part-pad.pcb-pad-compound {
+  stroke-width: 0;
 }
 
 /* A locked part retains its mechanical-position marker independently of

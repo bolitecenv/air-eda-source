@@ -10,6 +10,7 @@ export type FootprintPad = {
   angle?: number;
   roundrectRatio?: number;
   platedThrough?: boolean;
+  oppositeSide?: boolean;
   holeDiameter?: number;
   holeShape?: string;
   holeWidth?: number;
@@ -72,6 +73,7 @@ export type FootprintModelInput = {
     angle?: number;
     roundrect_rratio?: number;
     plated_through?: boolean;
+    opposite_side?: boolean;
     hole_diameter?: number;
     hole_shape?: string;
     hole_width?: number;
@@ -103,6 +105,7 @@ function toGeometry(model: FootprintModelInput): FootprintGeometry {
       angle: pad.angle,
       roundrectRatio: pad.roundrect_rratio,
       platedThrough: pad.plated_through,
+      oppositeSide: pad.opposite_side,
       holeDiameter: pad.hole_diameter,
       holeShape: pad.hole_shape,
       holeWidth: pad.hole_width,
@@ -124,10 +127,10 @@ export function buildFootprintModelMap(
   return map;
 }
 
-// Resolve real footprint geometry. Returns null when the geometry has not been
-// loaded from the backend yet (or the backend is unreachable). Callers must
-// treat null as "geometry unavailable — wait / show a placeholder" rather than
-// substituting an approximate shape.
+export function isFootprintUnassigned(ref: string | null | undefined): boolean {
+  return !ref?.trim() || ref.trim() === 'UNKNOWN_FOOTPRINT';
+}
+
 export function getFootprintGeometry(
   footprintName: string,
   modelMap?: Record<string, FootprintGeometry>,

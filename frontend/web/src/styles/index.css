@@ -17,3 +17,14 @@
 @import './pcb-board.css';
 @import './pcb-3d.css';
 @import './workspace-dialog.css';
+
+.display-language-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.workspace-dialog > .display-language-select {
+  margin: 1rem;
+}

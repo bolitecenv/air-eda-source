@@ -24,6 +24,7 @@ import {
   put,
   applyChangeSet,
   previewBoardChangeSet,
+  previewProjectChangeSet,
   previewDiffPairRoute,
   makeChangeSet,
   type ChangeSetOperation,
@@ -354,12 +355,15 @@ const modulePortSchema = z.object({
   required: z.boolean(),
   description: z.string().optional().nullable(),
 }).strict();
+const librarySymbolRef = nonEmptyId.describe(
+  "Exact library part ID from search_library.items[].id, e.g. device_r. A project-owned library key is also supported."
+);
 const moduleComponentSchema = z.object({
   id: nonEmptyId,
   refdes: nonEmptyId,
   value: z.string(),
   footprint_ref: z.string().nullable(),
-  symbol_ref: z.string().optional().nullable(),
+  symbol_ref: librarySymbolRef,
 }).strict();
 const moduleComponentReplacementSchema = z.object({
   value: z.string().optional(),
@@ -1029,7 +1033,7 @@ server.registerTool(
   {
     description:
       "Add a component to the schematic (as a ChangeSet), then re-run ERC/DRC. " +
-      "symbol_ref should be a symbol key from search_symbols (e.g. 'R', 'Device:C'). " +
+      "Search with search_library, inspect the chosen id with get_library_part, then pass that id as symbol_ref. " +
       "footprint_ref should be a 'Library:Name' footprint or a curated ref (e.g. 'R_0603'). " +
       "This does not place the symbol on the sheet: call arrange_schematic once the parts are in, " +
       "rather than picking coordinates yourself. For a rail, prefer a power port symbol " +
@@ -1039,7 +1043,7 @@ server.registerTool(
       id: z.string().describe("Unique component id within the project, e.g. 'cmp-r1'"),
       refdes: z.string().describe("Reference designator, e.g. 'R1'"),
       value: z.string().default("").describe("Value/label, e.g. '10k'"),
-      symbol_ref: z.string().optional(),
+      symbol_ref: librarySymbolRef,
       footprint_ref: z.string().optional(),
       rationale: z.string().optional().describe("Why this component is added"),
     }),
@@ -1055,7 +1059,7 @@ server.registerTool(
             refdes,
             value: value ?? "",
             footprint_ref: footprint_ref ?? null,
-            symbol_ref: symbol_ref ?? null,
+            symbol_ref,
           },
         },
       ],
@@ -1297,7 +1301,7 @@ server.registerTool(
     description:
       "Advanced: apply a raw list of ChangeSet operations in one atomic set, then re-run ERC/DRC. " +
       "Use for adding parts or board edits. Arrange parts, then use connect_nets for schematic connections. " +
-      "Operation shapes: add_component{component}, " +
+      "For part additions set component.symbol_ref to the exact search_library result id. Operation shapes: add_component{component}, " +
       "set_net_style{net_name,style,module_id?}, remove_component{component_id,occurrence?}, " +
       "replace_part{target_component_id,replacement}, update_constraint{rule}, add_board_zone{zone:{id,layer,net_name,outline:[[x,y],...],clearance,edge_clearance,thermal_relief,spoke_width}}, remove_board_zone{zone_id}.",
     inputSchema: z.object({
@@ -1395,8 +1399,8 @@ server.registerTool(
     }),
   },
   tool(async ({ project_id, operations, rationale }) =>
-    ok(await post(
-      `/api/v1/projects/${encodeURIComponent(project_id)}/changeset-preview`,
+    ok(await previewProjectChangeSet(
+      project_id,
       makeChangeSet(operations as unknown as ChangeSetOperation[], rationale ?? "Project change preview"),
     )),
   ),

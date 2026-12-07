@@ -1,3 +1,4 @@
+import { LanguageSelect, useText } from '../common/language';
 import type { SchematicPageDto } from './types';
 
 /// How the sheet is tinted. Only the three things a reader actually notices:
@@ -8,11 +9,11 @@ export type SheetColors = {
   wire: string;
 };
 
-export const SHEET_COLOR_PRESETS: Array<{ name: string; label: string; colors: SheetColors }> = [
-  { name: 'light', label: 'Light', colors: { background: '#f8fbff', grid: '#dbe4f4', wire: '#3d6cb1' } },
-  { name: 'paper', label: 'Paper', colors: { background: '#fbf8f1', grid: '#e7dcc7', wire: '#8a5a2b' } },
-  { name: 'mono', label: 'Mono', colors: { background: '#ffffff', grid: '#e6e6e6', wire: '#3f3f46' } },
-  { name: 'mint', label: 'Mint', colors: { background: '#f4fbf8', grid: '#cfe8dd', wire: '#1f7a5c' } },
+export const SHEET_COLOR_PRESETS: Array<{ name: string; label: string; japaneseLabel: string; colors: SheetColors }> = [
+  { name: 'light', label: 'Light', japaneseLabel: 'ライト', colors: { background: '#f8fbff', grid: '#dbe4f4', wire: '#3d6cb1' } },
+  { name: 'paper', label: 'Paper', japaneseLabel: '紙', colors: { background: '#fbf8f1', grid: '#e7dcc7', wire: '#8a5a2b' } },
+  { name: 'mono', label: 'Mono', japaneseLabel: 'モノクロ', colors: { background: '#ffffff', grid: '#e6e6e6', wire: '#3f3f46' } },
+  { name: 'mint', label: 'Mint', japaneseLabel: 'ミント', colors: { background: '#f4fbf8', grid: '#cfe8dd', wire: '#1f7a5c' } },
 ];
 
 export const DEFAULT_SHEET_COLORS: SheetColors = SHEET_COLOR_PRESETS[0].colors;
@@ -47,6 +48,7 @@ const MM_PER_MIL = 0.0254;
 /// settings that are changed once and then left alone, so they buy their space
 /// back by living in a dialog and letting the panel show the current tool.
 export function SheetSettingsModal(props: Props) {
+  const uiText = useText();
   if (!props.open) {
     return null;
   }
@@ -64,20 +66,21 @@ export function SheetSettingsModal(props: Props) {
         className="overlay-panel sheet-settings-panel"
         role="dialog"
         aria-modal="true"
-        aria-label="シート設定"
+        aria-label={uiText('シート設定', 'Sheet settings')}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="overlay-header">
-          <h3>シート設定</h3>
-          <button type="button" className="overlay-close" onClick={props.onClose} aria-label="閉じる">
+          <h3>{uiText('シート設定', 'Sheet settings')}</h3>
+          <button type="button" className="overlay-close" onClick={props.onClose} aria-label={uiText('閉じる', 'Close')}>
             ✕
           </button>
         </div>
         <div className="overlay-content sheet-settings-content">
+          <LanguageSelect />
           <section className="sheet-settings-section">
-            <h4>用紙 (Page)</h4>
+            <h4>{uiText('用紙 (Page)', 'Page')}</h4>
             <label className="sheet-settings-row" htmlFor="sheet-settings-page">
-              <span>サイズ</span>
+              <span>{uiText('サイズ', 'Size')}</span>
               <select
                 id="sheet-settings-page"
                 value={props.page?.name ?? ''}
@@ -87,7 +90,7 @@ export function SheetSettingsModal(props: Props) {
                   props.onSelectPage(preset ?? null);
                 }}
               >
-                <option value="">なし（無限シート）</option>
+                <option value="">{uiText('なし（無限シート）', 'None (infinite sheet)')}</option>
                 {props.pagePresets.map((preset) => (
                   <option key={preset.name} value={preset.name}>
                     {`${preset.name} — ${preset.width_mm}×${preset.height_mm} mm`}
@@ -97,15 +100,15 @@ export function SheetSettingsModal(props: Props) {
             </label>
             <p className="sheet-settings-caption">
               {props.page
-                ? `枠つき: ${props.page.width_mm}×${props.page.height_mm} mm`
-                : '枠なし。どこまでも描けます。'}
+                ? `${uiText('枠つき:', 'Page size:')} ${props.page.width_mm}×${props.page.height_mm} mm`
+                : uiText('枠なし。どこまでも描けます。', 'Unbounded sheet.')}
             </p>
           </section>
 
           <section className="sheet-settings-section">
-            <h4>グリッド (Grid)</h4>
+            <h4>{uiText('グリッド (Grid)', 'Grid')}</h4>
             <label className="sheet-settings-row" htmlFor="sheet-settings-grid-unit">
-              <span>単位</span>
+              <span>{uiText('単位', 'Units')}</span>
               <select
                 id="sheet-settings-grid-unit"
                 value={props.gridUnit}
@@ -116,7 +119,7 @@ export function SheetSettingsModal(props: Props) {
               </select>
             </label>
             <label className="sheet-settings-row" htmlFor="sheet-settings-grid-step">
-              <span>間隔</span>
+              <span>{uiText('間隔', 'Spacing')}</span>
               <input
                 id="sheet-settings-grid-step"
                 type="number"
@@ -132,7 +135,7 @@ export function SheetSettingsModal(props: Props) {
               />
             </label>
             <label className="sheet-settings-row" htmlFor="sheet-settings-grid-preset">
-              <span>KiCad プリセット</span>
+              <span>{uiText('KiCad プリセット', 'KiCad presets')}</span>
               <select
                 id="sheet-settings-grid-preset"
                 value={props.selectedGridPresetMil ?? 'custom'}
@@ -141,7 +144,7 @@ export function SheetSettingsModal(props: Props) {
                   props.onSetGridPresetMil(Number(event.target.value));
                 }}
               >
-                <option value="custom">カスタム</option>
+                <option value="custom">{uiText('カスタム', 'Custom')}</option>
                 {props.gridPresetsMil.map((mil) => (
                   <option key={mil} value={mil}>
                     {`${mil} mil (${(mil * MM_PER_MIL).toFixed(4)} mm)`}
@@ -150,13 +153,13 @@ export function SheetSettingsModal(props: Props) {
               </select>
             </label>
             <p className="sheet-settings-caption">
-              現在: {Math.round(props.gridStepMil)} mil / {props.gridStepMm.toFixed(3)} mm ・ ズーム{' '}
-              {props.zoom.toFixed(2)}x (Shift + ホイール)
+              {uiText('現在:', 'Current:')} {Math.round(props.gridStepMil)} mil / {props.gridStepMm.toFixed(3)} {uiText('mm ・ ズーム', 'mm · Zoom')}{' '}
+              {props.zoom.toFixed(2)}{uiText('x (Shift + ホイール)', 'x (Shift + wheel)')}
             </p>
           </section>
 
           <section className="sheet-settings-section">
-            <h4>色合い (Colors)</h4>
+            <h4>{uiText('色合い (Colors)', 'Colors')}</h4>
             <div className="sheet-settings-presets">
               {SHEET_COLOR_PRESETS.map((preset) => (
                 <button
@@ -170,15 +173,15 @@ export function SheetSettingsModal(props: Props) {
                     <span className="sheet-settings-swatch-grid" style={{ background: preset.colors.grid }} />
                     <span className="sheet-settings-swatch-wire" style={{ background: preset.colors.wire }} />
                   </span>
-                  {preset.label}
+                  {uiText(preset.japaneseLabel, preset.label)}
                 </button>
               ))}
             </div>
             {(
               [
-                { key: 'background', label: '背景' },
-                { key: 'grid', label: 'グリッド' },
-                { key: 'wire', label: '配線' },
+                { key: 'background', label: uiText('背景', 'Background') },
+                { key: 'grid', label: uiText('グリッド', 'Grid') },
+                { key: 'wire', label: uiText('配線', 'Wire') },
               ] as const
             ).map((row) => (
               <label className="sheet-settings-row" key={row.key} htmlFor={`sheet-settings-color-${row.key}`}>
@@ -192,7 +195,7 @@ export function SheetSettingsModal(props: Props) {
               </label>
             ))}
             <p className="sheet-settings-caption">
-              表示だけの設定です。ブラウザに保存され、回路データには入りません。
+              {uiText('表示だけの設定です。ブラウザに保存され、回路データには入りません。', 'These display preferences are saved in this browser.')}
             </p>
           </section>
         </div>

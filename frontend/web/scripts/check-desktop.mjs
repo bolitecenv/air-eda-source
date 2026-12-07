@@ -1,4 +1,5 @@
 // Exercise the installed application, its bundled server and the shared project database.
+import { checkSchematicTools } from './check-schematic-tools.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -101,6 +102,26 @@ async function checkBundledMcp(projectId) {
     assert.equal(created.id, 'desktop-mcp-test');
     const stored = await (await fetch(address + '/api/v1/projects/desktop-mcp-test')).json();
     assert.equal(stored.id, created.id);
+    assert.equal(stored.design_rules.jlcdfm_assembly_checks, true);
+    const uiProject = await (await fetch(address + '/api/v1/projects/' + encodeURIComponent(projectId))).json();
+    assert.equal(uiProject.design_rules.jlcdfm_assembly_checks, true);
+
+    const project = { project_id: created.id };
+    const component = { ...project, id: 'r1', refdes: 'R1', value: '1k', footprint_ref: part.footprint.name };
+    const rejected = await rpc('tools/call', { name: 'add_component', arguments: { ...component, symbol_ref: 'Device:R' } });
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.content[0].text, /search_library/);
+    await call('add_component', { ...component, symbol_ref: part.id });
+    await call('arrange_schematic', project);
+    const { sheet } = JSON.parse((await call('get_schematic_sheet', project))[0].text);
+    assert.equal(sheet.symbols.r1.pins.length, 2);
+
+    await call('update_design_rules_config', { ...project, config: { jlcdfm_assembly_checks: false } });
+    await call('save_project', project);
+    await call('load_project', project);
+    await call('ensure_project', project);
+    const rules = JSON.parse((await call('get_design_rules_config', project))[0].text);
+    assert.equal(rules.jlcdfm_assembly_checks, false);
   } finally {
     child.stdin.end();
     try { await exited; } finally { clearTimeout(timeout); }
@@ -148,6 +169,7 @@ try {
   await page.getByLabel('プロジェクト名').fill('Starter library test');
   await page.getByRole('button', { name: '新規作成' }).click();
   await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+  await checkSchematicTools(page);
   await page.getByRole('button', { name: /^(Add parts|部品を追加)$/ }).click();
   await page.locator('#library-global-search').fill('Device:R');
   // Hold the cursor preview's request until after the drop to exercise a fast placement.

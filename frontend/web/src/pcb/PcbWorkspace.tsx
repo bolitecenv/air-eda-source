@@ -774,13 +774,16 @@ export function PcbWorkspace(props: Props) {
                   {controller.zoneTool.busy ? '再充填中…' : `ベタが未更新です（${staleZoneIds.size}）— B で再充填`}
                 </button>
               ) : null}
-              {controller.missingGeometryRefs.length > 0 ? (
-                <div className={`pcb-geometry-banner${controller.geometryErrors.length > 0 ? ' pcb-geometry-banner-error' : ''}`}>
-                  <span>
+              {controller.missingGeometryRefs.length > 0 || controller.unassignedRefdes.length > 0 ? (
+                <div className={`pcb-geometry-banner${controller.geometryErrors.length || controller.unassignedRefdes.length ? ' pcb-geometry-banner-error' : ''}`}>
+                  {controller.unassignedRefdes.length > 0 && <span>
+                    {controller.unassignedRefdes.join('、')} のフットプリントが未割り当てです。回路図の「Footprints」で割り当ててください。
+                  </span>}
+                  {controller.missingGeometryRefs.length > 0 && <span>
                     {controller.geometryErrors.length > 0
-                      ? `⚠ バックエンドからフットプリント形状を取得できません（未接続の可能性）: ${controller.geometryErrors.join(', ')}`
+                      ? `フットプリント形状を取得できませんでした: ${controller.geometryErrors.join(', ')}`
                       : `⏳ フットプリント形状を取得中… (${controller.missingGeometryRefs.length}件)`}
-                  </span>
+                  </span>}
                   {controller.geometryErrors.length > 0 ? (
                     <button type="button" className="pcb-geometry-retry" onClick={controller.retryGeometry}>
                       再試行
