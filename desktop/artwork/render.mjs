@@ -16,7 +16,7 @@ try {
   const page = await browser.newPage({ deviceScaleFactor: 1 });
   async function render(width, height, html, output) {
     await page.setViewportSize({ width, height });
-    await page.setContent('<style>*{box-sizing:border-box}html,body{margin:0}body{font-family:Inter,Arial,sans-serif}img{display:block}</style>' + html);
+    await page.setContent('<style>*{box-sizing:border-box}html,body{margin:0}html{color-scheme:light}body{font-family:Inter,Arial,sans-serif}img{display:block}</style>' + html);
     await page.evaluate(async () => Promise.all([...document.images].map(img => img.decode())));
     return page.screenshot({ omitBackground: true, path: output && resolve(output) });
   }
@@ -28,19 +28,19 @@ try {
 
   await render(640, 392, `
     <style>
-      body {background:#f3f5f1}
-      header {position:relative;height:166px;overflow:hidden;background:#253984;color:white}
+      body {background:#fafbfa}
+      header {position:relative;height:166px;overflow:hidden;background:#eef1ec;color:#202b27}
       .brand {display:flex;align-items:center;gap:12px;margin:39px 0 0 38px;font-size:44px;letter-spacing:-3px}
       .brand img {width:50px}.brand b {font-weight:700}.brand span {font-weight:400}
-      p {margin:10px 0 0 40px;font-size:15px;color:#dce5ff}
+      p {margin:10px 0 0 40px;font-size:15px;color:#53635b}
       .board {position:absolute;right:-12px;top:-12px;width:325px}
-      .drop {position:absolute;top:191px;width:122px;height:148px;border:1px solid #c8d2d6;border-radius:16px}
+      .drop {position:absolute;top:191px;width:122px;height:148px;border:1px solid #d0d8d2;border-radius:16px}
       .arrow {position:absolute;left:291px;top:245px;width:53px;height:20px}
     </style>
     <header><div class="brand"><img src="${mark}"><span><b>AIR</b>eda</span></div>
       <p>Schematic &amp; PCB editor</p><img class="board" src="${board}"></header>
     <div class="drop" style="left:106px"></div><div class="drop" style="left:412px"></div>
-    <svg class="arrow" viewBox="0 0 53 20"><path d="M2 10h46m-9-8 9 8-9 8" fill="none" stroke="#4357a7" stroke-width="2.5" stroke-linejoin="round"/></svg>`,
+    <svg class="arrow" viewBox="0 0 53 20"><path d="M2 10h46m-9-8 9 8-9 8" fill="none" stroke="#235c49" stroke-width="2.5" stroke-linejoin="round"/></svg>`,
     'disk-image.png');
   // Leave the native Installer's step list and body clear in light and dark mode.
   await render(160, 100, `<img src="${board}" style="width:154px;opacity:.32">`, 'package-background.png');

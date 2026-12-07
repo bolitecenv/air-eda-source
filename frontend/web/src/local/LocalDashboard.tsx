@@ -6,7 +6,7 @@ import { WorkspaceDialog } from '../project/WorkspaceDialog';
 import { LibraryManager } from '../library/LibraryManager';
 import { importProject } from '../common/projectTransfer';
 import { jsonRequest, workspaceApi, type ProjectSummary } from '../project/workspaceApi';
-import { cloudCall, type CloudState, type ProjectTeam } from './cloudWorkspace';
+import { cloudCall, type CloudState, type HomeTheme, type ProjectTeam } from './cloudWorkspace';
 import sampleZip from '../../../../docs/samples/rc-low-pass.air-eda.zip?url';
 import samplePreview from './rc-preview.svg?url';
 import appMark from './desktop-mark.svg?url';
@@ -21,6 +21,10 @@ const formatDate = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 's
 const initialCloud: CloudState = { connected: false, origin: '', links: {}, sources: {} };
 
 export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
+  const [theme, setTheme] = useState<HomeTheme>();
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [savingTheme, setSavingTheme] = useState(false);
+  const [themeError, setThemeError] = useState('');
   const [section, setSection] = useState<Section>('local');
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [cloud, setCloud] = useState(initialCloud);
@@ -64,6 +68,33 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     return () => { active = false; };
   }, [section, remote, reload, desktop, teamId]);
 
+  useEffect(() => {
+    let active = true;
+    async function loadTheme() {
+      try {
+        const stored = window.airDesktop?.homeTheme ? await window.airDesktop.homeTheme() :
+          localStorage.getItem('air-eda.home-theme');
+        if (active) setTheme(stored === 'graphite' ? 'graphite' : 'porcelain');
+      } catch {
+        if (active) { setTheme('porcelain'); setThemeError('配色設定を読み込めませんでした。'); }
+      }
+    }
+    void loadTheme();
+    return () => { active = false; };
+  }, []);
+
+  async function chooseTheme(next: HomeTheme) {
+    const previous = theme;
+    setTheme(next); setSavingTheme(true); setThemeError('');
+    try {
+      if (window.airDesktop?.homeTheme) await window.airDesktop.homeTheme(next);
+      else localStorage.setItem('air-eda.home-theme', next);
+    } catch {
+      setTheme(previous);
+      setThemeError('配色を保存できませんでした。もう一度お試しください。');
+    } finally { setSavingTheme(false); }
+  }
+
   function navigate(next: Section) {
     if (next !== section) setProjects(null);
     setSection(next); setQuery(''); setError(''); setNotice(''); setSharedUrl('');
@@ -105,7 +136,8 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       }} />
     </label>
   </>;
-  return <main className="project-dashboard desktop-home project-light">
+  if (!theme) return null;
+  return <main className="project-dashboard desktop-home project-light" data-home-theme={theme}>
     <aside className="ws-sidebar">
       <a className="desktop-brand" href="/" aria-label="AIR-eda ホーム"><img src={appMark} alt="" />AIR<span>eda</span></a>
       <nav aria-label="プロジェクトの場所">
@@ -116,10 +148,12 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     </aside>
     <header className="ws-topbar">
       <div className="ws-breadcrumb">ワークスペース <Icon name="chevron" size={12} /> <strong>{sections[section]}</strong></div>
-      {desktop && <div className="desktop-account-tools"><button className="home-account" disabled={busy} onClick={() => cloud.connected
+      <div className="desktop-account-tools">
+        <button className="home-about" onClick={() => setAppearanceOpen(true)}>設定</button>
+        {desktop && <><button className="home-account" disabled={busy} onClick={() => cloud.connected
         ? run(async () => { await cloudCall('logout'); }) : connect()}><Icon name={cloud.connected ? 'logout' : 'globe'} size={15} />
         {cloud.connected ? 'クラウド接続を解除' : 'AIR-eda Web に接続'}</button>
-        <DesktopUpdates /></div>}
+        <DesktopUpdates /></>}</div>
     </header>
     <section className="ws-main">
       <header className="ws-page-heading"><h1>{section === 'local' ? 'ローカルプロジェクト' : sections[section]}</h1>
@@ -178,6 +212,17 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           })}</ul>}
         </>}
     </section>
+    {appearanceOpen && <WorkspaceDialog title="設定" busy={savingTheme} onClose={() => setAppearanceOpen(false)}>
+      <fieldset className="home-theme-options" disabled={savingTheme}>
+        <legend>プロジェクト画面の配色</legend>
+        {(['porcelain', 'graphite'] as const).map(value => <label data-swatch={value} key={value}>
+          <input type="radio" name="home-theme" checked={theme === value} onChange={() => void chooseTheme(value)} />
+          {value === 'porcelain' ? '白磁色と深緑' : 'グラファイトと銅色'}
+          <span aria-hidden="true" />
+        </label>)}
+      </fieldset>
+      {themeError && <p role="alert" className="home-error">{themeError}</p>}
+    </WorkspaceDialog>}
     {dialog && <WorkspaceDialog title={dialog.kind === 'create' ? '新規プロジェクト' : dialog.kind === 'team' ? 'チームに保存' : 'この版を公開する'} busy={busy} onClose={() => setDialog(null)}>
       {dialog.kind === 'create' ? <form onSubmit={e => { e.preventDefault(); if (name.trim()) void run(async () => {
         const p = await workspaceApi<{id:string}>('/api/v1/projects',jsonRequest('POST',{ id:crypto.randomUUID(),name:name.trim(),visibility:'private' })); onOpen(p.id);

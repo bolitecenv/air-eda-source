@@ -2,6 +2,7 @@ const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MenuItem, session,
 const { createCloudWorkspace } = require('./cloud.cjs');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
+const fs = require('node:fs');
 const { createInterface } = require('node:readline');
 
 // Keep Chromium's profile separate from AIR-eda's existing project database.
@@ -66,6 +67,25 @@ async function openEditor(origin) {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
         new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
     return workspace(action, id, teamId);
+  });
+  // The loopback port can change between launches. Store appearance in the app profile.
+  const themePath = path.join(app.getPath('userData'), 'project-home-theme');
+  ipcMain.handle('air-home-theme', (event, theme) => {
+    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
+    if (theme === undefined) {
+      try {
+        return fs.readFileSync(themePath, 'utf8') === 'graphite' ? 'graphite' : 'porcelain';
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        return 'porcelain';
+      }
+    }
+    if (theme !== 'porcelain' && theme !== 'graphite') throw new Error('Invalid home theme');
+    const temp = themePath + '.' + process.pid;
+    fs.writeFileSync(temp, theme);
+    fs.renameSync(temp, themePath);
+    return theme;
   });
   addMcpMenu(origin);
   const updater = require('./update-controller.cjs').createUpdater(window);

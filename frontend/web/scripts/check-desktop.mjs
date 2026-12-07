@@ -110,11 +110,17 @@ try {
   let page = await launch();
   const dashboard = page.getByRole('main');
   await expect(dashboard.getByRole('heading', { name: 'ローカルプロジェクト' })).toBeVisible();
-  // The dashboard must paint its light surface over the dark editor shell.
-  await expect(dashboard).toHaveCSS('background-color', 'rgb(246, 247, 245)');
-  await expect(dashboard).toHaveCSS('color', 'rgb(32, 40, 50)');
+  await expect(dashboard).toHaveCSS('background-color', 'rgb(250, 251, 250)');
+  await expect(dashboard).toHaveCSS('color', 'rgb(32, 43, 39)');
   await expect(dashboard.getByRole('button', { name: 'サンプルを開く' })).toBeVisible();
   await expect(dashboard.getByRole('button', { name: '新規プロジェクト', exact: true })).toHaveCount(1);
+  await dashboard.getByRole('button', { name: '設定', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '設定' });
+  await expect(settings.getByLabel('白磁色と深緑')).toBeChecked();
+  await settings.getByLabel('グラファイトと銅色').check();
+  await expect(dashboard).toHaveCSS('background-color', 'rgb(36, 38, 40)');
+  await expect(settings).toHaveCSS('color-scheme', 'dark');
+  await settings.getByRole('button', { name: '閉じる' }).click();
   const catalog = await (await fetch(address + '/api/v1/components?limit=1000')).json();
   const partsById = new Map(catalog.components.map(part => [part.id, part]));
   const registry = await (await fetch(address + '/api/v1/local-library/registry')).json();
@@ -174,6 +180,12 @@ try {
   await expect(page.locator('.comp-ref')).toHaveCount(6);
   await stop();
   page = await launch();
+  await expect(page.getByRole('main')).toHaveCSS('background-color', 'rgb(36, 38, 40)');
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  await expect(page.getByLabel('グラファイトと銅色')).toBeChecked();
+  await page.getByLabel('白磁色と深緑').check();
+  await expect(page.getByRole('main')).toHaveCSS('background-color', 'rgb(250, 251, 250)');
+  await page.getByRole('button', { name: '閉じる' }).click();
   await page.getByRole('button', { name, exact: true }).click();
   await page.getByRole('button', { name: 'PCB', exact: true }).click();
   await expect(page.locator('.pcb-part-body')).toHaveCount(6);

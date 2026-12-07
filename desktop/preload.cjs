@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('airDesktop', {
+  homeTheme: theme => ipcRenderer.invoke('air-home-theme', theme),
   update: action => ipcRenderer.invoke('air-update', action),
   onUpdate: callback => {
     const listener = (_event, state) => callback(state);
