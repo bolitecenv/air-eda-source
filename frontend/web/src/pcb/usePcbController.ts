@@ -888,6 +888,11 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       selectOnly(target);
       return;
     }
+    if (location?.via_id) {
+      const target: Exclude<PcbSelected, null> = { kind: 'via', id: location.via_id };
+      selectOnly(target);
+      return;
+    }
     if (location?.part_id) {
       const target: Exclude<PcbSelected, null> = { kind: 'part', id: location.part_id };
       selectOnly(target);

@@ -43,7 +43,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
   const { summary, error: summaryError, reload: reloadSummary } = useProjectSummary(projectId);
   const readOnly = summary?.can_edit !== true;
   const [sidebarCompact, setSidebarCompact] = useState(false);
-  const [activityExpanded, setActivityExpanded] = useState(false);
+  const [activityExpanded, setActivityExpanded] = useState(true);
   const activityButtonRef = useRef<HTMLButtonElement>(null);
   const [activePage, setActivePage] = useState<NavPage>(() => {
     const view = new URLSearchParams(window.location.search).get('view');

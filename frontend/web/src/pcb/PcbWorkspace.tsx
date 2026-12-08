@@ -13,7 +13,7 @@ import { PcbThermalOverlay,usePcbThermalAnalysis } from '../analysis/PcbThermalA
 import { PcbDcOverlay,usePcbDcAnalysis } from '../analysis/PcbDcAnalysis';
 import { PcbAutoRoutePanel } from './panels/PcbAutoRoutePanel';
 import { PcbDesignRulesPanel } from './panels/PcbDesignRulesPanel';
-import { DrcCounts,PcbDrcPanel } from './PcbDrcPanel';
+import { DrcCounts, PcbDrcPanel, type DrcPanelMode } from './PcbDrcPanel';
 import { PcbLengthMatchPanel } from './panels/PcbLengthMatchPanel';
 import { PcbManufacturing } from './panels/PcbManufacturing';
 import { PcbFabPreview } from './panels/PcbFabPreview';
@@ -217,6 +217,24 @@ export function PcbWorkspace(props: Props) {
   const [showSettings, setShowSettings] = useState(false);
   const viewMode = analysis ? 'layout_2d' : editorViewMode;
   const [showDrc, setShowDrc] = useState(false);
+  const [drcPanelMode, setDrcPanelMode] = useState<DrcPanelMode>('manufacturing');
+  const [drcHighlight, setDrcHighlight] = useState<{ x: number; y: number; severity: 'error' | 'warning' | 'info'; label: string } | null>(null);
+  function handleSelectDrcIssue(issue: { code: string; severity: 'error' | 'warning' | 'info'; message: string; location?: { net_name?: string; part_id?: string; trace_id?: string; via_id?: string; x?: number; y?: number } }) {
+    controller.selectDrcIssue(issue);
+    const x = issue.location?.x;
+    const y = issue.location?.y;
+    if (typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y)) {
+      setDrcHighlight({ x, y, severity: issue.severity, label: issue.message });
+      setViewport((previous) => {
+        const aspect = previous.height / previous.width;
+        const targetW = Math.min(previous.width, 180);
+        const targetH = targetW * aspect;
+        // Keep the highlighted spot centered in the visible left canvas when the right DFM drawer is open.
+        const centerFrac = showDrc && drcPanelMode === 'comparison' ? 0.34 : 0.5;
+        return { x: x - targetW * centerFrac, y: y - targetH / 2, width: targetW, height: targetH };
+      });
+    }
+  }
   const { partText, togglePartText } = usePartTextVisibility();
   const { seeThrough, toggleSeeThrough, setSeeThroughOpacity, resetSeeThrough } = usePcbSeeThrough();
   const [drcRunning, setDrcRunning] = useState(false);
@@ -648,12 +666,14 @@ export function PcbWorkspace(props: Props) {
                 label="DRC"
                 title="Design Rule Check"
                 icon={toolbarIcons.check}
-                active={showDrc}
+                active={showDrc && drcPanelMode === 'manufacturing'}
                 onClick={() => {
-                  if (showDrc) {
+                  if (showDrc && drcPanelMode === 'manufacturing') {
                     setShowDrc(false);
+                    setDrcHighlight(null);
                     return;
                   }
+                  setDrcPanelMode('manufacturing');
                   setShowDrc(true);
                   void runDrc();
                 }}
@@ -665,6 +685,21 @@ export function PcbWorkspace(props: Props) {
                   />
                 ) : null}
               </ToolbarButton>
+              <ToolbarButton
+                label="DFM"
+                title={uiText('JLCPCB DFM Check（製造性・間隔チェック）', 'JLCPCB DFM Check')}
+                icon={toolbarIcons.check}
+                active={showDrc && drcPanelMode === 'comparison'}
+                onClick={() => {
+                  if (showDrc && drcPanelMode === 'comparison') {
+                    setShowDrc(false);
+                    setDrcHighlight(null);
+                    return;
+                  }
+                  setDrcPanelMode('comparison');
+                  setShowDrc(true);
+                }}
+              />
               <ToolbarButton
                 label={uiText('ネットリスト', 'Netlist')}
                 title="Netlist (nets, pins, routing progress)"
@@ -1142,6 +1177,23 @@ export function PcbWorkspace(props: Props) {
                     />
                   </g>
                 ) : null}
+
+                {drcHighlight && showDrc ? (() => {
+                  const r = Math.max(4, viewport.width * 0.022);
+                  const arm = r * 1.65;
+                  const sw = Math.max(0.8, viewport.width * 0.003);
+                  const color = drcHighlight.severity === 'error' ? '#ef4444' : drcHighlight.severity === 'warning' ? '#f59e0b' : '#22c55e';
+                  return (
+                    <g className={`pcb-drc-marker pcb-drc-marker-${drcHighlight.severity}`} pointerEvents="none">
+                      <circle cx={drcHighlight.x} cy={drcHighlight.y} r={r * 1.45} fill={color} fillOpacity={0.14} stroke={color} strokeWidth={sw} strokeDasharray={`${sw * 3} ${sw * 2}`} />
+                      <circle cx={drcHighlight.x} cy={drcHighlight.y} r={r * 0.65} fill="none" stroke={color} strokeWidth={sw * 1.25} />
+                      <line x1={drcHighlight.x - arm} y1={drcHighlight.y} x2={drcHighlight.x - r * 0.3} y2={drcHighlight.y} stroke={color} strokeWidth={sw} />
+                      <line x1={drcHighlight.x + r * 0.3} y1={drcHighlight.y} x2={drcHighlight.x + arm} y2={drcHighlight.y} stroke={color} strokeWidth={sw} />
+                      <line x1={drcHighlight.x} y1={drcHighlight.y - arm} x2={drcHighlight.x} y2={drcHighlight.y - r * 0.3} stroke={color} strokeWidth={sw} />
+                      <line x1={drcHighlight.x} y1={drcHighlight.y + r * 0.3} x2={drcHighlight.x} y2={drcHighlight.y + arm} stroke={color} strokeWidth={sw} />
+                    </g>
+                  );
+                })() : null}
               </svg>
               <PcbAnalysisProbe canvasRef={canvasRef} kind={analysisKind} dc={dc} thermal={thermal} emc={emc} radiationVisible={radiationVisible} radius={radiationRadius} enabled={analysis && analysisOpacity > 0 && !analysisPanelOpen && !analysisResultsOpen} viewKey={`${viewport.x}:${viewport.y}:${viewport.width}:${viewport.height}`} />
 
@@ -1631,12 +1683,17 @@ export function PcbWorkspace(props: Props) {
         {!viewOnly && showDrc && viewMode === 'layout_2d' ? (
           <PcbDrcPanel
             projectId={controller.projectId}
+            mode={drcPanelMode}
+            onModeChange={(nextMode) => {
+              setDrcPanelMode(nextMode);
+              if (nextMode === 'manufacturing' && !controller.drcHasRun) void runDrc();
+            }}
             issues={controller.drcIssues}
             hasRun={controller.drcHasRun}
             running={drcRunning}
             onRerun={() => { void runDrc(); }}
-            onSelectIssue={controller.selectDrcIssue}
-            onClose={() => setShowDrc(false)}
+            onSelectIssue={handleSelectDrcIssue}
+            onClose={() => { setShowDrc(false); setDrcHighlight(null); }}
           />
         ) : null}
 

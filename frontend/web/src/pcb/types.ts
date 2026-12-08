@@ -288,6 +288,7 @@ export type DrcIssue = {
     net_name?: string;
     part_id?: string;
     trace_id?: string;
+    via_id?: string;
     x?: number;
     y?: number;
   };
