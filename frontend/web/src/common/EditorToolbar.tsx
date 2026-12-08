@@ -32,6 +32,7 @@ export function ToolbarSpacer() {
 }
 
 export type ToolbarButtonProps = {
+  id?: string;
   label: string;
   /// Contents of a 24×24 SVG, drawn in `currentColor`.
   icon: ReactNode;
@@ -50,6 +51,7 @@ export function ToolbarButton(props: ToolbarButtonProps) {
   return (
     <button
       type="button"
+      id={props.id}
       className={`editor-toolbar-button${props.iconOnly ? ' editor-toolbar-button-icon-only' : ''}${props.active ? ' editor-toolbar-button-active' : ''}`}
       aria-label={props.iconOnly ? props.label : undefined}
       aria-pressed={props.active === undefined ? undefined : props.active}

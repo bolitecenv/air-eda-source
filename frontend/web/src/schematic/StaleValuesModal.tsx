@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { Modal } from '../common/Modal';
 
 export type StaleValueFix = { id: string; refdes: string; from: string; to: string };
@@ -13,6 +14,7 @@ type Props = {
 /// first because it rewrites many parts at once; the whole batch is one
 /// ChangeSet, so a single Undo takes it back.
 export function StaleValuesModal({ fixes, busy, onApply, onClose }: Props) {
+  const uiText = useText();
   return (
     <Modal title="Value の整理" onClose={onClose} className="key-bindings-panel">
       <div className="overlay-content">
@@ -38,7 +40,7 @@ export function StaleValuesModal({ fixes, busy, onApply, onClose }: Props) {
           </tbody>
         </table>
         <div className="actions">
-          <button type="button" onClick={onClose}>取消</button>
+          <button type="button" onClick={onClose}>{uiText('取消', 'Cancel')}</button>
           <button
             type="button"
             disabled={busy || fixes.length === 0}

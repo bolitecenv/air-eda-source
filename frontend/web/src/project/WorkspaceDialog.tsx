@@ -14,7 +14,7 @@ export function WorkspaceDialog({
   /** For side-by-side content such as the plan picker. */
   wide?: boolean;
 }) {
-  const t = useText();
+  const uiText = useText();
   const ref = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef(document.activeElement as HTMLElement | null);
   useLayoutEffect(() => {
@@ -41,7 +41,7 @@ export function WorkspaceDialog({
         <button
           type="button"
           className="ws-icon-button"
-          aria-label={t('閉じる', 'Close')}
+          aria-label={uiText('閉じる', 'Close')}
           disabled={busy}
           onClick={onClose}
         >

@@ -25,6 +25,8 @@
   gap: 1rem;
 }
 
+
+.display-settings-button { display: inline-flex; align-items: center; gap: 0.5rem; }
 .workspace-dialog > .display-language-select {
   margin: 1rem;
 }

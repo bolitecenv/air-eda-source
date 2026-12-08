@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useEffect, useRef } from 'react';
 
 type Props = {
@@ -20,6 +21,7 @@ type Props = {
 /// broken over two short lines than run off the edge of the drawing. Enter adds
 /// a line; ⌘/Ctrl+Enter applies, which is what the button is for.
 export function AnnotationTextModal(props: Props) {
+  const uiText = useText();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -39,12 +41,12 @@ export function AnnotationTextModal(props: Props) {
         className="overlay-panel net-label-panel"
         role="dialog"
         aria-modal="true"
-        aria-label="テキスト"
+        aria-label={uiText('テキスト', 'Text')}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="overlay-header">
-          <h3>{props.editing ? 'テキストを編集' : 'テキストを配置'}</h3>
-          <button type="button" className="overlay-close" onClick={props.onCancel} aria-label="閉じる">
+          <h3>{props.editing ? uiText('テキストを編集', 'Edit text') : uiText('テキストを配置', 'Place text')}</h3>
+          <button type="button" className="overlay-close" onClick={props.onCancel} aria-label={uiText('閉じる', 'Close')}>
             ✕
           </button>
         </div>
@@ -56,7 +58,7 @@ export function AnnotationTextModal(props: Props) {
           }}
         >
           <label className="net-label-field" htmlFor="schematic-annotation-text">
-            <span>本文</span>
+            <span>{uiText('本文', 'Text')}</span>
             <textarea
               id="schematic-annotation-text"
               ref={inputRef}
@@ -75,26 +77,26 @@ export function AnnotationTextModal(props: Props) {
                   props.onApply();
                 }
               }}
-              placeholder="例: R7 は 5V 版のみ実装"
+              placeholder={uiText('例: R7 は 5V 版のみ実装', 'e.g. Fit R7 on the 5 V variant only')}
               spellCheck={false}
             />
           </label>
 
           {props.at ? (
             <p className="net-label-target">
-              配置 <code>{Math.round(props.at.x)}, {Math.round(props.at.y)}</code>
+              {uiText('配置', 'Placement')} <code>{Math.round(props.at.x)}, {Math.round(props.at.y)}</code>
             </p>
           ) : null}
           <p className="net-label-hint">
-            回路には影響しません（ネットリストにも設計チェックにも現れません）。改行はそのまま描画されます。
+            {uiText('回路には影響しません（ネットリストにも設計チェックにも現れません）。改行はそのまま描画されます。', 'This is a drawing annotation. Line breaks are preserved.')}
           </p>
 
           <div className="net-label-actions">
             <button type="button" onClick={props.onCancel}>
-              取消
+              {uiText('取消', 'Cancel')}
             </button>
             <button type="submit" className="net-label-apply" disabled={props.value.trim() === ''}>
-              {props.editing ? '更新' : '配置'}
+              {props.editing ? uiText('更新', 'Update') : uiText('配置', 'Placement')}
             </button>
           </div>
         </form>

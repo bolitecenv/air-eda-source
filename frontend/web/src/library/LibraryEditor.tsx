@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import {
   createElement,
   useCallback,
@@ -26,13 +27,13 @@ import { Modal } from '../common/Modal';
 import { ToolRail, type ToolRailItem } from '../common/ToolRail';
 import { useCanvasViewport, type Viewport } from '../common/useCanvasViewport';
 import {
-  COPY,
+  libraryEditorConfig,
   DEFAULT_PAD,
   DEFAULT_PIN,
   DEFAULT_GRID,
   DEFAULT_SILK,
   GRID_PRESETS,
-  TOOLS,
+  type ToolSpec,
   incrementLabel,
   unitScale,
   type LibraryKind,
@@ -131,7 +132,8 @@ function storeGrid(kind: LibraryKind, grid: GridState) {
 }
 
 export function LibraryEditor({ projectId, kind }: { projectId: string; kind: LibraryKind }) {
-  const copy = COPY[kind];
+  const uiText = useText();
+  const { copy, tools } = useMemo(() => libraryEditorConfig(kind, uiText), [kind, uiText]);
   const base = `/api/v1/projects/${encodeURIComponent(projectId)}/editor-libraries/${kind}`;
   const isFootprint = kind === 'footprints';
   const scale = unitScale(kind);
@@ -507,13 +509,13 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
     }
     if (key === 'enter' && drawingRef.current) { event.preventDefault(); finishDrawing(); return; }
     if (key === 'o') { event.preventDefault(); guarded('別の項目を開く', () => showDialog('open')); return; }
-    if (key === 'n') { event.preventDefault(); guarded('新規作成', () => showDialog('create')); return; }
+    if (key === 'n') { event.preventDefault(); guarded(uiText('新規作成', 'Create new'), () => showDialog('create')); return; }
     if (!draft) return;
     if (key === 'delete' || key === 'backspace') { event.preventDefault(); void run('delete', 'commit', { selected: true }); return; }
     if (key === 'f') { event.preventDefault(); fit(); return; }
     if (key === 'r') { event.preventDefault(); rotate(); return; }
     if (key === 'insert') { event.preventDefault(); repeatLast(); return; }
-    const choice = TOOLS[kind].find((t) => t.key.toLowerCase() === key);
+    const choice = tools.find((t) => t.key.toLowerCase() === key);
     if (choice) { event.preventDefault(); chooseTool(choice.id); }
   }
   const keyHandlerRef = useRef(onKeyDown);
@@ -530,7 +532,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
   const selectedItem = draft?.items?.find((item) => item.id === selection[0]) ?? null;
   const pinCount = draft?.items?.filter((i) => i.kind === 'pin').length ?? 0;
   const padCount = draft?.items?.filter((i) => i.kind === 'pad').length ?? 0;
-  const activeTool = TOOLS[kind].find((t) => t.id === tool);
+  const activeTool = tools.find((t) => t.id === tool);
 
   const [pxPerUnit, setPxPerUnit] = useState(1);
   useEffect(() => {
@@ -545,7 +547,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
 
   // The rail: select / move, then placing (pin or pad), then drawing, then
   // delete, then view.
-  const railItem = (choice: (typeof TOOLS)[LibraryKind][number]): ToolRailItem => ({
+  const railItem = (choice: ToolSpec): ToolRailItem => ({
     id: choice.id,
     label: `${choice.label} — ${choice.hint}`,
     shortcut: choice.key,
@@ -554,22 +556,22 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
     onSelect: () => chooseTool(choice.id),
   });
   const railGroups: ToolRailItem[][] = [
-    TOOLS[kind].filter((t) => t.group === 'edit' && t.id !== 'delete').map(railItem),
-    TOOLS[kind].filter((t) => t.group === 'place').map(railItem),
-    TOOLS[kind].filter((t) => t.group === 'draw').map(railItem),
-    TOOLS[kind].filter((t) => t.id === 'delete').map(railItem),
-    [{ id: 'fit', label: '全体を表示', shortcut: 'F', icon: FIT_ICON, onSelect: fit }],
+    tools.filter((t) => t.group === 'edit' && t.id !== 'delete').map(railItem),
+    tools.filter((t) => t.group === 'place').map(railItem),
+    tools.filter((t) => t.group === 'draw').map(railItem),
+    tools.filter((t) => t.id === 'delete').map(railItem),
+    [{ id: 'fit', label: uiText('全体を表示', 'Fit to view'), shortcut: 'F', icon: FIT_ICON, onSelect: fit }],
   ];
 
   return (
-    <section className={`libed${draft ? '' : ' libed-nodoc'}`} aria-label={`${copy.title}エディタ`}>
+    <section className={`libed${draft ? '' : ' libed-nodoc'}`} aria-label={uiText(`${copy.title}エディタ`, `${copy.title} editor`)}>
       <header className="libed-bar">
         <div className="libed-bar-actions">
-          <button type="button" className="libed-bar-button" onClick={() => guarded('別の項目を開く', () => showDialog('open'))} title={`${copy.noun}を開く（O）`}>
+          <button type="button" className="libed-bar-button" onClick={() => guarded('別の項目を開く', () => showDialog('open'))} title={uiText(`${copy.noun}を開く（O）`, `Open ${copy.noun} (O)`)}>
             {copy.noun}を開く<kbd>O</kbd>
           </button>
-          <button type="button" className="libed-bar-button" onClick={() => guarded('新規作成', () => showDialog('create'))} title={`新しい${copy.noun}（N）`}>
-            ＋ 新規<kbd>N</kbd>
+          <button type="button" className="libed-bar-button" onClick={() => guarded(uiText('新規作成', 'Create new'), () => showDialog('create'))} title={uiText(`新しい${copy.noun}（N）`, `New ${copy.noun} (N)`)}>
+            {uiText('＋ 新規', '＋ New')}<kbd>N</kbd>
           </button>
         </div>
         {draft ? (
@@ -577,16 +579,16 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
             <h3>{draft.name}</h3>
             <span className="libed-title-meta">{draft.id} · r{doc.saved?.revision ?? 0} · {isFootprint ? `パッド ${padCount}` : `ピン ${pinCount}`}</span>
           </div>
-        ) : <span className="libed-title-placeholder">{copy.title}エディタ</span>}
+        ) : <span className="libed-title-placeholder">{uiText(`${copy.title}エディタ`, `${copy.title} editor`)}</span>}
         {draft ? (
           <div className="libed-bar-save">
             <span className={`libed-save-state${doc.dirty ? ' libed-save-state-dirty' : ''}`} role="status">
-              {doc.dirty ? '未保存の変更があります' : '保存済み'}
+              {doc.dirty ? uiText('未保存の変更があります', 'Unsaved changes') : uiText('保存済み', 'Saved')}
             </span>
-            <button type="button" className="libed-bar-button" onClick={doc.undo} disabled={!doc.canUndo} title="取り消し（Ctrl+Z）">取り消し</button>
-            <button type="button" className="libed-bar-button" onClick={doc.redo} disabled={!doc.canRedo} title="やり直し（Ctrl+Shift+Z）">やり直し</button>
-            <button type="button" className="libed-primary" onClick={() => void doc.save()} disabled={!doc.dirty || doc.busy} title="ライブラリへ保存（Ctrl+S）">
-              保存<kbd>⌘S</kbd>
+            <button type="button" className="libed-bar-button" onClick={doc.undo} disabled={!doc.canUndo} title={uiText('取り消し（Ctrl+Z）', 'Undo (Ctrl+Z)')}>{uiText('取り消し', 'Undo')}</button>
+            <button type="button" className="libed-bar-button" onClick={doc.redo} disabled={!doc.canRedo} title={uiText('やり直し（Ctrl+Shift+Z）', 'Redo (Ctrl+Shift+Z)')}>{uiText('やり直し', 'Redo')}</button>
+            <button type="button" className="libed-primary" onClick={() => void doc.save()} disabled={!doc.dirty || doc.busy} title={uiText('ライブラリへ保存（Ctrl+S）', 'Save to library (Ctrl+S)')}>
+              {uiText('保存', 'Save')}<kbd>⌘S</kbd>
             </button>
           </div>
         ) : null}
@@ -596,7 +598,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
         <div className="libed-canvas-wrap">
           {draft ? (
             <>
-              <ToolRail label={`${copy.title}のツール`} groups={railGroups} />
+              <ToolRail label={uiText(`${copy.title}のツール`, `${copy.title} tools`)} groups={railGroups} />
               <div className="libed-options-card">
                 <ToolOptions tool={tool} isFootprint={isFootprint} pin={pin} pad={pad} silk={silk} onPin={setPin} onPad={setPad} onSilk={setSilk} />
               </div>
@@ -609,7 +611,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
               viewBox={`${viewport.x} ${viewport.y} ${viewport.width} ${viewport.height}`}
               preserveAspectRatio="xMidYMid meet"
               role="application"
-              aria-label={`${copy.title}キャンバス。${activeTool?.hint ?? ''}`}
+              aria-label={uiText(`${copy.title}キャンバス。${activeTool?.hint ?? ''}`, `${copy.title} canvas. ${activeTool?.hint ?? ''}`)}
               tabIndex={0}
               onPointerDown={(e) => void onPointerDown(e)}
               onPointerMove={onPointerMove}
@@ -635,10 +637,10 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
             </svg>
           ) : (
             <div className="libed-empty">
-              <p>編集する{copy.noun}を開くか、新しく作成します。</p>
+              <p>{uiText(`編集する${copy.noun}を開くか、新しく作成します。`, `Open a ${copy.noun} to edit or create a new one.`)}</p>
               <div className="libed-empty-actions">
-                <button type="button" className="libed-primary" onClick={() => showDialog('open')}>{copy.noun}を開く</button>
-                <button type="button" className="libed-bar-button" onClick={() => showDialog('create')}>＋ 新規作成</button>
+                <button type="button" className="libed-primary" onClick={() => showDialog('open')}>{uiText(`${copy.noun}を開く`, `Open ${copy.noun}`)}</button>
+                <button type="button" className="libed-bar-button" onClick={() => showDialog('create')}>{uiText('＋ 新規作成', '＋ Create new')}</button>
               </div>
             </div>
           )}
@@ -663,7 +665,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
           onError={(message) => say(message, 'error')}
         >
           <section className="libed-props-section">
-            <h4>グリッド</h4>
+            <h4>{uiText('グリッド', 'Grid')}</h4>
             <GridSettings
               idPrefix={`libed-${kind}`}
               visible={gridState.visible}
@@ -680,7 +682,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
 
       <LibraryBrowserModal
         open={dialog === 'open'}
-        title={`${copy.noun}を開く`}
+        title={uiText(`${copy.noun}を開く`, `Open ${copy.noun}`)}
         noun={copy.noun}
         categories={catalog.categories}
         loading={catalog.loading}
@@ -689,44 +691,44 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
         rowKey={(row) => row.id}
         rowText={browserRowText}
         search={searchLibrary}
-        searchPlaceholder={kind === 'symbols' ? '全シンボルを検索（例: RP2040 / LDO / 74HC）' : '全フットプリントを検索（例: QFN-56 / 0603 / PinHeader_1x04）'}
+        searchPlaceholder={kind === 'symbols' ? uiText('全シンボルを検索（例: RP2040 / LDO / 74HC）', 'Search symbols (e.g. RP2040, LDO, 74HC)') : uiText('全フットプリントを検索（例: QFN-56 / 0603 / PinHeader_1x04）', 'Search footprints (e.g. QFN-56, 0603, PinHeader_1x04)')}
         currentKey={draft?.id ?? null}
-        headerActions={<button type="button" className="libed-bar-button" onClick={() => setDialog('create')}>＋ 新規作成</button>}
+        headerActions={<button type="button" className="libed-bar-button" onClick={() => setDialog('create')}>{uiText('＋ 新規作成', '＋ Create new')}</button>}
         onPick={(row) => void openItem(row.id)}
         onClose={() => setDialog(null)}
       />
 
       {dialog === 'create' ? (
-        <Modal title={`新しい${copy.noun}`} onClose={() => setDialog(null)} className="libed-create-panel">
+        <Modal title={uiText(`新しい${copy.noun}`, `New ${copy.noun}`)} onClose={() => setDialog(null)} className="libed-create-panel">
           <form className="overlay-content libed-create" onSubmit={(e) => { e.preventDefault(); void createItem(); }}>
             <div className="libed-create-field">
               <label htmlFor="libed-new-id">ID</label>
               <input id="libed-new-id" value={newId} onChange={(e) => setNewId(e.target.value)} placeholder={copy.idPlaceholder} spellCheck={false} autoFocus aria-describedby="libed-new-id-hint" />
-              <small id="libed-new-id-hint">{copy.idHint}。作成後は変更できません。</small>
+              <small id="libed-new-id-hint">{copy.idHint}{uiText('。作成後は変更できません。', '. The ID is fixed after creation.')}</small>
             </div>
             <div className="libed-create-field">
-              <label htmlFor="libed-new-name">名前</label>
-              <input id="libed-new-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="省略時は ID" />
+              <label htmlFor="libed-new-name">{uiText('名前', 'Name')}</label>
+              <input id="libed-new-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={uiText('省略時は ID', 'Defaults to the ID')} />
             </div>
-            <p className="libed-create-note">共有ライブラリに投稿され、他のユーザーも検索・利用できます。更新できるのは作成者と管理者です。</p>
+            <p className="libed-create-note">{uiText('共有ライブラリに投稿され、他のユーザーも検索・利用できます。更新できるのは作成者と管理者です。', 'Other users can find and use items in the shared library. Only the creator and administrators can update them.')}</p>
             <p className="libed-create-note">
-              {kind === 'symbols' ? '1 本のピンと本体の矩形が入った状態でライブラリに作られます。' : '1 つのパッドが入った状態でライブラリに作られます。'}
-              以降の編集は「保存」するまでライブラリに書かれません。
+              {kind === 'symbols' ? uiText('1 本のピンと本体の矩形が入った状態でライブラリに作られます。', 'The new symbol starts with one pin and a rectangular body.') : uiText('1 つのパッドが入った状態でライブラリに作られます。', 'The new footprint starts with one pad.')}
+              {uiText('以降の編集は「保存」するまでライブラリに書かれません。', 'Choose Save to write subsequent changes to the library.')}
             </p>
             <div className="libed-create-actions">
-              <button type="button" className="libed-bar-button" onClick={() => setDialog(null)}>キャンセル</button>
-              <button type="submit" className="libed-primary" disabled={doc.busy || !newId.trim()}>作成して開く</button>
+              <button type="button" className="libed-bar-button" onClick={() => setDialog(null)}>{uiText('キャンセル', 'Cancel')}</button>
+              <button type="submit" className="libed-primary" disabled={doc.busy || !newId.trim()}>{uiText('作成して開く', 'Create and open')}</button>
             </div>
           </form>
         </Modal>
       ) : null}
 
       {pendingAction ? (
-        <Modal title="未保存の変更があります" onClose={() => setPendingAction(null)} className="libed-create-panel">
+        <Modal title={uiText('未保存の変更があります', 'Unsaved changes')} onClose={() => setPendingAction(null)} className="libed-create-panel">
           <div className="overlay-content libed-create">
             <p className="libed-create-note">「{draft?.name}」の変更はまだライブラリに保存されていません。{pendingAction.label}前にどうしますか？</p>
             <div className="libed-create-actions">
-              <button type="button" className="libed-bar-button" onClick={() => setPendingAction(null)}>キャンセル</button>
+              <button type="button" className="libed-bar-button" onClick={() => setPendingAction(null)}>{uiText('キャンセル', 'Cancel')}</button>
               <button
                 type="button"
                 className="libed-bar-button libed-danger"

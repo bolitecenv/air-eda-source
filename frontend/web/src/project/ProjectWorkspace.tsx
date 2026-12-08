@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useModuleOperations } from './useModuleOperations';
 import { physicalComponentId } from '../schematic/symbolUnits';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -36,6 +37,7 @@ type ProjectWorkspaceProps = {
 };
 
 export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWorkspaceProps) {
+  const uiText = useText();
   const hierarchyNavigation = useHierarchyNavigation(projectId);
   const { project, setProject, liveSync, setLiveSync, status, setStatus, busy, setBusy, ensureProjectExists, reloadProject } = useProjectSession(projectId, hierarchyNavigation.refresh);
   const { summary, error: summaryError, reload: reloadSummary } = useProjectSummary(projectId);
@@ -297,7 +299,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
       <ProjectSidebar accountAction={accountAction} compact={sidebarCompact} onToggleCompact={() => setSidebarCompact((compact) => !compact)} projectId={projectId} name={projectName} summary={summary} sharedSelection={sharedSelection} busy={busy}
         activityExpanded={activityExpanded} activityButtonRef={activityButtonRef} onToggleActivity={() => setActivityExpanded((open) => !open)}
         onExit={onExit} onReload={() => { void reloadProject(); void reloadSummary(); }} onKeyBindings={() => setShowKeyBindings(true)}>
-        <p className="project-view-mode" role="status">{summary ? readOnly ? '閲覧のみ' : '編集可能' : summaryError ? '権限を確認できません（閲覧のみ）' : '権限を確認中…'}</p>
+        <p className="project-view-mode" role="status">{summary ? readOnly ? uiText('閲覧のみ', 'Read only') : uiText('編集可能', 'Editable') : summaryError ? uiText('権限を確認できません（閲覧のみ）', 'Access could not be verified (read only)') : uiText('権限を確認中…', 'Checking access…')}</p>
         {agentSimulations > 0 ? <p className="project-view-mode" role="status">AIの回路シミュレーションをこの画面で計算中</p> : null}
         <ProjectNavigation readOnly={readOnly} activePage={activePage} onSelectPage={setActivePage} />
       </ProjectSidebar>
@@ -318,7 +320,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
               projectId={projectId}
               exports={[
                 { label: 'BOM CSV', run: () => exportBomCsv(projectId), disabled: componentCount === 0 },
-                { label: 'ネットリスト', run: () => exportNetlist(projectId), disabled: componentCount === 0 },
+                { label: uiText('ネットリスト', 'Netlist'), run: () => exportNetlist(projectId), disabled: componentCount === 0 },
                 { label: 'Gerber', run: () => exportGerbers(projectId), disabled: componentCount === 0 },
               ]}
             />

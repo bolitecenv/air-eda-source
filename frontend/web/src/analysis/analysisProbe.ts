@@ -32,15 +32,15 @@ export function createAnalysisSampler(cells: ProbeCell[], quantity: ProbeQuantit
 
 /** Far-field directions are angular samples at a fixed observation distance,
  * never a spatial field on the board. Match the renderer's +X to -Y azimuth. */
-export function createFarFieldSampler(phi: number[], row: number[], port: { x_mm: number; y_mm: number }, radius: number) {
+export function createFarFieldSampler(phi: number[], row: number[], port: { x_mm: number; y_mm: number }, radius: number, text: (ja: string, en: string) => string = ja => ja) {
   return (x: number, y: number) => {
     const dx = x - port.x_mm * 10, dy = port.y_mm * 10 - y;
     const distance = Math.hypot(dx, dy);
-    if (!phi.length || distance < radius * .025 || distance > radius) return { value: null, detail: '方向パターン内で方位を指定してください' };
+    if (!phi.length || distance < radius * .025 || distance > radius) return { value: null, detail: text('方向パターン内で方位を指定してください', 'Point inside the radiation pattern to select an azimuth') };
     const angle = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
     const delta = (p: number) => Math.abs(((p - angle + 540) % 360) - 180);
     const index = phi.reduce((best, p, i) => delta(p) < delta(phi[best]) ? i : best, 0);
     const value = row[index];
-    return { value: Number.isFinite(value) && value >= 0 ? value : null, detail: `φ ${phi[index]}°（最寄り計算点）` };
+    return { value: Number.isFinite(value) && value >= 0 ? value : null, detail: text(`φ ${phi[index]}°（最寄り計算点）`, `φ ${phi[index]}° (nearest sample)`) };
   };
 }

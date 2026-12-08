@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from '../common/Modal';
 import type { ComponentDto } from './types';
@@ -25,6 +26,7 @@ type Props = {
 /// and a symbol change goes through the footprint/symbol mapping dialog where
 /// its pin map can be checked.
 export function PropertiesModal(props: Props) {
+  const uiText = useText();
   const { target } = props;
   const firstFieldRef = useRef<HTMLInputElement | null>(null);
   const [value, setValue] = useState(target.kind === 'component' ? target.component.value : target.name);
@@ -103,7 +105,7 @@ export function PropertiesModal(props: Props) {
         ) : (
           <>
             <label className="net-label-field">
-              <span>ネット名</span>
+              <span>{uiText('ネット名', 'Net name')}</span>
               <input
                 ref={firstFieldRef}
                 value={value}
@@ -118,7 +120,7 @@ export function PropertiesModal(props: Props) {
               </datalist>
             </label>
             {target.pin ? (
-              <p className="net-label-hint">接続先ピン <code>{target.pin}</code></p>
+              <p className="net-label-hint">{uiText('接続先ピン', 'Target pin')} <code>{target.pin}</code></p>
             ) : null}
             <p className="net-label-hint">
               {props.existingNets.includes(value.trim()) && value.trim() !== target.name
@@ -128,8 +130,8 @@ export function PropertiesModal(props: Props) {
           </>
         )}
         <div className="net-label-actions">
-          <button type="button" onClick={props.onClose}>取消</button>
-          <button type="submit" className="net-label-apply" disabled={!props.canEdit || props.busy || blankLabel}>適用</button>
+          <button type="button" onClick={props.onClose}>{uiText('取消', 'Cancel')}</button>
+          <button type="submit" className="net-label-apply" disabled={!props.canEdit || props.busy || blankLabel}>{uiText('適用', 'Apply')}</button>
         </div>
       </form>
     </Modal>

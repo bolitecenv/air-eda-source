@@ -1,9 +1,11 @@
+import { useText } from '../common/language';
 import { memo } from 'react';
 
 export type FieldPlane = { x_mm: number[]; y_mm: number[]; depth_mm: number };
 export type PortSample = { frequency_mhz: number; s11_db: number; s21_db?: number; ez_rms_v_m?: number[] };
 
 export function Spectrum({ samples, selected, select }: { samples: PortSample[]; selected: number; select: (index: number) => void }) {
+  const uiText = useText();
   const left = 34, right = 244, top = 12, bottom = 91;
   const first = samples[0].frequency_mhz, last = samples[samples.length - 1].frequency_mhz;
   const x = (i: number) => last === first ? (left + right) / 2 : left + (right-left)*(samples[i].frequency_mhz-first)/(last-first);
@@ -14,12 +16,12 @@ export function Spectrum({ samples, selected, select }: { samples: PortSample[];
   const colors = { s21_db: '#a54a0b', s11_db: '#24649a' };
   const sample = samples[selected] ?? samples[0];
   return <div className="pcb-two-port-spectrum">
-    <svg viewBox="0 0 252 111" role="group" aria-label="透過・反射特性">
+    <svg viewBox="0 0 252 111" role="group" aria-label={uiText('透過・反射特性', 'Transmission and reflection')}>
       {[ceil, (ceil+floor)/2, floor].map(db => <g key={db}><path d={`M${left},${y(db)}H${right}`} stroke="#bac3c8" /><text x={left-3} y={y(db)+3} textAnchor="end">{db}</text></g>)}
       <path d={`M${x(index)},${top}V${bottom}`} stroke="#656e74" strokeDasharray="2 3"/>
       <text x={left} y="106">{first} MHz</text>{first !== last && <text x={right} y="106" textAnchor="end">{last} MHz</text>}
       {(['s11_db','s21_db'] as const).map(key => <polyline key={key} fill="none" stroke={colors[key]} strokeWidth="2" points={samples.map((s,i) => [x(i), y(s[key]!)].join(',')).join(' ')}/>)}
-      {samples.map((s,i) => <g key={s.frequency_mhz} role="button" tabIndex={0} aria-label={`${s.frequency_mhz} MHz を表示`} aria-pressed={i===index}
+      {samples.map((s,i) => <g key={s.frequency_mhz} role="button" tabIndex={0} aria-label={uiText(`${s.frequency_mhz} MHz を表示`, `Show ${s.frequency_mhz} MHz`)} aria-pressed={i===index}
         onClick={() => select(i)} onKeyDown={e => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); select(i); } }}>
         <circle cx={x(i)} cy={y(s.s21_db!)} r={i===index?4:2.5} fill={colors.s21_db}/><circle cx={x(i)} cy={y(s.s21_db!)} r="8" fill="transparent"/>
       </g>)}
@@ -45,8 +47,9 @@ export function readEz(plane: FieldPlane, field: number[], x: number, y: number)
 }
 
 export const EzOverlay = memo(function EzOverlay({plane, field, peak}: {plane: FieldPlane; field: number[]; peak: number}) {
+  const uiText = useText();
   const xx = boundaries(plane.x_mm), yy = boundaries(plane.y_mm);
-  return <g aria-label="基板内の垂直電界分布" pointerEvents="none" shapeRendering="crispEdges">
+  return <g aria-label={uiText('基板内の垂直電界分布', 'Vertical electric field inside the board')} pointerEvents="none" shapeRendering="crispEdges">
     {field.map((v,i) => {
       const x=i%plane.x_mm.length, y=Math.floor(i/plane.x_mm.length);
       const level=peak>0 ? Math.round(240*(1-Math.min(v/peak,1))) : 240;

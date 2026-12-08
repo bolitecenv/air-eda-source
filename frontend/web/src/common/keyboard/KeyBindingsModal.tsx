@@ -1,3 +1,4 @@
+import { useText } from '../language';
 import { useEffect, useState } from 'react';
 import { Modal } from '../Modal';
 import {
@@ -19,6 +20,7 @@ type Props = {
 /// a half-finished swap (two actions briefly on one key) never reaches the
 /// canvas.
 export function KeyBindingsModal({ onClose }: Props) {
+  const uiText = useText();
   const saved = useKeyBindings();
   const [draft, setDraft] = useState<KeyBindings>(saved);
   const [capturing, setCapturing] = useState<KeyBindingId | null>(null);
@@ -57,9 +59,9 @@ export function KeyBindingsModal({ onClose }: Props) {
         <table className="key-bindings-table">
           <thead>
             <tr>
-              <th>画面</th>
-              <th>操作</th>
-              <th>キー</th>
+              <th>{uiText('画面', 'Editor')}</th>
+              <th>{uiText('操作', 'Action')}</th>
+              <th>{uiText('キー', 'Key')}</th>
               <th />
             </tr>
           </thead>
@@ -67,15 +69,15 @@ export function KeyBindingsModal({ onClose }: Props) {
             {KEY_BINDING_ACTIONS.map((action) => (
               <tr key={action.id} className={conflicts.has(action.id) ? 'key-bindings-conflict' : undefined}>
                 <td>{action.scope}</td>
-                <td>{action.label}</td>
+                <td>{uiText(action.label, action.englishLabel)}</td>
                 <td>
                   <button
                     type="button"
                     className={`key-bindings-key ${capturing === action.id ? 'key-bindings-key-capturing' : ''}`}
                     onClick={() => setCapturing(action.id)}
-                    aria-label={`${action.label} のキーを変更`}
+                    aria-label={uiText(`${action.label} のキーを変更`, `Change shortcut: ${action.englishLabel}`)}
                   >
-                    {capturing === action.id ? 'キーを押す…' : <kbd>{draft[action.id].toUpperCase()}</kbd>}
+                    {capturing === action.id ? uiText('キーを押す…', 'Press a key…') : <kbd>{draft[action.id].toUpperCase()}</kbd>}
                   </button>
                 </td>
                 <td>
@@ -85,7 +87,7 @@ export function KeyBindingsModal({ onClose }: Props) {
                       className="key-bindings-reset"
                       onClick={() => setDraft((previous) => ({ ...previous, [action.id]: action.defaultKey }))}
                     >
-                      既定 ({action.defaultKey.toUpperCase()})
+                      {uiText('既定', 'Default')} ({action.defaultKey.toUpperCase()})
                     </button>
                   ) : null}
                 </td>
@@ -94,15 +96,15 @@ export function KeyBindingsModal({ onClose }: Props) {
           </tbody>
         </table>
         <p className="hint">
-          Esc・Delete・Ctrl/Cmd+Z などの共通操作は変更できません。
-          {conflicts.size > 0 ? ' 同じ画面で同じキーが重複しています。' : ''}
+          {uiText('Esc・Delete・Ctrl/Cmd+Z などの共通操作は変更できません。', 'Shortcuts shared across editors, including Esc, Delete and Ctrl/Cmd+Z, are fixed.')}
+          {conflicts.size > 0 ? uiText(' 同じ画面で同じキーが重複しています。', ' This key is already assigned in this editor.') : ''}
         </p>
         <div className="actions">
           <button type="button" onClick={() => setDraft(DEFAULT_KEY_BINDINGS)}>
-            すべて既定に戻す
+            {uiText('すべて既定に戻す', 'Reset all to defaults')}
           </button>
           <button type="button" onClick={onClose}>
-            取消
+            {uiText('取消', 'Cancel')}
           </button>
           <button
             type="button"
@@ -112,7 +114,7 @@ export function KeyBindingsModal({ onClose }: Props) {
               onClose();
             }}
           >
-            保存
+            {uiText('保存', 'Save')}
           </button>
         </div>
       </div>

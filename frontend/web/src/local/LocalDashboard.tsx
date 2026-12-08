@@ -128,11 +128,11 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   ) : undefined;
   const firstLaunch = section === 'local' && projects?.length === 0 && !error;
   const projectActions = <>
-    <button className="home-primary" aria-label="新規プロジェクト" disabled={busy} onClick={() => { setName(''); setDialog({kind:'create'}); }}>
-      <Icon name="plus" size={18}/><span>新規プロジェクト{firstLaunch && <small>空の回路図から設計を始める</small>}</span>
+    <button className="home-primary" aria-label={t('新規プロジェクト', 'New project')} disabled={busy} onClick={() => { setName(''); setDialog({kind:'create'}); }}>
+      <Icon name="plus" size={18}/><span>{t('新規プロジェクト', 'New project')}{firstLaunch && <small>{t('空の回路図から設計を始める', 'Start with a blank schematic')}</small>}</span>
     </button>
-    <label className="home-file"><Icon name="upload" size={18} /><span>ZIPを開く{firstLaunch && <small>保存済みの設計をこのPCに取り込む</small>}</span>
-      <input type="file" aria-label="プロジェクトZIPを開く" accept=".zip" disabled={busy} onChange={e => {
+    <label className="home-file"><Icon name="upload" size={18} /><span>{t('ZIPを開く', 'Open project ZIP')}{firstLaunch && <small>{t('保存済みの設計をこのPCに取り込む', 'Import a saved design to this computer')}</small>}</span>
+      <input type="file" aria-label={t('プロジェクトZIPを開く', 'Open project ZIP')} accept=".zip" disabled={busy} onChange={e => {
         const file = e.target.files?.[0]; e.target.value = ''; if (file) void run(async () => onOpen(await importProject(file,crypto.randomUUID())));
       }} />
     </label>
@@ -164,7 +164,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       </div>
     </header>
     <section className="ws-main">
-      <header className="ws-page-heading"><h1>{section === 'local' ? 'ローカルプロジェクト' : sections[section]}</h1>
+      <header className="ws-page-heading"><h1>{section === 'local' ? t('ローカルプロジェクト', 'Local projects') : sections[section]}</h1>
         {section === 'local' && !firstLaunch && <div className="home-actions">{projectActions}</div>}
       </header>
       {section === 'team' && cloud.connected && teams.length > 0 && <label>表示するチーム
@@ -173,7 +173,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
         </select></label>}
       {error && <p className="home-error" role="alert">{error}</p>}
       {notice && <p className="home-notice" role="status">{notice} {sharedUrl && <a href={sharedUrl} target="_blank" rel="noreferrer">Webで開く</a>}</p>}
-      {busy && <p role="status">処理中…</p>}
+      {busy && <p role="status">{t('処理中…', 'Working…')}</p>}
       {section === 'library' ? <LibraryManager desktop={desktop} connected={cloud.connected} connect={connect}/> : remote && !cloud.connected ?
         <div className="home-empty"><Icon name={icons[section]} size={36} /><h2>{sections[section]}を開く</h2>
           <p>ブラウザーで AIR-eda Web にログインすると、ここから設計を取り込めます。</p>
@@ -190,10 +190,10 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
             <div className={'home-feature-art' + (recent ? ' live' : '')}>{recent ? <ProjectPreview project={recent} /> :
               <img src={samplePreview} alt="同梱のRCローパスフィルタの基板配線" />}</div>
           </section>}
-          {firstLaunch ? <div className="home-start-actions">{projectActions}</div> : <div className="home-tools"><h2>{section === 'local' ? 'すべてのプロジェクト' : 'プロジェクト一覧'}</h2>
+          {firstLaunch ? <div className="home-start-actions">{projectActions}</div> : <div className="home-tools"><h2>{section === 'local' ? 'すべてのプロジェクト' : t('プロジェクト一覧', 'Projects')}</h2>
             <label className="ws-search"><Icon name="search" size={16}/><input type="search" aria-label="プロジェクトを検索" placeholder="プロジェクトを検索" value={query} onChange={e => setQuery(e.target.value)} /></label>
             <ProjectViewToggle layout={layout} onChange={setLayout} /></div>}
-          {firstLaunch ? null : projects === null ? <p role="status">読み込み中…</p> : !visible.length ? <p className="home-no-results">{query ? '一致するプロジェクトはありません。' : 'プロジェクトはまだありません。'}</p> :
+          {firstLaunch ? null : projects === null ? <p role="status">{t('読み込み中…', 'Loading…')}</p> : !visible.length ? <p className="home-no-results">{query ? t('一致するプロジェクトはありません。', 'No matching projects.') : t('プロジェクトはまだありません。', 'No saved projects yet.')}</p> :
           <ul className={'home-projects ' + layout}>{visible.map(p => {
             const link = cloud.links[p.id];
             const title = p.name || p.id;
@@ -232,10 +232,10 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       </fieldset>
       {themeError && <p role="alert" className="home-error">{themeError}</p>}
     </WorkspaceDialog>}
-    {dialog && <WorkspaceDialog title={dialog.kind === 'create' ? '新規プロジェクト' : dialog.kind === 'team' ? 'チームに保存' : 'この版を公開する'} busy={busy} onClose={() => setDialog(null)}>
+    {dialog && <WorkspaceDialog title={dialog.kind === 'create' ? t('新規プロジェクト', 'New project') : dialog.kind === 'team' ? 'チームに保存' : 'この版を公開する'} busy={busy} onClose={() => setDialog(null)}>
       {dialog.kind === 'create' ? <form onSubmit={e => { e.preventDefault(); if (name.trim()) void run(async () => {
         const p = await workspaceApi<{id:string}>('/api/v1/projects',jsonRequest('POST',{ id:crypto.randomUUID(),name:name.trim(),visibility:'private' })); onOpen(p.id);
-      }); }}><label>プロジェクト名<input autoFocus required maxLength={120} value={name} onChange={e => setName(e.target.value)}/></label><button disabled={busy || !name.trim()} className="home-primary">新規作成</button></form> :
+      }); }}><label>{t('プロジェクト名', 'Project name')}<input autoFocus required maxLength={120} value={name} onChange={e => setName(e.target.value)}/></label><button disabled={busy || !name.trim()} className="home-primary">{t('新規作成', 'Create project')}</button></form> :
         dialog.kind === 'team' ? <form onSubmit={e => { e.preventDefault(); if (destination) void transfer('push-team', dialog.project.id, destination); }}>
           <p>「{dialog.project.name}」をチーム限定で共有します。</p>
           {dialog.choices.length ? <label>保存先チーム<select value={destination} onChange={e => setDestination(e.target.value)} required>

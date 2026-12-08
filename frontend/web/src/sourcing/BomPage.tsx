@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useEffect, useMemo, useState } from 'react';
 
 type Candidate = { id: string; mpn: string; manufacturer: string; package: string; tier: string; specification: string; source_url: string; reviewed_on: string; note: string };
@@ -56,6 +57,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export function BomPage({ projectId, exports, readOnly = false }: { projectId: string; exports: BomExport[]; readOnly?: boolean }) {
+  const uiText = useText();
   const [view, setView] = useState<View | null>(null);
   const [catalog, setCatalog] = useState<Candidate[]>([]);
   const [quantity, setQuantity] = useState(5);
@@ -165,34 +167,34 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
   const quantityValid = Number.isInteger(quantity) && quantity >= 1 && quantity <= 100000;
   const allExports: BomExport[] = [
     { label: 'JLCPCB BOM', run: downloadJlcpcb, disabled: !view || dirty },
-    { label: 'JLCPCB 一式 (ZIP)', run: () => downloadPackage(false), disabled: !view || dirty },
-    { label: '一式ドラフト', run: () => downloadPackage(true), disabled: !view || dirty },
+    { label: uiText('JLCPCB 一式 (ZIP)', 'JLCPCB package (ZIP)'), run: () => downloadPackage(false), disabled: !view || dirty },
+    { label: uiText('一式ドラフト', 'Draft package'), run: () => downloadPackage(true), disabled: !view || dirty },
     ...exports,
   ];
 
   return <div className="bom-page">
     <header className="bom-header">
       <div>
-        <h2 className="bom-title">部品表</h2>
-        <p className="bom-lede">部品グループごとに JLCPCB の実装部品か手はんだかを選びます。数量は予備・実装ロスを含みません。</p>
+        <h2 className="bom-title">{uiText('部品表', 'Bill of materials')}</h2>
+        <p className="bom-lede">{uiText('部品グループごとに JLCPCB の実装部品か手はんだかを選びます。数量は予備・実装ロスを含みません。', 'Choose JLCPCB assembly or hand soldering for each component group. Quantities exclude spares and assembly losses.')}</p>
       </div>
       <div className="bom-header-actions">
         <label className="bom-quantity">
-          基板
+          {uiText('基板', 'Board')}
           <input type="number" min="1" max="100000" value={quantity} onChange={e => { setQuantity(Number(e.target.value)); setDirty(true); }} disabled={readOnly || busy || !view} />
           枚
         </label>
-        {dirty ? <span className="bom-unsaved">未保存の変更</span> : null}
+        {dirty ? <span className="bom-unsaved">{uiText('未保存の変更', 'Unsaved changes')}</span> : null}
         <button type="button" className="bom-save" onClick={() => void save()} disabled={readOnly || busy || !view || !dirty || !quantityValid || missingReason}
-          title={missingReason ? '実装対象外には理由が必要です' : undefined}>選定を保存</button>
+          title={missingReason ? '実装対象外には理由が必要です' : undefined}>{uiText('選定を保存', 'Save selections')}</button>
       </div>
     </header>
 
-    {view ? <section className="bom-summary" aria-label="選定の進み具合">
+    {view ? <section className="bom-summary" aria-label={uiText('選定の進み具合', 'Selection progress')}>
       <div className="bom-progress">
         <div className="bom-progress-text">
-          <strong>{decided}</strong> / {groups.length} グループ決定
-          <span className="bom-progress-detail">選定済み {counts.selected}・手はんだ {counts.hand}{counts.excluded ? `・実装対象外 ${counts.excluded}` : ''}</span>
+          <strong>{decided}</strong> / {groups.length} {uiText('グループ決定', 'groups decided')}
+          <span className="bom-progress-detail">{uiText('選定済み', 'Selected')} {counts.selected}・手はんだ {counts.hand}{counts.excluded ? `・実装対象外 ${counts.excluded}` : ''}</span>
         </div>
         <div className="bom-progress-bar" role="progressbar" aria-valuemin={0} aria-valuemax={groups.length} aria-valuenow={decided}>
           <span style={{ width: `${groups.length ? (counts.selected / groups.length) * 100 : 0}%` }} />
@@ -200,17 +202,17 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
         </div>
       </div>
       <dl className="bom-facts">
-        <div><dt>実装</dt><dd>表 {front}・裏 {back}{handCount ? `・手はんだ ${handCount}` : ''}</dd></div>
+        <div><dt>{uiText('実装', 'Assembly')}</dt><dd>{uiText('表', 'Front')} {front}・裏 {back}{handCount ? `・手はんだ ${handCount}` : ''}</dd></div>
         <div>
-          <dt>サービス</dt>
+          <dt>{uiText('サービス', 'Service')}</dt>
           <dd>{front > 0 && back > 0
-            ? <a href="https://jlcpcb.com/capabilities/pcb-assembly-capabilities" target="_blank" rel="noreferrer">両面実装：Standard PCBA</a>
+            ? <a href="https://jlcpcb.com/capabilities/pcb-assembly-capabilities" target="_blank" rel="noreferrer">{uiText('両面実装：Standard PCBA', 'Double-sided assembly: Standard PCBA')}</a>
             : '片面実装'}</dd>
         </div>
-        {unplaced > 0 ? <div className="bom-fact-warn"><dt>配置</dt><dd>未確認 {unplaced}</dd></div> : null}
+        {unplaced > 0 ? <div className="bom-fact-warn"><dt>{uiText('配置', 'Placement')}</dt><dd>{uiText('未確認', 'Unchecked')} {unplaced}</dd></div> : null}
       </dl>
-      <div className="bom-exports" role="group" aria-label="出力">
-        <span className="bom-exports-label">出力</span>
+      <div className="bom-exports" role="group" aria-label={uiText('出力', 'Export')}>
+        <span className="bom-exports-label">{uiText('出力', 'Export')}</span>
         {allExports.map((item) => (
           <button key={item.label} type="button" onClick={() => void runExport(item.run)} disabled={busy || item.disabled}
             title={item.label === 'JLCPCB BOM' && dirty ? '保存してから書き出せます' : undefined}>
@@ -222,37 +224,37 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
 
     {error && view ? <p role="alert" className="bom-alert bom-alert-error">
       {error}
-      <button type="button" onClick={() => { setReload(n => n + 1); setMessage(''); }} disabled={busy}>再読込</button>
+      <button type="button" onClick={() => { setReload(n => n + 1); setMessage(''); }} disabled={busy}>{uiText('再読込', 'Reload')}</button>
     </p> : null}
     {message ? <p role="status" className="bom-alert">{message}</p> : null}
     {view && view.summary.orphaned > 0 ? <p className="bom-alert bom-alert-warn">削除済み部品の選定が {view.summary.orphaned} 件残っています。保存すると整理されます。</p> : null}
 
     {!view ? <p role={error ? 'alert' : 'status'} className="bom-loading">
       {error ? `部品選定を読み込めませんでした（${error}）。` : '部品と実装面を確認中…'}
-      {error ? <button type="button" onClick={() => setReload(n => n + 1)}>再読込</button> : null}
+      {error ? <button type="button" onClick={() => setReload(n => n + 1)}>{uiText('再読込', 'Reload')}</button> : null}
     </p> : <>
       <div className="bom-toolbar">
-        <div className="bom-filters" role="tablist" aria-label="状態で絞り込み">
+        <div className="bom-filters" role="tablist" aria-label={uiText('状態で絞り込み', 'Filter by status')}>
           {FILTERS.filter((f) => f === 'all' || counts[f] > 0).map((f) => (
             <button key={f} type="button" role="tab" aria-selected={filter === f}
               className={`bom-filter bom-filter-${f}${filter === f ? ' bom-filter-active' : ''}`}
               onClick={() => setFilter(f)}>
-              {f === 'all' ? 'すべて' : STATE_LABEL[f]}<span>{counts[f]}</span>
+              {f === 'all' ? uiText('すべて', 'All') : STATE_LABEL[f]}<span>{counts[f]}</span>
             </button>
           ))}
         </div>
-        <input className="bom-search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="参照・値・フットプリント" aria-label="部品を検索" />
+        <input className="bom-search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={uiText('参照・値・フットプリント', 'Reference, value or footprint')} aria-label={uiText('部品を検索', 'Search parts')} />
       </div>
 
       <div className="bom-table-wrap">
         <table className="bom-table">
           <thead><tr>
-            <th className="bom-col-state"><span className="sr-only">状態</span></th>
-            <th>参照</th>
-            <th>値</th>
-            <th>フットプリント</th>
-            <th>実装部品</th>
-            <th>仕様</th>
+            <th className="bom-col-state"><span className="sr-only">{uiText('状態', 'Status')}</span></th>
+            <th>{uiText('参照', 'Reference')}</th>
+            <th>{uiText('値', 'Value')}</th>
+            <th>{uiText('フットプリント', 'Footprints')}</th>
+            <th>{uiText('実装部品', 'Assembly part')}</th>
+            <th>{uiText('仕様', 'Specifications')}</th>
             <th className="bom-col-qty">{quantity}枚分</th>
           </tr></thead>
           <tbody>{visible.map(({ group: g, index }) => {
@@ -271,19 +273,19 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
                   <span className="sr-only">{refs.full} の実装部品</span>
                   <select value={g.method !== 'jlcpcb' ? g.method : g.candidate_id || ''} disabled={readOnly || busy} onChange={e => edit(index, e.target.value)}>
                     <option value="">{options.length ? `未選定（候補 ${options.length}）` : '未選定（候補なし）'}</option>
-                    <option value="hand">手はんだ</option>
-                    <option value="not_assembled">実装対象外（穴・電線ランドなど）</option>
+                    <option value="hand">{uiText('手はんだ', 'Hand solder')}</option>
+                    <option value="not_assembled">{uiText('実装対象外（穴・電線ランドなど）', 'Exclude from assembly (holes, wire pads, etc.)')}</option>
                     {g.candidate_id && !options.some(c => c.id === g.candidate_id) && <option value={g.candidate_id}>再確認が必要：{g.candidate_id}</option>}
                     {options.map(c => <option key={c.id} value={c.id}>{c.id} · {c.mpn}</option>)}
                   </select>
                 </label>
-                {state === 'open' || state === 'candidates' ? <a href={search} target="_blank" rel="noreferrer">JLCPCBで探す</a> : null}
+                {state === 'open' || state === 'candidates' ? <a href={search} target="_blank" rel="noreferrer">{uiText('JLCPCBで探す', 'Search JLCPCB')}</a> : null}
               </div></td>
               <td className="bom-spec">
-                {g.method === 'hand' ? <span className="bom-muted">JLCPCB の BOM から除外</span>
+                {g.method === 'hand' ? <span className="bom-muted">{uiText('JLCPCB の BOM から除外', 'Exclude from JLCPCB BOM')}</span>
                   : g.method === 'not_assembled' ? <label className="bom-reason">
-                    <span className="bom-muted">BOM・CPL から除外する理由</span>
-                    <input type="text" value={g.exclusion_reason ?? ''} disabled={readOnly || busy} placeholder="例：M3 取付穴"
+                    <span className="bom-muted">{uiText('BOM・CPL から除外する理由', 'Reason for excluding from BOM and CPL')}</span>
+                    <input type="text" value={g.exclusion_reason ?? ''} disabled={readOnly || busy} placeholder={uiText('例：M3 取付穴', 'e.g. M3 mounting hole')}
                       aria-invalid={needsReason(g) || undefined} onChange={e => editReason(index, e.target.value)} />
                   </label>
                   : state === 'stale' ? <span className="bom-warn-text">値・パッケージが変わりました。候補を選び直してください。</span>
@@ -297,7 +299,7 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
             </tr>;
           })}</tbody>
         </table>
-        {visible.length === 0 ? <p className="bom-empty">条件に合う部品はありません。</p> : null}
+        {visible.length === 0 ? <p className="bom-empty">{uiText('条件に合う部品はありません。', 'No matching parts.')}</p> : null}
       </div>
 
       <p className="bom-footnote">
