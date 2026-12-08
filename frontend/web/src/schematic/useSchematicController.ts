@@ -238,6 +238,7 @@ export function useSchematicController({
     placeSymbolItemToSchematic, placeSymbolGraphicToSchematic, createModuleAndPlaceInstance,
   } = createSchematicPlacementCommands({
     project, componentCount, moduleParentId, changeSets, setBusy, setStatus, selectedComponentId,
+    selectedComponentIds,
     symbolLibraryItems, symbolGraphics, loadSymbolGraphics, seedComponentPlacement,
     seedInstancePlacement, flushLayoutWrite, nudgeComponent, rotateComponent, pushHistory,
     setShowAddPartsOverlay,

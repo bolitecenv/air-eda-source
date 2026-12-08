@@ -51,7 +51,7 @@ export function ToolSettingsPanel(props: Props) {
   };
   const TOOL_HINTS: Record<ToolMode, string> = {
     select: uiText('ドラッグで範囲選択。オブジェクトを選ぶとここに設定が出ます。', 'Drag to select an area. Select an object to see its settings here.'),
-    move: uiText('シンボルやラベルをドラッグして動かします。', 'Drag a symbol or label to move it.'),
+    move: uiText('シンボルや選択グループをドラッグ、または選択中に M キーでまとめて移動します（クリックで確定、Esc で取消）。', 'Drag a symbol or selection, or press M with a selection to move it together (click to place, Esc to cancel).'),
     wire: uiText('ピンからピンへクリックで結線。階層ラベルをクリックするとそれとピンをつなげます。ダブルクリックで終了、Esc で取消。', 'Click pins to wire them, or click a hierarchical label to connect it to a pin. Double-click to finish or press Esc to cancel.'),
     label: uiText('ピンの近くをクリックしてネット名を付けます。', 'Click near a pin to name its net.'),
     hierlabel: uiText('シートをクリックした位置に置きます。丸く光ったピンにつながります。Esc で取消。', 'Click the sheet to place the port. It connects to the highlighted pin. Press Esc to cancel.'),

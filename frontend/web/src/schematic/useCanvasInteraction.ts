@@ -4,6 +4,7 @@ import { useKeyShortcut } from '../common/keyboard';
 import { layoutBoundsAt } from './layoutBounds';
 import type { RouteMode } from './netRouting';
 import type { SymbolGraphic } from './symbolGraphics';
+import { physicalComponentId } from './symbolUnits';
 import { normalizeRotation } from './pinGeometry';
 import { useWireRun } from './useWireRun';
 import type { SheetSymbol } from './useSchematicSheet';
@@ -44,6 +45,10 @@ type DragState =
       startY: number;
       origins: Record<string, SchematicPoint>;
       group?: SchematicGroupMove;
+      /// Started from the keyboard (`M`): follows pointer motion until clicked to place or Esc to cancel.
+      keyboard?: boolean;
+      /// Cursor was off-canvas when `M` was pressed; capture the anchor on the first pointer move without jumping.
+      anchorPending?: boolean;
     }
   | {
       mode: 'select';
@@ -169,6 +174,90 @@ function snapToGrid(value: number, gridSize: number): number {
   return Math.round(value / gridSize) * gridSize;
 }
 
+export function buildSchematicMovePayload(args: {
+  movingIds: string[];
+  includeGroupExtras: boolean;
+  componentPositions: Record<string, SchematicPoint>;
+  componentRotations: Record<string, number>;
+  selectedWireKeys: string[];
+  selectableWires: () => { key: string; points: SchematicPoint[] }[];
+  selectedLabelOrigins: Record<string, SchematicPoint>;
+}): { origins: Record<string, SchematicPoint>; group: SchematicGroupMove | undefined } {
+  const positionOf = (id: string) =>
+    args.componentPositions[id] ?? args.componentPositions[physicalComponentId(id)];
+  const rotationOf = (id: string) =>
+    args.componentRotations[id] ?? args.componentRotations[physicalComponentId(id)] ?? 0;
+
+  const origins: Record<string, SchematicPoint> = {};
+  for (const id of args.movingIds) {
+    const origin = positionOf(id);
+    if (origin) {
+      origins[id] = origin;
+    }
+  }
+  const wires: Record<string, SchematicPoint> = {};
+  const looseWires: Record<string, SchematicPoint> = {};
+  const selectedWires = args.includeGroupExtras && args.selectedWireKeys.length
+    ? args.selectableWires().filter((wire) => args.selectedWireKeys.includes(wire.key))
+    : [];
+  for (const { key, points } of selectedWires) {
+    if (key.startsWith('wire:')) wires[key.slice(5)] = points[0];
+    else looseWires[key.slice(6)] = points[0];
+  }
+  const labelOrigins = args.includeGroupExtras ? args.selectedLabelOrigins : {};
+  const hasGroupExtras = selectedWires.length > 0 || Object.keys(labelOrigins).length > 0;
+  const group = hasGroupExtras ? {
+    loose_wire_origins: looseWires,
+    components: Object.fromEntries(
+      Object.entries(origins).map(([id, origin]) => [
+        physicalComponentId(id),
+        { ...origin, rotation: rotationOf(id) },
+      ]),
+    ),
+    wire_origins: wires,
+    labels: labelOrigins,
+  } : undefined;
+  return { origins, group };
+}
+
+export function pointInSelectionBounds(args: {
+  point: SchematicPoint;
+  selectedComponentIds: string[];
+  views: Array<{ component: { id: string }; instanceKey: string; layout: SheetSymbol }>;
+  componentPositions: Record<string, SchematicPoint>;
+  componentRotations: Record<string, number>;
+  margin?: number;
+}): boolean {
+  if (args.selectedComponentIds.length === 0) {
+    return false;
+  }
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const id of args.selectedComponentIds) {
+    const view = args.views.find((item) => item.instanceKey === id || item.component.id === physicalComponentId(id));
+    const pos = args.componentPositions[id] ?? args.componentPositions[physicalComponentId(id)];
+    if (!view || !pos) {
+      continue;
+    }
+    const rotation = args.componentRotations[id] ?? args.componentRotations[physicalComponentId(id)] ?? 0;
+    const bounds = layoutBoundsAt(pos, view.layout, normalizeRotation(rotation));
+    minX = Math.min(minX, bounds.left);
+    minY = Math.min(minY, bounds.top);
+    maxX = Math.max(maxX, bounds.right);
+    maxY = Math.max(maxY, bounds.bottom);
+  }
+  if (!Number.isFinite(minX)) {
+    return false;
+  }
+  const margin = args.margin ?? 12;
+  return args.point.x >= minX - margin
+    && args.point.x <= maxX + margin
+    && args.point.y >= minY - margin
+    && args.point.y <= maxY + margin;
+}
+
 export function useCanvasInteraction(params: Params) {
   /// One geometric run for every source type. The owner only remembers whether
   /// a non-pin source needs terminal-placement bookkeeping before commit.
@@ -203,6 +292,8 @@ export function useCanvasInteraction(params: Params) {
 
   const [snapCursorPoint, setSnapCursorPoint] = useState<SchematicPoint | null>(null);
   const [dragState, setDragState] = useState<DragState>(null);
+  const dragStateRef = useRef<DragState>(null);
+  dragStateRef.current = dragState;
   const [selectionBox, setSelectionBox] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const [rectDraft, setRectDraft] = useState<RectDraft | null>(null);
   const [routeDragState, setRouteDragState] = useState<{ key: string; mode: RouteMode; offset: number } | null>(null);
@@ -243,12 +334,45 @@ export function useCanvasInteraction(params: Params) {
   useEffect(() => {
     setSelectedWireKeys([]);
     pendingGroup.current = null;
+    componentMovedRef.current = false;
+    setDragState(null);
     groupHandlers.current.onPreviewGroupMove(null);
   }, [params.projectId, params.moduleId, params.readOnly]);
 
   const componentMovedRef = useRef(false);
   const onEndComponentDragRef = useRef(params.onEndComponentDrag);
   onEndComponentDragRef.current = params.onEndComponentDrag;
+
+  function componentPositionOf(id: string): SchematicPoint | undefined {
+    return params.componentPositions[id] ?? params.componentPositions[physicalComponentId(id)];
+  }
+
+  function buildMovePayload(movingIds: string[], includeGroupExtras: boolean) {
+    return buildSchematicMovePayload({
+      movingIds,
+      includeGroupExtras,
+      componentPositions: params.componentPositions,
+      componentRotations: params.componentRotations,
+      selectedWireKeys,
+      selectableWires: params.selectableWires,
+      selectedLabelOrigins: params.selectedLabelOrigins,
+    });
+  }
+
+  function isPointInSelectedComponentsBounds(point: SchematicPoint): boolean {
+    const views = params.componentViews ?? (params.project?.schematic.components ?? []).map((component, index) => ({
+      component,
+      instanceKey: `${component.id}#${index}`,
+      layout: params.symbolOf(component.id),
+    }));
+    return pointInSelectionBounds({
+      point,
+      selectedComponentIds: params.selectedComponentIds,
+      views,
+      componentPositions: params.componentPositions,
+      componentRotations: params.componentRotations,
+    });
+  }
 
   /// Every way a drag can end funnels through here — released over the canvas,
   /// released anywhere else in the window, or the pointer leaving the sheet.
@@ -264,7 +388,68 @@ export function useCanvasInteraction(params: Params) {
       return;
     }
     componentMovedRef.current = false;
+    // Suppress the synthetic click that follows mouseup on a dragged symbol so
+    // a multi-component drag never collapses the selection down to one part.
+    groupMoved.current = true;
     onEndComponentDragRef.current();
+  }
+
+  function startKeyboardMove(): boolean {
+    if (params.readOnly) {
+      return false;
+    }
+    const movingIds = params.selectedComponentIds;
+    const { origins, group } = buildMovePayload(movingIds, true);
+    if (Object.keys(origins).length === 0 && !group) {
+      return false;
+    }
+    groupMoved.current = false;
+    componentMovedRef.current = false;
+    pendingGroup.current = null;
+    params.onAbandonHeldConnection();
+    wireRun.end();
+    rectDraftRef.current = null;
+    setRectDraft(null);
+    params.onBeginComponentDrag();
+    const anchor = snapCursorPoint;
+    setDragState({
+      mode: 'move',
+      ids: movingIds,
+      group,
+      startX: anchor?.x ?? 0,
+      startY: anchor?.y ?? 0,
+      origins,
+      keyboard: true,
+      anchorPending: anchor === null,
+    });
+    return true;
+  }
+
+  function commitKeyboardMove() {
+    if (dragStateRef.current?.mode !== 'move' || !dragStateRef.current.keyboard) {
+      return;
+    }
+    endComponentDragGesture();
+    // Always swallow the click that places a keyboard move so the selection stays intact.
+    groupMoved.current = true;
+    setDragState(null);
+  }
+
+  function cancelKeyboardMove() {
+    const active = dragStateRef.current;
+    if (!active || active.mode !== 'move' || !active.keyboard) {
+      return;
+    }
+    if (active.group) {
+      pendingGroup.current = null;
+      groupHandlers.current.onPreviewGroupMove(null);
+    } else if (componentMovedRef.current) {
+      for (const [id, origin] of Object.entries(active.origins)) {
+        groupHandlers.current.onMoveComponent(id, origin.x, origin.y);
+      }
+      componentMovedRef.current = false;
+    }
+    setDragState(null);
   }
 
   function discardAuthoredSegmentDrag() {
@@ -351,6 +536,9 @@ export function useCanvasInteraction(params: Params) {
 
   useEffect(() => {
     const onWindowMouseUp = () => {
+      if (dragStateRef.current?.mode === 'move' && dragStateRef.current.keyboard) {
+        return;
+      }
       endComponentDragGesture();
       endRectGesture();
       setDragState(null);
@@ -365,15 +553,22 @@ export function useCanvasInteraction(params: Params) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const isKeyboardMoving = dragState?.mode === 'move' && Boolean(dragState.keyboard);
+
   useKeyShortcut({
     enabled:
-      toolMode === 'wire'
+      isKeyboardMoving
+      || toolMode === 'wire'
       || rectDraft !== null
       || routeDragState !== null
       || authoredSegmentDragState !== null,
     key: 'Escape',
     onTrigger: () => {
       if (document.querySelector('[aria-modal="true"]')) return;
+      if (isKeyboardMoving) {
+        cancelKeyboardMove();
+        return;
+      }
       const hadActiveGesture =
         wireRun.startPin !== null
         || wireRun.startPoint !== null
@@ -518,12 +713,14 @@ export function useCanvasInteraction(params: Params) {
     }
 
     const point = toCanvasPoint(event.clientX, event.clientY);
-    if (!point || (componentId && !params.componentPositions[componentId])) {
+    if (!point || (componentId && !componentPositionOf(componentId))) {
       return;
     }
 
     event.preventDefault();
     event.stopPropagation();
+    groupMoved.current = false;
+    componentMovedRef.current = false;
     params.onSelectNetLine(null);
     // Shift toggles the part in or out of the selection. An added part can be
     // dragged straight away and carries the group; a removed one stays put.
@@ -542,28 +739,7 @@ export function useCanvasInteraction(params: Params) {
       }
       movingIds = next;
     }
-    const origins: Record<string, SchematicPoint> = {};
-    for (const id of movingIds) {
-      const origin = params.componentPositions[id];
-      if (origin) {
-        origins[id] = origin;
-      }
-    }
-    const wires: Record<string, SchematicPoint> = {};
-    const looseWires: Record<string, SchematicPoint> = {};
-    const selectedWires = inGroup && selectedWireKeys.length
-      ? params.selectableWires().filter(wire => selectedWireKeys.includes(wire.key)) : [];
-    for (const { key, points } of selectedWires) {
-      if (key.startsWith('wire:')) wires[key.slice(5)] = points[0];
-      else looseWires[key.slice(6)] = points[0];
-    }
-    const group = selectedWires.length ? {
-      loose_wire_origins: looseWires,
-      components: Object.fromEntries(Object.entries(origins).map(([id, origin]) =>
-        [id.replace(/#\d+$/, ''), { ...origin, rotation: params.componentRotations[id] ?? 0 }])),
-      wire_origins: wires,
-      labels: params.selectedLabelOrigins,
-    } : undefined;
+    const { origins, group } = buildMovePayload(movingIds, inGroup);
     params.onBeginComponentDrag();
     setDragState({
       mode: 'move',
@@ -574,7 +750,7 @@ export function useCanvasInteraction(params: Params) {
       origins,
     });
     params.onSelectComponents(movingIds);
-    params.onSelectComponent(movingIds.length === 1 || !event.shiftKey ? componentId : null);
+    params.onSelectComponent(movingIds.length === 1 ? movingIds[0] : null);
   }
 
   function onCanvasMouseDown(event: MouseEvent<SVGSVGElement>) {
@@ -706,6 +882,17 @@ export function useCanvasInteraction(params: Params) {
       return;
     }
 
+    // In Move mode, dragging inside the bounding box of selected parts moves
+    // the whole group directly rather than clearing the selection for a marquee.
+    if (
+      toolMode === 'move'
+      && !event.shiftKey
+      && isPointInSelectedComponentsBounds(point)
+    ) {
+      onStartDrag(null, event);
+      return;
+    }
+
     setDragState({
       mode: 'select',
       startX: point.x,
@@ -808,6 +995,16 @@ export function useCanvasInteraction(params: Params) {
       return;
     }
 
+    if (dragState.mode === 'move' && dragState.anchorPending) {
+      setDragState({
+        ...dragState,
+        startX: point.x,
+        startY: point.y,
+        anchorPending: false,
+      });
+      return;
+    }
+
     const dx = point.x - dragState.startX;
     const dy = point.y - dragState.startY;
     if (dragState.group) {
@@ -822,6 +1019,9 @@ export function useCanvasInteraction(params: Params) {
       } : null;
       pendingGroup.current = move;
       params.onPreviewGroupMove(move);
+      return;
+    }
+    if (dx === 0 && dy === 0 && !componentMovedRef.current) {
       return;
     }
     for (const id of dragState.ids) {
@@ -903,6 +1103,9 @@ export function useCanvasInteraction(params: Params) {
   }
 
   function onCanvasMouseUp(event: MouseEvent<SVGSVGElement>) {
+    if (dragStateRef.current?.mode === 'move' && dragStateRef.current.keyboard) {
+      return;
+    }
     const point = toCanvasPoint(event.clientX, event.clientY);
     finalizeSelection(point ?? undefined);
     endRectGesture();
@@ -913,6 +1116,10 @@ export function useCanvasInteraction(params: Params) {
   }
 
   function onCanvasMouseLeave() {
+    if (dragStateRef.current?.mode === 'move' && dragStateRef.current.keyboard) {
+      setSnapCursorPoint(null);
+      return;
+    }
     finalizeSelection();
     endRectGesture();
     endComponentDragGesture();
@@ -1011,6 +1218,7 @@ export function useCanvasInteraction(params: Params) {
     if (!params.canEditCircuit && (nextTool === 'wire' || nextTool === 'label' || nextTool === 'hierlabel' || nextTool === 'delete' || nextTool === 'noconnect')) {
       return;
     }
+    cancelKeyboardMove();
     autoStartedWireRef.current = false;
     setToolMode(nextTool);
     params.onAbandonHeldConnection();
@@ -1029,10 +1237,14 @@ export function useCanvasInteraction(params: Params) {
     wireCursor,
     wireSnapPin,
     dragState,
+    isKeyboardMoving,
     selectionBox,
     rectDraft,
     routeDragState,
     activateTool,
+    startKeyboardMove,
+    commitKeyboardMove,
+    cancelKeyboardMove,
     consumeMarqueeGesture,
     consumeRouteDragGesture,
     selectedWireKeys,

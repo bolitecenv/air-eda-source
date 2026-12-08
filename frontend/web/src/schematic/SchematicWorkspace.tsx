@@ -81,7 +81,7 @@ export function SchematicWorkspace(props: Props) {
     if (!groupPreview) return props.componentPositions;
     const positions = { ...props.componentPositions, ...groupPreview.components };
     for (const key of Object.keys(props.componentPositions)) {
-      const moved = groupPreview.components[key.replace(/#\d+$/, '')];
+      const moved = groupPreview.components[physicalComponentId(key)];
       if (moved) positions[key] = moved;
     }
     return positions;
@@ -342,9 +342,13 @@ export function SchematicWorkspace(props: Props) {
     wireCursor,
     wireSnapPin,
     dragState,
+    isKeyboardMoving,
     selectionBox,
     rectDraft,
     activateTool,
+    startKeyboardMove,
+    commitKeyboardMove,
+    cancelKeyboardMove,
     consumeMarqueeGesture,
     consumeRouteDragGesture,
     selectedWireKeys, clearWireGroup, consumeGroupClick,
@@ -640,10 +644,20 @@ export function SchematicWorkspace(props: Props) {
   /// Returns whether it was long enough to be one — a run that never left where
   /// it started is a stray double-click, not a wire.
   const moveToolKey = useKeyBinding('schematic.move');
+  const hasMoveSelection = props.selectedComponentIds.length > 0 || selectedWireKeys.length > 0;
   useKeyShortcut({
-    enabled: props.canEditCircuit && toolMode !== 'move' && !placingSymbol && !props.placingModule,
+    enabled: props.canEditLayout
+      && !placingSymbol
+      && !props.placingModule
+      && !isKeyboardMoving
+      && (toolMode !== 'move' || hasMoveSelection),
     key: moveToolKey,
-    onTrigger: () => activateTool('move'),
+    onTrigger: () => {
+      if (document.querySelector('[aria-modal="true"]')) return;
+      if (!startKeyboardMove()) {
+        activateTool('move');
+      }
+    },
   });
   const wireToolKey = useKeyBinding('schematic.wire');
   useKeyShortcut({
@@ -676,7 +690,7 @@ export function SchematicWorkspace(props: Props) {
     onTrigger: () => activateTool('noconnect'),
   });
   useKeyShortcut({
-    enabled: toolMode !== 'select' && toolMode !== 'wire' && !wireStartPin && !placingSymbol && !props.placingModule,
+    enabled: toolMode !== 'select' && toolMode !== 'wire' && !wireStartPin && !placingSymbol && !props.placingModule && !isKeyboardMoving,
     key: 'Escape',
     onTrigger: () => {
       if (!document.querySelector('[aria-modal="true"]')) activateTool('select');
@@ -974,9 +988,15 @@ export function SchematicWorkspace(props: Props) {
             <svg
               ref={canvasRef}
               className="cad-canvas"
+              style={isKeyboardMoving ? { cursor: 'move' } : undefined}
               viewBox={`${viewport.x} ${viewport.y} ${viewport.width} ${viewport.height}`}
               role="img"
               aria-label="Schematic canvas"
+              onContextMenu={(event) => {
+                if (isKeyboardMoving) {
+                  event.preventDefault();
+                }
+              }}
               onWheel={onSchematicWheel}
               onClickCapture={(event) => {
                 if (consumeGroupClick()) {
@@ -1008,6 +1028,18 @@ export function SchematicWorkspace(props: Props) {
               // reaching the canvas, leaving the part stuck to the cursor with
               // nothing placed.
               onMouseDownCapture={(event) => {
+                if (isKeyboardMoving) {
+                  if (event.button === 0) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    commitKeyboardMove();
+                  } else if (event.button === 2) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    cancelKeyboardMove();
+                  }
+                  return;
+                }
                 if (event.button !== 0) {
                   return;
                 }
