@@ -20,6 +20,12 @@ const remotePreview = (id: string) => cloudCall<string>('preview', id);
 const formatDate = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'short', day: 'numeric' });
 const initialCloud: CloudState = { connected: false, origin: '', links: {}, sources: {} };
 
+function localProjectsSignature(list: ProjectSummary[]): string {
+  return list
+    .map((p) => `${p.id}|${p.name}|${p.updated_at}|${p.component_count}|${p.net_count}|${p.board_part_count}`)
+    .join('\n');
+}
+
 export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const [theme, setTheme] = useState<HomeTheme>();
   const [appearanceOpen, setAppearanceOpen] = useState(false);
@@ -75,6 +81,42 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     load().catch(e => { if (active) { setError(e.message); setProjects([]); } });
     return () => { active = false; };
   }, [section, remote, reload, desktop, teamId]);
+
+  // Keep the local project list live-synced so projects created or updated by
+  // an AI agent over MCP appear automatically without reloading the Home screen.
+  useEffect(() => {
+    if (section !== 'local') return;
+    let active = true;
+    let inFlight = false;
+    const syncLocal = async () => {
+      if (!active || inFlight || document.visibilityState === 'hidden') return;
+      inFlight = true;
+      try {
+        const list = await workspaceApi<ProjectSummary[]>('/api/v1/projects');
+        if (!active) return;
+        setProjects((current) => {
+          if (current && localProjectsSignature(current) === localProjectsSignature(list)) {
+            return current;
+          }
+          return list;
+        });
+      } catch {
+        // Transient error — next tick retries silently.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => { void syncLocal(); }, 2500);
+    const onFocusOrVisible = () => { void syncLocal(); };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [section]);
 
   useEffect(() => {
     let active = true;
@@ -138,6 +180,9 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     <button className="home-primary" aria-label={t('新規プロジェクト', 'New project')} disabled={busy} onClick={() => { setName(''); setDialog({kind:'create'}); }}>
       <Icon name="plus" size={18}/><span>{t('新規プロジェクト', 'New project')}{firstLaunch && <small>{t('空の回路図から設計を始める', 'Start with a blank schematic')}</small>}</span>
     </button>
+    {!firstLaunch && <button type="button" className="home-file home-open-picker" aria-label={t('プロジェクトを開く', 'Open project')} disabled={busy} onClick={() => window.dispatchEvent(new CustomEvent('air-desktop:open-project-picker'))}>
+      <Icon name="folder" size={18} /><span>{t('プロジェクトを開く', 'Open project')}</span>
+    </button>}
     <label className="home-file"><Icon name="upload" size={18} /><span>{t('ZIPを開く', 'Open project ZIP')}{firstLaunch && <small>{t('保存済みの設計をこのPCに取り込む', 'Import a saved design to this computer')}</small>}</span>
       <input type="file" aria-label={t('プロジェクトZIPを開く', 'Open project ZIP')} accept=".zip" disabled={busy} onChange={e => {
         const file = e.target.files?.[0]; e.target.value = ''; if (file) void run(async () => onOpen(await importProject(file,crypto.randomUUID())));

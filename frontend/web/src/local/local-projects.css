@@ -116,6 +116,34 @@
 .home-start-actions svg { width: 36px; height: 36px; padding: 8px; border-radius: 8px; color: var(--ws-blue); background: var(--ws-blue-tint); flex: none; }
 .home-start-actions small { display: block; margin-top: 3px; color: var(--ws-muted); font-size: 12px; font-weight: 400; }
 .home-file:focus-within { outline: 2px solid var(--ws-blue); outline-offset: 3px; }
+.home-open-picker:hover { border-color: var(--ws-blue); color: var(--ws-blue); }
+
+.open-project-picker { display: flex; flex-direction: column; gap: 12px; min-width: min(460px, calc(100vw - 64px)); }
+.open-project-search { width: 100%; }
+.open-project-search input { width: 100%; }
+.open-project-empty { margin: 12px 0; color: var(--ws-muted, #64748b); font-size: 13px; text-align: center; }
+.open-project-list {
+  list-style: none; margin: 0; padding: 0;
+  max-height: min(360px, 50vh); overflow-y: auto;
+  border: 1px solid var(--ws-line, #e1e5eb); border-radius: 8px;
+  background: var(--ws-paper, #fff);
+}
+.open-project-list li + li { border-top: 1px solid var(--ws-line, #e1e5eb); }
+.open-project-item {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 14px; border: 0; background: transparent; color: var(--ws-ink, #263345);
+  text-align: left; cursor: pointer;
+}
+.open-project-item.is-active,
+.open-project-item:hover { background: var(--ws-blue-tint, #eaf1fc); }
+.open-project-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.open-project-item-main strong { display: flex; align-items: center; gap: 6px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.open-project-item-main small { font-size: 11px; color: var(--ws-muted, #64748b); }
+.open-project-current-badge {
+  padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600;
+  background: var(--ws-blue, #245dbe); color: var(--ws-on-action, #fff);
+}
+.open-project-item-time { font-size: 11px; color: var(--ws-muted, #64748b); white-space: nowrap; flex-shrink: 0; }
 .home-feature {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .95fr); align-items: center;
   background: var(--ws-feature); color: var(--ws-ink); border: 1px solid var(--ws-line); border-radius: 12px; overflow: hidden;

@@ -30,6 +30,32 @@ function windowStatePath() {
   return path.join(app.getPath('userData'), 'window-state.json');
 }
 
+function activeServerPath() {
+  return path.join(app.getPath('userData'), 'active-server.json');
+}
+
+function writeActiveServer(origin, pid) {
+  try {
+    const target = activeServerPath();
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const temp = `${target}.${process.pid}`;
+    fs.writeFileSync(temp, JSON.stringify({ origin, pid, updated_at: Date.now() }) + '\n');
+    fs.renameSync(temp, target);
+  } catch {
+    // Non-fatal: MCP still falls back to AIR_EDA_API_BASE.
+  }
+}
+
+function clearActiveServer(pid) {
+  try {
+    const target = activeServerPath();
+    const raw = JSON.parse(fs.readFileSync(target, 'utf8'));
+    if (!pid || raw.pid === pid) fs.unlinkSync(target);
+  } catch {
+    // Already removed or never created.
+  }
+}
+
 function loadWindowState() {
   const defaults = { width: 1440, height: 900, maximized: false };
   try {
@@ -127,7 +153,11 @@ function deliverZipFile(window, filePath) {
 function buildAppMenu(origin, window) {
   const command = process.execPath;
   const args = [path.join(process.resourcesPath, 'mcp', 'dist', 'index.js')];
-  const env = { ELECTRON_RUN_AS_NODE: '1', AIR_EDA_API_BASE: origin };
+  const env = {
+    ELECTRON_RUN_AS_NODE: '1',
+    AIR_EDA_API_BASE: origin,
+    AIR_EDA_DESKTOP_STATE: activeServerPath(),
+  };
   const config = { mcpServers: { 'air-eda-local': { command, args, env } } };
   const toml = [
     '[mcp_servers.air-eda-local]',
@@ -179,7 +209,10 @@ function buildAppMenu(origin, window) {
     label: ja ? 'ファイル' : 'File',
     submenu: [
       { label: ja ? '新規プロジェクト…' : 'New Project…', accelerator: 'CmdOrCtrl+N', click: () => sendAction('new-project') },
-      { label: ja ? 'ZIP を開く…' : 'Open ZIP…', accelerator: 'CmdOrCtrl+O', click: () => { void openZipDialog(); } },
+      { label: ja ? 'プロジェクトを開く…' : 'Open Project…', accelerator: 'CmdOrCtrl+O', click: () => sendAction('open-project') },
+      { label: ja ? 'ZIP を開く…' : 'Open Project ZIP…', accelerator: 'CmdOrCtrl+Shift+O', click: () => { void openZipDialog(); } },
+      { type: 'separator' },
+      { label: ja ? 'ホーム（プロジェクト一覧）' : 'Project Home', click: () => sendAction('go-home') },
       { type: 'separator' },
       { role: process.platform === 'darwin' ? 'close' : 'quit' },
     ],
@@ -352,6 +385,7 @@ function start() {
   child.stderr.on('data', data => { details = (details + data).slice(-1600); });
   child.on('error', error => fail(error.message));
   child.on('exit', () => {
+    clearActiveServer(child?.pid);
     if (!quitting) {
       const ja = isJapanese();
       const headline = started
@@ -365,6 +399,7 @@ function start() {
     const match = /^AIR-eda: (http:\/\/127\.0\.0\.1:\d+)\/$/.exec(line);
     if (match && !started && !quitting) {
       started = true;
+      writeActiveServer(match[1], child.pid);
       openEditor(match[1]).catch(error => fail(error.message));
     }
   });
@@ -400,7 +435,10 @@ if (app.requestSingleInstanceLock()) {
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => { quitting = true; });
-  app.on('will-quit', () => child?.stdin.end());
+  app.on('will-quit', () => {
+    clearActiveServer(child?.pid);
+    child?.stdin.end();
+  });
   app.whenReady().then(start).catch(error => fail(error.message));
 } else {
   app.quit();
