@@ -2,7 +2,7 @@ import { SheetAnnotation } from './SheetAnnotation';
 import type { MouseEvent } from 'react';
 import type { SchematicPoint } from './types';
 import type { useSheetAnnotations } from './useSheetAnnotations';
-import type { ToolMode } from './useCanvasInteraction';
+import type { ToolMode } from './schematicInteractionHelpers';
 import type { SchematicSelectionFilter, SchematicWorkspaceProps } from './workspaceTypes';
 
 type Props = Pick<SchematicWorkspaceProps, 'canEditLayout'> & {

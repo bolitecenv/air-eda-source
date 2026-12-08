@@ -166,19 +166,6 @@ export type ChangeSetDraft = {
   >;
 };
 
-export type PartIngestionResult = {
-  normalized: {
-    part_id: string;
-    manufacturer: string | null;
-    mpn: string | null;
-    supplier: string;
-    supplier_part_number: string;
-    symbol_ref: string | null;
-    footprint_ref: string | null;
-  };
-  degraded_import: boolean;
-};
-
 /// Where a design-check issue is, as resolved by the backend. Every part is
 /// optional: a netlist rule may know only which component it fired on.
 export type IssueLocationDto = {

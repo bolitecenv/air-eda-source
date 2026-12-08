@@ -62,11 +62,14 @@ export function usePcbWorkspaceShortcuts({ controller, props, viewMode, toggleSe
   });
 
   useKeyShortcut({
-    enabled: enabled && (controller.activeTool === 'route' || controller.activeTool === 'draw_line' || controller.activeTool === 'text' || controller.activeTool === 'outline'),
+    enabled: enabled && controller.activeTool !== 'move' && controller.activeTool !== 'zone',
     key: 'Escape',
     onTrigger: () => {
-      controller.cancelPending();
-      if (controller.activeTool === 'text' || controller.activeTool === 'outline') controller.setActiveTool('move');
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const hadPending = controller.cancelPending();
+      if (!hadPending || controller.activeTool === 'text' || controller.activeTool === 'outline') {
+        controller.setActiveTool('move');
+      }
     },
   });
 
@@ -74,6 +77,7 @@ export function usePcbWorkspaceShortcuts({ controller, props, viewMode, toggleSe
     enabled: enabled && (controller.activeTool === 'zone' || controller.zoneTool.editingZoneId !== null),
     key: 'Escape',
     onTrigger: () => {
+      if (document.querySelector('[aria-modal="true"]')) return;
       controller.zoneTool.cancel();
       controller.zoneTool.setEditingZoneId(null);
       if (controller.activeTool === 'zone') controller.setActiveTool('move');

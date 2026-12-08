@@ -11,6 +11,7 @@ type Params = SchematicComponentCommandContext
   & Pick<ReturnType<typeof useSchematicLayout>, 'seedComponentPlacement' | 'seedInstancePlacement' | 'flushLayoutWrite' | 'nudgeComponent' | 'rotateComponent'>
   & {
     selectedComponentId: string | null;
+    selectedComponentIds?: string[];
     pushHistory: () => void;
     setShowAddPartsOverlay: (open: boolean) => void;
   };
@@ -18,6 +19,7 @@ type Params = SchematicComponentCommandContext
 /** Coordinates placement seeding, circuit creation, and the final layout flush. */
 export function createSchematicPlacementCommands({
   project, componentCount, moduleParentId, changeSets, setBusy, setStatus, selectedComponentId,
+  selectedComponentIds = [],
   symbolLibraryItems, symbolGraphics, loadSymbolGraphics, seedComponentPlacement, seedInstancePlacement,
   flushLayoutWrite, nudgeComponent, rotateComponent, pushHistory, setShowAddPartsOverlay,
 }: Params) {
@@ -34,24 +36,34 @@ export function createSchematicPlacementCommands({
   }
 
   function nudgeSelected(dx: number, dy: number) {
-    if (!selectedComponentId) {
+    const targets = selectedComponentIds.length > 0
+      ? selectedComponentIds
+      : selectedComponentId ? [selectedComponentId] : [];
+    if (targets.length === 0) {
       setStatus('先に回路図上の部品を選択してください');
       return;
     }
 
     pushHistory();
-    nudgeComponent(selectedComponentId, dx, dy);
+    for (const target of targets) {
+      nudgeComponent(target, dx, dy);
+    }
   }
 
   function rotateSelectedComponent(step = 90) {
-    if (!selectedComponentId) {
+    const targets = selectedComponentIds.length > 0
+      ? selectedComponentIds
+      : selectedComponentId ? [selectedComponentId] : [];
+    if (targets.length === 0) {
       setStatus('先に回路図上の部品を選択してください');
       return;
     }
 
     pushHistory();
-    rotateComponent(selectedComponentId, step);
-    setStatus('部品を回転しました');
+    for (const target of targets) {
+      rotateComponent(target, step);
+    }
+    setStatus(targets.length > 1 ? `${targets.length}個の部品を回転しました` : '部品を回転しました');
   }
 
   async function placeSymbolItemToSchematic(symbolRef: string) {

@@ -3,7 +3,7 @@ import type { HierarchyCanvasModel } from './hierarchyCanvas';
 import { modulePortMarkerPath, movableLabelHitBox, truncateLabel } from './schematicHelpers';
 import { SheetNetLabel, type LabelDragTarget } from './SheetNetLabels';
 import type { SchematicPoint } from './types';
-import type { ToolMode } from './useCanvasInteraction';
+import type { ToolMode } from './schematicInteractionHelpers';
 import type { useHeldConnection } from './useHeldConnection';
 import type { useSheetSelection } from './useSheetSelection';
 import type { SchematicSelectionFilter, SchematicWorkspaceProps } from './workspaceTypes';

@@ -1,5 +1,9 @@
-import type { RoutePoint } from './useCanvasInteraction';
+import { pathFromPoints } from './netRouting';
+import { normalizeRotation } from './pinGeometry';
 import type { ModulePortDto } from './types';
+
+export { normalizeRotation };
+export const toPath = pathFromPoints;
 
 export function renderUnresolvedSymbol() {
   return (
@@ -41,14 +45,6 @@ export function componentTypeLabel(component: { symbol_ref?: string | null; valu
   return name === component.value?.trim() ? null : name;
 }
 
-export function normalizeRotation(value: number): number {
-  return ((value % 360) + 360) % 360;
-}
-
-export function toPath(points: RoutePoint[]): string {
-  return points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
-}
-
 export function truncateLabel(value: string, limit: number): string {
   return value.length > limit ? `${value.slice(0, Math.max(1, limit - 1))}…` : value;
 }
@@ -82,26 +78,6 @@ export function annotationTextBox(
     width: Math.max(40, longest * fontSize * 0.55 + 12),
     height: lineHeight * Math.max(1, lines.length) + 6,
   };
-}
-
-/// The id a new module port takes from the name it was given.
-///
-/// Derived rather than generated because the canvas has to file the terminal's
-/// placement under `module-port:<id>` at the moment it is dropped — before the
-/// changeset that creates the port has been sent, let alone answered. A name
-/// with nothing an id can be built from (all-Japanese, say) still has to reach
-/// the same id from both sides, so the fallback hashes the name instead of
-/// reaching for the clock.
-export function sanitizeModulePortId(name: string): string {
-  const stripped = name.replace(/[^A-Za-z0-9_-]/g, '').replace(/^[^A-Za-z]+/, '');
-  if (stripped) {
-    return stripped;
-  }
-  let hash = 0;
-  for (let index = 0; index < name.length; index += 1) {
-    hash = (Math.imul(hash, 31) + name.charCodeAt(index)) >>> 0;
-  }
-  return `port-${hash.toString(36)}`;
 }
 
 export function modulePortMarkerPath(

@@ -3,11 +3,11 @@ import type { PcbControllerParams, PcbProjectInput } from './types';
 import type { usePcbBoardState } from './usePcbBoardState';
 
 type Params = Pick<PcbControllerParams, 'projectId' | 'setProject'>
-  & Pick<ReturnType<typeof usePcbBoardState>, 'markDirty' | 'flushPendingWrite' | 'applyServerBoard'>
+  & Pick<ReturnType<typeof usePcbBoardState>, 'markDirty' | 'flushPendingWrite' | 'revertUnsavedBoard' | 'applyServerBoard'>
   & { setStatus: (status: string) => void };
 
 /** Serializes server undo/redo behind pending board writes. */
-export function usePcbHistory({ projectId, setProject, markDirty, flushPendingWrite, applyServerBoard, setStatus }: Params) {
+export function usePcbHistory({ projectId, setProject, markDirty, flushPendingWrite, revertUnsavedBoard, applyServerBoard, setStatus }: Params) {
   function pushHistory() {
     markDirty();
   }
@@ -22,7 +22,17 @@ export function usePcbHistory({ projectId, setProject, markDirty, flushPendingWr
     try {
       // Board writes are debounced; ensure the edit exists in server history
       // before Ctrl/Cmd+Z or Ctrl+Y asks the server to traverse it.
-      await flushPendingWrite();
+      try {
+        await flushPendingWrite();
+      } catch (flushError) {
+        // If an unsaved drag was rejected by server validation (e.g. 422 copper
+        // collision), Undo must still unwind that rejected local edit back to
+        // the last accepted board rather than trapping the operator in a 422 loop.
+        if (direction === 'undo' && revertUnsavedBoard('Undo')) {
+          return;
+        }
+        throw flushError;
+      }
       // Written out rather than interpolated: a URL whose route name is a
       // variable cannot be found by grepping for the endpoint, and the
       // contract test reads these sources to check the routes still exist.

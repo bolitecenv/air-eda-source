@@ -215,7 +215,13 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   /// and the editor has diverged from what the server holds until the debounced
   /// board push lands.
   const { pushHistory, undo, redo } = usePcbHistory({
-    projectId, setProject, markDirty: boardState.markDirty, flushPendingWrite, applyServerBoard, setStatus,
+    projectId,
+    setProject,
+    markDirty: boardState.markDirty,
+    flushPendingWrite,
+    revertUnsavedBoard: boardState.revertUnsavedBoard,
+    applyServerBoard,
+    setStatus,
   });
 
   const effectiveGridSize = snapGridOverride ?? gridSize;
@@ -767,14 +773,21 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     finishPointerSelection();
   }
 
-  function cancelPending() {
-    routingGestures.cancel();
+  function cancelPending(): boolean {
+    const hadRoutingGesture = routingGestures.cancel();
+    const hadPending =
+      hadRoutingGesture
+      || routeInteraction.pendingStart !== null
+      || pendingDrawStart !== null
+      || drawChainStart !== null
+      || tuneRun !== null;
     setPendingDrawStart(null);
     setDrawChainStart(null);
     routeInteraction.abortRoute();
     cancelPointerSelection();
     clearLengthTune();
     zoneTool.cancel();
+    return hadPending;
   }
 
   /// A layer button. With a routed bus in hand it takes the whole bus to that
@@ -872,6 +885,11 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     const location = issue.location;
     if (location?.trace_id) {
       const target: Exclude<PcbSelected, null> = { kind: 'trace', id: location.trace_id };
+      selectOnly(target);
+      return;
+    }
+    if (location?.via_id) {
+      const target: Exclude<PcbSelected, null> = { kind: 'via', id: location.via_id };
       selectOnly(target);
       return;
     }

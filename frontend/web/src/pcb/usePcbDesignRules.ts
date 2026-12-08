@@ -66,14 +66,6 @@ export type DesignRulesConfig = {
   }>;
 };
 
-/**
- * Copper-to-copper gap used before the project's rules have arrived. It is the
- * stock JLCPCB 2-layer `min_clearance` (0.15 mm in canvas units), so the first
- * moments after a load behave like the default project rather than like a board
- * with no rules at all.
- */
-export const FALLBACK_MIN_CLEARANCE = 1.5;
-
 export type PcbDesignRules = {
   config: DesignRulesConfig | null;
   loading: boolean;

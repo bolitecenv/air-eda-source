@@ -1,4 +1,5 @@
 import { useLocalizedMessage, useText } from '../common/language';
+import { downloadJson } from '../common/downloadFiles';
 import { Spectrum, type FieldPlane, type PortSample } from './TwoPortResult';
 import { useEffect, useRef, useState } from 'react';
 import { apiError } from '../common/projectTransfer';
@@ -96,7 +97,7 @@ export function usePcbEmcAnalysis({ projectId, designKey, flushPendingWrite }: {
     if (run) { const queued = await request<{ id: string; reused?: boolean }>('/jobs', body(data)); if (alive.current) { await choose(queued.id); setNotice(queued.reused ? ['同じ設計・条件のジョブを再利用しました。', 'Reused a job with the same design and settings.'] : ['設計と条件を固定して解析を受け付けました。', 'Analysis queued with a snapshot of the design and settings.']); } }
     else { await request('/conditions', body(data, 'PUT')); if (alive.current) { setDirty(false); setNotice(['EMC解析条件を保存しました。', 'EMC settings saved.']); } }
   }
-  function download() { if (!job) return; const url = URL.createObjectURL(new Blob([JSON.stringify(job, null, 2)], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = `emc-${job.id}.json`; a.click(); URL.revokeObjectURL(url); }
+  function download() { if (job) downloadJson(job, `emc-${job.id}.json`); }
   const p = draft; const r = job?.result; const sample = r?.samples[frequency] ?? r?.samples[0];
   const valid = validatedKey === designKey && !dirty && !job?.stale;
   return { projectId, opened, setOpened, conditions, draft, dirty, jobs, job, busy, error, notice, frequency, setFrequency, valid, p, r, sample, edit,

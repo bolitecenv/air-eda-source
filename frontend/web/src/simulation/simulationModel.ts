@@ -1,6 +1,11 @@
 /// Shapes of `/api/v1/projects/:id/simulation` and the processing of raw
 /// ngspice vectors back into schematic terms (nets, refdes).
 
+import {
+  classifyVector as classifySummaryVector,
+  runnableNetlist as formatRunnableNetlist,
+} from './circuitSummary';
+
 export type SourceWaveform =
   | { shape: 'dc'; value: number }
   | { shape: 'pulse'; initial: number; pulsed: number; delay_s: number; rise_s: number; fall_s: number; width_s: number; period_s: number }
@@ -157,25 +162,14 @@ const phaseDeg = (value: number | { real: number; img: number }) => (typeof valu
 /// ngspice vector names: `v(n_out)`, bare `n_out`, `i(v_vcc)`, `v_vcc#branch`,
 /// `@q_q1[ic]`. All lowercase.
 export function classifyVector(name: string, netlist: NetlistResult): Omit<Trace, 'values' | 'key'> | null {
-  const lower = name.toLowerCase();
-  const nodeToNet = new Map(netlist.nodes.map((n) => [n.node.toLowerCase(), n.net]));
-  const elements = new Map(netlist.elements.map((e) => [e.name.toLowerCase(), e]));
-  const voltage = /^v\(([^()]+)\)$/.exec(lower)?.[1] ?? (nodeToNet.has(lower) ? lower : null);
-  if (voltage && nodeToNet.has(voltage)) {
-    const net = nodeToNet.get(voltage)!;
-    return { label: `V(${net})`, quantity: 'voltage', net };
-  }
-  const branch = /^i\(([^()]+)\)$/.exec(lower)?.[1] ?? /^([^#]+)#branch$/.exec(lower)?.[1];
-  if (branch && elements.has(branch)) {
-    const element = elements.get(branch)!;
-    return { label: `I(${element.refdes ?? element.name})`, quantity: 'current', element: element.name };
-  }
-  const device = /@([a-z0-9_]+)\[([a-z0-9]+)\]/.exec(lower);
-  if (device && elements.has(device[1])) {
-    const element = elements.get(device[1])!;
-    return { label: `${device[2].toUpperCase()}(${element.refdes ?? element.name})`, quantity: 'current', element: element.name };
-  }
-  return null;
+  const classified = classifySummaryVector(name, netlist);
+  if (!classified) return null;
+  return {
+    label: classified.label,
+    quantity: classified.quantity,
+    ...(classified.net !== undefined ? { net: classified.net } : {}),
+    ...(classified.element !== undefined ? { element: classified.element } : {}),
+  };
 }
 
 export function processResult(raw: RawResult, netlist: NetlistResult, analysis: SimAnalysis): ProcessedResult {
@@ -239,6 +233,5 @@ export function resistorCurrents(netlist: NetlistResult, voltages: Record<string
 /// The netlist actually run: device currents are saved for an operating point
 /// so transistor Ib/Ic and diode currents are visible.
 export function runnableNetlist(netlist: NetlistResult, analysis: SimAnalysis): string {
-  if (analysis.kind !== 'operating_point') return netlist.netlist;
-  return netlist.netlist.replace(/\n\.end\n?$/, '\n.options savecurrents\n.end\n');
+  return formatRunnableNetlist(netlist.netlist, analysis);
 }

@@ -35,12 +35,15 @@
   --project-sidebar-width: 176px;
   height: 100dvh;
   min-height: 0;
-  grid-template-columns: var(--project-sidebar-width) minmax(0, 1fr) 286px;
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: var(--project-sidebar-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 44px;
   background: #f5f6f8;
 }
 .app-shell.project-workspace.sidebar-compact { --project-sidebar-width: 56px; }
-.app-shell.project-workspace.activity-closed { grid-template-columns: var(--project-sidebar-width) minmax(0, 1fr); }
+.app-shell.project-workspace.activity-closed {
+  grid-template-columns: var(--project-sidebar-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
 .app-shell.project-workspace > .main-area {
   grid-column: 2;
   grid-row: 1;
@@ -52,10 +55,7 @@
 .project-workspace .main-content { padding: 0; display: block; min-height: 0; }
 .project-workspace .main-content-schematic { display: grid; }
 .app-shell.project-workspace .main-content-library { height: 100%; min-height: 0; overflow: auto; }
-.app-shell.project-workspace > .project-activity { grid-column: 3; grid-row: 1; background: #fff; }
-.project-workspace .activity-header { min-height: 52px; padding: 16px; }
-.project-workspace .activity-settings { font-size: 11px; line-height: 1.7; }
-.project-workspace .activity-group-heading strong { font-size: 12px; }
+.app-shell.project-workspace > .project-activity { grid-column: 2; grid-row: 2; background: #fff; }
 .project-sidebar { grid-column: 1; grid-row: 1 / -1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; background: #fff; border-right: 1px solid var(--line); }
 .project-document-header { padding: 12px; border-bottom: 1px solid var(--line); }
 .project-sidebar-brand { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 18px; }
@@ -180,10 +180,9 @@
   .project-version-page { padding: 24px; }
 }
 @media (max-width: 850px) {
-  .app-shell.project-workspace { --project-sidebar-width: 56px; grid-template-columns: var(--project-sidebar-width) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(44px, 26dvh); }
+  .app-shell.project-workspace { --project-sidebar-width: 56px; grid-template-columns: var(--project-sidebar-width) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 44px; }
   .app-shell.project-workspace.activity-closed { grid-template-rows: minmax(0, 1fr); }
   .app-shell.project-workspace > .project-activity { grid-column: 2; grid-row: 2; border-left: 0; }
-  .project-workspace .activity-header { min-height: 44px; padding: 12px 16px; }
   .project-document-header { padding: 8px; }
   .project-sidebar-brand { margin-bottom: 0; }
   .project-back { justify-content: center; width: 100%; min-height: 36px; }

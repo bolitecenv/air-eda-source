@@ -45,27 +45,7 @@ export function pointInBox(
   return px >= bx1 && px <= bx2 && py >= by1 && py <= by2;
 }
 
-function segmentsCross(
-  ax1: number,
-  ay1: number,
-  ax2: number,
-  ay2: number,
-  bx1: number,
-  by1: number,
-  bx2: number,
-  by2: number,
-): boolean {
-  const orient = (ox: number, oy: number, px: number, py: number, qx: number, qy: number) => (
-    (px - ox) * (qy - oy) - (py - oy) * (qx - ox)
-  );
-  const d1 = orient(ax1, ay1, ax2, ay2, bx1, by1);
-  const d2 = orient(ax1, ay1, ax2, ay2, bx2, by2);
-  const d3 = orient(bx1, by1, bx2, by2, ax1, ay1);
-  const d4 = orient(bx1, by1, bx2, by2, ax2, ay2);
-  return d1 * d2 < 0 && d3 * d4 < 0;
-}
-
-/** Whether a segment can be captured by an axis-aligned marquee selection. */
+/** Whether a segment intersects or lies inside an axis-aligned marquee box (Liang-Barsky). */
 export function segmentIntersectsBox(
   x1: number,
   y1: number,
@@ -79,11 +59,29 @@ export function segmentIntersectsBox(
   if (pointInBox(x1, y1, bx1, by1, bx2, by2) || pointInBox(x2, y2, bx1, by1, bx2, by2)) {
     return true;
   }
-  const edges: Array<[number, number, number, number]> = [
-    [bx1, by1, bx2, by1],
-    [bx2, by1, bx2, by2],
-    [bx2, by2, bx1, by2],
-    [bx1, by2, bx1, by1],
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let t0 = 0;
+  let t1 = 1;
+  const clips: Array<[number, number]> = [
+    [-dx, x1 - bx1],
+    [dx, bx2 - x1],
+    [-dy, y1 - by1],
+    [dy, by2 - y1],
   ];
-  return edges.some(([ex1, ey1, ex2, ey2]) => segmentsCross(x1, y1, x2, y2, ex1, ey1, ex2, ey2));
+  for (const [p, q] of clips) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
 }

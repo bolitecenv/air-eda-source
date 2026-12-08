@@ -11,8 +11,10 @@ import { CopperPourModal,DEFAULT_POUR_SETTINGS,type PourSettings } from './panel
 import { usePcbEmcAnalysis } from '../analysis/PcbEmcAnalysis';
 import { PcbThermalOverlay,usePcbThermalAnalysis } from '../analysis/PcbThermalAnalysis';
 import { PcbDcOverlay,usePcbDcAnalysis } from '../analysis/PcbDcAnalysis';
+import { PcbAutoRoutePanel } from './panels/PcbAutoRoutePanel';
 import { PcbDesignRulesPanel } from './panels/PcbDesignRulesPanel';
-import { DrcCounts,PcbDrcPanel } from './PcbDrcPanel';
+import { DrcCounts, PcbDrcPanel, type DrcPanelMode } from './PcbDrcPanel';
+import { PcbLengthMatchPanel } from './panels/PcbLengthMatchPanel';
 import { PcbManufacturing } from './panels/PcbManufacturing';
 import { PcbFabPreview } from './panels/PcbFabPreview';
 import { PcbAnalysisPanel, PcbAnalysisLegend, PcbRadiationOverlay, useAnalysisNames, type AnalysisKind } from '../analysis/PcbAnalysisPanel';
@@ -215,6 +217,24 @@ export function PcbWorkspace(props: Props) {
   const [showSettings, setShowSettings] = useState(false);
   const viewMode = analysis ? 'layout_2d' : editorViewMode;
   const [showDrc, setShowDrc] = useState(false);
+  const [drcPanelMode, setDrcPanelMode] = useState<DrcPanelMode>('manufacturing');
+  const [drcHighlight, setDrcHighlight] = useState<{ x: number; y: number; severity: 'error' | 'warning' | 'info'; label: string } | null>(null);
+  function handleSelectDrcIssue(issue: { code: string; severity: 'error' | 'warning' | 'info'; message: string; location?: { net_name?: string; part_id?: string; trace_id?: string; via_id?: string; x?: number; y?: number } }) {
+    controller.selectDrcIssue(issue);
+    const x = issue.location?.x;
+    const y = issue.location?.y;
+    if (typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y)) {
+      setDrcHighlight({ x, y, severity: issue.severity, label: issue.message });
+      setViewport((previous) => {
+        const aspect = previous.height / previous.width;
+        const targetW = Math.min(previous.width, 180);
+        const targetH = targetW * aspect;
+        // Keep the highlighted spot centered in the visible left canvas when the right DFM drawer is open.
+        const centerFrac = showDrc && drcPanelMode === 'comparison' ? 0.34 : 0.5;
+        return { x: x - targetW * centerFrac, y: y - targetH / 2, width: targetW, height: targetH };
+      });
+    }
+  }
   const { partText, togglePartText } = usePartTextVisibility();
   const { seeThrough, toggleSeeThrough, setSeeThroughOpacity, resetSeeThrough } = usePcbSeeThrough();
   const [drcRunning, setDrcRunning] = useState(false);
@@ -646,12 +666,14 @@ export function PcbWorkspace(props: Props) {
                 label="DRC"
                 title="Design Rule Check"
                 icon={toolbarIcons.check}
-                active={showDrc}
+                active={showDrc && drcPanelMode === 'manufacturing'}
                 onClick={() => {
-                  if (showDrc) {
+                  if (showDrc && drcPanelMode === 'manufacturing') {
                     setShowDrc(false);
+                    setDrcHighlight(null);
                     return;
                   }
+                  setDrcPanelMode('manufacturing');
                   setShowDrc(true);
                   void runDrc();
                 }}
@@ -663,6 +685,21 @@ export function PcbWorkspace(props: Props) {
                   />
                 ) : null}
               </ToolbarButton>
+              <ToolbarButton
+                label="DFM"
+                title={uiText('JLCPCB DFM Check（製造性・間隔チェック）', 'JLCPCB DFM Check')}
+                icon={toolbarIcons.check}
+                active={showDrc && drcPanelMode === 'comparison'}
+                onClick={() => {
+                  if (showDrc && drcPanelMode === 'comparison') {
+                    setShowDrc(false);
+                    setDrcHighlight(null);
+                    return;
+                  }
+                  setDrcPanelMode('comparison');
+                  setShowDrc(true);
+                }}
+              />
               <ToolbarButton
                 label={uiText('ネットリスト', 'Netlist')}
                 title="Netlist (nets, pins, routing progress)"
@@ -1140,6 +1177,23 @@ export function PcbWorkspace(props: Props) {
                     />
                   </g>
                 ) : null}
+
+                {drcHighlight && showDrc ? (() => {
+                  const r = Math.max(4, viewport.width * 0.022);
+                  const arm = r * 1.65;
+                  const sw = Math.max(0.8, viewport.width * 0.003);
+                  const color = drcHighlight.severity === 'error' ? '#ef4444' : drcHighlight.severity === 'warning' ? '#f59e0b' : '#22c55e';
+                  return (
+                    <g className={`pcb-drc-marker pcb-drc-marker-${drcHighlight.severity}`} pointerEvents="none">
+                      <circle cx={drcHighlight.x} cy={drcHighlight.y} r={r * 1.45} fill={color} fillOpacity={0.14} stroke={color} strokeWidth={sw} strokeDasharray={`${sw * 3} ${sw * 2}`} />
+                      <circle cx={drcHighlight.x} cy={drcHighlight.y} r={r * 0.65} fill="none" stroke={color} strokeWidth={sw * 1.25} />
+                      <line x1={drcHighlight.x - arm} y1={drcHighlight.y} x2={drcHighlight.x - r * 0.3} y2={drcHighlight.y} stroke={color} strokeWidth={sw} />
+                      <line x1={drcHighlight.x + r * 0.3} y1={drcHighlight.y} x2={drcHighlight.x + arm} y2={drcHighlight.y} stroke={color} strokeWidth={sw} />
+                      <line x1={drcHighlight.x} y1={drcHighlight.y - arm} x2={drcHighlight.x} y2={drcHighlight.y - r * 0.3} stroke={color} strokeWidth={sw} />
+                      <line x1={drcHighlight.x} y1={drcHighlight.y + r * 0.3} x2={drcHighlight.x} y2={drcHighlight.y + arm} stroke={color} strokeWidth={sw} />
+                    </g>
+                  );
+                })() : null}
               </svg>
               <PcbAnalysisProbe canvasRef={canvasRef} kind={analysisKind} dc={dc} thermal={thermal} emc={emc} radiationVisible={radiationVisible} radius={radiationRadius} enabled={analysis && analysisOpacity > 0 && !analysisPanelOpen && !analysisResultsOpen} viewKey={`${viewport.x}:${viewport.y}:${viewport.width}:${viewport.height}`} />
 
@@ -1437,365 +1491,8 @@ export function PcbWorkspace(props: Props) {
                   </div>
                 </>
               ) : null}
-              {controller.activeTool === 'autoroute' ? (
-                <>
-                  <h4 className="pcb-right-nav-subtitle">Auto-Route</h4>
-                  <div className="pcb-setting-stack">
-                    <label className="pcb-setting-row" htmlFor="pcb-auto-route-mode">
-                      <span>Mode</span>
-                      <select
-                        id="pcb-auto-route-mode"
-                        className="pcb-setting-input"
-                        value={controller.autoRouteMode}
-                        onChange={(event) => controller.setAutoRouteMode(event.target.value as 'astar')}
-                      >
-                        <option value="astar">A* (obstacle-avoiding)</option>
-                      </select>
-                    </label>
-                    <label className="pcb-setting-toggle" htmlFor="pcb-auto-route-multi-layer">
-                      <input
-                        id="pcb-auto-route-multi-layer"
-                        type="checkbox"
-                        checked={controller.autoRouteMultiLayer}
-                        onChange={(event) => controller.setAutoRouteMultiLayer(event.target.checked)}
-                      />
-                      <span>Multi-layer routing</span>
-                    </label>
-                    <label className="pcb-setting-toggle" htmlFor="pcb-auto-route-optimize">
-                      <input
-                        id="pcb-auto-route-optimize"
-                        type="checkbox"
-                        checked={controller.autoRouteOptimize}
-                        onChange={(event) => controller.setAutoRouteOptimize(event.target.checked)}
-                      />
-                      <span>Optimize tracks</span>
-                    </label>
-                    <label className="pcb-setting-row" htmlFor="pcb-auto-route-trials">
-                      <span>{uiText('試行パターン数', 'Routing attempts')}</span>
-                      <input
-                        id="pcb-auto-route-trials"
-                        className="pcb-setting-input"
-                        type="number"
-                        min="1"
-                        max="8"
-                        step="1"
-                        value={controller.autoRouteTrials}
-                        disabled={!controller.autoRouteOptimize}
-                        title="接続順序を変えたパターンを並列で試し、最良スコアの配線を採用します（optimize 有効時）"
-                        onChange={(event) =>
-                          controller.setAutoRouteTrials(Math.min(8, Math.max(1, Number(event.target.value) || 4)))
-                        }
-                      />
-                    </label>
-                    <div className="pcb-length-target">
-                      <label className="pcb-setting-row" htmlFor="pcb-route-length-target">
-                        <span>等長 target (mm)</span>
-                        <input
-                          id="pcb-route-length-target"
-                          className="pcb-text-input"
-                          value={controller.lengthTarget}
-                          onChange={(event) => controller.setLengthTarget(event.target.value)}
-                          placeholder="empty = shortest"
-                          title="設定すると、対象ネットをこの長さに揃えて配線します（長さ指定ルーティング）"
-                        />
-                      </label>
-                      <label className="pcb-setting-row" htmlFor="pcb-route-length-nets">
-                        <span>{uiText('対象ネット', 'Target nets')}</span>
-                        <input
-                          id="pcb-route-length-nets"
-                          className="pcb-text-input"
-                          value={controller.lengthTargetNets}
-                          onChange={(event) => controller.setLengthTargetNets(event.target.value)}
-                          placeholder="prefix (e.g. SD_)"
-                        />
-                      </label>
-                    </div>
-                    <button
-                      type="button"
-                      className="pcb-sync-button pcb-sync-button-primary"
-                      onClick={controller.autoRoute}
-                      disabled={controller.autoRouteRunning || controller.ratsnestConnectionCount === 0}
-                      title={
-                        controller.autoRouteRunning
-                          ? 'Auto-route is running…'
-                          : controller.ratsnestConnectionCount === 0
-                            ? 'No unrouted connections (place parts and connect nets first)'
-                            : `Route ${controller.ratsnestConnectionCount} remaining connection(s)`
-                      }
-                    >
-                      {controller.autoRouteRunning
-                        ? '配線中…'
-                        : `Run Auto-Route${controller.ratsnestConnectionCount > 0 ? ` (${controller.ratsnestConnectionCount})` : ''}`}
-                    </button>
-                    {controller.autoRouteRunning ? <button type="button" className="pcb-sync-button" onClick={controller.cancelAutoRoute}>{uiText('計算を中止', 'Cancel computation')}</button> : null}
-                    <div className="pcb-setting-group">
-                      <h4>{uiText('選択部品の移動と再配線', 'Move and reroute selected parts')}</h4>
-                      <label className="pcb-setting-row"><span>{uiText('対象', 'Target')}</span><select aria-label={uiText('移動後の配線対象', 'Reroute after move')} value={controller.repairMode} onChange={e => controller.setRepairMode(e.target.value as 'move_repair' | 'placement_route')}>
-                        <option value="move_repair">{uiText('移動する部品のネット', 'Nets on moved parts')}</option><option value="placement_route">{uiText('基板全体', 'Entire board')}</option>
-                      </select></label>
-                      <label className="pcb-setting-row"><span>移動 X (mm)</span><input aria-label="移動 X (mm)" className="pcb-setting-input" type="number" step="0.1" value={controller.repairDx} onChange={e => controller.setRepairDx(e.target.value)} /></label>
-                      <label className="pcb-setting-row"><span>移動 Y (mm)</span><input aria-label="移動 Y (mm)" className="pcb-setting-input" type="number" step="0.1" value={controller.repairDy} onChange={e => controller.setRepairDy(e.target.value)} /></label>
-                      <button type="button" className="pcb-sync-button" disabled={controller.repairBusy || !controller.selectedPartIds.length} onClick={controller.previewPlacementRepair}>{uiText('配置と配線をプレビュー', 'Preview placement and routing')}</button>
-                      {controller.repairBusy ? <button type="button" className="pcb-sync-button" onClick={controller.cancelPlacementRepair}>{uiText('計算を中止', 'Cancel computation')}</button> : null}
-                      {controller.repairPlan ? <>
-                        <p>{controller.repairPlan.preview.safe_to_apply ? '検証済みの候補です' : '接続性またはデザインルールに問題があります'}</p>
-                        {controller.repairPreviewMoves.map(move => <p key={move.refdes}>{move.refdes}: X {((move.x ?? 0) / 10).toFixed(2)} / Y {((move.y ?? 0) / 10).toFixed(2)} mm</p>)}
-                        <p>追加配線 {controller.repairPreviewTraces.length} 本</p>
-                        <button type="button" className="pcb-sync-button pcb-sync-button-primary" disabled={controller.repairBusy || !controller.repairPlan.preview.safe_to_apply} onClick={controller.applyPlacementRepair}>{uiText('配置と配線を適用', 'Apply placement and routing')}</button>
-                      </> : null}
-                    </div>
-                    {controller.autoRouteProgress ? (
-                      <div className="pcb-auto-route-status" role="status" aria-live="polite">
-                        <div className="pcb-auto-route-status-row pcb-auto-route-status-message">
-                          <span
-                            className={`pcb-auto-route-dot ${controller.autoRouteProgress.running ? 'pcb-auto-route-dot-on' : 'pcb-auto-route-dot-off'}`}
-                          />
-                          <span>{controller.autoRouteProgress.message || controller.autoRouteProgress.status}</span>
-                        </div>
-                        {controller.autoRouteProgress.running ? (
-                          <>
-                            <div className="pcb-auto-route-status-row">
-                              <span>{uiText('接続', 'Connections')}</span>
-                              <span>
-                                {controller.autoRouteProgress.routed}/{controller.autoRouteProgress.total_conns} 配線済み · ステップ{' '}
-                                {controller.autoRouteProgress.step}/{controller.autoRouteProgress.total_steps}
-                              </span>
-                            </div>
-                            {controller.autoRouteProgress.trials > 1 ? (
-                              <div className="pcb-auto-route-status-row">
-                                <span>試行</span>
-                                <span>
-                                  {controller.autoRouteProgress.trial}/{controller.autoRouteProgress.trials} パターン比較中
-                                </span>
-                              </div>
-                            ) : null}
-                            <div className="pcb-auto-route-status-row">
-                              <span>並列</span>
-                              <span>{controller.autoRouteProgress.threads} スレッド (Rayon)</span>
-                            </div>
-                            <div className="pcb-auto-route-status-row">
-                              <span>経過</span>
-                              <span>{(controller.autoRouteProgress.elapsed_ms / 1000).toFixed(1)}s</span>
-                            </div>
-                            {controller.autoRouteProgress.current_net ? (
-                              <div className="pcb-auto-route-status-row">
-                                <span>現在</span>
-                                <span>{controller.autoRouteProgress.current_net}</span>
-                              </div>
-                            ) : null}
-                            {controller.autoRouteProgress.total_steps > 0 ? (
-                              <div className="pcb-auto-route-bar">
-                                <span
-                                  style={{
-                                    width: `${Math.min(
-                                      100,
-                                      Math.round((controller.autoRouteProgress.step / controller.autoRouteProgress.total_steps) * 100),
-                                    )}%`,
-                                  }}
-                                />
-                              </div>
-                            ) : null}
-                          </>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                </>
-              ) : null}
-
-              {controller.activeTool === 'length_match' ? (
-                <>
-                  <h4 className="pcb-right-nav-subtitle">等張配線 (Length Match)</h4>
-                  <div className="pcb-length-match">
-                    <p className="pcb-setting-hint">
-                      短いネットの直線ランにメアンダ（蛇行）を挿入して、グループ内で長さを揃えます。
-                    </p>
-                    <label className="pcb-setting-row" htmlFor="pcb-length-nets">
-                      <span>Nets</span>
-                      <input
-                        id="pcb-length-nets"
-                        className="pcb-text-input"
-                        value={controller.lengthMatchNets}
-                        onChange={(event) => controller.setLengthMatchNets(event.target.value)}
-                        placeholder="prefix or comma list (e.g. SD_)"
-                      />
-                    </label>
-                    <label className="pcb-setting-row" htmlFor="pcb-length-target">
-                      <span>Target (mm)</span>
-                      <input
-                        id="pcb-length-target"
-                        className="pcb-text-input"
-                        value={controller.lengthMatchTarget}
-                        onChange={(event) => controller.setLengthMatchTarget(event.target.value)}
-                        placeholder="auto = longest"
-                      />
-                    </label>
-                    <label className="pcb-setting-row" htmlFor="pcb-length-tolerance">
-                      <span>Tolerance (mm)</span>
-                      <input
-                        id="pcb-length-tolerance"
-                        className="pcb-text-input"
-                        value={controller.lengthMatchTolerance}
-                        onChange={(event) => controller.setLengthMatchTolerance(event.target.value)}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="pcb-sync-button pcb-sync-button-primary"
-                      onClick={controller.matchLengths}
-                      disabled={controller.lengthMatchBusy || controller.diffPairBusy}
-                    >
-                      {controller.lengthMatchBusy ? 'Matching…' : 'Run Length Match'}
-                    </button>
-                    {controller.lengthMatchBusy ? <button type="button" className="pcb-sync-button" onClick={controller.cancelLengthMatching}>{uiText('計算を中止', 'Cancel computation')}</button> : null}
-                    {controller.lengthMatchResult ? (
-                      <div className="pcb-length-match-results">
-                        <p className="pcb-length-match-summary">
-                          ターゲット {(controller.lengthMatchResult.target / 10).toFixed(1)}mm ·{' '}
-                          {controller.lengthMatchResult.nets_matched} nets に +
-                          {controller.lengthMatchResult.traces_added} セグメント追加
-                        </p>
-                        <ul className="pcb-length-match-list">
-                          {controller.lengthMatchResult.results
-                            .filter((r) => r.traces_added > 0)
-                            .sort((a, b) => (b.after - b.before) - (a.after - a.before))
-                            .map((r) => (
-                              <li key={r.net}>
-                                <span className="pcb-net-progress-name">{r.net}</span>
-                                <span className="pcb-net-progress-ratio">
-                                  {(r.before / 10).toFixed(1)}→{(r.after / 10).toFixed(1)}mm
-                                </span>
-                              </li>
-                            ))}
-                        </ul>
-                      </div>
-                    ) : null}
-                  </div>
-
-                  <h4 className="pcb-right-nav-subtitle">インタラクティブ等長配線 (KiCad風)</h4>
-                  <div className="pcb-length-match">
-                    <p className="pcb-setting-hint">
-                      ターゲット長を指定し、配線の途中（直線セグメント）をクリック→ドラッグで
-                      メアンダに変換。マウス移動で振幅を調整し、現在長/目標/差分をライブ表示します。
-                    </p>
-                    <label className="pcb-setting-row" htmlFor="pcb-tune-target">
-                      <span>ターゲット長 (mm)</span>
-                      <input
-                        id="pcb-tune-target"
-                        className="pcb-text-input"
-                        value={controller.lengthTuneTarget}
-                        onChange={(event) => controller.setLengthTuneTarget(event.target.value)}
-                        placeholder="ex: 26"
-                        title="この長さに揃える目標値。クリックしたネットが目標未満のときだけメアンダを追加できます"
-                      />
-                    </label>
-                    <label className="pcb-setting-row" htmlFor="pcb-tune-tolerance">
-                      <span>Tolerance (mm)</span>
-                      <input
-                        id="pcb-tune-tolerance"
-                        className="pcb-text-input"
-                        value={controller.lengthTuneTolerance}
-                        onChange={(event) => controller.setLengthTuneTolerance(event.target.value)}
-                      />
-                    </label>
-                    <p className="pcb-tune-instructions">クリック: セグメント選択 · ドラッグ: メアンダ成長 · リリース: 確定</p>
-                  </div>
-
-                  <h4 className="pcb-right-nav-subtitle">差動ペア等長配線</h4>
-                  <div className="pcb-diff-pair">
-                    <p className="pcb-setting-hint">
-                      各ペアの2本を、長い方の長さに揃えます（短い方にメアンダを挿入）。
-                      <code>_P/_N</code>・<code>+/-</code>・<code>P/N</code> サフィックスを自動検出。
-                    </p>
-                    <div className="pcb-diff-pair-actions">
-                      <button type="button" className="pcb-sync-button" onClick={() => controller.detectDiffPairs()}>
-                        {uiText('ペア検出', 'Detect pairs')}
-                      </button>
-                      <button
-                        type="button"
-                        className="pcb-sync-button pcb-sync-button-primary"
-                        onClick={controller.matchDiffPairs}
-                        disabled={controller.diffPairBusy || controller.lengthMatchBusy || controller.diffPairs.length === 0}
-                        title="検出された各ペアを長い方に合わせて等長化します"
-                      >
-                        {controller.diffPairBusy ? 'Matching…' : `Match Pairs (${controller.diffPairs.length})`}
-                      </button>
-                      {controller.diffPairBusy ? <button type="button" className="pcb-sync-button" onClick={controller.cancelLengthMatching}>{uiText('計算を中止', 'Cancel computation')}</button> : null}
-                    </div>
-                    <label className="pcb-setting-row" htmlFor="pcb-diff-manual">
-                      <span>{uiText('手動ペア', 'Manual pairs')}</span>
-                      <input
-                        id="pcb-diff-manual"
-                        className="pcb-text-input"
-                        value={controller.diffPairManual}
-                        onChange={(event) => controller.setDiffPairManual(event.target.value)}
-                        placeholder="ex: USB_D_P,USB_D_N"
-                        title="カンマ区切りのネット名。2個ずつが1ペアになります（ペア検出後に反映）"
-                      />
-                    </label>
-                    <div className="pcb-diff-pair-row">
-                      <label className="pcb-setting-row" htmlFor="pcb-diff-offset">
-                        <span>ペア内差 (mm)</span>
-                        <input
-                          id="pcb-diff-offset"
-                          className="pcb-text-input"
-                          value={controller.diffPairOffset}
-                          onChange={(event) => controller.setDiffPairOffset(event.target.value)}
-                          title="0 なら完全一致。プラス側を短くする場合は正の値を指定"
-                        />
-                      </label>
-                      <label className="pcb-setting-row" htmlFor="pcb-diff-tolerance">
-                        <span>Tolerance (mm)</span>
-                        <input
-                          id="pcb-diff-tolerance"
-                          className="pcb-text-input"
-                          value={controller.diffPairTolerance}
-                          onChange={(event) => controller.setDiffPairTolerance(event.target.value)}
-                        />
-                      </label>
-                    </div>
-                    {controller.diffPairs.length > 0 ? (
-                      <ul className="pcb-diff-pair-list">
-                        {controller.diffPairs.map((pair) => {
-                          const delta = Math.abs(pair.lenPlus - pair.lenMinus);
-                          return (
-                            <li key={`${pair.base}-${pair.plus}-${pair.minus}`} className="pcb-diff-pair-item">
-                              <span className="pcb-diff-pair-name">{pair.base}</span>
-                              <span className="pcb-diff-pair-nets">
-                                <span className="pcb-diff-pair-badge pcb-diff-pair-plus">+</span> {pair.plus} {pair.lenPlus > 0 ? `${(pair.lenPlus / 10).toFixed(1)}mm` : '—'}
-                                <span className="pcb-diff-pair-badge pcb-diff-pair-minus">−</span> {pair.minus} {pair.lenMinus > 0 ? `${(pair.lenMinus / 10).toFixed(1)}mm` : '—'}
-                              </span>
-                              <span className="pcb-diff-pair-delta">Δ {(delta / 10).toFixed(1)}mm</span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    ) : (
-                      <p className="pcb-diff-pair-empty">ペア未検出。ペア検出を押すか、手動でネット名を指定してください。</p>
-                    )}
-                    {controller.diffPairResult ? (
-                      <div className="pcb-length-match-results">
-                        <p className="pcb-length-match-summary">
-                          {controller.diffPairResult.length} ペア処理 · 合計 +{controller.diffPairResult.reduce((s, r) => s + r.tracesAdded, 0)} セグメント
-                        </p>
-                        <ul className="pcb-length-match-list">
-                          {controller.diffPairResult
-                            .filter((r) => r.tracesAdded > 0)
-                            .map((r) => (
-                              <li key={r.base}>
-                                <span className="pcb-net-progress-name">{r.base}</span>
-                                <span className="pcb-net-progress-ratio">
-                                  {r.plus} {(r.beforePlus / 10).toFixed(1)}→{(r.afterPlus / 10).toFixed(1)}mm ·{' '}
-                                  {r.minus} {(r.beforeMinus / 10).toFixed(1)}→{(r.afterMinus / 10).toFixed(1)}mm
-                                </span>
-                              </li>
-                            ))}
-                        </ul>
-                      </div>
-                    ) : null}
-                  </div>
-                </>
-              ) : null}
+              {controller.activeTool === 'autoroute' ? <PcbAutoRoutePanel controller={controller} /> : null}
+              {controller.activeTool === 'length_match' ? <PcbLengthMatchPanel controller={controller} /> : null}
 
               {controller.activeTool !== 'autoroute' && controller.activeTool !== 'length_match' ? (
                 <>
@@ -1986,12 +1683,17 @@ export function PcbWorkspace(props: Props) {
         {!viewOnly && showDrc && viewMode === 'layout_2d' ? (
           <PcbDrcPanel
             projectId={controller.projectId}
+            mode={drcPanelMode}
+            onModeChange={(nextMode) => {
+              setDrcPanelMode(nextMode);
+              if (nextMode === 'manufacturing' && !controller.drcHasRun) void runDrc();
+            }}
             issues={controller.drcIssues}
             hasRun={controller.drcHasRun}
             running={drcRunning}
             onRerun={() => { void runDrc(); }}
-            onSelectIssue={controller.selectDrcIssue}
-            onClose={() => setShowDrc(false)}
+            onSelectIssue={handleSelectDrcIssue}
+            onClose={() => { setShowDrc(false); setDrcHighlight(null); }}
           />
         ) : null}
 

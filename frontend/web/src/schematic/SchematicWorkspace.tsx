@@ -40,6 +40,7 @@ import { SchematicToolPalette } from './SchematicToolPalette';
 import { SchematicWireHandles } from './SchematicWireHandles';
 import { SchematicWires } from './SchematicWires';
 import { physicalComponentId } from './symbolUnits';
+import { liveSheetJunctions } from './schematicInteractionHelpers';
 import { ToolSettingsPanel } from './ToolSettingsPanel';
 import { SchematicPoint, type SchematicGroupMove, type DesignCheckIssueDto } from './types';
 import { useCanvasInteraction } from './useCanvasInteraction';
@@ -81,7 +82,7 @@ export function SchematicWorkspace(props: Props) {
     if (!groupPreview) return props.componentPositions;
     const positions = { ...props.componentPositions, ...groupPreview.components };
     for (const key of Object.keys(props.componentPositions)) {
-      const moved = groupPreview.components[key.replace(/#\d+$/, '')];
+      const moved = groupPreview.components[physicalComponentId(key)];
       if (moved) positions[key] = moved;
     }
     return positions;
@@ -254,6 +255,11 @@ export function SchematicWorkspace(props: Props) {
     [props.sheetPinAnchors],
   );
 
+  const liveLabelPositions = useMemo(
+    () => (groupPreview ? { ...labelPositions, ...groupPreview.labels } : labelPositions),
+    [labelPositions, groupPreview],
+  );
+
   const hierarchyCanvas = useMemo<HierarchyCanvasModel>(() => {
     // The server is the only hierarchy layout authority. Until its sheet has
     // arrived, show no hierarchy geometry rather than inventing a fallback
@@ -262,13 +268,12 @@ export function SchematicWorkspace(props: Props) {
       return { instances: [], terminals: [], labels: [], netLabels: [], boxes: [] };
     }
     const placed = applyLiveInstancePositions(props.hierarchySheet, props.instancePositions);
-    const placements = groupPreview ? { ...labelPositions, ...groupPreview.labels } : labelPositions;
-    const ported = applyLiveInstancePortPlacements(placed, placements);
-    const terminalled = applyLiveTerminalPlacements(ported, placements);
-    const pinLabelled = applyLivePinLabelPlacements(terminalled, placements);
-    const base = applyLiveNetLabelPlacements(pinLabelled, placements);
+    const ported = applyLiveInstancePortPlacements(placed, liveLabelPositions);
+    const terminalled = applyLiveTerminalPlacements(ported, liveLabelPositions);
+    const pinLabelled = applyLivePinLabelPlacements(terminalled, liveLabelPositions);
+    const base = applyLiveNetLabelPlacements(pinLabelled, liveLabelPositions);
     return { ...base, labels: base.pin_labels ?? [], netLabels: base.net_labels ?? [] };
-  }, [props.instancePositions, labelPositions, props.hierarchySheet, groupPreview]);
+  }, [props.instancePositions, liveLabelPositions, props.hierarchySheet]);
 
   // Wire paths are the saved geometry. A local drag draft is the only
   // short-lived exception, and it becomes one polyline update on release.
@@ -342,9 +347,13 @@ export function SchematicWorkspace(props: Props) {
     wireCursor,
     wireSnapPin,
     dragState,
+    isKeyboardMoving,
     selectionBox,
     rectDraft,
     activateTool,
+    startKeyboardMove,
+    commitKeyboardMove,
+    cancelKeyboardMove,
     consumeMarqueeGesture,
     consumeRouteDragGesture,
     selectedWireKeys, clearWireGroup, consumeGroupClick,
@@ -582,9 +591,18 @@ export function SchematicWorkspace(props: Props) {
 
 
   // Junctions are connectivity results from the same resolved sheet as the
-  // wires. Rendering a marker must never turn an SVG crossing into a local
-  // electrical decision.
-  const netJunctions = props.sheetJunctions;
+  // wires. During an in-flight drag, translate junctions whose touching wires
+  // all move together and hide split junctions until the server resolves them.
+  const netJunctions = useMemo(
+    () => liveSheetJunctions({
+      junctions: props.sheetJunctions,
+      sheetWires: props.sheetWires,
+      groupPreview,
+      sheetPinAnchors: props.sheetPinAnchors,
+      componentPositions,
+    }),
+    [props.sheetJunctions, props.sheetWires, groupPreview, props.sheetPinAnchors, componentPositions],
+  );
 
   const designCheck = useDesignCheck(projectId);
   const { run: runDesignCheck } = designCheck;
@@ -640,10 +658,20 @@ export function SchematicWorkspace(props: Props) {
   /// Returns whether it was long enough to be one — a run that never left where
   /// it started is a stray double-click, not a wire.
   const moveToolKey = useKeyBinding('schematic.move');
+  const hasMoveSelection = props.selectedComponentIds.length > 0 || selectedWireKeys.length > 0;
   useKeyShortcut({
-    enabled: props.canEditCircuit && toolMode !== 'move' && !placingSymbol && !props.placingModule,
+    enabled: props.canEditLayout
+      && !placingSymbol
+      && !props.placingModule
+      && !isKeyboardMoving
+      && (toolMode !== 'move' || hasMoveSelection),
     key: moveToolKey,
-    onTrigger: () => activateTool('move'),
+    onTrigger: () => {
+      if (document.querySelector('[aria-modal="true"]')) return;
+      if (!startKeyboardMove()) {
+        activateTool('move');
+      }
+    },
   });
   const wireToolKey = useKeyBinding('schematic.wire');
   useKeyShortcut({
@@ -676,7 +704,7 @@ export function SchematicWorkspace(props: Props) {
     onTrigger: () => activateTool('noconnect'),
   });
   useKeyShortcut({
-    enabled: toolMode !== 'select' && toolMode !== 'wire' && !wireStartPin && !placingSymbol && !props.placingModule,
+    enabled: toolMode !== 'select' && toolMode !== 'wire' && !wireStartPin && !placingSymbol && !props.placingModule && !isKeyboardMoving,
     key: 'Escape',
     onTrigger: () => {
       if (!document.querySelector('[aria-modal="true"]')) activateTool('select');
@@ -974,9 +1002,15 @@ export function SchematicWorkspace(props: Props) {
             <svg
               ref={canvasRef}
               className="cad-canvas"
+              style={isKeyboardMoving ? { cursor: 'move' } : undefined}
               viewBox={`${viewport.x} ${viewport.y} ${viewport.width} ${viewport.height}`}
               role="img"
               aria-label="Schematic canvas"
+              onContextMenu={(event) => {
+                if (isKeyboardMoving) {
+                  event.preventDefault();
+                }
+              }}
               onWheel={onSchematicWheel}
               onClickCapture={(event) => {
                 if (consumeGroupClick()) {
@@ -1008,6 +1042,18 @@ export function SchematicWorkspace(props: Props) {
               // reaching the canvas, leaving the part stuck to the cursor with
               // nothing placed.
               onMouseDownCapture={(event) => {
+                if (isKeyboardMoving) {
+                  if (event.button === 0) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    commitKeyboardMove();
+                  } else if (event.button === 2) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    cancelKeyboardMove();
+                  }
+                  return;
+                }
                 if (event.button !== 0) {
                   return;
                 }
@@ -1085,7 +1131,7 @@ export function SchematicWorkspace(props: Props) {
               <SchematicWires
                 selectedWireKeys={selectionFilter.wires ? selectedWireKeys : []}
                 netRoutes={netRoutes}
-                labelPositions={labelPositions}
+                labelPositions={liveLabelPositions}
                 toolMode={toolMode}
                 selectionFilter={selectionFilter}
                 sheetSelection={sheetSelection}
@@ -1168,7 +1214,7 @@ export function SchematicWorkspace(props: Props) {
                 beginPortConnection={beginPortConnection}
                 beginNetLabelConnection={beginNetLabelConnection}
                 removeNetLabel={removeNetLabel}
-                labelPositions={labelPositions}
+                labelPositions={liveLabelPositions}
                 onSelectComponent={props.onSelectComponent}
                 onSelectComponents={props.onSelectComponents}
                 onSelectNetLine={props.onSelectNetLine}

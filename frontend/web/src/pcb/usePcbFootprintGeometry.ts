@@ -1,39 +1,14 @@
-import type { OfficialStep } from './rendering/officialStep';
 import { useEffect, useMemo, useState } from 'react';
+import type { FootprintGeometryResponse } from './boardDtos';
 import {
   buildFootprintModelMap,
   getFootprintGeometry,
   isFootprintUnassigned,
   type FootprintGeometry,
-  type ImportedModel3d,
 } from './footprints';
 import type { PcbControllerParams, PcbPart } from './types';
 
-export type FootprintGeometryResponse = {
-  width: number;
-  height: number;
-  origin?: [number, number];
-  model_3d?: ImportedModel3d;
-  official_3d?: OfficialStep;
-  body: { x: number; y: number; width: number; height: number };
-  pads: Array<{
-    pin: string;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-    round: boolean;
-    shape?: string;
-    angle?: number;
-    roundrect_rratio?: number;
-    plated_through: boolean;
-    opposite_side?: boolean;
-    hole_diameter: number;
-    hole_shape?: string;
-    hole_width?: number;
-    hole_height?: number;
-  }>;
-};
+export type { FootprintGeometryResponse } from './boardDtos';
 
 function fromApiGeometry(data: FootprintGeometryResponse): FootprintGeometry {
   return {

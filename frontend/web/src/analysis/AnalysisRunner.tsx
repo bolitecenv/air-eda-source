@@ -1,4 +1,5 @@
 import { useText } from '../common/language';
+import { downloadJson } from '../common/downloadFiles';
 import { useEffect, useState } from 'react';
 import './pc-app.css';
 import { apiError } from '../common/projectTransfer';
@@ -55,9 +56,7 @@ export function AnalysisRunner({ projectId, active, initiallyExpanded = false }:
       if (!response.ok) throw await apiError(response);
       const key = await response.json();
       const config = { server: window.location.origin, ...key };
-      const url = URL.createObjectURL(new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }));
-      const a = document.createElement('a'); a.href = url; a.download = 'air-eda-runner.json'; a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadJson(config, 'air-eda-runner.json');
       setIssued(true);
       setInfo(old => old ? { ...old, runners: [{ id: key.id, created: Date.now() / 1000, expires: key.expires, connected: false }, ...old.runners] } : old);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }

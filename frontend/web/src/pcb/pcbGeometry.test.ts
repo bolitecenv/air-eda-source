@@ -20,5 +20,8 @@ describe('PCB geometry helpers', () => {
   it('selects segments that cross a marquee even if both endpoints are outside', () => {
     expect(segmentIntersectsBox(-10, 5, 20, 5, 0, 0, 10, 10)).toBe(true);
     expect(segmentIntersectsBox(-10, -10, -5, -5, 0, 0, 10, 10)).toBe(false);
+    // Diagonal passing right through a box corner and horizontal collinear with top edge
+    expect(segmentIntersectsBox(-5, -5, 5, 5, 0, 0, 10, 10)).toBe(true);
+    expect(segmentIntersectsBox(-5, 0, 15, 0, 0, 0, 10, 10)).toBe(true);
   });
 });

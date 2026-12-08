@@ -1,3 +1,5 @@
+import type { BoardDto, BoardViaStackDto, FootprintGeometryResponse } from './boardDtos';
+
 export type PcbFootprintModel = {
   width: number;
   height: number;
@@ -244,7 +246,7 @@ export type PcbVia = {
   // Net this via belongs to (shown as a label when zoomed in, KiCad-style).
   netName?: string;
   // Layer span of a blind/buried/micro via, carried unchanged to the server.
-  stack?: import('./boardSync').BoardViaStackDto;
+  stack?: BoardViaStackDto;
 };
 
 // A copper pour (filled plane) tied to a net, e.g. a GND plane. `outline` is the
@@ -286,6 +288,7 @@ export type DrcIssue = {
     net_name?: string;
     part_id?: string;
     trace_id?: string;
+    via_id?: string;
     x?: number;
     y?: number;
   };
@@ -304,14 +307,14 @@ export type PcbSelected =
   | null;
 
 export type PcbProjectInput = {
-  library?: { footprints?: Record<string, import('./usePcbFootprintGeometry').FootprintGeometryResponse> };
+  library?: { footprints?: Record<string, FootprintGeometryResponse> };
   schematic: {
     components: Array<{ id: string; refdes: string; footprint_ref: string | null; symbol_ref?: string | null }>;
     nets: Array<{ name: string; pins: string[] }>;
   };
   // Server-side PCB layout (core-rs Board). Present when loaded from the API;
   // the editor can pull it in and push edits back. See boardSync.ts.
-  board?: import('./boardSync').BoardDto;
+  board?: BoardDto;
 } | null;
 
 export type PcbControllerParams = {

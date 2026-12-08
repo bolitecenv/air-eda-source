@@ -38,3 +38,11 @@ export function downloadBlob(blob: Blob, filename: string) {
   document.body.appendChild(anchor); anchor.click(); anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
+
+export function downloadText(content: string, filename: string, mime = 'text/plain;charset=utf-8') {
+  downloadBlob(new Blob([content], { type: mime }), filename);
+}
+
+export function downloadJson(data: unknown, filename: string) {
+  downloadText(JSON.stringify(data, null, 2), filename, 'application/json');
+}

@@ -74,4 +74,22 @@ describe('schematic placement sequencing', () => {
     expect(params.setBusy).toHaveBeenLastCalledWith(false);
     expect(params.setStatus).toHaveBeenLastCalledWith(expect.stringContaining('422'));
   });
+
+  it('nudges and rotates all components in a multi-selection together', () => {
+    const { params } = fixture();
+    const commands = createSchematicPlacementCommands({
+      ...params,
+      selectedComponentId: null,
+      selectedComponentIds: ['cmp-1#0', 'cmp-2#1'],
+    });
+    commands.nudgeSelected(20, -20);
+    expect(params.nudgeComponent).toHaveBeenCalledTimes(2);
+    expect(params.nudgeComponent).toHaveBeenNthCalledWith(1, 'cmp-1#0', 20, -20);
+    expect(params.nudgeComponent).toHaveBeenNthCalledWith(2, 'cmp-2#1', 20, -20);
+
+    commands.rotateSelectedComponent(90);
+    expect(params.rotateComponent).toHaveBeenCalledTimes(2);
+    expect(params.rotateComponent).toHaveBeenNthCalledWith(1, 'cmp-1#0', 90);
+    expect(params.rotateComponent).toHaveBeenNthCalledWith(2, 'cmp-2#1', 90);
+  });
 });

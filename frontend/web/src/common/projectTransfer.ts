@@ -1,3 +1,5 @@
+import { downloadBlob } from './downloadFiles';
+
 export async function apiError(response: Response): Promise<Error> {
   if (response.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event('air-auth-expired'));
   const body = await response.json().catch(() => null) as { error?: string } | null;
@@ -11,15 +13,9 @@ export async function downloadProject(projectId: string, version?: number, inclu
   const response = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/download?${query}`);
   if (!response.ok) throw await apiError(response);
   const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1]
+  const filename = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1]
     ?? `${projectId}.air-eda.zip`;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(blob, filename);
 }
 
 export async function importProject(file: File, projectId: string, options?: { visibility: 'public' | 'private'; team_id: string | null; description: string }): Promise<string> {
