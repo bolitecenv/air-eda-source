@@ -338,7 +338,7 @@ fn unclassified_round_copper(opening: Land, center: [f64; 2], diameter: f64) -> 
                 && y.abs() - diameter / 2. > opening.hy + EPS))
 }
 
-pub(super) fn evaluate(
+pub(crate) fn evaluate(
     project: &Project,
     library: &HashMap<String, ComponentFootprint>,
     pads: &[(GerberFlash, bool)],
@@ -603,3 +603,86 @@ pub(super) fn evaluate(
     (scope, vec![finish_reference(points)])
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn observed_round_end_corner_and_partial_side_witnesses_are_measured() {
+        // JLCDFM ver40 rows F32/F41/B32. Exact file hashes and cursor-backed
+        // object associations are retained in the 2026-10-31 spatial audit.
+        let cases = [
+            (
+                Land::new(544.25, 187.5, 16.5, 3., "oval", 0., 0.),
+                Track {
+                    id: "oval".into(),
+                    layer: "front_copper".into(),
+                    width: 1.6,
+                    a: [551.55, 192.5],
+                    b: [557.55, 186.5],
+                    net: None,
+                },
+                0.1624442635585407,
+            ),
+            (
+                Land::new(505.2, 135., 5.6, 6.2, "roundrect", 0.25, 0.),
+                Track {
+                    id: "partial-side".into(),
+                    layer: "front_copper".into(),
+                    width: 1.5,
+                    a: [500., 120.],
+                    b: [500., 136.],
+                    net: None,
+                },
+                0.165,
+            ),
+        ];
+        for (land, t, gap) in cases {
+            assert!((line_sample(land, &t, &[]).unwrap() / 10. - gap).abs() < 1e-7);
+        }
+        let land = Land::new(706.75, 115., 8., 9.5, "roundrect", 0.25, 0.);
+        assert!(
+            (circle_sample(land, [714., 119.4], 3.5, "v", "back_copper", &[]).unwrap() / 10.
+                - 0.17531808983532438)
+                .abs()
+                < 1e-7
+        );
+    }
+
+    #[test]
+    fn negative_mask_hole_is_empty_space_for_aperture_and_trace_measurements() {
+        let r = MaskRegion {
+            outline: vec![[-10., -10.], [10., -10.], [10., 10.], [-10., 10.]],
+            holes: vec![vec![[-5., -5.], [5., -5.], [5., 5.], [-5., 5.]]],
+        };
+        assert!(!touches(&r, Land::new(0., 0., 3., 3., "circle", 0., 0.)));
+        assert!((line_gap(&r, [-2., 0.], [2., 0.], 1.5) - 2.25).abs() < EPS);
+        assert_eq!(line_gap(&r, [7., -2.], [7., 2.], 1.5), 0.);
+    }
+    #[test]
+    fn reference_sampling_retains_uncapped_totals_and_has_no_alert_band() {
+        let p = (0..130)
+            .map(|i| ReferenceSample {
+                value_mm: (130 - i) as f64 / 10000.,
+                object_a: format!("r{i}"),
+                object_b: format!("t{i}"),
+                source_kind: "authored_mask_region".into(),
+                mapped_pad: None,
+                layer: if i % 2 == 0 {
+                    "front_mask"
+                } else {
+                    "back_mask"
+                }
+                .into(),
+                location: IssueLocation::default(),
+            })
+            .collect();
+        let r = finish_reference(p);
+        assert_eq!(r.total_candidates, 130);
+        assert!(r
+            .layers
+            .iter()
+            .all(|l| l.measured_count == 65 && l.samples.len() == 50 && l.truncated));
+        assert_eq!(r.minimum_gap_mm, Some(0.0001));
+        assert!(!r.automatic_reroute_required && !r.affects_fabrication_gate);
+    }
+}

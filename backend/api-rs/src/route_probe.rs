@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-mod silk;
+pub(crate) mod silk;
 
-type Point = [f64; 2];
+pub(crate) type Point = [f64; 2];
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -24,8 +24,8 @@ pub(crate) enum Query {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Route {
-    points: Vec<Point>,
-    layers: Vec<String>,
+    pub(crate) points: Vec<Point>,
+    pub(crate) layers: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -38,9 +38,9 @@ pub(crate) enum Input {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ViaSpec {
-    diameter: f64,
-    drill: f64,
-    count: Option<usize>,
+    pub(crate) diameter: f64,
+    pub(crate) drill: f64,
+    pub(crate) count: Option<usize>,
 }
 
 fn one() -> usize {
@@ -50,31 +50,31 @@ fn one() -> usize {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
-    revision: String,
-    geometry_revision: Option<String>,
-    net_name: String,
-    width: f64,
-    via_spec: ViaSpec,
-    allowed_bbox: Option<[f64; 4]>,
+    pub(crate) revision: String,
+    pub(crate) geometry_revision: Option<String>,
+    pub(crate) net_name: String,
+    pub(crate) width: f64,
+    pub(crate) via_spec: ViaSpec,
+    pub(crate) allowed_bbox: Option<[f64; 4]>,
     #[serde(default = "one")]
-    witness_limit: usize,
-    request: Input,
+    pub(crate) witness_limit: usize,
+    pub(crate) request: Input,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Pad {
-    component_path: String,
-    pin: String,
-    net: Option<String>,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    angle: f64,
-    side: String,
-    plated: bool,
-    shape: String,
-    roundrect_rratio: f64,
+    pub(crate) component_path: String,
+    pub(crate) pin: String,
+    pub(crate) net: Option<String>,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+    pub(crate) angle: f64,
+    pub(crate) side: String,
+    pub(crate) plated: bool,
+    pub(crate) shape: String,
+    pub(crate) roundrect_rratio: f64,
 }
 
 impl From<BoardPad> for Pad {
@@ -111,16 +111,16 @@ impl Pad {
 
 #[derive(Deserialize, Serialize)]
 pub(crate) struct Snapshot {
-    pads: Vec<Pad>,
-    traces: Vec<BoardTrace>,
-    vias: Vec<BoardVia>,
-    design_rules: DesignRulesConfig,
+    pub(crate) pads: Vec<Pad>,
+    pub(crate) traces: Vec<BoardTrace>,
+    pub(crate) vias: Vec<BoardVia>,
+    pub(crate) design_rules: DesignRulesConfig,
     // Required in offline snapshots: an omitted field must not mean no obstacles.
-    authored_silkscreen: Vec<BoardTrace>,
+    pub(crate) authored_silkscreen: Vec<BoardTrace>,
 }
 
 impl Snapshot {
-    fn resolve(
+    pub(crate) fn resolve(
         project: &Project,
         library: &HashMap<String, ComponentFootprint>,
     ) -> Result<Self, String> {
@@ -167,7 +167,7 @@ impl Snapshot {
         snapshot.validate()?;
         Ok(snapshot)
     }
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         silk::validate(&self.authored_silkscreen)?;
         let rules = &self.design_rules;
         let clearances = [
@@ -217,11 +217,11 @@ fn valid_point(p: Point) -> bool {
 fn surface(layer: &str) -> bool {
     matches!(layer, "front_copper" | "back_copper")
 }
-fn distance(p: Point, a: Point, b: Point) -> f64 {
+pub(crate) fn distance(p: Point, a: Point, b: Point) -> f64 {
     let q = closest_point_on_segment((p[0], p[1]), (a[0], a[1]), (b[0], b[1]));
     (p[0] - q.0).hypot(p[1] - q.1)
 }
-fn segment_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {
+pub(crate) fn segment_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {
     let (p, q) =
         closest_points_segment_segment((a[0], a[1]), (b[0], b[1]), (c[0], c[1]), (d[0], d[1]));
     (p.0 - q.0).hypot(p.1 - q.1)

@@ -391,3 +391,150 @@ pub(crate) fn bind(
     (report, Some(bound))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// R1–R2 on net A (track on F.Cu), R2–R3 on net B, R3.2 unconnected.
+    fn board() -> Project {
+        let fp = |r: &str, x: f64, a: &str, b: &str| {
+            format!(
+                r#"(footprint "T:R" (layer "F.Cu") (at {x} 0) (property "Reference" "{r}")
+                  (pad "1" smd rect (at -1 0) (size 0.6 0.6) (layers "F.Cu") {a})
+                  (pad "2" smd rect (at 1 0) (size 0.6 0.6) (layers "F.Cu") {b}))"#
+            )
+        };
+        let text = format!(
+            r#"(kicad_pcb (version 20260206) (generator "pcbnew") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+              {} {} {}
+              (segment (start 1 0) (end 9 0) (width 0.2) (layer "F.Cu") (net "A")))"#,
+            fp("R1", 0., "", r#"(net "A")"#),
+            fp("R2", 10., r#"(net "A")"#, r#"(net "B")"#),
+            fp(
+                "R3",
+                20.,
+                r#"(net "B")"#,
+                r#"(net "unconnected-(R3-Pad2)")"#
+            ),
+        );
+        crate::kicad_import::read_with_text(&text).unwrap()
+    }
+
+    /// Edit the top module's nets, then refresh the flat legacy view.
+    fn edit_nets(project: &mut Project, edit: impl FnOnce(&mut Vec<core_rs::HierarchicalNet>)) {
+        let top = project.schematic.top_module_id.clone();
+        edit(&mut project.schematic.modules.get_mut(&top).unwrap().nets);
+        project.schematic.synchronize_legacy_view_from_top();
+    }
+
+    fn pin(component_id: &str, pin: &str) -> core_rs::NetEndpoint {
+        core_rs::NetEndpoint::ComponentPin {
+            component_id: component_id.into(),
+            pin: pin.into(),
+        }
+    }
+
+    #[test]
+    fn a_board_binds_to_the_schematic_it_was_drawn_from() {
+        let board = board();
+        let (report, bound) = bind(&board, &board, &[]);
+        assert!(report.bindable, "{report:?}");
+        assert_eq!(
+            (
+                report.matched_parts,
+                report.identical_nets,
+                report.board_nets
+            ),
+            (3, 2, 2)
+        );
+        let bound = bound.unwrap();
+        assert!(bound.board.parts.iter().all(|p| p.component_path.is_some()));
+    }
+
+    #[test]
+    fn a_renamed_net_binds_and_renames_the_copper() {
+        let board = board();
+        let mut schematic = board.clone();
+        edit_nets(&mut schematic, |nets| {
+            nets.iter_mut().find(|n| n.name == "A").unwrap().name = "SIG_A".into()
+        });
+        let (report, bound) = bind(&schematic, &board, &[]);
+        assert!(report.bindable, "{report:?}");
+        assert_eq!(
+            report.renamed_nets.get("A").map(String::as_str),
+            Some("SIG_A")
+        );
+        let bound = bound.unwrap();
+        assert!(bound
+            .board
+            .traces
+            .iter()
+            .filter(|t| t.layer == "front_copper")
+            .all(|t| t.net_name.as_deref() == Some("SIG_A")));
+        // The bound board is fully connected under the schematic's nets.
+        let connectivity = crate::common::connectivity::board_connectivity(&bound, &library(&bound));
+        let a = connectivity
+            .nets
+            .iter()
+            .find(|n| n.net_name == "SIG_A")
+            .unwrap();
+        assert_eq!((a.required_segments, a.connected_segments), (1, 1));
+    }
+
+    #[test]
+    fn a_pin_on_a_different_net_or_a_missing_part_blocks_binding() {
+        let board = board();
+        // R3.1 moved from B to A: B's pins split across schematic nets.
+        let mut moved = board.clone();
+        let r3 = board
+            .board
+            .parts
+            .iter()
+            .find(|p| p.refdes == "R3")
+            .unwrap()
+            .component_id
+            .clone();
+        edit_nets(&mut moved, |nets| {
+            nets.iter_mut().find(|n| n.name == "B").unwrap().endpoints.retain(|e| {
+                !matches!(e, core_rs::NetEndpoint::ComponentPin { component_id, pin } if component_id == &r3 && pin == "1")
+            });
+            nets.iter_mut()
+                .find(|n| n.name == "A")
+                .unwrap()
+                .endpoints
+                .push(pin(&r3, "1"));
+        });
+        let (report, bound) = bind(&moved, &board, &[]);
+        assert!(!report.bindable && bound.is_none());
+        assert_eq!(report.split_or_merged_nets.len(), 1, "{report:?}");
+        // A schematic that connects R3.2 differs pin by pin.
+        let mut connected = board.clone();
+        edit_nets(&mut connected, |nets| {
+            nets.retain(|n| !n.name.starts_with("unconnected-("));
+            nets.iter_mut()
+                .find(|n| n.name == "B")
+                .unwrap()
+                .endpoints
+                .push(pin(&r3, "2"));
+        });
+        let (report, _) = bind(&connected, &board, &[]);
+        assert_eq!(report.pin_differences.len(), 1, "{report:?}");
+        assert_eq!(
+            report.pin_differences[0].schematic_net.as_deref(),
+            Some("B")
+        );
+        // A board part the schematic lacks.
+        let mut extra = board.clone();
+        extra.board.parts[0].refdes = "R99".into();
+        let (report, _) = bind(&board, &extra, &[]);
+        assert_eq!(
+            (
+                report.board_only_parts.clone(),
+                report.schematic_only_parts.clone()
+            ),
+            (vec!["R99".to_string()], vec!["R1".to_string()])
+        );
+        assert!(!report.bindable);
+    }
+
+}

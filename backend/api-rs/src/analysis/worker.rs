@@ -142,3 +142,25 @@ fn kill_tree(child: &mut std::process::Child) {
     let _ = child.kill();
 }
 
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::process::CommandExt;
+    #[test]
+    fn cancellation_kills_solver_descendants() {
+        let work = std::env::temp_dir().join(format!("analysis-kill-{}", unique()));
+        std::fs::create_dir_all(&work).unwrap();
+        let mut child = Command::new("sh")
+            .args(["-c", "(sleep 1; touch descendant-survived) & wait"])
+            .current_dir(&work)
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        kill_tree(&mut child);
+        child.wait().unwrap();
+        std::thread::sleep(Duration::from_millis(1100));
+        assert!(!work.join("descendant-survived").exists());
+        std::fs::remove_dir_all(work).unwrap();
+    }
+}

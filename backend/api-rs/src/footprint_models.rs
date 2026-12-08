@@ -1206,3 +1206,5 @@ pub(crate) async fn board_models(
     Json(json!({"models": out})).into_response()
 }
 
+#[cfg(test)]
+mod tests;

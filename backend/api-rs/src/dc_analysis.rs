@@ -27,11 +27,14 @@ const MAX_CLIPS: usize = 60_000;
 const MAX_ITERATIONS: usize = 4_000;
 const RHO20: f64 = 1.7241e-8;
 const ALPHA: f64 = 0.00393;
+#[cfg(test)]
+#[path = "dc_analysis_review_tests.rs"]
+mod review_tests;
 pub(crate) type Shape = Vec<Vec<IntPoint<i64>>>;
 fn error(status: StatusCode, message: impl ToString) -> Response {
     (status, Json(json!({"error":message.to_string()}))).into_response()
 }
-fn pad_key(p: &GerberFlash, back: bool) -> String {
+pub(crate) fn pad_key(p: &GerberFlash, back: bool) -> String {
     serde_json::to_string(&json!([
         p.component_path,
         p.pin,
@@ -75,10 +78,10 @@ pub(crate) fn design_fingerprint(
             .as_bytes(),
     )
 }
-fn pad_list(project: &Project, library: &HashMap<String, ComponentFootprint>) -> Vec<Value> {
+pub(crate) fn pad_list(project: &Project, library: &HashMap<String, ComponentFootprint>) -> Vec<Value> {
     collect_part_pad_flashes(project,library).iter().filter(|(p,_)|!p.npth && !p.mechanical && p.component_path.is_some()).map(|(p,b)|json!({"key":pad_key(p,*b),"component_path":p.component_path,"refdes":p.refdes,"pin":p.pin,"side":if *b{"back"}else{"front"},"x":p.cx,"y":p.cy,"width":p.w,"height":p.h,"net":p.net})).collect()
 }
-fn validate(cases: &[DcAnalysisCase]) -> Result<(), String> {
+pub(crate) fn validate(cases: &[DcAnalysisCase]) -> Result<(), String> {
     core_rs::dc_model::validate_dc_analysis_cases(cases)
 }
 pub(crate) async fn get_conditions(
@@ -953,3 +956,229 @@ pub(crate) fn analyze(
     output
 }
 
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use core_rs::{DcLayer, DcLoad, DcSource};
+    pub(crate) fn fixture() -> (Project, HashMap<String, ComponentFootprint>, DcAnalysisCase) {
+        let mut p = crate::project_archive::tests::fixture();
+        p.library.footprints.get_mut("Test:R").unwrap().as_object_mut().unwrap().extend(json!({"width":10.,"height":100.,"body":{"x":0.,"y":0.,"width":10.,"height":100.},"pads":[{"pin":"1","x":0.,"y":0.,"width":10.,"height":100.,"plated_through":false}]}).as_object().unwrap().clone());
+        let module = p
+            .schematic
+            .modules
+            .get_mut(core_rs::IMPLICIT_TOP_MODULE_ID)
+            .unwrap();
+        module.components = vec![
+            p.schematic.components[0].clone(),
+            p.schematic.components[0].clone(),
+        ];
+        module.components[1].id = "r2".into();
+        module.components[1].refdes = "R2".into();
+        module.nets = vec![core_rs::HierarchicalNet {
+            name: "VCC".into(),
+            endpoints: ["r1", "r2"]
+                .into_iter()
+                .map(|id| core_rs::NetEndpoint::ComponentPin {
+                    component_id: id.into(),
+                    pin: "1".into(),
+                })
+                .collect(),
+        }];
+        p.schematic.synchronize_legacy_view_from_top();
+        for (id, x) in [("r1", 0.), ("r2", 110.)] {
+            p.board.parts.push(serde_json::from_value(json!({"id":id,"component_id":id,"refdes":if id=="r1"{"R1"}else{"R2"},"footprint_ref":"Test:R","x":x,"y":0.})).unwrap());
+        }
+        p.board.zones.push(serde_json::from_value(json!({"id":"plane","net_name":"VCC","layer":"front_copper","outline":[[0.,0.],[120.,0.],[120.,100.],[0.,100.]],"clearance":0.,"edge_clearance":0.,"thermal_relief":false,"spoke_width":0.})).unwrap());
+        let mut library = HashMap::new();
+        crate::project_archive::overlay_footprints(&mut library, &p);
+        let pads = pad_list(&p, &library);
+        let c = DcAnalysisCase {
+            id: "rail".into(),
+            name: "Rail".into(),
+            net: "VCC".into(),
+            source: Some(DcSource {
+                pad_key: pads[0]["key"].as_str().unwrap().into(),
+                voltage_v: 5.,
+            }),
+            loads: vec![DcLoad {
+                id: "load".into(),
+                pad_key: pads[1]["key"].as_str().unwrap().into(),
+                current_a: 5.,
+                min_voltage_v: Some(4.9),
+            }],
+            layers: vec![
+                DcLayer {
+                    layer: "front_copper".into(),
+                    copper_um: Some(35.),
+                    z_mm: Some(0.),
+                },
+                DcLayer {
+                    layer: "back_copper".into(),
+                    copper_um: Some(35.),
+                    z_mm: Some(1.6),
+                },
+            ],
+            temperature_c: Some(20.),
+            via_plating_um: Some(25.),
+            mesh_step_mm: Some(0.5),
+        };
+        p.board.dc_analysis_cases = vec![c.clone()];
+        (p, library, c)
+    }
+    #[test]
+    fn dc_sheet_rectangle_matches_resistance_and_current_density_and_power() {
+        let (p, l, c) = fixture();
+        let r = analyze(&p, &l, &c);
+        assert_eq!(r["status"], "estimated", "{r}");
+        // Full-width ideal pad electrodes leave a 10 x 10 mm copper square.
+        // Cut cells lump pad contacts; refinement leaves an O(h) contact offset.
+        let expected = RHO20 / (35e-6) * 5. * 1000.;
+        let drop = r["result"]["loads"][0]["drop_mv"].as_f64().unwrap();
+        assert!(
+            (drop - expected).abs() / expected < 0.03,
+            "{drop} vs {expected}"
+        );
+        assert!((r["result"]["source"]["current_a"].as_f64().unwrap() - 5.).abs() < 1e-8);
+        assert!(r["result"]["power_balance_error_w"].as_f64().unwrap() < 1e-8);
+        let cell = r["result"]["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| {
+                (v["x"].as_f64().unwrap() - 60.).abs() < 2.
+                    && (v["y"].as_f64().unwrap() - 50.).abs() < 2.
+            })
+            .unwrap();
+        let j = cell["current_density_a_mm2"].as_f64().unwrap();
+        assert!((j - 5. / (10. * 0.035)).abs() < 0.001, "{j}");
+        assert_eq!(r["refinement"]["within_tolerance"], true);
+    }
+    #[test]
+    fn dc_missing_conditions_moved_pad_and_refinement_failure_return_no_numbers() {
+        let (mut p, l, mut c) = fixture();
+        c.temperature_c = None;
+        assert!(analyze(&p, &l, &c)["result"].is_null());
+        c.temperature_c = Some(20.);
+        p.board.parts[1].x += 1.;
+        assert!(analyze(&p, &l, &c)["result"].is_null());
+        p.board.parts[1].x -= 1.;
+        c.mesh_step_mm = Some(0.2);
+        let r = analyze(&p, &l, &c);
+        assert!(r["result"].is_null());
+        assert!(
+            r["reason"]
+                .as_str()
+                .unwrap()
+                .contains("refined mesh failed"),
+            "{r}"
+        );
+    }
+    #[test]
+    fn dc_via_barrel_obeys_entered_plating_and_stack_height() {
+        let (mut p, l, mut c) = fixture();
+        p.board.parts[1].layer = "back".into();
+        p.board.zones[0].outline = vec![[0., 0.], [61., 0.], [61., 100.], [0., 100.]];
+        let mut back = p.board.zones[0].clone();
+        back.id = "back-plane".into();
+        back.layer = "back_copper".into();
+        back.outline = vec![[59., 0.], [120., 0.], [120., 100.], [59., 100.]];
+        p.board.zones.push(back);
+        p.board.vias.push(core_rs::BoardVia {
+            id: "v1".into(),
+            net_name: Some("VCC".into()),
+            x: 60.,
+            y: 50.,
+            diameter: 8.,
+            drill: 4.,
+            stack: None,
+        });
+        c.loads[0].pad_key = pad_list(&p, &l)[1]["key"].as_str().unwrap().into();
+        let net = model(&p, &l, &c, 0.25).unwrap();
+        let r = solved(&net, &c).unwrap();
+        let spatial_loss: f64 = r["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["loss_w"].as_f64().unwrap())
+            .sum();
+        assert!((spatial_loss - r["copper_loss_w"].as_f64().unwrap()).abs() < 1e-10);
+        let barrel = &r["barrels"][0];
+        assert!((barrel["current_a"].as_f64().unwrap() - 5.).abs() < 1e-7);
+        let expected =
+            RHO20 * 0.0016 / (std::f64::consts::PI * (0.0004 * 0.000025 + 0.000025f64.powi(2)));
+        assert!((barrel["resistance_ohm"].as_f64().unwrap() - expected).abs() < 1e-12);
+        c.via_plating_um = None;
+        assert!(model(&p, &l, &c, 0.25).is_err());
+    }
+    #[test]
+    fn dc_saved_conditions_have_core_validation_and_undo() {
+        let (mut p, _, c) = fixture();
+        let mut duplicate = c.clone();
+        duplicate.id = c.id.clone();
+        let bad = ChangeSet {
+            id: "bad".into(),
+            author: "test".into(),
+            created_at: String::new(),
+            rationale: None,
+            operations: vec![ChangeSetOperation::SetDcAnalysisCases {
+                cases: vec![c, duplicate],
+            }],
+        };
+        assert!(core_rs::apply_changeset(&mut p, &bad).is_err());
+        let before = p.clone();
+        let clear = ChangeSet {
+            id: "clear".into(),
+            author: "test".into(),
+            created_at: String::new(),
+            rationale: None,
+            operations: vec![ChangeSetOperation::SetDcAnalysisCases { cases: vec![] }],
+        };
+        let undo = core_rs::invert_change_set(&before, &clear).unwrap();
+        core_rs::apply_changeset(&mut p, &clear).unwrap();
+        core_rs::apply_changeset(&mut p, &undo).unwrap();
+        assert_eq!(p.board.dc_analysis_cases, before.board.dc_analysis_cases);
+    }
+    #[test]
+    fn dc_foreign_slot_capsule_rotates_and_removes_copper() {
+        let (p, l, _) = fixture();
+        let mut pad = collect_part_pad_flashes(&p, &l).remove(0).0;
+        pad.cx = 0.;
+        pad.cy = 0.;
+        pad.hole_width = 20.;
+        pad.hole_height = 10.;
+        pad.hole_angle = 0.;
+        let horizontal = drill_contour(&pad);
+        let bounds = |s: &Shape| {
+            let pts: Vec<_> = s.iter().flatten().collect();
+            (
+                pts.iter().map(|p| p.x).min().unwrap(),
+                pts.iter().map(|p| p.x).max().unwrap(),
+                pts.iter().map(|p| p.y).min().unwrap(),
+                pts.iter().map(|p| p.y).max().unwrap(),
+            )
+        };
+        assert_eq!(bounds(&horizontal), (-10000, 10000, -5000, 5000));
+        pad.hole_angle = 90.;
+        assert_eq!(bounds(&drill_contour(&pad)), (-5000, 5000, -10000, 10000));
+        let removed = overlay(
+            &rect(-20000, -20000, 40000),
+            &horizontal,
+            OverlayRule::Difference,
+        );
+        assert_eq!(
+            intervals(&removed[0], 0, 0.),
+            vec![(-20000., -5000.), (5000., 20000.)]
+        );
+    }
+    #[test]
+    fn dc_unknown_foreign_footprint_cannot_produce_an_estimate() {
+        let (mut p, l, c) = fixture();
+        p.board.parts[1].footprint_ref = "missing".into();
+        let r = analyze(&p, &l, &c);
+        assert!(r["result"].is_null());
+        assert!(r["reason"]
+            .as_str()
+            .unwrap()
+            .contains("unresolved board footprint"));
+    }
+}
