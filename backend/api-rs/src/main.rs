@@ -358,3 +358,12 @@ struct HealthResponse {
 struct ErrorResponse {
     error: String,
 }
+
+#[cfg(test)]
+mod board_geometry_tests;
+#[cfg(test)]
+mod kicad_rules_tests;
+#[cfg(test)]
+mod kicad_settings_tests;
+#[cfg(test)]
+mod kicad_stackup_tests;
