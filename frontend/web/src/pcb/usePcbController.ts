@@ -773,14 +773,21 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     finishPointerSelection();
   }
 
-  function cancelPending() {
-    routingGestures.cancel();
+  function cancelPending(): boolean {
+    const hadRoutingGesture = routingGestures.cancel();
+    const hadPending =
+      hadRoutingGesture
+      || routeInteraction.pendingStart !== null
+      || pendingDrawStart !== null
+      || drawChainStart !== null
+      || tuneRun !== null;
     setPendingDrawStart(null);
     setDrawChainStart(null);
     routeInteraction.abortRoute();
     cancelPointerSelection();
     clearLengthTune();
     zoneTool.cancel();
+    return hadPending;
   }
 
   /// A layer button. With a routed bus in hand it takes the whole bus to that

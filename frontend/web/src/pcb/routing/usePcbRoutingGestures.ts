@@ -388,7 +388,8 @@ export function usePcbRoutingGestures({
     return false;
   }
 
-  function cancel() {
+  function cancel(): boolean {
+    const hadActive = routeDragRef.current !== null || busAnchors.length > 0;
     routeDragRef.current = null;
     localDrag.current?.invalidate();
     routeDragQueue.current?.invalidate();
@@ -398,6 +399,7 @@ export function usePcbRoutingGestures({
     setBusPreview(null);
     busGeneration.current++;
     setBusAnchors([]);
+    return hadActive;
   }
 
   return { start, move, finish, cancel, busLayerChange, routeDragPreview, routeDragRemovedIds, busAnchors, busPreview };
