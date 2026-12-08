@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useEffect, useRef } from 'react';
 
 type Props = {
@@ -26,6 +27,7 @@ type Props = {
 /// net name, the one piece of a schematic that has to be exact, and it is worth
 /// being able to see the existing names while choosing it.
 export function NetLabelModal(props: Props) {
+  const uiText = useText();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -49,12 +51,12 @@ export function NetLabelModal(props: Props) {
         className="overlay-panel net-label-panel"
         role="dialog"
         aria-modal="true"
-        aria-label="ネットラベル"
+        aria-label={uiText('ネットラベル', 'Net label')}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="overlay-header">
-          <h3>ネットラベル</h3>
-          <button type="button" className="overlay-close" onClick={props.onCancel} aria-label="閉じる">
+          <h3>{uiText('ネットラベル', 'Net label')}</h3>
+          <button type="button" className="overlay-close" onClick={props.onCancel} aria-label={uiText('閉じる', 'Close')}>
             ✕
           </button>
         </div>
@@ -66,7 +68,7 @@ export function NetLabelModal(props: Props) {
           }}
         >
           <label className="net-label-field" htmlFor="net-label-name">
-            <span>ネット名</span>
+            <span>{uiText('ネット名', 'Net name')}</span>
             <input
               id="net-label-name"
               ref={inputRef}
@@ -79,7 +81,7 @@ export function NetLabelModal(props: Props) {
                 }
               }}
               list="net-label-existing"
-              placeholder="例: SWIO"
+              placeholder={uiText('例: SWIO', 'e.g. SWIO')}
               autoComplete="off"
               spellCheck={false}
             />
@@ -92,40 +94,40 @@ export function NetLabelModal(props: Props) {
 
           <p className="net-label-target">
             {props.pin ? (
-              <>接続先ピン <code>{props.pin}</code></>
+              <>{uiText('接続先ピン', 'Target pin')} <code>{props.pin}</code></>
             ) : (
-              <>単独配置（あとからワイヤツールで接続）</>
+              <>{uiText('単独配置（あとからワイヤツールで接続）', 'Place on the sheet, then connect it with the wire tool.')}</>
             )}
             {props.at ? (
               <>
-                {' '}／ 配置 <code>{Math.round(props.at.x)}, {Math.round(props.at.y)}</code>
+                {' '}{uiText('／ 配置', '/ Position')} <code>{Math.round(props.at.x)}, {Math.round(props.at.y)}</code>
               </>
             ) : null}
           </p>
           <p className="net-label-hint">
             {trimmed === ''
               ? props.pin
-                ? 'ネット名を空のまま適用すると、このピンのラベルを解除します。'
-                : 'ネット名を入力してください。'
+                ? uiText('ネット名を空のまま適用すると、このピンのラベルを解除します。', 'Leave the name blank to remove the label from this pin.')
+                : uiText('ネット名を入力してください。', 'Enter a net name.')
               : props.pin
                 ? known
-                  ? `既存のネット "${trimmed}" に接続します。`
-                  : `新しいネット "${trimmed}" を作成し、ラベルとして描画します。`
+                  ? uiText(`既存のネット "${trimmed}" に接続します。`, `Connect to the existing net “${trimmed}”.`)
+                  : uiText(`新しいネット "${trimmed}" を作成し、ラベルとして描画します。`, `Create the net “${trimmed}” and draw its label.`)
                 : known
-                  ? `既存のネット "${trimmed}" のラベルをシートに置きます。同名のラベルは同じネットです。`
-                  : `ラベル "${trimmed}" をシートに置きます。ピンや階層ラベルからワイヤでつなぐとネットになります。`}
+                  ? uiText(`既存のネット "${trimmed}" のラベルをシートに置きます。同名のラベルは同じネットです。`, `Place a label for “${trimmed}”. Labels with the same name share a net.`)
+                  : uiText(`ラベル "${trimmed}" をシートに置きます。ピンや階層ラベルからワイヤでつなぐとネットになります。`, `Place the label “${trimmed}”. Wire it to a pin or hierarchical label to create the net.`)}
           </p>
 
           <div className="net-label-actions">
             <button type="button" onClick={props.onCancel}>
-              取消
+              {uiText('取消', 'Cancel')}
             </button>
             <button
               type="submit"
               className="net-label-apply"
               disabled={props.busy || (!props.pin && trimmed === '')}
             >
-              配置
+              {uiText('配置', 'Placement')}
             </button>
           </div>
         </form>
