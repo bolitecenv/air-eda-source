@@ -100,7 +100,7 @@ fn portable_text_and_masks_share_render_drc_export_and_archive_geometry() {
         .iter()
         .any(|i| i.code == "BOARD_SILK_MASK_CLEARANCE"));
     assert!(validation_issues(&p).is_empty());
-    let files = crate::export::generate_gerber_files(&p, &library);
+    let files = crate::export::generate_gerber_files_with_process(&p, &library, None);
     let file = |suffix: &str| {
         files
             .iter()
@@ -124,7 +124,7 @@ fn portable_text_and_masks_share_render_drc_export_and_archive_geometry() {
     assert_eq!(loaded.board.texts, p.board.texts);
     assert_eq!(loaded.board.mask_graphics, p.board.mask_graphics);
     assert_eq!(
-        crate::export::generate_gerber_files(&loaded, &library),
+        crate::export::generate_gerber_files_with_process(&loaded, &library, None),
         files
     );
     let mut incoming = p.board.clone();

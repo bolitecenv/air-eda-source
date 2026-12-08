@@ -60,7 +60,7 @@ fn native_copper_holes_are_shared_by_render_connectivity_and_gerber() {
     assert_eq!(area, 2 * 6400 * 1000000);
     let svg = crate::board::render_board_svg(&p, &library).svg;
     assert!(svg.contains("fill-rule=\"evenodd\""));
-    let files = crate::export::generate_gerber_files(&p, &library);
+    let files = crate::export::generate_gerber_files_with_process(&p, &library, None);
     let front = files.iter().find(|(n, _)| n.ends_with(".gtl")).unwrap().1;
     assert_eq!(front.matches("G36*").count(), 2);
     assert!(front.contains("%LPC*%"));

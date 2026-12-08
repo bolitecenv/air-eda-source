@@ -124,10 +124,10 @@ fn unassigned_copper_is_a_real_drc_obstacle_but_never_a_named_net_connection() {
 #[test]
 fn copper_graphic_export_geometry_is_exact_and_release_stays_blocked() {
     let (p, lib) = fixture();
-    let files = crate::export::generate_gerber_files(&p, &lib);
+    let files = crate::export::generate_gerber_files_with_process(&p, &lib, None);
     let mut bare = p.clone();
     bare.board.copper_graphics.clear();
-    let old = crate::export::generate_gerber_files(&bare, &lib);
+    let old = crate::export::generate_gerber_files_with_process(&bare, &lib, None);
     for (name, file) in &files {
         if name.ends_with(".gtl") {
             assert_eq!(
@@ -140,7 +140,10 @@ fn copper_graphic_export_geometry_is_exact_and_release_stays_blocked() {
     }
     let archive = crate::project_archive::project_files(&p).unwrap();
     let loaded = crate::project_archive::files_project(&archive).unwrap();
-    assert_eq!(files, crate::export::generate_gerber_files(&loaded, &lib));
+    assert_eq!(
+        files,
+        crate::export::generate_gerber_files_with_process(&loaded, &lib, None)
+    );
     let fingerprint = super::imported_zones::board_fingerprint(&p);
     let mut changed = p.clone();
     changed.board.copper_graphics[0].width += 0.1;
