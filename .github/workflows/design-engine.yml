@@ -14,4 +14,4 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend
-      - run: cargo test --locked -p core-rs -p board-engine-rs
+      - run: cargo test --locked -p core-rs -p board-engine-rs -p emc-fdtd-rs -p stroke-text-rs
