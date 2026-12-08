@@ -10,7 +10,6 @@ export type RoutingSegment = {
   y2: number;
 };
 
-export type OrthogonalRouteMode = 'hvh' | 'vhv';
 export type PolylineRouteMode = 'free' | 'orthogonal' | 'angle45';
 export type SegmentEndpoint = 'start' | 'end';
 
@@ -32,29 +31,6 @@ function buildAngle45Segments(start: RoutingPoint, end: RoutingPoint): RoutingSe
   return [
     { x1: start.x, y1: start.y, x2: corner.x, y2: corner.y },
     { x1: corner.x, y1: corner.y, x2: end.x, y2: end.y },
-  ];
-}
-
-export function buildOrthogonalRoutePoints(
-  start: RoutingPoint,
-  end: RoutingPoint,
-  mode: OrthogonalRouteMode,
-  mid: number,
-): RoutingPoint[] {
-  if (mode === 'hvh') {
-    return [
-      start,
-      { x: mid, y: start.y },
-      { x: mid, y: end.y },
-      end,
-    ];
-  }
-
-  return [
-    start,
-    { x: start.x, y: mid },
-    { x: end.x, y: mid },
-    end,
   ];
 }
 

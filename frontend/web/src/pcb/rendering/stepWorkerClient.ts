@@ -1,4 +1,5 @@
-import type { OcctResult } from './stepModels';
+import type { OcctResult } from './stepWorker';
+export type { OcctMesh, OcctResult } from './stepWorker';
 let worker: Worker | null = null;
 let sequence = 0;
 const pending = new Map<number, { resolve: (value: OcctResult) => void; reject: (error: Error) => void }>();

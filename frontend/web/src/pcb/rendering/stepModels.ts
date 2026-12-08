@@ -1,25 +1,9 @@
 import { officialBytes, type OfficialStep } from './officialStep';
 import * as THREE from 'three';
 import type { ImportedModel3d } from '../footprints';
-import { tessellateStep } from './stepWorkerClient';
+import { tessellateStep, type OcctMesh, type OcctResult } from './stepWorkerClient';
 
-export type OcctMesh = {
-  name?: string;
-  color?: [number, number, number];
-  /// Colour is usually authored per b-rep face in KiCad's STEP files (dark
-  /// plastic body, silver leads, gold plating), so these drive the materials.
-  brep_faces?: Array<{ first: number; last: number; color: [number, number, number] | null }>;
-  attributes: {
-    position: { array: number[] };
-    normal?: { array: number[] };
-  };
-  index: { array: number[] };
-};
-
-export type OcctResult = {
-  success: boolean;
-  meshes: OcctMesh[];
-};
+export type { OcctMesh, OcctResult };
 
 export type LoadedModel = {
   object: THREE.Object3D;

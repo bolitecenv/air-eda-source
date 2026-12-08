@@ -1,6 +1,23 @@
 import occtimportjs from 'occt-import-js';
 import occtWasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
-import type { OcctResult } from './stepModels';
+
+export type OcctMesh = {
+  name?: string;
+  color?: [number, number, number];
+  /// Colour is usually authored per b-rep face in KiCad's STEP files (dark
+  /// plastic body, silver leads, gold plating), so these drive the materials.
+  brep_faces?: Array<{ first: number; last: number; color: [number, number, number] | null }>;
+  attributes: {
+    position: { array: number[] };
+    normal?: { array: number[] };
+  };
+  index: { array: number[] };
+};
+
+export type OcctResult = {
+  success: boolean;
+  meshes: OcctMesh[];
+};
 
 const kernel = occtimportjs({ locateFile: () => occtWasmUrl });
 // Serialize access to the one WASM heap. Tessellation never blocks the UI thread.

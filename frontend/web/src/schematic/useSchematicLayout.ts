@@ -25,6 +25,7 @@
 ///   auto-layout — taking the part straight back out of their hands.
 
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { normalizeRotation } from './pinGeometry';
 import type {
   ModuleInstancePlacementDto,
   SchematicModuleDto,
@@ -65,10 +66,6 @@ function layoutSignature(
     })
     .join('|');
   return `${componentPart}::${instancePart}`;
-}
-
-function normalizeRotation(value: number): number {
-  return ((value % 360) + 360) % 360;
 }
 
 type Params = {

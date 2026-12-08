@@ -1,4 +1,5 @@
 import { useLocalizedMessage, useText } from '../common/language';
+import { downloadJson } from '../common/downloadFiles';
 import { useEffect, useRef, useState } from 'react';
 import { apiError } from '../common/projectTransfer';
 import { rememberAnalysisResult, localizedResultAdapter, savedAnalysisResult } from './analysisResults';
@@ -115,7 +116,7 @@ export function usePcbThermalAnalysis(projectId: string, designKey: string, flus
   }
   async function cancel() { if (!job) return; await request(`/jobs/${job.id}/cancel`, post({})); await choose(job.id); }
   async function remove() { if (!job) return; await request(`/jobs/${job.id}`, { method: 'DELETE' }); if (valid()) { if (savedAnalysisResult(projectId)?.id === job.id) rememberAnalysisResult(projectId, null); setJobs((old) => old.filter((j) => j.id !== job.id)); setJob(null); setValidatedKey(null); } }
-  function download() { if (!job) return; const url = URL.createObjectURL(new Blob([JSON.stringify(job, null, 2)], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = `analysis-${job.id}.json`; a.click(); URL.revokeObjectURL(url); }
+  function download() { if (job) downloadJson(job, `analysis-${job.id}.json`); }
   const current = analysisOverlayIsCurrent(job, validatedKey, designKey, dirty);
   return { projectId, opened, setOpened, conditions, draft, edit, dirty, extension, setExtension, jobs, job, current, visible, setVisible, layer, setLayer, busy, error, notice, cancelSelection: () => { selection.current++; setVisible(false); }, load: () => action(load), save: () => action(save), submit: () => action(submit), choose: (id: string) => action(() => choose(id)), cancel: () => action(cancel), remove: () => action(remove), download };
 }

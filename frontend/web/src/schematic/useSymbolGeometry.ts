@@ -26,12 +26,6 @@ type ComponentDto = {
   symbol_ref?: string | null;
 };
 
-export type PinAnchorWithLabel = {
-  pin: string;
-  x: number;
-  y: number;
-};
-
 type Params = {
   components: ComponentDto[];
   symbolUnits?: Record<string,number[]>;

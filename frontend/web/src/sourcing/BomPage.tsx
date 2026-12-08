@@ -1,4 +1,5 @@
 import { useText } from '../common/language';
+import { downloadBlob } from '../common/downloadFiles';
 import { useEffect, useMemo, useState } from 'react';
 
 type Candidate = { id: string; mpn: string; manufacturer: string; package: string; tier: string; specification: string; source_url: string; reviewed_on: string; note: string };
@@ -112,9 +113,7 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
 
   async function downloadJlcpcb(): Promise<string> {
     const result = await request<{ filename: string; content: string }>(`/api/v1/projects/${encodeURIComponent(projectId)}/export/jlcpcb-bom?draft=true`);
-    const href = URL.createObjectURL(new Blob(['﻿', result.content], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a'); a.href = href; a.download = result.filename; a.click();
-    setTimeout(() => URL.revokeObjectURL(href), 1000);
+    downloadBlob(new Blob(['﻿', result.content], { type: 'text/csv;charset=utf-8' }), result.filename);
     return `${result.filename} を書き出しました（未選定の行は空欄）。`;
   }
 
@@ -127,9 +126,7 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
       throw new Error(`${body?.error ?? `HTTP ${response.status}`}${body?.blockers ? ` — ${JSON.stringify(body.blockers)}` : ''}`);
     }
     const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? `${projectId}-jlcpcb.zip`;
-    const href = URL.createObjectURL(await response.blob());
-    const a = document.createElement('a'); a.href = href; a.download = name; a.click();
-    setTimeout(() => URL.revokeObjectURL(href), 1000);
+    downloadBlob(await response.blob(), name);
     return draft
       ? `${name} を書き出しました（ドラフト：発注には使えません）。`
       : `${name} を書き出しました。README と assembly-checklist の未確認項目を確認してください。`;
