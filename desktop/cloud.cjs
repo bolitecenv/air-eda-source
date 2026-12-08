@@ -3,10 +3,14 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { checked, signIn } = require('./cloud-auth.cjs');
 
-function getSafeStorage() {
+async function getSafeStorage() {
   try {
     const { safeStorage } = require('electron');
-    return safeStorage && safeStorage.isEncryptionAvailable() ? safeStorage : null;
+    if (!safeStorage) return null;
+    const available = typeof safeStorage.isAsyncEncryptionAvailable === 'function'
+      ? await safeStorage.isAsyncEncryptionAvailable()
+      : Boolean(safeStorage.isEncryptionAvailable?.());
+    return available ? safeStorage : null;
   } catch {
     return null;
   }
@@ -23,7 +27,7 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
   async function loadSession() {
     if (sessionLoaded) return;
     sessionLoaded = true;
-    const storage = getSafeStorage();
+    const storage = await getSafeStorage();
     if (!storage) return;
     try {
       const encrypted = await fs.readFile(sessionFile);
@@ -41,7 +45,7 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
   async function saveSession(next) {
     session = next;
     sessionLoaded = true;
-    const storage = getSafeStorage();
+    const storage = await getSafeStorage();
     if (!next) {
       await fs.unlink(sessionFile).catch(() => {});
       return;
