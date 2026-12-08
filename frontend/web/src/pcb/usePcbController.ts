@@ -85,7 +85,6 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     setSelectionFilter,
   } = usePcbEditorPreferences(projectId);
   const designRules = usePcbDesignRules(projectId);
-  const idRef = useRef(1);
   const [pendingDrawStart, setPendingDrawStart] = useState<{ x: number; y: number } | null>(null);
   const [drawChainStart, setDrawChainStart] = useState<{ x: number; y: number } | null>(null);
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
@@ -421,34 +420,6 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [designRules.config]);
 
-  function nextId(prefix: string): string {
-    const id = `${prefix}-${idRef.current}`;
-    idRef.current += 1;
-    return id;
-  }
-
-  // The counter behind nextId restarts at 1 with every session, while a board
-  // loaded from the server arrives carrying `via-7` and friends. Raise it past
-  // what the board already uses, or the next placed object takes an id another
-  // one holds — and selection, deletion and the board write can no longer tell
-  // the two apart.
-  useEffect(() => {
-    const board = project?.board;
-    if (!board) return;
-    const ids = [
-      ...(board.parts ?? []),
-      ...(board.traces ?? []),
-      ...(board.vias ?? []),
-      ...(board.zones ?? []),
-    ].map((item) => item.id);
-    let highest = 0;
-    for (const id of ids) {
-      const match = /-(\d+)$/.exec(id);
-      if (match) highest = Math.max(highest, Number(match[1]));
-    }
-    if (idRef.current <= highest) idRef.current = highest + 1;
-  }, [project?.board]);
-
   function toggleLayer(id: PcbLayerId) {
     setLayers((previous) => previous.map((layer) => (layer.id === id ? { ...layer, visible: !layer.visible } : layer)));
   }
@@ -749,10 +720,8 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
 
     const segmentDrafts = clickResult.segments;
     pushHistory();
-    setDrawings((previous) => [
-      ...previous,
-      ...segmentDrafts.map((segment) => ({ id: nextId('draw'), layer: activeLayer, width: 2, ...segment })),
-    ]);
+    const added = segmentDrafts.map(segment => ({ id: `draw-${crypto.randomUUID()}`, layer: activeLayer, width: 2, ...segment }));
+    setDrawings(previous => [...previous, ...added]);
 
     if (clickResult.closed) {
       setPendingDrawStart(clickResult.pendingStart);

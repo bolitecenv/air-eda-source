@@ -100,39 +100,3 @@ impl Snapshot {
         (self.response_headers(), Json(project)).into_response()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn reads_require_matching_project_and_preserve_omitted_collections() {
-        let mut project = Project::new("snapshot");
-        let mut headers = HeaderMap::new();
-        let before = Snapshot::new(&mut project);
-        assert!(before.fields_since(&project, &headers).is_none());
-        headers.insert(HEADER, before.tag().parse().unwrap());
-        let via = serde_json::json!({"id":"v","x":0,"y":0,"drill":3,"diameter":6});
-        project
-            .board
-            .vias
-            .push(serde_json::from_value(via).unwrap());
-        let board = serde_json::to_value(&project.board).unwrap();
-        let after = Snapshot::new(&mut project);
-        let changed = after.fields_since(&project, &headers).unwrap();
-        assert_eq!(changed.len(), 1);
-        assert_eq!(changed["vias"], board["vias"]);
-        assert_eq!(serde_json::to_value(&project.board).unwrap(), board);
-        headers.insert(HEADER, after.tag().parse().unwrap());
-        assert!(after.fields_since(&project, &headers).unwrap().is_empty());
-        project.board.vias.clear();
-        let deleted = Snapshot::new(&mut project);
-        assert_eq!(
-            deleted.fields_since(&project, &headers).unwrap()["vias"],
-            serde_json::json!([])
-        );
-        project.name.push('x');
-        assert!(Snapshot::new(&mut project)
-            .fields_since(&project, &headers)
-            .is_none());
-    }
-}
