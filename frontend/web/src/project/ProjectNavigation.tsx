@@ -24,7 +24,17 @@ export function ProjectNavigation({ activePage, onSelectPage, readOnly = false }
     { page: 'symbol-library', icon: 'symbol', description: uiText('シンボルライブラリー', 'Symbol library') },
     { page: 'footprint-library', icon: 'footprint', description: uiText('フットプリントライブラリー', 'Footprint library') },
   ];
-  const titles = { ...PAGE_TITLES, main: uiText('概要', 'Overview'), analysis: uiText('解析', 'Analysis'), versions: uiText('保存版', 'Versions') };
+  const titles = {
+    ...PAGE_TITLES,
+    main: uiText('概要', 'Overview'),
+    schematic: uiText('回路図', 'Schematic'),
+    pcb: 'PCB',
+    analysis: uiText('解析', 'Analysis'),
+    bom: uiText('部品表', 'BOM'),
+    versions: uiText('保存版', 'Versions'),
+    'symbol-library': uiText('シンボル', 'Symbols'),
+    'footprint-library': uiText('フットプリント', 'Footprints'),
+  };
   return <nav className="project-page-nav project-light" aria-label={uiText('ページ', 'Pages')}>
     {links.map(({ page, icon, description }) => <button
       key={page} type="button" className={`project-page-link ${activePage === page ? 'is-active' : ''} ${page === 'symbol-library' ? 'project-library-start' : ''}`}

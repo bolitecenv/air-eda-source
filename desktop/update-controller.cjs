@@ -1,4 +1,4 @@
-const { app, dialog, Menu, shell } = require('electron');
+const { app, dialog, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { compare, packageName, findUpdate, download, verifyFile } = require('./updates.cjs');
@@ -82,12 +82,6 @@ function createUpdater(window) {
     finally { busy = false; notify(); }
     return state();
   }
-  const menu = Menu.getApplicationMenu();
-  const { MenuItem } = require('electron');
-  menu.append(new MenuItem({ label: 'AIR-eda 更新', submenu: [{
-    label: 'AIR-eda について・アップデートを確認', click: () => window.webContents.send('air-update-open'),
-  }] }));
-  Menu.setApplicationMenu(menu);
   return { invoke };
 }
 module.exports = { createUpdater };

@@ -304,7 +304,7 @@ export function PcbWorkspace(props: Props) {
     controller.setSnapGridOverride(autoGridSnapByZoom ? visibleGridStep : null);
   }, [controller.setSnapGridOverride, autoGridSnapByZoom, visibleGridStep]);
 
-  const { seeThroughKey, routeLayerKey } = usePcbWorkspaceShortcuts({ controller, props, viewMode, toggleSeeThrough, enabled: !viewOnly });
+  const { seeThroughKey, routeLayerKey, fitBoardKey } = usePcbWorkspaceShortcuts({ controller, props, viewMode, toggleSeeThrough, fitBoard, enabled: !viewOnly });
   // The status line sits on the canvas, where the pointer is. It used to be
   // the last line of the scrolling side panel, below the fold, so a refused
   // zone or a blocked via looked like the editor ignoring the click.
@@ -633,7 +633,7 @@ export function PcbWorkspace(props: Props) {
                   <span className="editor-toolbar-note">{controller.serverBoardPartCount}</span>
                 ) : null}
               </ToolbarButton>
-              <ToolbarButton label={uiText('全体表示', 'Fit to view')} icon={toolbarIcons.preview} title={uiText('基板全体を表示', 'Fit board to view')} disabled={controller.parts.length === 0} onClick={fitBoard} />
+              <ToolbarButton label={uiText('全体表示', 'Fit to view')} icon={toolbarIcons.preview} title={`${uiText('基板全体を表示', 'Fit board to view')} (${fitBoardKey.toUpperCase()})`} disabled={controller.parts.length === 0} onClick={fitBoard} />
               <ToolbarButton
                 label={uiText('保存', 'Save')}
                 title="Save to Project"

@@ -34,8 +34,8 @@ export function usePcbSchematicSync({ projectId, project, hydrated, applyServerB
         applied: boolean;
         board: BoardDto;
       };
-      const status = `Sync: +${result.added} / keep ${result.kept} / -${result.removed}`
-        + (result.traces_pruned > 0 ? ` (traces pruned ${result.traces_pruned})` : '');
+      const status = `同期: +${result.added} / 維持 ${result.kept} / -${result.removed}`
+        + (result.traces_pruned > 0 ? `（配線削除 ${result.traces_pruned}）` : '');
       if (result.applied) {
         // The server wrote it, so the editor takes the board it wrote.
         applyServerBoard(result.board, status);

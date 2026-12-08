@@ -168,7 +168,7 @@ try {
   await page.getByRole('button', { name: '新規プロジェクト' }).click();
   await page.getByLabel('プロジェクト名').fill('Starter library test');
   await page.getByRole('button', { name: '新規作成' }).click();
-  await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+  await page.getByRole('button', { name: /^(回路図|Schematic)$/ }).click();
   await checkSchematicTools(page);
   await page.getByRole('button', { name: /^(Add parts|部品を追加)$/ }).click();
   await page.locator('#library-global-search').fill('Device:R');
@@ -210,7 +210,7 @@ try {
   await page.getByLabel('プロジェクトZIPを開く').setInputFiles(sample);
   const name = 'RC ローパスフィルタ';
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+  await page.getByRole('button', { name: /^(回路図|Schematic)$/ }).click();
   await expect(page.locator('.comp-ref')).toHaveCount(6);
   await stop();
   page = await launch();

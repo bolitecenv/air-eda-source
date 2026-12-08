@@ -26,11 +26,14 @@ type Options = {
   props: Pick<PcbWorkspaceProps, 'projectId' | 'setProject' | 'onShowInSchematic'>;
   viewMode: 'layout_2d' | 'view_3d' | 'preview_fab';
   toggleSeeThrough: () => void;
+  fitBoard?: () => void;
   enabled?: boolean;
 };
 
 /** Keyboard commands and the flush-before-leaving contract of PCB cross-probing. */
-export function usePcbWorkspaceShortcuts({ controller, props, viewMode, toggleSeeThrough, enabled = true }: Options) {
+export function usePcbWorkspaceShortcuts({ controller, props, viewMode, toggleSeeThrough, fitBoard, enabled = true }: Options) {
+  const routeToolKey = useKeyBinding('pcb.route');
+  const fitBoardKey = useKeyBinding('pcb.fit');
   const rotateKey = useKeyBinding('pcb.rotate');
   const flipKey = useKeyBinding('pcb.flip');
   const routeLayerKey = useKeyBinding('pcb.toggleRouteLayer');
@@ -44,6 +47,18 @@ export function usePcbWorkspaceShortcuts({ controller, props, viewMode, toggleSe
     enabled: enabled && (viewMode === 'layout_2d'),
     key: seeThroughKey,
     onTrigger: toggleSeeThrough,
+  });
+
+  useKeyShortcut({
+    enabled: enabled && viewMode === 'layout_2d' && controller.activeTool !== 'route',
+    key: routeToolKey,
+    onTrigger: () => controller.setActiveTool('route'),
+  });
+
+  useKeyShortcut({
+    enabled: Boolean(fitBoard) && viewMode === 'layout_2d',
+    key: fitBoardKey,
+    onTrigger: () => fitBoard?.(),
   });
 
   useKeyShortcut({
@@ -134,5 +149,5 @@ export function usePcbWorkspaceShortcuts({ controller, props, viewMode, toggleSe
     onTrigger: () => controller.flipSelectedParts(),
   });
 
-  return { seeThroughKey, routeLayerKey };
+  return { seeThroughKey, routeLayerKey, routeToolKey, fitBoardKey };
 }

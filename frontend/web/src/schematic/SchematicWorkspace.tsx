@@ -645,6 +645,30 @@ export function SchematicWorkspace(props: Props) {
     key: moveToolKey,
     onTrigger: () => activateTool('move'),
   });
+  const wireToolKey = useKeyBinding('schematic.wire');
+  useKeyShortcut({
+    enabled: props.canEditCircuit && toolMode !== 'wire' && !placingSymbol && !props.placingModule,
+    key: wireToolKey,
+    onTrigger: () => activateTool('wire'),
+  });
+  const labelToolKey = useKeyBinding('schematic.label');
+  useKeyShortcut({
+    enabled: props.canEditCircuit && toolMode !== 'label' && !placingSymbol && !props.placingModule,
+    key: labelToolKey,
+    onTrigger: () => activateTool('label'),
+  });
+  const addPartKey = useKeyBinding('schematic.addPart');
+  useKeyShortcut({
+    enabled: props.canEditCircuit && !props.busy && !placingSymbol && !props.placingModule,
+    key: addPartKey,
+    onTrigger: () => props.onOpenAddParts(),
+  });
+  const fitSheetKey = useKeyBinding('schematic.fit');
+  useKeyShortcut({
+    enabled: true,
+    key: fitSheetKey,
+    onTrigger: () => window.dispatchEvent(new CustomEvent('air-desktop:zoom', { detail: 'fit' })),
+  });
   const noConnectToolKey = useKeyBinding('schematic.noConnectTool');
   useKeyShortcut({
     enabled: props.canEditCircuit && toolMode !== 'noconnect',
@@ -652,9 +676,11 @@ export function SchematicWorkspace(props: Props) {
     onTrigger: () => activateTool('noconnect'),
   });
   useKeyShortcut({
-    enabled: toolMode === 'noconnect',
+    enabled: toolMode !== 'select' && toolMode !== 'wire' && !wireStartPin && !placingSymbol && !props.placingModule,
     key: 'Escape',
-    onTrigger: () => activateTool('select'),
+    onTrigger: () => {
+      if (!document.querySelector('[aria-modal="true"]')) activateTool('select');
+    },
   });
 
   const mirrorLabelKey = useKeyBinding('schematic.mirrorLabel');
@@ -789,7 +815,7 @@ export function SchematicWorkspace(props: Props) {
               onClick={props.onCreateModule}
             />
           </ToolbarGroup>
-          <ToolbarGroup>
+          <ToolbarGroup compact>
             <ToolbarButton label={uiText('ユニット分割', 'Split units')} title={uiText('選択した部品のライブラリーユニットを定義・配置', 'Define and place units of the selected part')}
               icon={toolbarIcons.module}
               disabled={props.busy || !props.canEditCircuit || !props.selectedComponentId || !props.project?.schematic.components.some(c=>c.id===physicalComponentId(props.selectedComponentId!))}
@@ -799,7 +825,7 @@ export function SchematicWorkspace(props: Props) {
             <ToolbarButton iconOnly label={uiText('元に戻す', 'Undo')} title={uiText('元に戻す（Ctrl/Cmd+Z）', 'Undo (Ctrl/Cmd+Z)')} icon={toolbarIcons.undo} onClick={props.onUndo} />
             <ToolbarButton iconOnly label={uiText('やり直す', 'Redo')} title={uiText('やり直す（Ctrl+Y / Ctrl/Cmd+Shift+Z）', 'Redo (Ctrl+Y / Ctrl/Cmd+Shift+Z)')} icon={toolbarIcons.redo} onClick={props.onRedo} />
           </ToolbarGroup>
-          <ToolbarGroup>
+          <ToolbarGroup compact>
             <ToolbarButton
               label={uiText('シート設定', 'Sheet')}
               title={uiText('表示言語・用紙サイズ・グリッド・色合い', 'Display language, page size, grid and colors')}
@@ -882,7 +908,7 @@ export function SchematicWorkspace(props: Props) {
                 setShowDesignRules(false);
               }}
             />
-            <ToolbarButton label={uiText('フットプリント割当', 'Footprints')} title={uiText('フットプリントの割り当て', 'Assign footprints')} icon={toolbarIcons.footprint} onClick={footprintMap.openOverlay} />
+            <ToolbarButton label={uiText('フットプリント', 'Footprints')} title={uiText('フットプリントの割り当て', 'Assign footprints')} icon={toolbarIcons.footprint} onClick={footprintMap.openOverlay} />
             {props.canEditCircuit && props.staleValueFixes.length > 0 ? (
               <ToolbarButton
                 label={uiText('部品値', 'Values')}

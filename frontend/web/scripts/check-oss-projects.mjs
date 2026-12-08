@@ -87,7 +87,7 @@ async function checkRcSample(sampleFile, url) {
     }
   }
 
-  await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+  await page.getByRole('button', { name: /^(回路図|Schematic)$/ }).click();
   await expect(page.locator('.comp-ref')).toHaveCount(6);
   await page.locator('.comp-ref').filter({ hasText: /^R1$/ }).click();
   await page.keyboard.press('p');
@@ -127,7 +127,7 @@ async function checkRcSample(sampleFile, url) {
   page = await browser.newPage();
   await page.goto(url);
   await page.getByRole('button', { name, exact: true }).click();
-  await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+  await page.getByRole('button', { name: /^(回路図|Schematic)$/ }).click();
   await expect(page.locator('svg.cad-canvas')).toContainText('4k7');
   await page.getByRole('button', { name: 'PCB', exact: true }).click();
   await expect(page.locator('.pcb-part-body')).toHaveCount(6);
@@ -145,7 +145,7 @@ async function checkMetalDetector(sampleFile, name, url) {
     await page.getByLabel('プロジェクトZIPを開く').setInputFiles(sampleFile);
     const heading = page.getByRole('heading', { name });
     await expect(heading).toBeVisible();
-    await page.getByRole('button', { name: 'Schematic', exact: true }).click();
+    await page.getByRole('button', { name: /^(回路図|Schematic)$/ }).click();
     await expect(page.locator('.comp-ref')).toHaveCount(10);
     await page.getByTitle('回路シミュレーション(SPICE)').click();
     await page.locator('.sim-primary').click();

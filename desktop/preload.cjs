@@ -1,17 +1,20 @@
 const { contextBridge, ipcRenderer } = require('electron');
+
+function subscribe(channel, callback) {
+  const listener = (_event, payload) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
 contextBridge.exposeInMainWorld('airDesktop', {
   homeTheme: theme => ipcRenderer.invoke('air-home-theme', theme),
+  onHomeThemeChange: callback => subscribe('air-home-theme-changed', callback),
   update: action => ipcRenderer.invoke('air-update', action),
-  onUpdate: callback => {
-    const listener = (_event, state) => callback(state);
-    ipcRenderer.on('air-update-state', listener);
-    return () => ipcRenderer.removeListener('air-update-state', listener);
-  },
-  onUpdateOpen: callback => {
-    const listener = () => callback();
-    ipcRenderer.on('air-update-open', listener);
-    return () => ipcRenderer.removeListener('air-update-open', listener);
-  },
+  onUpdate: callback => subscribe('air-update-state', callback),
+  onUpdateOpen: callback => subscribe('air-update-open', () => callback()),
+  onMenuAction: callback => subscribe('air-menu-action', callback),
+  onOpenZip: callback => subscribe('air-open-zip', callback),
+  onToast: callback => subscribe('air-desktop-toast', callback),
   workspace: (action, id, teamId) => ipcRenderer.invoke('air-workspace', action, id, teamId),
 });
 

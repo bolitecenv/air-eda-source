@@ -1,5 +1,5 @@
 import { useText } from './language';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 type Props = {
   title: string;
@@ -15,11 +15,13 @@ type Props = {
 /// and Escape to close. Callers render it only while it is open.
 export function Modal({ title, onClose, children, className, headerActions }: Props) {
   const uiText = useText();
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onCloseRef.current(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
 
   return (
     <div className="overlay-backdrop" onClick={onClose}>

@@ -3,31 +3,82 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { checked, signIn } = require('./cloud-auth.cjs');
 
+function getSafeStorage() {
+  try {
+    const { safeStorage } = require('electron');
+    return safeStorage && safeStorage.isEncryptionAvailable() ? safeStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
   const index = path.join(directory, 'project-cloud-links.json');
+  const sessionFile = path.join(directory, 'cloud-session.enc');
   let session;
+  let sessionLoaded = false;
   let busy = false;
   const projectPath = id => '/api/v1/projects/' + encodeURIComponent(id);
+
+  async function loadSession() {
+    if (sessionLoaded) return;
+    sessionLoaded = true;
+    const storage = getSafeStorage();
+    if (!storage) return;
+    try {
+      const encrypted = await fs.readFile(sessionFile);
+      const parsed = JSON.parse(storage.decryptString(encrypted));
+      if (parsed && parsed.cloud === cloud && typeof parsed.token === 'string' && parsed.token && typeof parsed.account === 'string') {
+        session = { token: parsed.token, account: parsed.account, displayName: parsed.displayName || parsed.account, client: parsed.client || '' };
+      }
+    } catch (e) {
+      if (e.code !== 'ENOENT') {
+        await fs.unlink(sessionFile).catch(() => {});
+      }
+    }
+  }
+
+  async function saveSession(next) {
+    session = next;
+    sessionLoaded = true;
+    const storage = getSafeStorage();
+    if (!next) {
+      await fs.unlink(sessionFile).catch(() => {});
+      return;
+    }
+    if (!storage) return;
+    try {
+      const payload = storage.encryptString(JSON.stringify({ ...next, cloud }));
+      const tmp = sessionFile + '.tmp';
+      await fs.writeFile(tmp, payload, { mode: 0o600 });
+      await fs.rename(tmp, sessionFile);
+    } catch {
+      // Fall back to in-memory session if keychain write fails.
+    }
+  }
+
   async function request(origin, route, options = {}) {
+    await loadSession();
     const response = await fetch(origin + route, { ...options, redirect: 'error', signal: AbortSignal.timeout(90000),
       headers: { ...options.headers, ...(origin === cloud && session ? { authorization: 'Bearer ' + session.token } : {}) } });
     if (origin === cloud && response.status === 401) {
-      session = undefined;
+      await saveSession(undefined);
       throw new Error('ログインの有効期限が切れました。もう一度ログインしてください。');
     }
     return checked(response);
   }
   async function invoke(action, id, teamId) {
+    await loadSession();
     const teamAction = ['push-team', 'team-projects', 'team-checkout'].includes(action);
     if (teamAction && (typeof teamId !== 'string' || !teamId || teamId.length > 200))
       throw new Error('チームを選択してください。');
     const teamQuery = () => new URLSearchParams({ scope: 'team', team_id: teamId });
-    if (action === 'login') session = await signIn(cloud, openBrowser);
+    if (action === 'login') await saveSession(await signIn(cloud, openBrowser));
     if (action === 'logout' && session) {
       const closing = session;
-      session = undefined;
+      await saveSession(undefined);
       await checked(await fetch(cloud + '/oauth/revoke', { method: 'POST', redirect: 'error',
-        signal: AbortSignal.timeout(15000), body: new URLSearchParams({client_id: closing.client, token: closing.token}) }));
+        signal: AbortSignal.timeout(15000), body: new URLSearchParams({client_id: closing.client, token: closing.token}) })).catch(() => {});
     }
     // Read only the fixed catalog routes. Access decisions stay with the remote server.
     if (['part-list','part-detail','part-save','part-publish'].includes(action)) {

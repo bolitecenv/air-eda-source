@@ -686,8 +686,9 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                           </text>
                         ) : null}
                         {partText.footprint && !project?.board?.texts?.some((text) => text.owner_part_id === item.id) ? (
-                          <text x={bounds.minX} y={bounds.maxY + 10} className="pcb-layer-subtext">
-                            {item.footprint}
+                          <text x={bounds.minX} y={bounds.maxY + 6} className="pcb-layer-subtext">
+                            <title>{item.footprint}</title>
+                            {item.footprint.includes(':') ? item.footprint.split(':').slice(1).join(':') : item.footprint}
                           </text>
                         ) : null}
                       </g>

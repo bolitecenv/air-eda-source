@@ -54,7 +54,7 @@ export function KeyBindingsModal({ onClose }: Props) {
   }, [capturing]);
 
   return (
-    <Modal title="Key Bindings" onClose={onClose} className="key-bindings-panel">
+    <Modal title={uiText('キーボードショートカット', 'Key Bindings')} onClose={onClose} className="key-bindings-panel">
       <div className="overlay-content key-bindings-content">
         <table className="key-bindings-table">
           <thead>
@@ -68,7 +68,7 @@ export function KeyBindingsModal({ onClose }: Props) {
           <tbody>
             {KEY_BINDING_ACTIONS.map((action) => (
               <tr key={action.id} className={conflicts.has(action.id) ? 'key-bindings-conflict' : undefined}>
-                <td>{action.scope}</td>
+                <td>{action.scope === 'Schematic' ? uiText('回路図', 'Schematic') : 'PCB'}</td>
                 <td>{uiText(action.label, action.englishLabel)}</td>
                 <td>
                   <button

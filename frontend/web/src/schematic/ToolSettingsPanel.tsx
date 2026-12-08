@@ -74,6 +74,12 @@ export function ToolSettingsPanel(props: Props) {
     ? { fontSize: selected.font_size }
     : props.textStyle;
 
+  // When simply browsing with the Select tool and nothing selected, stay out of
+  // the way so the full schematic canvas remains unobstructed.
+  if (props.toolMode === 'select' && !editingSelection) {
+    return null;
+  }
+
   return (
     <aside className="schematic-tool-panel" aria-label={uiText('ツール設定', 'Tool settings')}>
       <h4>

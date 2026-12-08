@@ -134,6 +134,35 @@ export function useCanvasViewport(options: CanvasViewportOptions) {
     [baseWidth, maxZoom, minZoom, viewport, wheelSensitivity, zoomNeedsShift],
   );
 
+  // Desktop menu zoom shortcuts (Cmd/Ctrl +, -, 0) zoom the canvas about its
+  // centre rather than scaling the Chromium UI chrome.
+  useEffect(() => {
+    const onDesktopZoom = (event: Event) => {
+      const action = (event as CustomEvent<'in' | 'out' | 'fit'>).detail;
+      if (action === 'fit') {
+        setViewport((previous) => {
+          const aspect = previous.width > 0 ? previous.height / previous.width : baseHeight / baseWidth;
+          return { x: 0, y: 0, width: baseWidth, height: baseWidth * aspect };
+        });
+        return;
+      }
+      const factor = action === 'in' ? 0.8 : action === 'out' ? 1.25 : 1;
+      if (factor === 1) return;
+      setViewport((previous) => {
+        const nextWidth = Math.min(baseWidth / minZoom, Math.max(baseWidth / maxZoom, previous.width * factor));
+        const nextHeight = nextWidth * (previous.height / previous.width);
+        return {
+          x: previous.x + (previous.width - nextWidth) / 2,
+          y: previous.y + (previous.height - nextHeight) / 2,
+          width: nextWidth,
+          height: nextHeight,
+        };
+      });
+    };
+    window.addEventListener('air-desktop:zoom', onDesktopZoom);
+    return () => window.removeEventListener('air-desktop:zoom', onDesktopZoom);
+  }, [baseHeight, baseWidth, maxZoom, minZoom]);
+
   /// Start a pan if this is the middle button. Returns true when it took the
   /// event, so the caller can skip its own mouse-down handling.
   const beginPan = useCallback((event: ReactMouseEvent<SVGSVGElement>) => {

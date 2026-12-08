@@ -105,28 +105,31 @@
   right: 12px;
   top: 12px;
   z-index: 4;
-  width: min(216px, calc(100% - 76px));
+  width: min(220px, calc(100% - 76px));
   max-height: calc(100% - 24px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: rgba(33, 39, 37, 0.92);
-  border: 1px solid rgba(148, 163, 184, 0.5);
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #cbd5e1;
   border-radius: 10px;
-  padding: 10px;
-  backdrop-filter: blur(3px);
+  padding: 10px 12px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(6px);
+  color: #1e293b;
 }
 
 .schematic-tool-panel h4 {
   margin: 0;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: var(--font-ui);
   font-size: 12px;
-  color: #c8d0cd;
+  font-weight: 600;
+  color: #0f172a;
 }
 
 .schematic-tool-panel-scope {
   margin: 2px 0 0;
-  font-size: 10px;
-  color: #adb6b3;
+  font-size: 10.5px;
+  color: #64748b;
 }
 
 .schematic-tool-panel-body {
@@ -136,10 +139,10 @@
 }
 
 .schematic-tool-panel-hint {
-  margin: 10px 0 0;
-  font-size: 10.5px;
-  line-height: 1.5;
-  color: #b8c0bd;
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #475569;
 }
 
 /* Sheet settings dialog. */

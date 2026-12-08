@@ -13,14 +13,14 @@ export type PartTextVisibility = {
 };
 
 const STORAGE_KEY = 'air-eda:pcb:part-text';
-const DEFAULTS: PartTextVisibility = { refdes: true, footprint: true, padNumbers: true, netNames: true, pin1Marks: true };
+const DEFAULTS: PartTextVisibility = { refdes: true, footprint: false, padNumbers: true, netNames: true, pin1Marks: true };
 
 function load(): PartTextVisibility {
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<PartTextVisibility>;
     return {
       refdes: stored.refdes !== false,
-      footprint: stored.footprint !== false,
+      footprint: stored.footprint === true,
       padNumbers: stored.padNumbers !== false,
       netNames: stored.netNames !== false,
       pin1Marks: stored.pin1Marks !== false,
