@@ -296,3 +296,69 @@ pub(crate) async fn get_power_paths(
     Json(json!({ "paths": analyze(&project, &library) })).into_response()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_rs::BoardTrace;
+
+    fn path(rise: Option<f64>, oz: Option<f64>) -> PowerPath {
+        PowerPath {
+            id: "phase-a".into(),
+            name: "Phase A".into(),
+            nets: vec!["SW_A".into()],
+            current_a: 5.0,
+            outer_copper_oz: oz,
+            inner_copper_oz: None,
+            max_temp_rise_c: rise,
+            max_drop_mv: Some(50.0),
+            shunt: None,
+        }
+    }
+
+    fn project(width_mm: f64) -> Project {
+        let mut project = Project::default();
+        project.board.traces.push(BoardTrace {
+            id: "sw".into(),
+            layer: "front_copper".into(),
+            width: width_mm * 10.0,
+            net_name: Some("SW_A".into()),
+            x1: 0.0,
+            y1: 0.0,
+            x2: 200.0,
+            y2: 0.0,
+        });
+        project
+    }
+
+    #[test]
+    fn ipc_2221_matches_the_published_chart() {
+        // 1 oz outer, 10 °C rise: about 2.6 mm (≈ 100 mil) for 5 A.
+        let required = ipc_area_mil2(5.0, 10.0, true) / (OZ_MM * MIL_PER_MM) / MIL_PER_MM;
+        assert!((2.3..2.9).contains(&required), "{required}");
+        // And the inverse gives the current back.
+        let area = required * OZ_MM;
+        assert!((ipc_current(area, 10.0, true) - 5.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_narrow_5a_track_is_a_neck_and_missing_conditions_are_unverified() {
+        let library = HashMap::new();
+        let narrow = analyze_path(&project(0.5), &library, &path(Some(10.0), Some(1.0)));
+        assert_eq!(narrow["status"], "fail");
+        assert_eq!(narrow["nets"][0]["necks"][0]["trace_id"], "sw");
+        assert!(narrow["nets"][0]["necks"][0]["carries_a"].as_f64().unwrap() < 5.0);
+
+        let wide = analyze_path(&project(3.0), &library, &path(Some(10.0), Some(1.0)));
+        assert_eq!(wide["status"], "pass", "{wide}");
+        // 20 mm of 3 mm 1 oz copper at 5 A: about 16 mV.
+        let drop = wide["nets"][0]["largest_segment_drop_mv"].as_f64().unwrap();
+        assert!((14.0..18.0).contains(&drop), "{drop}");
+
+        let unknown = analyze_path(&project(3.0), &library, &path(None, None));
+        assert_eq!(unknown["status"], "unverified");
+        assert_eq!(
+            unknown["missing_conditions"],
+            json!(["max_temp_rise_c", "outer_copper_oz"])
+        );
+    }
+}

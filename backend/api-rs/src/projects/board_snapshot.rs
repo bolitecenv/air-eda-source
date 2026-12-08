@@ -244,3 +244,68 @@ impl Snapshot {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cached_encoding_matches_history_through_collection_and_context_changes() {
+        let mut project = Project::new("encoding");
+        project.board.footprints.push("基板".repeat(30000));
+        let mut cache = None;
+        let mut check = |project: &mut Project| {
+            let mut value = serde_json::to_value(&*project).unwrap();
+            crate::project_versions::strip_legacy_projection(&mut value);
+            let EncodedBoard {
+                raw,
+                storage: padded,
+                ..
+            } = Snapshot::new(project).encode(project, &mut cache);
+            assert_eq!(raw, serde_json::to_string(&value).unwrap());
+            assert_eq!(serde_json::from_str::<Value>(&padded).unwrap(), value);
+            padded.len()
+        };
+        let base_size = check(&mut project);
+        project.board.vias.push(
+            serde_json::from_value(serde_json::json!({
+                "id": "追加", "x": 1, "y": 1, "drill": 3, "diameter": 6
+            }))
+            .unwrap(),
+        );
+        assert_eq!(check(&mut project), base_size);
+        project.board.vias.clear();
+        project.name.push_str("別の名前");
+        check(&mut project);
+    }
+    #[test]
+    fn reads_require_matching_project_and_preserve_omitted_collections() {
+        let mut project = Project::new("snapshot");
+        let mut headers = HeaderMap::new();
+        let before = Snapshot::new(&mut project);
+        assert!(before.fields_since(&project, &headers).is_none());
+        headers.insert(HEADER, before.tag().parse().unwrap());
+        let via = serde_json::json!({"id":"v","x":0,"y":0,"drill":3,"diameter":6});
+        project
+            .board
+            .vias
+            .push(serde_json::from_value(via).unwrap());
+        let board = serde_json::to_value(&project.board).unwrap();
+        let after = Snapshot::new(&mut project);
+        let changed = after.fields_since(&project, &headers).unwrap();
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed["vias"], board["vias"]);
+        assert_eq!(serde_json::to_value(&project.board).unwrap(), board);
+        headers.insert(HEADER, after.tag().parse().unwrap());
+        assert!(after.fields_since(&project, &headers).unwrap().is_empty());
+        project.board.vias.clear();
+        let deleted = Snapshot::new(&mut project);
+        assert_eq!(
+            deleted.fields_since(&project, &headers).unwrap()["vias"],
+            serde_json::json!([])
+        );
+        project.name.push('x');
+        assert!(Snapshot::new(&mut project)
+            .fields_since(&project, &headers)
+            .is_none());
+    }
+}

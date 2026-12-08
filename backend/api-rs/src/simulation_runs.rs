@@ -427,3 +427,6 @@ pub(crate) async fn finish(
     }
 }
 
+#[cfg(test)]
+#[path = "simulation_runs/tests.rs"]
+mod tests;

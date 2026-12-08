@@ -444,3 +444,110 @@ pub fn unzip_files(bytes: &[u8]) -> Result<Files, String> {
     Ok(files)
 }
 
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    pub fn fixture() -> Project {
+        let mut p = Project::new("portable-test");
+        p.schematic.components.push(core_rs::Component {
+            id: "r1".into(),
+            refdes: "R1".into(),
+            value: "10k".into(),
+            symbol_ref: Some("test_r#1".into()),
+            footprint_ref: Some("Test:R".into()),
+        });
+        p.library.components.insert("test_r".into(),json!({"id":"test_r","name":"Resistor","symbol":{"pins":[{"number":"1","name":"A","x":0,"y":0,"angle":0,"length":2.54}],"primitives":[]},"footprint":{"name":"Test:R"},"provenance":{"critical":true,"pin_verification":"pending","footprint_verification":"pending"}}));
+        p.library.footprints.insert("Test:R".into(),json!({"ref":"Test:R","name":"Test:R","units":"canvas","width":20,"height":10,"body":{"x":0,"y":0,"width":20,"height":10},"pads":[{"pin":"1","x":2,"y":5,"width":2,"height":3,"plated_through":false}]}));
+        p
+    }
+    #[test]
+    fn project_archive_roundtrip_is_deterministic_and_keeps_provenance() {
+        let p = fixture();
+        let files = project_files(&p).unwrap();
+        let zip = zip_files(&files).unwrap();
+        assert_eq!(zip, zip_files(&files).unwrap());
+        assert_eq!(unzip_files(&zip).unwrap(), files);
+        let restored = files_project(&files).unwrap();
+        assert_eq!(project_files(&restored).unwrap(), files);
+        assert_eq!(
+            restored.library.components["test_r"]["provenance"]["pin_verification"],
+            "pending"
+        );
+        assert_eq!(
+            restored.schematic.components[0].symbol_ref.as_deref(),
+            Some("test_r#1")
+        );
+        assert!(!parse(&files, "manifest.json").unwrap()["modules"]
+            .as_object()
+            .unwrap()
+            .is_empty());
+        assert!(files.values().all(|raw| raw.ends_with('\n')));
+    }
+    #[test]
+    fn simulation_roundtrips_and_older_archives_keep_their_hashes() {
+        let mut project = fixture();
+        let original = project_files(&project).unwrap();
+        assert!(!original.contains_key("simulation.json"));
+        assert!(files_project(&original).unwrap().simulation.is_none());
+        project.simulation = Some(serde_json::from_value(json!({
+            "ground_net": "COM",
+            "sources": [{"id":"drive","name":"drive","kind":"voltage","positive_net":"IN","waveform":{"shape":"dc","value":0.0},"ac_magnitude":1.0}],
+            "analysis": { "kind": "ac", "points_per_decade": 35, "start_hz": 100.0, "stop_hz": 100000.0 }
+        })).unwrap());
+        let files = project_files(&project).unwrap();
+        assert_eq!(files_project(&files).unwrap().simulation, project.simulation);
+    }
+
+    #[test]
+    fn project_archive_rejects_tampering_missing_dependencies_and_future_formats() {
+        let p = fixture();
+        let mut files = project_files(&p).unwrap();
+        files.insert("board.json".into(), "{}\n".into());
+        assert!(files_project(&files).unwrap_err().contains("SHA-256"));
+        let mut missing = p.clone();
+        missing.library.footprints.clear();
+        assert!(project_files(&missing)
+            .unwrap_err()
+            .contains("missing footprint"));
+        let mut files = project_files(&p).unwrap();
+        let mut manifest = parse(&files, "manifest.json").unwrap();
+        manifest["format_version"] = json!(99);
+        insert(&mut files, "manifest.json", &manifest).unwrap();
+        assert!(files_project(&files).unwrap_err().contains("unsupported"));
+    }
+    #[test]
+    fn project_archive_rejects_unsafe_zip_paths_and_duplicates() {
+        let files = Files::from([("../outside.json".into(), "{}".into())]);
+        assert!(unzip_files(&zip_files(&files).unwrap())
+            .unwrap_err()
+            .contains("unsafe"));
+        let entries = Files::from([
+            ("a.json".into(), "{}".into()),
+            ("b.json".into(), "{}".into()),
+        ]);
+        let bytes = zip_files(&entries).unwrap();
+        let bytes = bytes
+            .windows(6)
+            .enumerate()
+            .filter(|(_, w)| *w == b"b.json")
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .fold(bytes, |mut b, i| {
+                b[i] = b'a';
+                b
+            });
+        assert!(unzip_files(&bytes).is_err());
+    }
+    #[test]
+    fn project_archive_omits_unused_library_records() {
+        let mut p = fixture();
+        p.library
+            .components
+            .insert("unused".into(), json!({"id":"unused"}));
+        assert_eq!(
+            project_files(&p).unwrap(),
+            project_files(&fixture()).unwrap()
+        );
+    }
+}

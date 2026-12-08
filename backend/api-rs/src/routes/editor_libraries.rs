@@ -2359,3 +2359,693 @@ pub async fn reload_editor_documents(
     .await
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn multi_unit_library_edit_preserves_partition_and_each_units_geometry() {
+        let mut symbol = json!({"pins":[{"number":"1","name":"IN","x":0,"y":0},{"number":"2","name":"OUT","x":20,"y":0}],"units":[
+            {"unit":1,"label":"I/O","pins":[{"number":"1","name":"IN","x":-10,"y":5}],"primitives":[{"kind":"circle","cx":0,"cy":0,"r":2}]},
+            {"unit":2,"label":"Power","pins":[{"number":"2","name":"OUT","x":10,"y":7}],"primitives":[]}]});
+        let items = vec![
+            json!({"kind":"pin","number":"1","name":"RENAMED","type":"input","x":100,"y":200}),
+            json!({"kind":"pin","number":"2","name":"OUT","x":20,"y":0}),
+        ];
+        let geometry = symbol["units"][0]["primitives"].clone();
+        update_symbol_storage(symbol.as_object_mut().unwrap(), &items).unwrap();
+        assert_eq!(symbol["units"][0]["pins"][0]["name"], "RENAMED");
+        assert_eq!(symbol["units"][0]["pins"][0]["x"], -10);
+        assert_eq!(symbol["units"][0]["pins"][0]["pin_type"], "input");
+        assert!(symbol["units"][0]["pins"][0].get("type").is_none());
+        assert_eq!(symbol["units"][0]["primitives"], geometry);
+        assert_eq!(symbol["units"][1]["pins"].as_array().unwrap().len(), 1);
+        assert!(update_symbol_storage(symbol.as_object_mut().unwrap(), &items[..1]).is_err());
+    }
+
+    #[test]
+    fn raw_client_coordinates_map_from_dom_rect_to_server_view_box() {
+        let point = world(
+            &RawPointer {
+                client_x: 125.0,
+                client_y: 230.0,
+            },
+            &Viewport {
+                left: 100.0,
+                top: 200.0,
+                width: 100.0,
+                height: 100.0,
+            },
+            [0.0, 0.0, 40.0, 80.0],
+            1.0,
+        )
+        .unwrap();
+        assert_eq!(point, (0.0, 24.0));
+        assert!(world(
+            &RawPointer {
+                client_x: 110.0,
+                client_y: 230.0
+            },
+            &Viewport {
+                left: 100.0,
+                top: 200.0,
+                width: 100.0,
+                height: 100.0
+            },
+            [0.0, 0.0, 40.0, 80.0],
+            1.0,
+        )
+        .is_err());
+    }
+    #[test]
+    fn generated_rect_has_bounds_and_server_render_model() {
+        let document = finalize(EditorDocument {
+            schema: editor_schema(),
+            id: "ok".into(),
+            name: "OK".into(),
+            kind: "symbols".into(),
+            grid: 1.0,
+            items: vec![
+                json!({"id":"body","kind":"rect","x":1.0,"y":2.0,"width":3.0,"height":4.0}),
+            ],
+            selected_ids: vec![],
+            bounds: Bounds::default(),
+            validation: vec![],
+            revision: 1,
+            updated_at: String::new(),
+            render: None,
+        });
+        assert_eq!(document.bounds.width, 3.0);
+        assert!(document.render.unwrap().svg.contains("<rect"));
+    }
+    #[test]
+    fn traversal_segments_are_rejected() {
+        assert!(!valid_segment("../escape"));
+        assert!(!valid_segment("a/b"));
+        assert!(valid_segment("project_01"));
+    }
+    #[test]
+    fn validation_rejects_invalid_pad_and_duplicate_ids() {
+        let d = EditorDocument {
+            schema: editor_schema(),
+            id: "a".into(),
+            name: "A".into(),
+            kind: "footprints".into(),
+            grid: 1.0,
+            items: vec![
+                json!({"id":"p","kind":"pad","x":0.0,"y":0.0,"width":0.0,"height":1.0,"number":""}),
+                json!({"id":"p","kind":"text","x":0.0,"y":0.0}),
+            ],
+            selected_ids: vec![],
+            bounds: Bounds::default(),
+            validation: vec![],
+            revision: 0,
+            updated_at: String::new(),
+            render: None,
+        };
+        let issues = validate_document(&d);
+        assert!(issues.iter().any(|i| i.code == "INVALID_SIZE"));
+        assert!(issues.iter().any(|i| i.code == "DUPLICATE_ITEM_ID"));
+    }
+
+    #[test]
+    fn canonical_component_projection_preserves_primitives_and_stable_editor_ids() {
+        let record = json!({
+            "id":"part_1", "name":"Part 1", "version":7,
+            "symbol":{"primitives":[
+                {"kind":"rectangle","x1":-2.0,"y1":-1.0,"x2":2.0,"y2":1.0},
+                {"kind":"arc","x1":0.0,"y1":0.0,"xm":1.0,"ym":2.0,"x2":3.0,"y2":0.0}
+            ], "pins":[{"number":"1","x":0.0,"y":0.0,"length":1.0,"angle":0.0}]}
+        });
+        let document = project_record("symbols", "part_1", &record).unwrap();
+        assert_eq!(document.revision, 7);
+        assert_eq!(document.items[0]["id"], "primitive-0");
+        assert_eq!(document.items[0]["kind"], "rect");
+        assert_eq!(document.items[0]["source_kind"], "rectangle");
+        assert_eq!(document.items[1]["kind"], "arc");
+        assert_eq!(document.items[2]["id"], "pin-0");
+        assert!(document
+            .validation
+            .iter()
+            .all(|issue| issue.severity != "error"));
+        let (primitives, pins) = symbol_storage_items(&document.items);
+        assert_eq!(primitives[0]["kind"], "rectangle");
+        assert_eq!(primitives[1]["kind"], "arc");
+        assert_eq!(pins[0]["number"], "1");
+    }
+
+    #[test]
+    fn canonical_footprint_projection_uses_pad_numbers_without_losing_pin_names() {
+        let record = json!({"ref":"Test:Pad", "name":"Test:Pad", "editor_revision":4,
+            "pads":[{"pin":"A1","x":1.0,"y":2.0,"width":3.0,"height":4.0,"shape":"rect"}]});
+        let document = project_record("footprints", "Test:Pad", &record).unwrap();
+        assert_eq!(document.revision, 4);
+        assert_eq!(document.items[0]["id"], "pad-0");
+        assert_eq!(document.items[0]["kind"], "pad");
+        assert_eq!(document.items[0]["number"], "A1");
+        assert_eq!(document.items[0]["pin"], "A1");
+    }
+
+    #[test]
+    fn canonical_circle_round_trips_and_unit_geometry_is_synced() {
+        let record = json!({"id":"circle_part","name":"Circle", "symbol":{
+            "primitives":[{"kind":"circle","cx":2.5,"cy":-3.0,"r":1.25}],
+            "pins":[{"number":"1","x":0.0,"y":0.0,"length":1.0,"angle":0.0}],
+            "units":[{"name":"unit", "primitives":[], "pins":[]}]}});
+        let document = project_record("symbols", "circle_part", &record).unwrap();
+        assert_eq!(document.items[0]["x"], 2.5);
+        assert_eq!(document.items[0]["y"], -3.0);
+        assert_eq!(document.items[0]["radius"], 1.25);
+        let (primitives, pins) = symbol_storage_items(&document.items);
+        assert_eq!(
+            primitives[0],
+            json!({"kind":"circle","cx":2.5,"cy":-3.0,"r":1.25})
+        );
+        assert_eq!(pins[0]["number"], "1");
+        let mut saved = record.clone();
+        let symbol = saved["symbol"].as_object_mut().unwrap();
+        symbol.insert("primitives".into(), Value::Array(primitives.clone()));
+        symbol.insert("pins".into(), Value::Array(pins.clone()));
+        let unit = symbol["units"]
+            .as_array_mut()
+            .unwrap()
+            .first_mut()
+            .unwrap()
+            .as_object_mut()
+            .unwrap();
+        unit.insert("primitives".into(), Value::Array(primitives));
+        unit.insert("pins".into(), Value::Array(pins));
+        assert_eq!(saved["symbol"]["units"][0]["primitives"][0]["cx"], 2.5);
+        assert_eq!(saved["symbol"]["units"][0]["pins"][0]["number"], "1");
+    }
+
+    #[test]
+    fn canonical_ids_and_electrical_minimums_are_enforced() {
+        assert!(editor_id_is_valid("symbols", "sensor_1"));
+        assert!(!editor_id_is_valid("symbols", "Sensor 1"));
+        assert!(editor_id_is_valid("footprints", "AirEda:Pad_1"));
+        assert!(!editor_id_is_valid("footprints", "PadWithoutLibrary"));
+
+        let blank_symbol = EditorDocument {
+            schema: editor_schema(),
+            id: "blank".into(),
+            name: "Blank".into(),
+            kind: "symbols".into(),
+            grid: 1.0,
+            items: vec![],
+            selected_ids: vec![],
+            bounds: Bounds::default(),
+            validation: vec![],
+            revision: 1,
+            updated_at: String::new(),
+            render: None,
+        };
+        assert!(validate_document(&blank_symbol)
+            .iter()
+            .any(|issue| issue.code == "NO_PINS" && issue.severity == "error"));
+    }
+
+    #[test]
+    fn property_text_is_parsed_and_validated_by_rust() {
+        let mut document = finalize(EditorDocument {
+            schema: editor_schema(),
+            id: "property_part".into(),
+            name: "Property part".into(),
+            kind: "symbols".into(),
+            grid: 1.0,
+            items: vec![json!({
+                "id":"pin-0", "kind":"pin", "number":"1", "name":"IN",
+                "x":0.0, "y":0.0, "length":1.0, "angle":0.0
+            })],
+            selected_ids: vec![],
+            bounds: Bounds::default(),
+            validation: vec![],
+            revision: 1,
+            updated_at: String::new(),
+            render: None,
+        });
+        let changed = apply_command(
+            &mut document,
+            EditorCommand {
+                action: "set".into(),
+                phase: Some("commit".into()),
+                viewport: None,
+                pointer: None,
+                start_pointer: None,
+                ids: vec!["pin-0".into()],
+                item: None,
+                patch: Some(json!({"length":"2.5", "name":"INPUT"})),
+                view_box: None,
+                document: None,
+                grid: None,
+                snap: None,
+            },
+        )
+        .unwrap();
+        assert!(changed);
+        assert_eq!(document.items[0]["length"], 2.5);
+        assert_eq!(document.items[0]["name"], "INPUT");
+
+        let invalid = apply_command(
+            &mut document,
+            EditorCommand {
+                action: "set".into(),
+                phase: Some("commit".into()),
+                viewport: None,
+                pointer: None,
+                start_pointer: None,
+                ids: vec!["pin-0".into()],
+                item: None,
+                patch: Some(json!({"length":"not-a-number"})),
+                view_box: None,
+                document: None,
+                grid: None,
+                snap: None,
+            },
+        );
+        assert!(invalid.is_err());
+    }
+
+    fn doc(kind: &str, items: Vec<Value>) -> EditorDocument {
+        finalize(EditorDocument {
+            schema: editor_schema(),
+            id: if kind == "symbols" {
+                "t".into()
+            } else {
+                "T:t".into()
+            },
+            name: "T".into(),
+            kind: kind.into(),
+            grid: grid_for(kind),
+            items,
+            selected_ids: vec![],
+            bounds: Bounds::default(),
+            validation: vec![],
+            revision: 1,
+            updated_at: String::new(),
+            render: None,
+        })
+    }
+
+    fn click(
+        action: &str,
+        item: Option<Value>,
+        x: f64,
+        y: f64,
+        view_box: [f64; 4],
+    ) -> EditorCommand {
+        EditorCommand {
+            action: action.into(),
+            phase: Some("commit".into()),
+            viewport: Some(Viewport {
+                left: 0.0,
+                top: 0.0,
+                width: 100.0,
+                height: 100.0,
+            }),
+            pointer: Some(RawPointer {
+                client_x: x,
+                client_y: y,
+            }),
+            start_pointer: Some(RawPointer {
+                client_x: x,
+                client_y: y,
+            }),
+            ids: vec![],
+            item,
+            patch: (action == "set").then(|| json!({"interaction": "select"})),
+            view_box: Some(view_box),
+            document: None,
+            grid: None,
+            snap: None,
+        }
+    }
+
+    #[test]
+    fn new_pins_take_the_next_number_and_symbol_grid() {
+        let mut d = doc(
+            "symbols",
+            vec![
+                json!({"id":"pin-0","kind":"pin","number":"1","x":0.0,"y":0.0,"length":2.54,"angle":0.0}),
+            ],
+        );
+        // 100 px over a 100 mm view: (50, 50) px is (50, 50) mm, snapped to 2.54.
+        apply_command(
+            &mut d,
+            click(
+                "add",
+                Some(json!({"kind":"pin"})),
+                50.0,
+                50.0,
+                [0.0, 0.0, 100.0, 100.0],
+            ),
+        )
+        .unwrap();
+        let pin = d.items.last().unwrap();
+        assert_eq!(pin["number"], "2");
+        assert_eq!(pin["length"], 2.54);
+        assert_eq!(pin["name"], "");
+        assert!(
+            ((pin["x"].as_f64().unwrap() / 2.54).round() * 2.54 - pin["x"].as_f64().unwrap()).abs()
+                < 1e-9
+        );
+    }
+
+    #[test]
+    fn a_click_places_a_full_size_pad_centred_on_the_pointer() {
+        let mut d = doc(
+            "footprints",
+            vec![
+                json!({"id":"pad-0","kind":"pad","number":"1","x":0.0,"y":0.0,"width":4.0,"height":4.0}),
+            ],
+        );
+        apply_command(
+            &mut d,
+            click(
+                "add",
+                Some(json!({"kind":"pad"})),
+                50.0,
+                50.0,
+                [0.0, 0.0, 100.0, 100.0],
+            ),
+        )
+        .unwrap();
+        let pad = d.items.last().unwrap();
+        assert_eq!(pad["number"], "2");
+        assert_eq!(
+            (
+                pad["width"].as_f64().unwrap(),
+                pad["height"].as_f64().unwrap()
+            ),
+            (10.0, 10.0)
+        );
+        assert_eq!(
+            (pad["x"].as_f64().unwrap(), pad["y"].as_f64().unwrap()),
+            (45.0, 45.0)
+        );
+    }
+
+    #[test]
+    fn picking_prefers_the_small_item_inside_a_large_one() {
+        let mut d = doc(
+            "symbols",
+            vec![
+                json!({"id":"body","kind":"rect","x":0.0,"y":0.0,"width":50.0,"height":50.0}),
+                json!({"id":"pin-0","kind":"pin","number":"1","x":10.0,"y":10.0,"length":5.0,"angle":0.0}),
+            ],
+        );
+        // Pointer on the pin, which is drawn first-under the body in item order.
+        apply_command(
+            &mut d,
+            click("set", None, 12.0, 10.0, [0.0, 0.0, 100.0, 100.0]),
+        )
+        .unwrap();
+        assert_eq!(d.selected_ids, vec!["pin-0".to_string()]);
+        // Inside the body, a few pixels off the pin: still the pin.
+        apply_command(
+            &mut d,
+            click("set", None, 12.0, 13.0, [0.0, 0.0, 100.0, 100.0]),
+        )
+        .unwrap();
+        assert_eq!(d.selected_ids, vec!["pin-0".to_string()]);
+        // Away from the pin but inside the body.
+        apply_command(
+            &mut d,
+            click("set", None, 40.0, 40.0, [0.0, 0.0, 100.0, 100.0]),
+        )
+        .unwrap();
+        assert_eq!(d.selected_ids, vec!["body".to_string()]);
+    }
+
+    #[test]
+    fn delete_takes_the_item_under_the_pointer_not_a_stale_selection() {
+        let mut d = doc(
+            "footprints",
+            vec![
+                json!({"id":"pad-0","kind":"pad","number":"1","x":0.0,"y":0.0,"width":10.0,"height":10.0}),
+                json!({"id":"pad-1","kind":"pad","number":"2","x":50.0,"y":50.0,"width":10.0,"height":10.0}),
+            ],
+        );
+        apply_command(
+            &mut d,
+            click("delete", None, 55.0, 55.0, [0.0, 0.0, 100.0, 100.0]),
+        )
+        .unwrap();
+        let ids: Vec<_> = d.items.iter().filter_map(item_id).collect();
+        assert_eq!(ids, vec!["pad-0"]);
+    }
+
+    #[test]
+    fn render_annotates_pins_and_shapes_pads() {
+        let d = doc(
+            "footprints",
+            vec![
+                json!({"id":"pad-0","kind":"pad","number":"7","shape":"circle","x":0.0,"y":0.0,"width":10.0,"height":10.0,"hole_diameter":4.0}),
+            ],
+        );
+        let items = d.render.unwrap().items;
+        assert_eq!(items[0].attrs["rx"], 5.0);
+        assert!(items
+            .iter()
+            .any(|i| i.kind == "pad-number" && i.text.as_deref() == Some("7")));
+        assert!(items.iter().any(|i| i.kind == "pad-hole"));
+        let s = doc(
+            "symbols",
+            vec![
+                json!({"id":"pin-0","kind":"pin","number":"3","name":"SDA","x":0.0,"y":0.0,"length":2.54,"angle":0.0}),
+            ],
+        );
+        let kinds: Vec<_> = s
+            .render
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|i| i.kind)
+            .collect();
+        assert_eq!(kinds, vec!["pin", "pin-end", "pin-number", "pin-name"]);
+    }
+
+    #[test]
+    fn an_unnumbered_mechanical_pad_is_valid_but_an_unnumbered_pin_is_not() {
+        let fp = doc(
+            "footprints",
+            vec![
+                json!({"id":"pad-0","kind":"pad","number":"","x":0.0,"y":0.0,"width":10.0,"height":10.0}),
+            ],
+        );
+        assert!(!fp.validation.iter().any(|i| i.code == "MISSING_NUMBER"));
+        let sym = doc(
+            "symbols",
+            vec![
+                json!({"id":"pin-0","kind":"pin","number":"","x":0.0,"y":0.0,"length":2.54,"angle":0.0}),
+            ],
+        );
+        assert!(sym.validation.iter().any(|i| i.code == "MISSING_NUMBER"));
+    }
+
+    fn drag(
+        action: &str,
+        item: Option<Value>,
+        from: (f64, f64),
+        to: (f64, f64),
+        ids: Vec<String>,
+    ) -> EditorCommand {
+        let mut command = click(action, item, to.0, to.1, [0.0, 0.0, 100.0, 100.0]);
+        command.start_pointer = Some(RawPointer {
+            client_x: from.0,
+            client_y: from.1,
+        });
+        command.ids = ids;
+        command.patch = None;
+        command
+    }
+
+    #[test]
+    fn a_polygon_is_built_click_by_click_and_closes_on_finish() {
+        let mut d = doc(
+            "symbols",
+            vec![
+                json!({"id":"pin-0","kind":"pin","number":"1","x":0.0,"y":0.0,"length":2.54,"angle":0.0}),
+            ],
+        );
+        apply_command(
+            &mut d,
+            drag(
+                "add",
+                Some(json!({"kind":"polyline"})),
+                (10.16, 10.16),
+                (10.16, 10.16),
+                vec![],
+            ),
+        )
+        .unwrap();
+        let id = d.selected_ids[0].clone();
+        for (x, y) in [(30.48, 10.16), (30.48, 30.48)] {
+            apply_command(
+                &mut d,
+                drag("track", None, (x, y), (x, y), vec![id.clone()]),
+            )
+            .unwrap();
+            apply_command(
+                &mut d,
+                drag("extend", None, (x, y), (x, y), vec![id.clone()]),
+            )
+            .unwrap();
+        }
+        let mut finish = drag("finish", None, (0.0, 0.0), (0.0, 0.0), vec![id.clone()]);
+        finish.patch = Some(json!({"closed": true}));
+        apply_command(&mut d, finish).unwrap();
+        let polygon = d
+            .items
+            .iter()
+            .find(|i| item_id(i) == Some(id.as_str()))
+            .unwrap();
+        let pts = points(polygon).unwrap();
+        assert_eq!(
+            pts.len(),
+            4,
+            "three corners plus the closing point: {pts:?}"
+        );
+        assert_eq!(pts.first(), pts.last());
+    }
+
+    #[test]
+    fn a_stray_click_with_the_line_tool_leaves_nothing() {
+        let mut d = doc(
+            "symbols",
+            vec![
+                json!({"id":"pin-0","kind":"pin","number":"1","x":0.0,"y":0.0,"length":2.54,"angle":0.0}),
+            ],
+        );
+        apply_command(
+            &mut d,
+            drag(
+                "add",
+                Some(json!({"kind":"polyline"})),
+                (10.16, 10.16),
+                (10.16, 10.16),
+                vec![],
+            ),
+        )
+        .unwrap();
+        let id = d.selected_ids[0].clone();
+        apply_command(
+            &mut d,
+            drag("finish", None, (0.0, 0.0), (0.0, 0.0), vec![id]),
+        )
+        .unwrap();
+        assert_eq!(d.items.len(), 1);
+    }
+
+    #[test]
+    fn rotate_turns_a_pin_about_its_connection_point() {
+        let mut d = doc(
+            "symbols",
+            vec![
+                json!({"id":"pin-0","kind":"pin","number":"1","x":5.08,"y":0.0,"length":2.54,"angle":0.0}),
+            ],
+        );
+        let mut rotate = drag("rotate", None, (0.0, 0.0), (0.0, 0.0), vec!["pin-0".into()]);
+        rotate.pointer = None;
+        apply_command(&mut d, rotate).unwrap();
+        assert_eq!(d.items[0]["angle"], 90.0);
+        assert_eq!(d.items[0]["x"], 5.08);
+    }
+
+    #[test]
+    fn footprint_shapes_are_silk_polylines() {
+        let mut d = doc(
+            "footprints",
+            vec![
+                json!({"id":"pad-0","kind":"pad","number":"1","x":0.0,"y":0.0,"width":10.0,"height":10.0}),
+            ],
+        );
+        apply_command(
+            &mut d,
+            drag(
+                "add",
+                Some(json!({"kind":"rect"})),
+                (20.0, 20.0),
+                (40.0, 30.0),
+                vec![],
+            ),
+        )
+        .unwrap();
+        let silk = d.items.last().unwrap();
+        assert_eq!(silk["kind"], "polyline");
+        assert_eq!(silk["side"], "front");
+        assert_eq!(points(silk).unwrap().len(), 5);
+        apply_command(
+            &mut d,
+            drag(
+                "add",
+                Some(json!({"kind":"circle"})),
+                (60.0, 60.0),
+                (70.0, 60.0),
+                vec![],
+            ),
+        )
+        .unwrap();
+        assert_eq!(points(d.items.last().unwrap()).unwrap().len(), 49);
+    }
+
+    #[test]
+    fn at_places_a_repeated_pin_without_a_pointer() {
+        let mut d = doc(
+            "symbols",
+            vec![
+                json!({"id":"pin-0","kind":"pin","number":"1","x":0.0,"y":0.0,"length":2.54,"angle":0.0}),
+            ],
+        );
+        let mut add = drag(
+            "add",
+            Some(json!({"kind":"pin","at":[0.0, 2.54],"angle":180.0})),
+            (0.0, 0.0),
+            (0.0, 0.0),
+            vec![],
+        );
+        add.pointer = None;
+        add.start_pointer = None;
+        apply_command(&mut d, add).unwrap();
+        let pin = d.items.last().unwrap();
+        assert_eq!(
+            (pin["x"].as_f64().unwrap(), pin["y"].as_f64().unwrap()),
+            (0.0, 2.54)
+        );
+        assert_eq!(pin["number"], "2");
+        assert_eq!(pin["angle"], 180.0);
+    }
+
+    #[test]
+    fn a_chosen_grid_and_snap_off_change_where_points_land() {
+        let mut d = doc(
+            "symbols",
+            vec![
+                json!({"id":"pin-0","kind":"pin","number":"1","x":0.0,"y":0.0,"length":2.54,"angle":0.0}),
+            ],
+        );
+        // 50 mil grid: 33 mm lands on 33.02, not on the 100 mil 33.02/35.56 choice.
+        d.grid = 1.27;
+        apply_command(
+            &mut d,
+            click(
+                "add",
+                Some(json!({"kind":"pin"})),
+                33.0,
+                10.0,
+                [0.0, 0.0, 100.0, 100.0],
+            ),
+        )
+        .unwrap();
+        assert_eq!(d.items.last().unwrap()["x"], 33.02);
+        let mut free = click(
+            "add",
+            Some(json!({"kind":"pin"})),
+            33.3,
+            10.0,
+            [0.0, 0.0, 100.0, 100.0],
+        );
+        free.snap = Some(false);
+        apply_command(&mut d, free).unwrap();
+        assert!((d.items.last().unwrap()["x"].as_f64().unwrap() - 33.3).abs() < 1e-6);
+    }
+}

@@ -658,4 +658,189 @@ impl StepWriter {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
 
+    fn references_resolve(text: &str) {
+        let defined: std::collections::BTreeSet<usize> = text
+            .lines()
+            .filter_map(|l| l.strip_prefix('#'))
+            .filter_map(|l| l.split('=').next()?.parse().ok())
+            .collect();
+        for line in text.lines().filter(|l| l.starts_with('#')) {
+            let body = line.split_once('=').unwrap().1;
+            let mut rest = body;
+            while let Some(i) = rest.find('#') {
+                rest = &rest[i + 1..];
+                let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+                if !digits.is_empty() {
+                    assert!(
+                        defined.contains(&digits.parse().unwrap()),
+                        "dangling #{digits} in {line}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reals_and_strings_follow_part_21() {
+        assert_eq!(real(1.0), "1.");
+        assert_eq!(real(-0.0), "0.");
+        assert_eq!(real(1e-12), "0.");
+        assert_eq!(real(-2.5), "-2.5");
+        assert_eq!(real(0.1 + 0.2), "0.3");
+        assert_eq!(string("R1"), "'R1'");
+        assert_eq!(string("it's"), "'it''s'");
+        assert_eq!(string("a\\b"), "'a\\\\b'");
+        assert_eq!(string("基板"), "'\\X2\\57FA677F\\X0\\'");
+    }
+
+    #[test]
+    fn a_holed_prism_closes_and_every_edge_is_used_twice() {
+        let mut w = StepWriter::new();
+        let outer = Loop2(vec![
+            Edge2::Line {
+                a: [0.0, 0.0],
+                b: [10.0, 0.0],
+            },
+            Edge2::Arc {
+                a: [10.0, 0.0],
+                b: [12.0, 2.0],
+                center: [10.0, 2.0],
+                ccw: true,
+            },
+            Edge2::Line {
+                a: [12.0, 2.0],
+                b: [12.0, 8.0],
+            },
+            Edge2::Line {
+                a: [12.0, 8.0],
+                b: [0.0, 8.0],
+            },
+            Edge2::Line {
+                a: [0.0, 8.0],
+                b: [0.0, 0.0],
+            },
+        ]);
+        let holes = [
+            Loop2::circle([3.0, 4.0], 1.0),
+            Loop2::slot([8.0, 4.0], 3.0, 1.0, 0.3),
+        ];
+        let solid = w.prism("board", &outer, &holes, 0.0, 1.6);
+        w.colour(solid, [0.1, 0.4, 0.1]);
+        let part = w.solid_product("PCB", "PCB", &[solid]);
+        let placement = Placement {
+            origin: [0.0; 3],
+            z: [0.0, 0.0, 1.0],
+            x: [1.0, 0.0, 0.0],
+        };
+        w.assembly("board", "board", &[(part, placement, "PCB".into())]);
+        let text = w.finish("board.step", "test");
+        references_resolve(&text);
+        // Every EDGE_CURVE is used by exactly two ORIENTED_EDGEs, once each way.
+        let mut uses = std::collections::BTreeMap::<String, (usize, usize)>::new();
+        for line in text.lines().filter(|l| l.contains("ORIENTED_EDGE")) {
+            let args = line.split("ORIENTED_EDGE('',*,*,").nth(1).unwrap();
+            let (edge, sense) = args.trim_end_matches(");").split_once(',').unwrap();
+            let entry = uses.entry(edge.to_string()).or_default();
+            if sense == ".T." {
+                entry.0 += 1
+            } else {
+                entry.1 += 1
+            }
+        }
+        let edges = text.matches("EDGE_CURVE(").count();
+        assert_eq!(uses.len(), edges);
+        assert!(uses.values().all(|&(t, f)| t == 1 && f == 1), "{uses:?}");
+        // 5 + 2 + 4 side faces, top and bottom.
+        assert_eq!(text.matches("ADVANCED_FACE(").count(), 13);
+    }
+
+    #[test]
+    fn bounds_include_arc_extremes_and_loops_orient() {
+        let circle = Loop2::circle([1.0, 2.0], 3.0);
+        let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for e in &circle.0 {
+            e.extend_bounds(&mut min, &mut max);
+        }
+        assert!((min[0] + 2.0).abs() < 1e-12 && (max[1] - 5.0).abs() < 1e-12);
+        assert!(circle.signed_area() > 0.0);
+        assert!((circle.signed_area() - std::f64::consts::PI * 9.0).abs() < 0.01);
+        assert!(circle.reversed().signed_area() < 0.0);
+    }
+}
+
+#[cfg(test)]
+mod sample {
+    use super::*;
+
+    /// Explicit offline check: write a sample holed board for an external
+    /// STEP reader (SolidCraft, FreeCAD, OCCT) to measure.
+    #[test]
+    #[ignore = "set AIR_EDA_STEP_SAMPLE to an output path"]
+    fn write_sample_board() {
+        let path = std::env::var("AIR_EDA_STEP_SAMPLE").expect("output path");
+        let mut w = StepWriter::new();
+        // 40 x 30 mm, one 3 mm fillet corner, a Ø3 hole and a 4 x 1.5 mm slot.
+        let outer = Loop2(vec![
+            Edge2::Line {
+                a: [0.0, 0.0],
+                b: [37.0, 0.0],
+            },
+            Edge2::Arc {
+                a: [37.0, 0.0],
+                b: [40.0, 3.0],
+                center: [37.0, 3.0],
+                ccw: true,
+            },
+            Edge2::Line {
+                a: [40.0, 3.0],
+                b: [40.0, 30.0],
+            },
+            Edge2::Line {
+                a: [40.0, 30.0],
+                b: [0.0, 30.0],
+            },
+            Edge2::Line {
+                a: [0.0, 30.0],
+                b: [0.0, 0.0],
+            },
+        ]);
+        let holes = [
+            Loop2::circle([5.0, 5.0], 1.5),
+            Loop2::slot([20.0, 15.0], 4.0, 1.5, 0.0),
+        ];
+        let solid = w.prism("PCB", &outer, &holes, 0.0, 1.6);
+        w.colour(solid, [0.05, 0.35, 0.15]);
+        let pcb = w.solid_product("PCB", "PCB", &[solid]);
+        let body = w.prism("box", &Loop2::rect([-1.0, -0.5], [1.0, 0.5]), &[], 0.0, 1.0);
+        let part = w.solid_product("R_0603", "R_0603", &[body]);
+        let identity = Placement {
+            origin: [0.0; 3],
+            z: [0.0, 0.0, 1.0],
+            x: [1.0, 0.0, 0.0],
+        };
+        let top = Placement {
+            origin: [10.0, 20.0, 1.6],
+            z: [0.0, 0.0, 1.0],
+            x: [0.0, 1.0, 0.0],
+        };
+        let bottom = Placement {
+            origin: [30.0, 20.0, 0.0],
+            z: [0.0, 0.0, -1.0],
+            x: [-1.0, 0.0, 0.0],
+        };
+        w.assembly(
+            "sample",
+            "sample",
+            &[
+                (pcb, identity, "PCB".into()),
+                (part, top, "R1".into()),
+                (part, bottom, "R2".into()),
+            ],
+        );
+        std::fs::write(path, w.finish("sample.step", "AIR-eda sample")).unwrap();
+    }
+}

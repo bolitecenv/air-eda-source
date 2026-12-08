@@ -533,3 +533,58 @@ pub(super) fn interrupted_result(work: &std::path::Path, reason: &str) -> Option
     report["convergence"]["mesh_check"]["stop_reason"] = json!(reason);
     Some(report)
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn triangulation_keeps_holes_and_islands() {
+        let mut shape = rect(0, 0, 100000);
+        let mut hole = rect(20000, 20000, 20000);
+        hole[0].reverse();
+        shape.extend(hole);
+        shape.extend(rect(120000, 0, 10000));
+        let t = triangles(&shape).unwrap();
+        let area: f64 = t
+            .iter()
+            .map(|v| {
+                ((v[1][0] - v[0][0]) * (v[2][1] - v[0][1])
+                    - (v[2][0] - v[0][0]) * (v[1][1] - v[0][1]))
+                    .abs()
+                    / 2.
+            })
+            .sum();
+        assert!((area - 97.).abs() < 1e-8);
+        assert!(!contains(&shape, 3., 3.));
+        assert!(contains(&shape, 1., 1.));
+    }
+    #[test]
+    fn defaults_require_explicit_excitation() {
+        let p = Project::new("emc");
+        let mut v = Parameters::defaults(&p);
+        assert!(v.validate(&p).is_err());
+        v.port.signal_net = "signal".into();
+        v.port.reference_net = "GND".into();
+        assert!(v.validate(&p).is_ok());
+        v.frequencies_mhz = vec![1000., 900.];
+        assert!(v.validate(&p).is_err());
+    }
+    #[test]
+    fn old_point_feed_is_preserved_but_cannot_claim_mesh_convergence() {
+        let p = Project::new("legacy-emc");
+        let mut v = Parameters::defaults(&p);
+        v.port.signal_net = "signal".into();
+        v.port.reference_net = "GND".into();
+        let mut old = serde_json::to_value(&v).unwrap();
+        old["port"].as_object_mut().unwrap().remove("aperture_mm");
+        let mut legacy: Parameters = serde_json::from_value(old).unwrap();
+        assert!(legacy.port.aperture_mm.is_none());
+        assert!(legacy
+            .validate(&p)
+            .unwrap_err()
+            .contains("finite feed aperture"));
+        legacy.mesh_convergence = None;
+        assert!(legacy.validate(&p).is_ok());
+        legacy.port.aperture_mm = Some(0.);
+        assert!(legacy.validate(&p).is_err());
+    }
+}

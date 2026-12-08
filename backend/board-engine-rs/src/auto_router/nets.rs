@@ -323,3 +323,66 @@ pub fn collect_net_routes(
     (routes, unresolved_pins, skipped_parts)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::outward_escape;
+
+    #[test]
+    fn qualified_voltage_rails_use_the_power_width_only_for_the_complete_label() {
+        for name in ["/3V3", "/Power/+3.3V", "/core/1v8", "-2.5V", "/PSU/GND"] {
+            assert!(super::is_power_net(name), "{name}");
+        }
+        for name in [
+            "/3V3/EN",
+            "/Power/3V3_EN",
+            "/5V_SENSE",
+            "/IO/12",
+            "V1.8_MUX",
+        ] {
+            assert!(!super::is_power_net(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn width_respects_manufacturing_minimum_and_net_preferences() {
+        let mut project = core_rs::Project::default();
+        project.design_rules.min_track_width = 2.02;
+        let width = |p: &core_rs::Project| super::preferred_trace_width(p, "CLK", 1.6);
+        assert_eq!(width(&project), 2.02);
+        project.design_rules.net_classes.push(core_rs::NetClass {
+            name: "Default".into(),
+            track_width: Some(3.0),
+            ..Default::default()
+        });
+        assert_eq!(width(&project), 3.0);
+        project.board.net_settings.push(core_rs::BoardNetSetting {
+            net_name: "CLK".into(),
+            trace_width: Some(2.5),
+            via_diameter: None,
+            via_drill: None,
+        });
+        assert_eq!(width(&project), 2.5);
+        project.board.net_settings[0].trace_width = Some(1.2);
+        assert_eq!(width(&project), 2.02);
+    }
+
+    #[test]
+    fn fine_pitch_escape_reverses_inward_when_outward_point_is_off_board() {
+        let outline = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
+        // A wide pad near the right edge would put its standard 8-unit escape
+        // outside the board. The inward alternative remains in the legal area.
+        assert_eq!(
+            outward_escape([92.0, 50.0], [30.0, 0.0], [8.0, 2.0], 8.0, Some(&outline)),
+            (80.0, 50.0)
+        );
+    }
+
+    #[test]
+    fn fine_pitch_escape_keeps_component_outward_direction_when_it_fits() {
+        let outline = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
+        assert_eq!(
+            outward_escape([50.0, 50.0], [20.0, 0.0], [8.0, 2.0], 8.0, Some(&outline)),
+            (62.0, 50.0)
+        );
+    }
+}

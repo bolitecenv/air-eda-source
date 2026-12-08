@@ -162,3 +162,36 @@ impl BoardEdits {
         Ok(board)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    fn via(id: &str, x: i32) -> serde_json::Value {
+        json!({"id":id,"x":x,"y":0,"diameter":6,"drill":3})
+    }
+    #[test]
+    fn disjoint_writes_merge_and_retries_are_idempotent() {
+        let edit = |id| {
+            serde_json::from_value::<BoardEdits>(json!({"vias":[{"after":via(id,0)}]})).unwrap()
+        };
+        let a = edit("A").apply(&Board::default()).unwrap();
+        let b = edit("B").apply(&a).unwrap();
+        let again = edit("A").apply(&b).unwrap();
+        assert_eq!(
+            again.vias.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(),
+            ["A", "B"]
+        );
+    }
+    #[test]
+    fn overlapping_move_and_delete_reject_the_entire_batch() {
+        let board: Board = serde_json::from_value(json!({"vias":[via("A",1)]})).unwrap();
+        for after in [via("A", 2), serde_json::Value::Null] {
+            let edits: BoardEdits = serde_json::from_value(json!({"vias":[{"after":via("B",0)},
+                {"before":via("A",0),"after":after}]}))
+            .unwrap();
+            assert_eq!(edits.apply(&board).unwrap_err().0, StatusCode::CONFLICT);
+            assert_eq!(board.vias.len(), 1);
+        }
+    }
+}

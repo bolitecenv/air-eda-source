@@ -295,3 +295,19 @@ pub fn route_net_line(
         .unwrap_or_else(|| vec![start, end])
 }
 
+#[cfg(test)]
+mod tests {
+    use super::{canonicalize_authored_wire, Point};
+
+    #[test]
+    fn canonicalize_authored_wire_snaps_and_orthogonalizes_the_client_draft() {
+        assert_eq!(
+            canonicalize_authored_wire(&[Point { x: 1.0, y: 1.0 }, Point { x: 49.0, y: 41.0 },]),
+            vec![
+                Point { x: 0.0, y: 0.0 },
+                Point { x: 40.0, y: 0.0 },
+                Point { x: 40.0, y: 40.0 },
+            ],
+        );
+    }
+}

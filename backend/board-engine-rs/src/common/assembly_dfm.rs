@@ -334,3 +334,64 @@ pub fn assembly_dfm_issues(
     issues
 }
 
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    fn pad(shape: &str) -> GerberFlash {
+        GerberFlash {
+            angle: 0.0,
+            refdes: "U1".into(),
+            component_path: Some("/top/c/u1".into()),
+            pin: "1".into(),
+            net: Some("GND".into()),
+            mechanical: false,
+            cx: 0.0,
+            cy: 0.0,
+            w: 10.0,
+            h: 6.0,
+            shape: shape.into(),
+            roundrect_rratio: 0.25,
+            plated: false,
+            npth: false,
+            hole_width: 0.0,
+            hole_height: 0.0,
+            hole_angle: 0.0,
+        }
+    }
+    #[test]
+    fn rounded_corner_uses_drill_not_annulus_or_bounding_box() {
+        let p = Land::from_pad(&pad("roundrect"));
+        let gap = p.point_sdf(6.0, 4.0) - 1.25;
+        assert!((gap - (2.5_f64.hypot(2.5) - 2.75)).abs() < 1e-9);
+        assert!(gap > 0.7); // Square bounding-box approximation would give 0.164.
+        assert!(p.point_sdf(0.0, 0.0) + 1.25 < 0.0);
+    }
+    #[test]
+    fn oval_circle_and_tht_pad_edge_geometry() {
+        let oval = Land::from_pad(&pad("oval"));
+        assert_eq!(oval.point_sdf(6.0, 0.0), 1.0);
+        let circle = Land::from_pad(&pad("circle"));
+        assert_eq!(circle.point_sdf(6.0, 0.0), 3.0);
+        let mut second = pad("rect");
+        second.cx = 40.5;
+        assert_eq!(
+            Land::from_pad(&pad("rect")).gap(Land::from_pad(&second)),
+            30.5
+        );
+    }
+
+
+
+
+
+    #[test]
+    fn legacy_opt_out_and_serialization() {
+        let mut p = Project::new("dfm");
+        assert!(assembly_dfm_issues(&p, &HashMap::new()).is_empty());
+        p.design_rules.jlcdfm_assembly_checks = true;
+        let round: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert!(round.design_rules.jlcdfm_assembly_checks);
+    }
+}

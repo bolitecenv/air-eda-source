@@ -505,6 +505,800 @@ pub async fn get_footprint_geometry(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn footprint_search_is_case_insensitive_and_honors_limit() {
+        let geometry = std::collections::BTreeMap::from([
+            (
+                "Package_TO_SOT_SMD:SOT-23-6".to_string(),
+                serde_json::json!({}),
+            ),
+            (
+                "Package_TO_SOT_SMD:SOT-23-6_HandSolder".to_string(),
+                serde_json::json!({}),
+            ),
+            (
+                "Resistor_SMD:R_0603_1608Metric".to_string(),
+                serde_json::json!({}),
+            ),
+        ]);
+
+        assert_eq!(
+            filter_footprint_refs(&geometry, "sOt-23-6", 1, 0),
+            vec!["Package_TO_SOT_SMD:SOT-23-6"]
+        );
+    }
+
+    // ── Writing parts ───────────────────────────────────────────────
+
+    fn write_state() -> (AppState, std::path::PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "air-eda-write-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let paths = crate::LibraryPaths::new(root.clone());
+        paths.ensure_dirs().unwrap();
+        let state = AppState::new(
+            paths,
+            String::new(),
+            std::sync::Arc::new(crate::db::ProjectDb::open(&root.join("p.sqlite")).unwrap()),
+        );
+        (state, root)
+    }
+
+    fn request(id: &str, pins: usize) -> ComponentWriteRequest {
+        ComponentWriteRequest {
+            id: Some(id.to_string()),
+            name: "Test Part".to_string(),
+            category: Some("ic".to_string()),
+            description: None,
+            manufacturer: None,
+            mpn: None,
+            tags: vec![],
+            footprint_ref: None,
+            provenance: PartProvenance::default(),
+            symbol: ComponentSymbolRequest {
+                designator_prefix: "U".to_string(),
+                name: None,
+                source: None,
+                pins: (0..pins)
+                    .map(|n| serde_json::json!({ "number": (n + 1).to_string(), "name": "P" }))
+                    .collect(),
+                primitives: vec![],
+                units: vec![],
+            },
+        }
+    }
+
+    /// What an agent sends to add a power port: the rail it drives, one pin,
+    /// and no geometry — the glyph is not something a caller should have to
+    /// know the coordinates of.
+    fn power_request(id: &str, rail: &str) -> ComponentWriteRequest {
+        let mut request = request(id, 1);
+        request.name = format!("power:{rail}");
+        request.symbol.designator_prefix = "#PWR".to_string();
+        request.symbol.name = Some(rail.to_string());
+        request
+    }
+
+    #[test]
+    fn critical_part_requires_complete_review_evidence() {
+        let root = std::env::temp_dir().join(format!("air-eda-provenance-{}", std::process::id()));
+        fs::create_dir_all(root.join("components")).unwrap();
+        fs::write(
+            root.join("components/hub.json"),
+            r#"{"provenance":{"critical":true}}"#,
+        )
+        .unwrap();
+        let mut project = core_rs::Project::default();
+        project.schematic.components.push(core_rs::Component {
+            id: "hub-instance".to_string(),
+            refdes: "U1".to_string(),
+            value: "hub".to_string(),
+            footprint_ref: None,
+            symbol_ref: Some("hub".to_string()),
+        });
+        let issues = critical_part_verification_issues(&project, &root);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].code, "MFG_CRITICAL_PART_UNVERIFIED");
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn structured_evidence_tightens_the_gate_and_prose_only_is_a_warning() {
+        let root = std::env::temp_dir().join(format!(
+            "air-eda-provenance-evidence-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(root.join("components")).unwrap();
+        let verified = serde_json::json!({
+            "critical": true, "datasheet_url": "https://example.com/ds.pdf",
+            "document_revision": "Rev.1.50", "retrieved_at": "2026-10-05",
+            "pin_verification": "verified", "footprint_verification": "verified", "reviewer": "r",
+        });
+        let footprint = serde_json::json!({ "pads": [{ "pin": "1", "x": 0.0 }] });
+        let write = |provenance: &serde_json::Value, footprint: &serde_json::Value| {
+            fs::write(
+                root.join("components/mcu.json"),
+                serde_json::json!({ "footprint": footprint, "provenance": provenance }).to_string(),
+            )
+            .unwrap();
+        };
+        let mut project = core_rs::Project::default();
+        project.schematic.components.push(core_rs::Component {
+            id: "u1".to_string(),
+            refdes: "U1".to_string(),
+            value: "mcu".to_string(),
+            footprint_ref: None,
+            symbol_ref: Some("mcu".to_string()),
+        });
+
+        // Verified in prose only: still exports, but says so.
+        write(&verified, &footprint);
+        let issues = critical_part_verification_issues(&project, &root);
+        assert_eq!(issues[0].code, "MFG_CRITICAL_PART_EVIDENCE_UNSTRUCTURED");
+        assert!(matches!(
+            issues[0].severity,
+            core_rs::ValidationSeverity::Warning
+        ));
+
+        // Per-document evidence for the current footprint satisfies the gate.
+        let record = serde_json::json!({ "footprint": footprint });
+        let fingerprint = super::super::part_evidence::footprint_fingerprint(&record);
+        let item = |kind: &str| {
+            let mut value = serde_json::json!({
+                "id": kind, "kind": kind, "url": "https://example.com/ds.pdf",
+                "document_revision": "Rev.1.50", "retrieved_at": "2026-10-05",
+                "reviewer": "r", "scope": "all pins", "extraction": "manual",
+            });
+            if kind != "pin_table" {
+                value["footprint_fingerprint"] = serde_json::json!(fingerprint);
+            }
+            if kind == "land_pattern" {
+                value["land_source"] = serde_json::json!("manufacturer_recommended");
+            }
+            value
+        };
+        let mut with_evidence = verified.clone();
+        with_evidence["evidence"] = serde_json::json!([
+            item("pin_table"),
+            item("package_drawing"),
+            item("land_pattern")
+        ]);
+        write(&with_evidence, &footprint);
+        assert!(critical_part_verification_issues(&project, &root).is_empty());
+
+        // Editing the footprint retires the land and outline review: an error.
+        write(
+            &with_evidence,
+            &serde_json::json!({ "pads": [{ "pin": "1", "x": 0.05 }] }),
+        );
+        let issues = critical_part_verification_issues(&project, &root);
+        assert_eq!(issues[0].code, "MFG_CRITICAL_PART_UNVERIFIED");
+        let fields: Vec<_> = issues[0]
+            .detail
+            .as_ref()
+            .unwrap()
+            .requirements
+            .iter()
+            .map(|r| r.field.clone())
+            .collect();
+        assert_eq!(
+            fields,
+            vec!["package_drawing_evidence", "land_pattern_evidence"]
+        );
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn critical_part_gate_expands_nested_module_occurrences() {
+        let root = std::env::temp_dir().join(format!(
+            "air-eda-provenance-hierarchy-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(root.join("components")).unwrap();
+        fs::write(
+            root.join("components/hub.json"),
+            r#"{"provenance":{"critical":true}}"#,
+        )
+        .unwrap();
+        let mut project = core_rs::Project::default();
+        project.schematic.modules.insert(
+            "hub-module".to_string(),
+            core_rs::SchematicModule {
+                id: "hub-module".to_string(),
+                name: "Hub".to_string(),
+                interface_version: 1,
+                description: None,
+                ports: vec![],
+                components: vec![core_rs::Component {
+                    id: "hub-instance".to_string(),
+                    refdes: "U1".to_string(),
+                    value: "hub".to_string(),
+                    footprint_ref: None,
+                    symbol_ref: Some("hub".to_string()),
+                }],
+                instances: vec![],
+                nets: vec![],
+                layout: core_rs::SchematicLayout::default(),
+            },
+        );
+        let top = project
+            .schematic
+            .modules
+            .get_mut(&project.schematic.top_module_id)
+            .unwrap();
+        top.instances.push(core_rs::ModuleInstance {
+            id: "hub-occurrence".to_string(),
+            refdes: "HUB1".to_string(),
+            module_id: "hub-module".to_string(),
+            expected_interface_version: 1,
+            parameters: std::collections::BTreeMap::new(),
+        });
+
+        let issues = critical_part_verification_issues(&project, &root);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].code, "MFG_CRITICAL_PART_UNVERIFIED");
+        assert_eq!(
+            issues[0]
+                .location
+                .as_ref()
+                .and_then(|location| location.component_id.as_deref()),
+            Some("/top/i/hub-occurrence/c/hub-instance")
+        );
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn legacy_part_is_not_retrospectively_blocked() {
+        let root =
+            std::env::temp_dir().join(format!("air-eda-provenance-legacy-{}", std::process::id()));
+        fs::create_dir_all(root.join("components")).unwrap();
+        fs::write(root.join("components/legacy.json"), "{}").unwrap();
+        let mut project = core_rs::Project::default();
+        project.schematic.components.push(core_rs::Component {
+            id: "legacy-instance".to_string(),
+            refdes: "R1".to_string(),
+            value: "10k".to_string(),
+            footprint_ref: None,
+            symbol_ref: Some("legacy".to_string()),
+        });
+        assert!(critical_part_verification_issues(&project, &root).is_empty());
+        fs::remove_dir_all(root).ok();
+    }
+
+    // ── Power ports ─────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn a_power_port_is_given_the_glyph_its_rail_implies() {
+        let (state, root) = write_state();
+
+        let supply = component_from_request(
+            &state,
+            "power_vm_test",
+            power_request("power_vm_test", "VM"),
+        )
+        .await
+        .expect("a named rail is all a port needs");
+        let symbol = &supply["symbol"];
+        assert_eq!(symbol["name"], "VM", "the rail is what the port is named");
+        assert_eq!(
+            symbol["primitives"].as_array().map(Vec::len),
+            Some(3),
+            "the supply arrow was drawn for it"
+        );
+        let pin = &symbol["pins"][0];
+        assert_eq!(pin["name"], "VM");
+        assert_eq!(pin["type"], "power_in");
+        // Pointing up, out of the arrow, and with no lead: a power port is
+        // wired at the point its glyph sits on.
+        assert_eq!(pin["angle"], 90.0);
+        assert_eq!(pin["length"], 0.0);
+        assert_eq!(
+            (pin["x"].as_f64(), pin["y"].as_f64()),
+            (Some(0.0), Some(0.0))
+        );
+
+        let ground = component_from_request(
+            &state,
+            "power_pgnd_test",
+            power_request("power_pgnd_test", "PGND"),
+        )
+        .await
+        .expect("PGND is a ground");
+        assert_eq!(
+            ground["symbol"]["primitives"].as_array().map(Vec::len),
+            Some(1),
+            "a ground gets the triangle, not the arrow"
+        );
+        assert_eq!(ground["symbol"]["pins"][0]["angle"], 270.0);
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn a_power_port_keeps_a_glyph_it_was_given() {
+        let (state, root) = write_state();
+        let mut request = power_request("power_odd_test", "VODD");
+        request.symbol.primitives = vec![serde_json::json!({
+            "kind": "circle", "cx": 0.0, "cy": 0.0, "r": 1.27
+        })];
+        request.symbol.pins = vec![serde_json::json!({
+            "number": "1", "name": "VODD", "type": "power_in",
+            "x": 0.0, "y": -2.54, "angle": 90.0, "length": 2.54
+        })];
+
+        let port = component_from_request(&state, "power_odd_test", request)
+            .await
+            .expect("a port may bring its own shape");
+        assert_eq!(port["symbol"]["primitives"][0]["kind"], "circle");
+        assert_eq!(
+            port["symbol"]["pins"][0]["length"], 2.54,
+            "a caller that drew its own symbol placed its own pin too"
+        );
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The rail is the whole content of a power port: it connects by name.
+    #[tokio::test]
+    async fn a_power_port_without_a_rail_name_is_refused() {
+        let (state, root) = write_state();
+        let mut request = power_request("power_anon_test", "VM");
+        request.symbol.name = None;
+        request.symbol.pins = vec![serde_json::json!({ "number": "1" })];
+
+        let error = component_from_request(&state, "power_anon_test", request)
+            .await
+            .expect_err("a port with no rail connects to nothing");
+        assert_eq!(
+            error.into_response().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn a_power_port_with_more_than_one_pin_is_refused() {
+        let (state, root) = write_state();
+        let mut request = power_request("power_two_test", "VM");
+        request.symbol.pins = vec![
+            serde_json::json!({ "number": "1", "name": "VM" }),
+            serde_json::json!({ "number": "2", "name": "VM" }),
+        ];
+
+        let error = component_from_request(&state, "power_two_test", request)
+            .await
+            .expect_err("a rail glyph is not a two-terminal part");
+        assert_eq!(
+            error.into_response().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn an_ordinary_part_is_not_treated_as_a_power_port() {
+        let (state, root) = write_state();
+        let part = component_from_request(&state, "plain_test", request("plain_test", 2))
+            .await
+            .expect("an ordinary part needs no rail");
+        assert!(
+            part["symbol"]["primitives"]
+                .as_array()
+                .is_some_and(Vec::is_empty),
+            "nothing is drawn for it here: the sheet derives a body from its leads"
+        );
+        assert_eq!(part["symbol"]["pins"].as_array().map(Vec::len), Some(2));
+        assert!(
+            part["symbol"].get("name").is_none(),
+            "no rail name invented"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The catalogue was full of pinless entries; nothing may put one back.
+    #[tokio::test]
+    async fn a_part_with_no_pins_is_refused() {
+        let (state, root) = write_state();
+        let error = component_from_request(&state, "no_pins", request("no_pins", 0))
+            .await
+            .expect_err("a pinless part is not a part");
+        assert_eq!(
+            error.into_response().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn an_id_that_is_not_a_slug_is_refused() {
+        let (state, root) = write_state();
+        for bad in ["Has Capitals", "has/slash", "..", "-leading-dash", ""] {
+            let error = component_from_request(&state, bad, request("x", 2))
+                .await
+                .expect_err("{bad} must be refused");
+            assert_eq!(
+                error.into_response().status(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{bad}"
+            );
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A footprint the library has no geometry for cannot be placed, so saying
+    /// so at write time beats a board that silently has no pads.
+    #[tokio::test]
+    async fn a_footprint_the_library_does_not_have_is_refused() {
+        let (state, root) = write_state();
+        let mut req = request("with_fp", 2);
+        req.footprint_ref = Some("Nope:NotReal".to_string());
+        let error = component_from_request(&state, "with_fp", req)
+            .await
+            .expect_err("unknown footprint");
+        assert_eq!(
+            error.into_response().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        // Known footprint: accepted.
+        state
+            .footprint_geometry
+            .write()
+            .await
+            .insert("Real:Fp".to_string(), serde_json::json!({}));
+        let mut req = request("with_fp", 2);
+        req.footprint_ref = Some("Real:Fp".to_string());
+        let component = component_from_request(&state, "with_fp", req)
+            .await
+            .expect("known footprint is accepted");
+        assert_eq!(component["footprint"]["name"], "Real:Fp");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    // ── Writing footprints ──────────────────────────────────────────
+
+    fn footprint_request(pads: usize) -> FootprintWriteRequest {
+        FootprintWriteRequest {
+            r#ref: Some("ACME:TestPad".to_string()),
+            width: 30.0,
+            height: 20.0,
+            origin: None,
+            body: FootprintBodyRequest {
+                x: 2.0,
+                y: 2.0,
+                width: 26.0,
+                height: 16.0,
+            },
+            pads: (0..pads)
+                .map(|n| {
+                    serde_json::json!({
+                        "pin": (n + 1).to_string(),
+                        "x": 4.0 + n as f64 * 8.0, "y": 6.0,
+                        "width": 6.0, "height": 8.0,
+                    })
+                })
+                .collect(),
+            silk: vec![],
+        }
+    }
+
+    /// No copper means nothing to route to and nothing to check.
+    #[test]
+    fn a_footprint_with_no_pads_is_refused() {
+        let error = footprint_from_request("ACME:TestPad", footprint_request(0))
+            .expect_err("a padless footprint cannot be placed");
+        assert_eq!(
+            error.into_response().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    #[test]
+    fn a_ref_that_is_not_library_colon_name_is_refused() {
+        for bad in ["NoColon", ":NoLibrary", "NoName:", ""] {
+            let error = footprint_from_request(bad, footprint_request(2))
+                .expect_err("{bad} must be refused");
+            assert_eq!(
+                error.into_response().status(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{bad}"
+            );
+        }
+    }
+
+    /// A pad with no number cannot be matched to a schematic pin.
+    #[test]
+    fn a_pad_without_a_number_is_refused() {
+        let mut request = footprint_request(2);
+        request.pads[1] = serde_json::json!({ "x": 1.0, "y": 1.0, "width": 2.0, "height": 2.0 });
+        let error = footprint_from_request("ACME:TestPad", request)
+            .expect_err("a nameless pad cannot be wired");
+        assert_eq!(
+            error.into_response().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    fn unnamed_npth() -> serde_json::Value {
+        serde_json::json!({
+            "pin": "", "x": 3.0, "y": 4.0, "width": 6.5, "height": 6.5,
+            "shape": "circle", "plated_through": false,
+            "hole_shape": "circle", "hole_diameter": 6.5,
+            "hole_width": 6.5, "hole_height": 6.5,
+        })
+    }
+
+    #[test]
+    fn only_explicit_npth_holes_may_have_blank_pin_numbers() {
+        let mut request = footprint_request(2);
+        request.pads.push(unnamed_npth());
+        let stored = footprint_from_request("ACME:TestPad", request).unwrap();
+        assert_eq!(stored["pads"][2]["pin"], "");
+        for (field, value) in [
+            ("plated_through", serde_json::json!(true)),
+            ("plated_through", serde_json::Value::Null),
+            ("hole_width", serde_json::json!(0.0)),
+            ("hole_height", serde_json::json!(-1.0)),
+            ("hole_shape", serde_json::json!("unsupported")),
+            ("pin", serde_json::Value::Null),
+        ] {
+            let mut request = footprint_request(2);
+            let mut hole = unnamed_npth();
+            hole[field] = value;
+            request.pads.push(hole);
+            assert_eq!(
+                footprint_from_request("ACME:TestPad", request)
+                    .unwrap_err()
+                    .into_response()
+                    .status(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid anonymous hole field: {field}",
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unnamed_npth_round_trips_as_a_non_copper_mechanical_hole() {
+        let (state, root) = write_state();
+        let mut request = footprint_request(2);
+        request.pads.push(unnamed_npth());
+        let stored = footprint_from_request("ACME:TestPad", request).unwrap();
+        store_footprint(&state, "ACME:TestPad", &stored)
+            .await
+            .unwrap();
+        let library = state.footprints.read().await;
+        let resolved =
+            crate::common::footprint::resolve_part_geometry("ACME:TestPad", &library).unwrap();
+        assert_eq!(resolved.pads.len(), 3);
+        let hole = &resolved.pads[2];
+        assert_eq!(hole.pin, "");
+        assert!(hole.npth);
+        assert_eq!((hole.hole_width, hole.hole_height), (6.5, 6.5));
+        assert!(!resolved.pads[0].npth);
+        drop(library);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// The units are what the geometry *means*; taking them from the caller is
+    /// how every pad ended up stacked on the origin before.
+    #[test]
+    fn units_are_always_canvas_and_origin_defaults_to_the_centre() {
+        let stored = footprint_from_request("ACME:TestPad", footprint_request(2)).unwrap();
+        assert_eq!(stored["units"], "canvas");
+        assert_eq!(stored["origin"], serde_json::json!([15.0, 10.0]));
+        assert_eq!(stored["ref"], "ACME:TestPad");
+    }
+
+    /// A footprint written over HTTP has to reach the in-memory geometry, or it
+    /// exists on disk and resolves to nothing until the server restarts.
+    #[tokio::test]
+    async fn a_written_footprint_is_resolvable_without_a_restart() {
+        let (state, root) = write_state();
+        let stored = footprint_from_request("ACME:TestPad", footprint_request(2)).unwrap();
+        store_footprint(&state, "ACME:TestPad", &stored)
+            .await
+            .unwrap();
+
+        assert!(state
+            .footprint_geometry
+            .read()
+            .await
+            .contains_key("ACME:TestPad"));
+        let resolved = crate::common::footprint::resolve_part_geometry(
+            "ACME:TestPad",
+            &*state.footprints.read().await,
+        )
+        .expect("the router can now place it");
+        assert_eq!(resolved.pads.len(), 2);
+
+        // And deleting it takes the geometry away again.
+        refresh_footprint_in_memory(&state, "ACME:TestPad", None).await;
+        assert!(crate::common::footprint::resolve_part_geometry(
+            "ACME:TestPad",
+            &*state.footprints.read().await,
+        )
+        .is_none());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Writing the file is only half of it: the index is what search reads.
+    #[tokio::test]
+    async fn a_written_part_lands_in_the_index() {
+        let (state, root) = write_state();
+        let component = component_from_request(&state, "in_index", request("in_index", 3))
+            .await
+            .unwrap();
+        store_component(&state, "in_index", &component)
+            .await
+            .unwrap();
+
+        let index = read_index(&root.join("components/index.json")).expect("index exists");
+        let entry = index
+            .iter()
+            .find(|e| e.id == "in_index")
+            .expect("the part is searchable");
+        assert_eq!(entry.pin_count, 3);
+        assert_eq!(entry.designator_prefix, "U");
+
+        // And deleting it takes it back out.
+        let components_dir = root.join("components");
+        std::fs::remove_file(components_dir.join("in_index.json")).unwrap();
+        rewrite_index(&components_dir).unwrap();
+        let index = read_index(&components_dir.join("index.json")).unwrap();
+        assert!(index.iter().all(|e| e.id != "in_index"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A part marked `hidden_from_search` stays in the index and is still
+    /// served by id — a project that uses it must keep drawing it — but
+    /// listing, search and category counts leave it out.
+    #[tokio::test]
+    async fn a_hidden_part_resolves_by_id_but_is_not_listed() {
+        async fn body(response: axum::response::Response) -> serde_json::Value {
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            serde_json::from_slice(&bytes).unwrap()
+        }
+        let (state, root) = write_state();
+        for id in ["shown_part", "hidden_part"] {
+            let component = component_from_request(&state, id, request(id, 2))
+                .await
+                .unwrap();
+            store_component(&state, id, &component).await.unwrap();
+        }
+        let components_dir = root.join("components");
+        let path = components_dir.join("hidden_part.json");
+        let mut hidden: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        hidden["hidden_from_search"] = serde_json::json!({"reason": "test"});
+        fs::write(&path, hidden.to_string()).unwrap();
+        rewrite_index(&components_dir).unwrap();
+
+        let index = read_index(&components_dir.join("index.json")).unwrap();
+        assert!(index.iter().any(|e| e.id == "hidden_part" && e.hidden));
+        assert!(index.iter().any(|e| e.id == "shown_part" && !e.hidden));
+
+        for q in [None, Some("part".to_string())] {
+            let query = ComponentListQuery {
+                category: None,
+                q,
+                limit: None,
+                offset: None,
+            };
+            let listed = body(
+                list_components(State(state.clone()), Query(query))
+                    .await
+                    .into_response(),
+            )
+            .await;
+            let ids: Vec<&str> = listed["components"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c["id"].as_str().unwrap())
+                .collect();
+            assert_eq!(ids, ["shown_part"]);
+            assert_eq!(listed["total"], 1);
+            assert!(listed["components"][0].get("hidden").is_none());
+        }
+
+        let categories = body(
+            get_component_categories(State(state.clone()))
+                .await
+                .into_response(),
+        )
+        .await;
+        assert_eq!(
+            categories["categories"],
+            serde_json::json!([{"name": "ic", "count": 1}])
+        );
+
+        let fetched = get_component(State(state.clone()), Path("hidden_part".to_string()))
+            .await
+            .into_response();
+        assert_eq!(fetched.status(), StatusCode::OK);
+        assert_eq!(body(fetched).await["id"], "hidden_part");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A component the generator wrote without a timestamp used to make the
+    /// whole index fail to parse, and `unwrap_or_default()` turned that into an
+    /// empty catalogue: 16,000 parts gone, HTTP 200, nothing logged. One bad
+    /// entry must cost one entry.
+    #[test]
+    fn a_malformed_entry_does_not_empty_the_catalogue() {
+        let dir = std::env::temp_dir().join(format!(
+            "air-eda-index-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("index.json");
+        fs::write(
+            &path,
+            r#"[
+              {"id":"good","name":"Good","category":"resistor","tags":[],"manufacturer":null,
+               "mpn":null,"pin_count":2,"designator_prefix":"R","footprint":"F","version":1,
+               "updated_at":"2026-08-13T00:00:00Z"},
+              {"id":"no_timestamp","name":"No timestamp","updated_at":null},
+              {"name":"no id at all"}
+            ]"#,
+        )
+        .unwrap();
+
+        let entries = read_index(&path).expect("index reads");
+        let ids: Vec<&str> = entries.iter().map(|e| e.id.as_str()).collect();
+
+        assert!(ids.contains(&"good"));
+        assert!(
+            ids.contains(&"no_timestamp"),
+            "a null timestamp is not a reason to drop a part: {ids:?}"
+        );
+        assert!(
+            !ids.contains(&""),
+            "an entry with no id is the one that gets skipped: {ids:?}"
+        );
+        assert_eq!(entries.len(), 2);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_missing_index_is_not_an_error() {
+        assert!(read_index(std::path::Path::new("/nonexistent/index.json")).is_none());
+    }
+
+    #[test]
+    fn atomic_write_replaces_a_complete_record() {
+        let dir = std::env::temp_dir().join(format!(
+            "air-eda-atomic-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("record.json");
+        fs::write(&path, br#"{"revision":1}"#).unwrap();
+
+        atomic_write(&path, br#"{"revision":2}"#).unwrap();
+
+        assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"revision":2}"#);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(dir).ok();
+    }
+}
 
 // ── Writing parts ───────────────────────────────────────────────────
 //

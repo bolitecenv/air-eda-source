@@ -384,3 +384,302 @@ fn expand_module(
     visiting.remove(module_id);
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Board, BoardPart, BoardTerritoryBounds, Component, ModuleInstance, SchematicModule,
+    };
+    use std::collections::BTreeMap;
+
+    fn component(id: &str) -> Component {
+        Component {
+            id: id.to_string(),
+            refdes: id.to_ascii_uppercase(),
+            value: "value".to_string(),
+            footprint_ref: Some("footprint".to_string()),
+            symbol_ref: None,
+        }
+    }
+
+    fn child_module(id: &str, component_id: &str) -> SchematicModule {
+        SchematicModule {
+            id: id.to_string(),
+            name: id.to_string(),
+            interface_version: 1,
+            description: None,
+            ports: vec![],
+            components: vec![component(component_id)],
+            instances: vec![],
+            nets: vec![],
+            layout: Default::default(),
+        }
+    }
+
+    #[test]
+    fn canonical_top_path_round_trips_and_escapes_separators() {
+        let path = ComponentInstancePath::new(Vec::<String>::new(), "cmp/a".to_string()).unwrap();
+        assert_eq!(path.to_string(), "/top/c/cmp%2Fa");
+        assert_eq!(
+            ComponentInstancePath::parse(&path.to_string()).unwrap(),
+            path
+        );
+        assert!(ComponentInstancePath::parse("/top/c/cmp%2fa").is_err());
+    }
+
+    #[test]
+    fn schematic_board_parts_skips_power_ports_and_keys_occurrences_stably() {
+        let components = vec![
+            component("r1"),
+            Component {
+                id: "pwr".to_string(),
+                refdes: "#PWR".to_string(),
+                value: "GND".to_string(),
+                footprint_ref: None,
+                symbol_ref: None,
+            },
+            component("r1"), // second occurrence of the same component id
+        ];
+        let map = HashMap::from([("DEVICE:R".to_string(), "R_0603".to_string())]);
+        let parts = schematic_board_parts(&components, &map);
+
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].id, "part-r1-0");
+        assert_eq!(parts[0].source_key, "r1@0");
+        assert_eq!(parts[0].legacy_source_key, "r1#0");
+        assert_eq!(parts[0].footprint_ref, "footprint");
+        assert_eq!(parts[1].id, "part-r1-1");
+        assert_eq!(parts[1].source_key, "r1@1");
+        assert_eq!(parts[1].legacy_source_key, "r1#2");
+    }
+
+    #[test]
+    fn schematic_board_parts_resolves_footprint_via_symbol_map_and_falls_back() {
+        let components = vec![
+            Component {
+                id: "c1".to_string(),
+                refdes: "C1".to_string(),
+                value: "10k".to_string(),
+                footprint_ref: None,
+                symbol_ref: Some("Device:R".to_string()),
+            },
+            Component {
+                id: "c2".to_string(),
+                refdes: "C2".to_string(),
+                value: "?".to_string(),
+                footprint_ref: None,
+                symbol_ref: None,
+            },
+        ];
+        let map = HashMap::from([("DEVICE:R".to_string(), "R_0603".to_string())]);
+        let parts = schematic_board_parts(&components, &map);
+
+        assert_eq!(parts[0].footprint_ref, "R_0603");
+        assert_eq!(parts[1].footprint_ref, "UNKNOWN_FOOTPRINT");
+    }
+
+    #[test]
+    fn symbol_footprint_map_takes_majority_and_breaks_ties_alphabetically() {
+        let parts = [
+            ("Device:R", "R_0603"),
+            ("Device:R", "R_0603"),
+            ("Device:R", "R_0805"),
+            ("Device:C", "C_0402"),
+        ];
+        let map = symbol_footprint_map(&parts);
+        assert_eq!(map.get("DEVICE:R"), Some(&"R_0603".to_string()));
+        assert_eq!(map.get("DEVICE:C"), Some(&"C_0402".to_string()));
+    }
+
+    #[test]
+    fn repeated_module_instances_expand_to_distinct_paths_in_order() {
+        let mut schematic = Schematic::default();
+        let top = schematic.modules.get_mut(&schematic.top_module_id).unwrap();
+        top.instances = vec![
+            ModuleInstance {
+                id: "inst-b".to_string(),
+                refdes: "B".to_string(),
+                module_id: "child".to_string(),
+                expected_interface_version: 1,
+                parameters: BTreeMap::new(),
+            },
+            ModuleInstance {
+                id: "inst-a".to_string(),
+                refdes: "A".to_string(),
+                module_id: "child".to_string(),
+                expected_interface_version: 1,
+                parameters: BTreeMap::new(),
+            },
+        ];
+        schematic
+            .modules
+            .insert("child".to_string(), child_module("child", "cmp-r1"));
+
+        let expansion = expand_components(&schematic);
+        let paths: Vec<String> = expansion
+            .components
+            .iter()
+            .map(|component| component.component_path.to_string())
+            .collect();
+        assert_eq!(
+            paths,
+            vec!["/top/i/inst-a/c/cmp-r1", "/top/i/inst-b/c/cmp-r1"]
+        );
+    }
+
+    #[test]
+    fn nested_instances_include_the_full_chain() {
+        let mut schematic = Schematic::default();
+        schematic
+            .modules
+            .get_mut(&schematic.top_module_id)
+            .unwrap()
+            .instances
+            .push(ModuleInstance {
+                id: "inst-parent".to_string(),
+                refdes: "P".to_string(),
+                module_id: "parent".to_string(),
+                expected_interface_version: 1,
+                parameters: BTreeMap::new(),
+            });
+        let mut parent = child_module("parent", "cmp-parent");
+        parent.instances.push(ModuleInstance {
+            id: "inst-leaf".to_string(),
+            refdes: "L".to_string(),
+            module_id: "leaf".to_string(),
+            expected_interface_version: 1,
+            parameters: BTreeMap::new(),
+        });
+        schematic.modules.insert("parent".to_string(), parent);
+        schematic
+            .modules
+            .insert("leaf".to_string(), child_module("leaf", "cmp-leaf"));
+
+        let expansion = expand_components(&schematic);
+        let leaf = expansion
+            .components
+            .iter()
+            .find(|component| component.component_id == "cmp-leaf")
+            .unwrap();
+        assert_eq!(
+            leaf.component_path.to_string(),
+            "/top/i/inst-parent/i/inst-leaf/c/cmp-leaf"
+        );
+        assert_eq!(leaf.instance_chain.len(), 2);
+    }
+
+    #[test]
+    fn missing_references_and_cycles_are_reported_without_recursing() {
+        let mut schematic = Schematic::default();
+        let top = schematic.modules.get_mut(&schematic.top_module_id).unwrap();
+        top.instances = vec![
+            ModuleInstance {
+                id: "missing".to_string(),
+                refdes: "M".to_string(),
+                module_id: "nope".to_string(),
+                expected_interface_version: 1,
+                parameters: BTreeMap::new(),
+            },
+            ModuleInstance {
+                id: "loop".to_string(),
+                refdes: "L".to_string(),
+                module_id: "loop".to_string(),
+                expected_interface_version: 1,
+                parameters: BTreeMap::new(),
+            },
+        ];
+        let mut loop_module = child_module("loop", "cmp-loop");
+        loop_module.instances.push(ModuleInstance {
+            id: "back".to_string(),
+            refdes: "B".to_string(),
+            module_id: schematic.top_module_id.clone(),
+            expected_interface_version: 1,
+            parameters: BTreeMap::new(),
+        });
+        schematic.modules.insert("loop".to_string(), loop_module);
+
+        let expansion = expand_components(&schematic);
+        assert_eq!(expansion.components.len(), 1);
+        assert!(expansion
+            .issues
+            .iter()
+            .any(|issue| issue.code == "HIER_EXPANSION_MODULE_REFERENCE_MISSING"));
+        assert!(expansion
+            .issues
+            .iter()
+            .any(|issue| issue.code == "HIER_EXPANSION_RECURSIVE_INSTANCE"));
+    }
+
+    #[test]
+    fn pcb_territories_keep_repeated_and_nested_instances_distinct() {
+        let mut schematic = Schematic::default();
+        let top = schematic.modules.get_mut(&schematic.top_module_id).unwrap();
+        top.instances = vec![
+            ModuleInstance {
+                id: "inst-a".to_string(),
+                refdes: "A".to_string(),
+                module_id: "child".to_string(),
+                expected_interface_version: 1,
+                parameters: BTreeMap::new(),
+            },
+            ModuleInstance {
+                id: "inst-b".to_string(),
+                refdes: "B".to_string(),
+                module_id: "child".to_string(),
+                expected_interface_version: 1,
+                parameters: BTreeMap::new(),
+            },
+        ];
+        schematic
+            .modules
+            .insert("child".to_string(), child_module("child", "cmp-r1"));
+        let territories = project_pcb_territories(&schematic);
+        assert_eq!(
+            territories
+                .iter()
+                .map(|territory| territory.path.as_str())
+                .collect::<Vec<_>>(),
+            vec!["/top/i/inst-a", "/top/i/inst-b"]
+        );
+        assert!(territories
+            .iter()
+            .all(|territory| territory.member_component_paths.len() == 1));
+
+        let board = Board {
+            territories: vec![territories[0].clone(), territories[0].clone()],
+            ..Board::default()
+        };
+        assert!(matches!(
+            validate_pcb_territories(&schematic, &board),
+            Err(PcbTerritoryError::DuplicateMembership(_))
+        ));
+
+        let mut board = Board::default();
+        let mut territory = territories[0].clone();
+        territory.bounds = Some(BoardTerritoryBounds {
+            x: 0.0,
+            y: 0.0,
+            width: 10.0,
+            height: 10.0,
+        });
+        board.territories = vec![territory.clone()];
+        board.parts.push(BoardPart {
+            lock: None,
+            id: "bp-r1".to_string(),
+            component_id: "cmp-r1".to_string(),
+            component_path: Some(territory.member_component_paths[0].clone()),
+            source_key: None,
+            refdes: "R1".to_string(),
+            footprint_ref: "R_0603".to_string(),
+            x: 20.0,
+            y: 20.0,
+            layer: "front".to_string(),
+            rotation: 0.0,
+            flipped: false,
+        });
+        assert!(matches!(
+            validate_pcb_territories(&schematic, &board),
+            Err(PcbTerritoryError::BoundsExcludePart(_, _))
+        ));
+    }
+}

@@ -268,3 +268,102 @@ fn search_local(
     out
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auto_router::pours::tests::test_pad;
+    use route_preview_rs::interactive::pad_escapes;
+
+    #[test]
+    fn a_back_pad_reaches_an_inner_grid_only_through_a_via() {
+        let mut pad = test_pad();
+        pad.side = "back".into();
+        let mut grids = (0..4)
+            .map(|_| RouteGrid::new(0., 0., 50., 50., 2.))
+            .collect::<Vec<_>>();
+        for grid in &mut grids {
+            grid.blocked.fill(true);
+        }
+        grids[1].set(18, 10, false);
+        let scenes = (0..4)
+            .map(|_| Scene {
+                outline: None,
+                edge: 0.,
+                own_copper: vec![],
+                keepouts: vec![],
+            })
+            .collect::<Vec<_>>();
+        let accesses = accesses(
+            &Project::default(),
+            std::slice::from_ref(&pad),
+            &pad,
+            "VCC",
+            &grids,
+            &scenes,
+            true,
+        );
+        assert_eq!(accesses.len(), 1);
+        let candidate = &accesses[0];
+        assert_eq!(candidate.cell, (18, 10, 1));
+        let via = candidate
+            .via
+            .expect("a surface pad must never start on an inner layer");
+        let first = &candidate.segments[0];
+        assert_eq!(first.0, 3);
+        assert_eq!((first.1.x1, first.1.y1), center(&pad));
+        let (_, last_surface) = candidate
+            .segments
+            .iter()
+            .rfind(|(layer, _)| *layer == 3)
+            .unwrap();
+        assert_eq!((last_surface.x2, last_surface.y2), via);
+    }
+
+    #[test]
+    fn a_pad_can_turn_before_reaching_its_first_board_grid_cell() {
+        let pad = test_pad();
+        let origin = center(&pad);
+        let project = Project::default();
+        let mut hard = [0, 1].map(|_| RouteGrid::new(0., 0., 40., 40., 2.));
+        for grid in &mut hard {
+            grid.blocked.fill(true);
+        }
+        hard[0].set(14, 14, false);
+        let target = hard[0].center(14, 14);
+        let obstacle = CopperShape::Rect {
+            cx: 24.,
+            cy: 24.,
+            hw: 1.,
+            hh: 1.,
+        };
+        let scenes = [0, 1].map(|_| Scene {
+            outline: None,
+            edge: 0.,
+            own_copper: vec![],
+            keepouts: vec![(obstacle, 1.)],
+        });
+        assert!(!scenes[0].segment_is_clear(origin, target));
+        assert!(pad_escapes(&hard[0], &scenes[0], origin, target).is_empty());
+        let paths = accesses(
+            &project,
+            std::slice::from_ref(&pad),
+            &pad,
+            "VCC",
+            &hard,
+            &scenes,
+            true,
+        );
+        assert_eq!(paths.len(), 1);
+        let access = &paths[0];
+        assert_eq!(access.cell, (14, 14, 0));
+        assert!(access.via.is_none());
+        let mut tip = origin;
+        for (layer, s) in &access.segments {
+            assert_eq!(*layer, 0);
+            assert!(distance(tip, (s.x1, s.y1)) < 1e-6);
+            tip = (s.x2, s.y2);
+            assert!(scenes[0].segment_is_clear((s.x1, s.y1), tip));
+        }
+        assert_eq!(tip, target);
+    }
+}

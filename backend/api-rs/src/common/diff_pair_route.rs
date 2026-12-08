@@ -96,3 +96,46 @@ pub fn offset_pair(
     })
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn p(x: f64, y: f64) -> Point {
+        Point { x, y }
+    }
+    #[test]
+    fn straight() {
+        let r = offset_pair(&[p(0., 0.), p(10., 0.)], 2., 2.).unwrap();
+        assert_eq!(r.plus, [p(0., 2.), p(10., 2.)]);
+        assert_eq!(r.minus, [p(0., -2.), p(10., -2.)]);
+    }
+    #[test]
+    fn right_and_45() {
+        assert_eq!(
+            offset_pair(&[p(0., 0.), p(10., 0.), p(10., 10.)], 1., 1.)
+                .unwrap()
+                .plus
+                .len(),
+            3
+        );
+        assert_eq!(
+            offset_pair(&[p(0., 0.), p(10., 10.), p(20., 10.)], 1., 1.)
+                .unwrap()
+                .minus
+                .len(),
+            3
+        );
+    }
+    #[test]
+    fn invalid() {
+        assert!(offset_pair(&[p(0., 0.)], 1., 1.).is_err());
+        assert!(offset_pair(&[p(0., 0.), p(0., 0.)], 1., 1.).is_err());
+        assert!(offset_pair(&[p(0., 0.), p(1., 0.), p(0., 0.)], 1., 1.).is_err());
+    }
+    #[test]
+    fn collinear_waypoint_is_preserved_but_reversal_is_rejected() {
+        let pair = offset_pair(&[p(0., 0.), p(10., 0.), p(20., 0.)], 2., 2.).unwrap();
+        assert_eq!(pair.plus, [p(0., 2.), p(10., 2.), p(20., 2.)]);
+        assert_eq!(pair.minus, [p(0., -2.), p(10., -2.), p(20., -2.)]);
+        assert!(offset_pair(&[p(0., 0.), p(10., 0.), p(0., 0.)], 2., 2.).is_err());
+    }
+}

@@ -700,3 +700,117 @@ pub(super) fn prepare_sheet_for_review(
         );
 }
 
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    use crate::sheet::hierarchy::*;
+    use crate::sheet::{check::run_sheet_check, sheet_response_dto, Sheet, SheetPin};
+
+    #[test]
+    fn review_accepts_module_instance_and_label_ends_but_not_detached_ends() {
+        let port = |id: &str| ModulePort {
+            id: id.into(),
+            name: "BUS".into(),
+            direction: PortDirection::Passive,
+            signal_type: SignalType::Digital,
+            width: 1,
+            required: true,
+            description: None,
+        };
+        let hierarchy = HierarchySheetDto {
+            terminals: vec![HierarchyTerminalDto {
+                port: port("IN"),
+                key: "module-port:IN".into(),
+                x: 0.0,
+                y: 0.0,
+                side: "left",
+                connected: true,
+                net_name: Some("BUS".into()),
+            }],
+            instances: vec![HierarchyInstanceDto {
+                id: "child".into(),
+                refdes: "M1".into(),
+                name: "Child".into(),
+                x: 100.0,
+                y: 0.0,
+                width: 100.0,
+                height: 100.0,
+                ports: vec![HierarchyInstancePortDto {
+                    port: port("OUT"),
+                    x: 100.0,
+                    y: 0.0,
+                    side: "left",
+                    connected: true,
+                }],
+            }],
+            routes: vec![],
+            boxes: vec![],
+            pin_labels: vec![],
+            net_labels: vec![],
+        };
+        let mut module: SchematicModule = serde_json::from_value(serde_json::json!({
+            "id":"m", "name":"M", "interface_version":1, "ports":[], "components":[], "instances":[], "nets":[],
+            "layout":{"wires":[
+                {"id":"hierarchy","points":[{"x":0,"y":0},{"x":100,"y":0}]},
+                {"id":"label","points":[{"x":20,"y":40},{"x":100,"y":40}]},
+                {"id":"loose","points":[{"x":20,"y":80},{"x":100,"y":80}]}
+            ],"labels":{"netlabel:0:NAMED":{"x":100,"y":40}}}
+        })).unwrap();
+        let mut sheet = Sheet {
+            components: vec![],
+            boxes: vec![],
+            labels: vec![],
+            pins: vec![
+                SheetPin {
+                    token: "c:1".into(),
+                    x: 20.0,
+                    y: 40.0,
+                },
+                SheetPin {
+                    token: "c:2".into(),
+                    x: 20.0,
+                    y: 80.0,
+                },
+            ],
+            wires: module
+                .layout
+                .wires
+                .iter()
+                .map(|w| crate::sheet::router::RoutedWire {
+                    key: w.id.clone(),
+                    name: String::new(),
+                    authored: true,
+                    from_pin: String::new(),
+                    to_pin: String::new(),
+                    points: w.points.iter().map(|p| Point { x: p.x, y: p.y }).collect(),
+                })
+                .collect(),
+        };
+        let before = serde_json::to_value(&module).unwrap();
+        prepare_sheet_for_review(&mut sheet, &module, Some(&hierarchy));
+        let issues = run_sheet_check(&sheet);
+        let dangling: Vec<_> = issues
+            .iter()
+            .filter(|i| i.code == "ERC_DANGLING_WIRE_END")
+            .collect();
+        assert_eq!(dangling.len(), 1, "{issues:?}");
+        assert_eq!(dangling[0].location.as_ref().unwrap().y, Some(80.0));
+        assert!(!sheet.wires[0].name.is_empty());
+        assert_eq!(sheet.wires[1].name, "NAMED");
+        assert_eq!(
+            serde_json::to_value(&module).unwrap(),
+            before,
+            "review must not edit module nets/layout"
+        );
+        assert!(
+            sheet_response_dto(&sheet, Some(hierarchy.clone()))
+                .pin_anchors
+                .is_empty(),
+            "synthetic anchors must not leak as symbol pins"
+        );
+        // Equal port names alone must not electrically join separated wires.
+        module.layout.wires[0].points[1].x = 99.0;
+        let points = connectivity_points(&[], Some(&hierarchy));
+        assert!(persisted_nets(&points, &module.layout.wires[..1], &[], &[]).is_empty());
+    }
+}

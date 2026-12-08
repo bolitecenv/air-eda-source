@@ -322,3 +322,112 @@ impl BoardOutline {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn true_circle_roundtrips_and_is_closed_with_native_arcs() {
+        let shape = BoardOutline::Circle {
+            center: [100., 200.],
+            radius: 50.,
+        };
+        let edges = shape.edges().unwrap();
+        assert_eq!(edges.len(), 2);
+        assert_eq!(edges[0].end(), edges[1].start());
+        assert_eq!(edges[1].end(), edges[0].start());
+        assert_eq!(
+            serde_json::from_str::<BoardOutline>(&serde_json::to_string(&shape).unwrap()).unwrap(),
+            shape
+        );
+        for point in shape.polygon().unwrap() {
+            assert!((length(sub(point, [100., 200.])) - 50.).abs() < 1e-8);
+        }
+        assert_eq!(shape.svg_path().unwrap().matches(" A ").count(), 2);
+    }
+    #[test]
+    fn selected_rectangular_corners_keep_exact_c_and_r_geometry() {
+        let mut shape = BoardOutline::rectangle(0., 0., 100., 80., OutlineCorner::Sharp);
+        let BoardOutline::Polygon { vertices } = &mut shape else {
+            unreachable!()
+        };
+        vertices[0].corner = OutlineCorner::Chamfer { size: 10. };
+        vertices[1].corner = OutlineCorner::Fillet { size: 20. };
+        let edges = shape.edges().unwrap();
+        assert!(matches!(
+            edges[0],
+            OutlineEdge::Line {
+                start: [0., 10.],
+                end: [10., 0.]
+            }
+        ));
+        let arc = edges
+            .iter()
+            .find(|e| matches!(e, OutlineEdge::Arc { .. }))
+            .unwrap();
+        let (r, _, s) = arc.arc_angles().unwrap();
+        assert!((r - 20.).abs() < 1e-8);
+        assert!((s - PI / 2.).abs() < 1e-8);
+        if let OutlineEdge::Arc { center, .. } = arc {
+            assert!((center[0] - 80.).abs() < 1e-8 && (center[1] - 20.).abs() < 1e-8);
+        }
+    }
+    #[test]
+    fn concave_and_reversed_polygons_round_in_the_right_direction() {
+        let points = [
+            [0., 0.],
+            [100., 0.],
+            [100., 40.],
+            [40., 40.],
+            [40., 100.],
+            [0., 100.],
+        ];
+        let shape = BoardOutline::Polygon {
+            vertices: points
+                .into_iter()
+                .enumerate()
+                .map(|(i, point)| OutlineVertex {
+                    point,
+                    corner: if i == 3 {
+                        OutlineCorner::Fillet { size: 10. }
+                    } else {
+                        OutlineCorner::Sharp
+                    },
+                })
+                .collect(),
+        };
+        let edges = shape.edges().unwrap();
+        assert!(edges.iter().any(|e| matches!(
+            e,
+            OutlineEdge::Arc {
+                clockwise: false,
+                ..
+            }
+        )));
+        let BoardOutline::Polygon { mut vertices } = shape else {
+            unreachable!()
+        };
+        vertices.reverse();
+        assert!(BoardOutline::Polygon { vertices }.validate().is_ok());
+    }
+    #[test]
+    fn reject_open_degenerate_self_crossing_and_overlapping_corners() {
+        for shape in [
+            BoardOutline::Circle {
+                center: [0., 0.],
+                radius: 0.,
+            },
+            BoardOutline::rectangle(0., 0., 100., 80., OutlineCorner::Fillet { size: 60. }),
+            BoardOutline::Polygon {
+                vertices: [[0., 0.], [100., 100.], [0., 100.], [100., 0.]]
+                    .into_iter()
+                    .map(|point| OutlineVertex {
+                        point,
+                        corner: OutlineCorner::Sharp,
+                    })
+                    .collect(),
+            },
+        ] {
+            assert!(shape.validate().is_err());
+        }
+    }
+}

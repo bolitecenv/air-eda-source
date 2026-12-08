@@ -314,6 +314,42 @@ fn widen_trunks(
     changed
 }
 
+#[cfg(test)]
+mod trunk_tests {
+    use super::*;
+    #[test]
+    fn widens_a_rail_on_both_sides_of_a_constricted_section() {
+        let scene = route_preview_rs::Scene {
+            outline: None,
+            edge: 0.,
+            own_copper: vec![],
+            keepouts: vec![(
+                route_preview_rs::CopperShape::Capsule {
+                    a: (60., 2.),
+                    b: (60., 2.),
+                    r: 0.5,
+                },
+                4.0,
+            )],
+        };
+        let (a, b) = ((0., 0.), (120., 0.));
+        assert_eq!(
+            trunk_spans(&scene, a, (8., 0.), 6.),
+            vec![(a, (8., 0.), true)]
+        );
+        let spans = trunk_spans(&scene, a, b, 6.);
+        assert_eq!(
+            spans.iter().map(|r| r.2).collect::<Vec<_>>(),
+            vec![true, false, true]
+        );
+        assert_eq!(spans[0].0, a);
+        assert_eq!(spans[2].1, b);
+        assert_eq!(spans[0].1, spans[1].0);
+        assert_eq!(spans[1].1, spans[2].0);
+        assert!(spans[1].0 .0 < 60. && spans[1].1 .0 > 60.);
+        assert!(trunk_spans(&scene, (55., 0.), (65., 0.), 6.).is_empty());
+    }
+}
 
 fn preserves_pad_groups(before: &[usize], after: &[usize]) -> bool {
     let mut mapping = HashMap::new();

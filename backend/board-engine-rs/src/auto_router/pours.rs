@@ -446,6 +446,35 @@ fn stitch_trace_path_clear(
         })
 }
 
+#[cfg(test)]
+fn stitch_candidate_clear(
+    StitchObstacles {
+        project,
+        pads,
+        planned_traces,
+        planned_vias,
+    }: StitchObstacles<'_>,
+    zone: &core_rs::BoardZone,
+    pad: &BoardPad,
+    width: f64,
+    diameter: f64,
+    vx: f64,
+    vy: f64,
+) -> bool {
+    stitch_path_clear(
+        StitchObstacles {
+            project,
+            pads,
+            planned_traces,
+            planned_vias,
+        },
+        &zone.net_name,
+        pad,
+        width,
+        diameter,
+        &[(pad.cx, pad.cy), (vx, vy)],
+    )
+}
 
 fn selected_stitch_zones<'a>(
     project: &'a Project,
@@ -1039,3 +1068,836 @@ fn plan_plane_stitches(
     (new_vias, new_traces)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(super) fn test_zone() -> core_rs::BoardZone {
+        core_rs::BoardZone {
+            id: "zone-vcc-in1".to_string(),
+            layer: "in1_copper".to_string(),
+            net_name: "VCC".to_string(),
+            outline: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]],
+            clearance: 2.0,
+            edge_clearance: 2.0,
+            thermal_relief: false,
+            spoke_width: 2.5,
+        }
+    }
+
+    pub(super) fn test_pad() -> BoardPad {
+        BoardPad {
+            angle: 0.0,
+            shape: String::new(),
+            roundrect_rratio: 0.25,
+            refdes: "U1".to_string(),
+            component_id: "u1".to_string(),
+            component_path: Some("/top/i/a/c/u1".to_string()),
+            pin: "1".to_string(),
+            net: Some("VCC".to_string()),
+            cx: 20.0,
+            cy: 20.0,
+            w: 8.0,
+            h: 4.0,
+            part_cx: 20.0,
+            part_cy: 20.0,
+            side: "front".to_string(),
+            plated: false,
+            round: false,
+        }
+    }
+
+    fn stitch_project(zone_outline: Vec<[f64; 2]>) -> Project {
+        let mut project = Project::default();
+        project.board.layer_count = 4;
+        let mut zone = test_zone();
+        zone.outline = zone_outline;
+        project.board.zones.push(zone);
+        project
+    }
+
+    #[test]
+    fn plane_stitch_via_clears_a_foreign_pad_on_the_far_side() {
+        let project = stitch_project(vec![[0.0, 0.0], [200.0, 0.0], [200.0, 100.0], [0.0, 100.0]]);
+        // A back-side GND pad sits exactly where a straight +x escape would drill.
+        let foreign = BoardPad {
+            angle: 0.0,
+            shape: String::new(),
+            roundrect_rratio: 0.25,
+            refdes: "C9".to_string(),
+            component_id: "c9".to_string(),
+            component_path: Some("/top/c/c9".to_string()),
+            net: Some("GND".to_string()),
+            cx: 34.0,
+            cy: 20.0,
+            w: 10.0,
+            h: 10.0,
+            part_cx: 34.0,
+            part_cy: 20.0,
+            side: "back".to_string(),
+            ..test_pad()
+        };
+        let pads = [test_pad(), foreign];
+        let foreign = &pads[1];
+        let fill = crate::common::pour_geometry::resolved_copper_regions(&project, &HashMap::new());
+        let (vias, traces) = plan_plane_stitches(&project, &pads, &fill);
+        assert_eq!(vias.len(), 1);
+        assert!(!traces.is_empty());
+        let via = &vias[0];
+        let rules = &project.design_rules;
+        assert!(
+            point_rect_distance(
+                via.x,
+                via.y,
+                foreign.cx,
+                foreign.cy,
+                foreign.w / 2.0,
+                foreign.h / 2.0
+            ) >= via.diameter / 2.0 + rules.min_via_pad_clearance
+        );
+        assert!(point_in_polygon(
+            via.x,
+            via.y,
+            &project.board.zones[0].outline
+        ));
+    }
+
+    #[test]
+    fn plane_stitch_skips_a_pad_whose_plane_does_not_reach_it() {
+        let project = stitch_project(vec![
+            [500.0, 0.0],
+            [600.0, 0.0],
+            [600.0, 100.0],
+            [500.0, 100.0],
+        ]);
+        let fill = crate::common::pour_geometry::resolved_copper_regions(&project, &HashMap::new());
+        let (vias, traces) = plan_plane_stitches(&project, &[test_pad()], &fill);
+        assert!(vias.is_empty());
+        assert!(traces.is_empty());
+    }
+
+    #[test]
+    fn plane_stitch_keeps_drawn_copper_and_replaces_only_its_own() {
+        let mut project =
+            stitch_project(vec![[0.0, 0.0], [200.0, 0.0], [200.0, 100.0], [0.0, 100.0]]);
+        let trace = |id: &str| BoardTrace {
+            id: id.to_string(),
+            layer: "front_copper".to_string(),
+            width: 2.0,
+            net_name: Some("VCC".to_string()),
+            x1: 10.0,
+            y1: 10.0,
+            x2: 30.0,
+            y2: 10.0,
+        };
+        project.board.traces.push(trace("kelvin-sense"));
+        project.board.traces.push(trace("stitch-t-VCC-1"));
+        project.board.vias.push(BoardVia {
+            id: "stitch-VCC-1".to_string(),
+            x: 30.0,
+            y: 10.0,
+            diameter: 6.0,
+            drill: 3.0,
+            net_name: Some("VCC".to_string()),
+            stack: None,
+        });
+        stitch_pour_vias(&mut project, &HashMap::new());
+        let ids: Vec<_> = project.board.traces.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["kelvin-sense"]);
+        assert!(project.board.vias.is_empty());
+    }
+
+    #[test]
+    fn whole_board_reroute_preserves_an_island_bridge_and_its_stubs() {
+        let mut project = Project::default();
+        let stub = BoardTrace {
+            id: "stitch-island-stub-0".into(),
+            layer: "front_copper".into(),
+            net_name: Some("GND".into()),
+            width: 2.0,
+            x1: 40.0,
+            y1: 40.0,
+            x2: 60.0,
+            y2: 40.0,
+        };
+        let via = BoardVia {
+            id: "stitch-island-via-0".into(),
+            net_name: Some("GND".into()),
+            x: 60.0,
+            y: 40.0,
+            diameter: 6.0,
+            drill: 3.0,
+            stack: None,
+        };
+        project.board.traces.push(stub.clone());
+        project.board.vias.push(via.clone());
+        let library = HashMap::new();
+        for _ in 0..2 {
+            autoroute_project(
+                &mut project,
+                &library,
+                None,
+                "front_copper",
+                RouteMode::Astar,
+                true,
+                false,
+                1,
+                None,
+                None,
+                &ProgressReporter::new(None, "reroute".into()),
+            );
+            assert_eq!(
+                serde_json::json!(project.board.traces),
+                serde_json::json!([stub])
+            );
+            assert_eq!(
+                serde_json::json!(project.board.vias),
+                serde_json::json!([via])
+            );
+        }
+    }
+
+    #[test]
+    fn pad_fanout_skips_an_id_used_by_an_island_via() {
+        let mut project =
+            stitch_project(vec![[0.0, 0.0], [200.0, 0.0], [200.0, 100.0], [0.0, 100.0]]);
+        let net = "island-via";
+        project.board.zones[0].net_name = net.into();
+        project.board.vias.push(BoardVia {
+            id: "stitch-island-via-1".into(),
+            net_name: Some(net.into()),
+            x: 170.0,
+            y: 50.0,
+            diameter: 6.0,
+            drill: 3.0,
+            stack: None,
+        });
+        let pad = BoardPad {
+            net: Some(net.into()),
+            ..test_pad()
+        };
+        let fill = crate::common::pour_geometry::resolved_copper_regions(&project, &HashMap::new());
+        let (vias, traces) = plan_plane_stitches(&project, &[pad], &fill);
+        assert_eq!(vias[0].id, "stitch-island-via-2");
+        project.board.vias.extend(vias);
+        project.board.traces.extend(traces);
+        stitch_pour_vias(&mut project, &HashMap::new());
+        assert_eq!(project.board.vias.len(), 1);
+        assert_eq!(project.board.vias[0].id, "stitch-island-via-1");
+    }
+
+    #[test]
+    fn custom_stitch_builder_is_read_only_and_empty_without_copper_zones() {
+        let project = Project::default();
+        let plan = build_pour_stitch_changeset(&project, &HashMap::new(), None).unwrap();
+        assert!(plan.changeset.operations.is_empty());
+        assert!(plan.trace_ids.is_empty());
+        assert!(plan.via_ids.is_empty());
+        assert!(project.board.traces.is_empty());
+        assert!(project.board.vias.is_empty());
+    }
+
+    #[test]
+    fn explicit_stitch_zone_order_is_preserved_and_duplicates_are_rejected() {
+        let mut project = Project::default();
+        project.board.layer_count = 4;
+        let mut zone_b = test_zone();
+        zone_b.id = "zone-b".to_string();
+        let mut zone_a = test_zone();
+        zone_a.id = "zone-a".to_string();
+        zone_a.layer = "in2_copper".to_string();
+        project.board.zones = vec![zone_b, zone_a];
+
+        let requested = ["zone-b".to_string(), "zone-a".to_string()];
+        let selected = selected_stitch_zones(&project, Some(&requested)).unwrap();
+        assert_eq!(
+            selected
+                .iter()
+                .map(|zone| zone.id.as_str())
+                .collect::<Vec<_>>(),
+            ["zone-b", "zone-a"]
+        );
+        let selected = selected_stitch_zones(&project, None).unwrap();
+        assert_eq!(
+            selected
+                .iter()
+                .map(|zone| zone.id.as_str())
+                .collect::<Vec<_>>(),
+            ["zone-a", "zone-b"]
+        );
+        let duplicates = ["zone-a".to_string(), "zone-a".to_string()];
+        assert!(selected_stitch_zones(&project, Some(&duplicates)).is_err());
+    }
+
+    #[test]
+    fn outer_copper_zone_is_selected_for_smd_dogbone_stitching() {
+        let mut project = Project::default();
+        let mut zone = test_zone();
+        zone.id = "zone-5v-front".to_string();
+        zone.layer = "front_copper".to_string();
+        zone.net_name = "+5V".to_string();
+        project.board.zones.push(zone);
+
+        let requested = ["zone-5v-front".to_string()];
+        let selected = selected_stitch_zones(&project, Some(&requested)).unwrap();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].layer, "front_copper");
+        assert_eq!(selected[0].net_name, "+5V");
+    }
+
+    #[test]
+    fn explicit_stitch_zones_reject_unknown_and_non_copper_layers() {
+        let mut project = Project::default();
+        let mut non_copper = test_zone();
+        non_copper.id = "zone-silk".to_string();
+        non_copper.layer = "front_silkscreen".to_string();
+        project.board.zones.push(non_copper);
+
+        let unknown = ["zone-missing".to_string()];
+        assert_eq!(
+            selected_stitch_zones(&project, Some(&unknown)).unwrap_err(),
+            "zone_ids must name existing copper zones in the board stackup"
+        );
+        let requested_non_copper = ["zone-silk".to_string()];
+        assert_eq!(
+            selected_stitch_zones(&project, Some(&requested_non_copper)).unwrap_err(),
+            "zone_ids must name existing copper zones in the board stackup"
+        );
+    }
+
+    #[test]
+    fn disconnected_surface_zone_keeps_the_inner_plane_escape() {
+        let mut project = stitch_project(test_zone().outline);
+        let mut surface = test_zone();
+        surface.layer = "front_copper".into();
+        surface.id = "surface".into();
+        surface.outline = vec![[50., 0.], [100., 0.], [100., 100.], [50., 100.]];
+        project.board.zones.push(surface);
+        let pads = [test_pad()];
+        let planned = |p: &Project| {
+            let fill = crate::common::pour_geometry::resolved_copper_regions(p, &HashMap::new());
+            plan_plane_stitches(p, &pads, &fill).0.len()
+        };
+        assert_eq!(planned(&project), 1);
+        project.board.zones[1].outline = test_zone().outline;
+        assert_eq!(planned(&project), 0);
+    }
+
+    #[test]
+    fn outer_stitch_uses_contact_with_selected_fill_or_a_connected_trace() {
+        let mut zone = test_zone();
+        zone.layer = "front_copper".into();
+        let mut project = stitch_project(zone.outline.clone());
+        project.board.zones = vec![zone.clone()];
+        let stitched = |p: &Project, pad: &BoardPad| {
+            let fill = crate::common::pour_geometry::resolved_copper_regions(p, &HashMap::new());
+            pad_has_direct_zone_stitch(p, &zone, pad, &fill)
+        };
+        let pad = test_pad();
+        assert!(stitched(&project, &pad));
+        assert!(!stitched(&project, &BoardPad { side: "back".into(), ..test_pad() }));
+        project.board.zones[0].id = "other".into();
+        assert!(!stitched(&project, &pad));
+        project.board.zones[0].id = zone.id.clone();
+        project.board.zones[0].outline = vec![[36., 0.], [100., 0.], [100., 100.], [36., 100.]];
+        assert!(!stitched(&project, &pad));
+        for (id, x1, x2) in [("pad-stub", 20., 30.), ("to-zone", 30., 50.)] {
+            project.board.traces.push(BoardTrace {
+                id: id.into(), layer: zone.layer.clone(), net_name: Some("VCC".into()),
+                x1, x2, y1: 20., y2: 20., width: 2.,
+            });
+        }
+        assert!(stitched(&project, &pad));
+        project.board.traces[1].x1 = 34.;
+        assert!(!stitched(&project, &pad));
+    }
+
+    #[test]
+    fn bare_trace_into_zone_is_not_an_existing_pour_stitch() {
+        let mut project = stitch_project(test_zone().outline);
+        project.board.traces.push(BoardTrace {
+            id: "stub".to_string(),
+            layer: "front_copper".to_string(),
+            width: 2.0,
+            net_name: Some("VCC".to_string()),
+            x1: 20.0,
+            y1: 20.0,
+            x2: 40.0,
+            y2: 20.0,
+        });
+        assert!(!pad_has_direct_zone_stitch(
+            &project,
+            &test_zone(),
+            &test_pad(),
+            &crate::common::pour_geometry::resolved_copper_regions(&project, &HashMap::new()),
+        ));
+    }
+
+    #[test]
+    fn direct_pad_trace_and_via_is_an_existing_inner_stitch() {
+        let mut project = stitch_project(test_zone().outline);
+        project.board.traces.push(BoardTrace {
+            id: "stub".to_string(),
+            layer: "front_copper".to_string(),
+            width: 2.0,
+            net_name: Some("VCC".to_string()),
+            x1: 20.0,
+            y1: 20.0,
+            x2: 40.0,
+            y2: 20.0,
+        });
+        project.board.vias.push(BoardVia {
+            id: "via".to_string(),
+            x: 40.0,
+            y: 20.0,
+            diameter: 8.0,
+            drill: 4.0,
+            net_name: Some("VCC".to_string()),
+            stack: None,
+        });
+        assert!(pad_has_direct_zone_stitch(
+            &project,
+            &test_zone(),
+            &test_pad(),
+            &crate::common::pour_geometry::resolved_copper_regions(&project, &HashMap::new()),
+        ));
+    }
+
+    #[test]
+    fn dogleg_trace_chain_and_via_is_an_existing_inner_stitch() {
+        let mut project = stitch_project(test_zone().outline);
+        for (id, x1, y1, x2, y2) in [
+            ("stub-0", 20.0, 20.0, 30.0, 20.0),
+            ("stub-1", 30.0, 20.0, 30.0, 30.0),
+        ] {
+            project.board.traces.push(BoardTrace {
+                id: id.to_string(),
+                layer: "front_copper".to_string(),
+                width: 2.0,
+                net_name: Some("VCC".to_string()),
+                x1,
+                y1,
+                x2,
+                y2,
+            });
+        }
+        project.board.vias.push(BoardVia {
+            id: "via".to_string(),
+            x: 30.0,
+            y: 30.0,
+            diameter: 8.0,
+            drill: 4.0,
+            net_name: Some("VCC".to_string()),
+            stack: None,
+        });
+        assert!(pad_has_direct_zone_stitch(
+            &project,
+            &test_zone(),
+            &test_pad(),
+            &crate::common::pour_geometry::resolved_copper_regions(&project, &HashMap::new()),
+        ));
+    }
+
+    #[test]
+    fn existing_stitch_requires_pad_side_and_target_fill_contact() {
+        let zone = test_zone();
+        let mut project = stitch_project(zone.outline.clone());
+        let mut pad = test_pad();
+        pad.w = 2.;
+        pad.h = 18.;
+        pad.angle = 90.;
+        project.board.vias.push(BoardVia {
+            id: "offset".into(),
+            // On the long axis of the rotated pad.
+            x: pad.cx + 7.,
+            y: pad.cy,
+            diameter: 4.,
+            drill: 2.,
+            net_name: Some(zone.net_name.clone()),
+            stack: None,
+        });
+        let stitched = |project: &Project| {
+            let fill = crate::common::pour_geometry::resolved_copper_regions(project, &HashMap::new());
+            pad_has_direct_zone_stitch(project, &zone, &pad, &fill)
+        };
+        assert!(stitched(&project));
+        let via = &mut project.board.vias[0];
+        via.stack = Some(core_rs::ViaStack {
+            kind: core_rs::ViaKind::Blind,
+            start_layer: "in1_copper".into(),
+            end_layer: "back_copper".into(),
+            layer_diameters: Default::default(),
+            filling: None,
+            capping: None,
+        });
+        assert!(!stitched(&project));
+        project.board.vias[0].stack = None;
+        // The zone outline still contains the via, but a foreign rail's
+        // clearance void on the target layer separates it from the fill.
+        project.board.traces.push(BoardTrace {
+            id: "foreign-rail".into(),
+            net_name: Some("GND".into()),
+            layer: zone.layer.clone(),
+            width: 12.,
+            x1: 12., y1: 20., x2: 42., y2: 20.,
+        });
+        assert!(!stitched(&project));
+    }
+
+    #[test]
+    fn stitch_geometry_prefers_per_net_settings() {
+        let mut project = Project::default();
+        project.board.net_settings.push(core_rs::BoardNetSetting {
+            net_name: "VCC".to_string(),
+            trace_width: Some(7.0),
+            via_diameter: Some(10.0),
+            via_drill: Some(5.0),
+        });
+        assert_eq!(pour_stitch_geometry(&project, "VCC"), (7.0, 10.0, 5.0));
+    }
+
+    #[test]
+    fn stitch_fallback_via_uses_manufacturing_minimum_only_when_smaller() {
+        let mut project = Project::default();
+        project.design_rules.min_via_diameter = 4.5;
+        project.design_rules.min_via_drill = 2.5;
+        assert_eq!(
+            pour_stitch_fallback_via_geometry(&project, 8.0),
+            Some((4.5, 2.5))
+        );
+        assert_eq!(pour_stitch_fallback_via_geometry(&project, 4.5), None);
+        assert_eq!(pour_stitch_fallback_via_geometry(&project, 4.0), None);
+    }
+
+    #[test]
+    fn stitch_stub_necks_down_to_the_smd_pad() {
+        let mut project = Project::default();
+        project.design_rules.min_track_width = 1.5;
+        let pad = test_pad();
+        assert_eq!(pour_stitch_stub_width(&project, 7.0, &pad), 4.0);
+        assert_eq!(pour_stitch_stub_width(&project, 2.0, &pad), 2.0);
+    }
+
+    #[test]
+    fn stitch_candidates_expand_deterministically_beyond_local_obstacles() {
+        let project = Project::default();
+        let pad = test_pad();
+        let candidates = pour_stitch_candidates(&project, &pad, 5.0);
+        assert_eq!(candidates.len(), 96);
+        assert_eq!(
+            candidates[0],
+            (
+                20.0 + pad.w / 2.0 + 2.5 + project.design_rules.min_track_width / 2.0,
+                20.0
+            )
+        );
+        assert!(candidates[16].0 > candidates[0].0);
+        assert!(candidates[4].0 > pad.cx && candidates[4].1 > pad.cy);
+        let paths = pour_stitch_candidate_paths(&pad, candidates[4].0, candidates[4].1);
+        assert_eq!(paths.len(), 9);
+        assert_eq!(paths[1][1], (candidates[4].0, pad.cy));
+        assert_eq!(paths[2][1], (pad.cx, candidates[4].1));
+        assert_eq!(paths[3].len(), 4);
+        assert_eq!(paths[4].len(), 4);
+    }
+
+    #[test]
+    fn stitch_detours_are_deterministic_and_escape_the_endpoint_rectangle() {
+        let pad = test_pad();
+        let paths = pour_stitch_detour_paths(&pad, 40.0, 20.0);
+        assert_eq!(paths.len(), 16);
+        assert_eq!(
+            paths[0],
+            [(20.0, 20.0), (20.0, 14.0), (40.0, 14.0), (40.0, 20.0)]
+        );
+        assert_eq!(
+            paths[1],
+            [(20.0, 20.0), (20.0, 26.0), (40.0, 26.0), (40.0, 20.0)]
+        );
+    }
+
+    #[test]
+    fn stitch_zone_path_sampling_rejects_a_concave_notch_crossing() {
+        let mut zone = test_zone();
+        zone.outline = vec![
+            [0.0, 0.0],
+            [100.0, 0.0],
+            [100.0, 100.0],
+            [80.0, 100.0],
+            [80.0, 40.0],
+            [70.0, 40.0],
+            [70.0, 100.0],
+            [0.0, 100.0],
+        ];
+        let path = [(10.0, 80.0), (90.0, 80.0)];
+        assert!(point_in_polygon(path[0].0, path[0].1, &zone.outline));
+        assert!(point_in_polygon(path[1].0, path[1].1, &zone.outline));
+        assert!(point_in_polygon(50.0, 80.0, &zone.outline));
+        assert!(!stitch_path_inside_zone(&zone, &path));
+    }
+
+    #[test]
+    fn stitch_detour_can_clear_a_short_foreign_trace_wall() {
+        let mut project = Project::default();
+        project.board.traces.push(BoardTrace {
+            id: "short-wall".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("OTHER".into()),
+            x1: 30.0,
+            y1: 14.0,
+            x2: 30.0,
+            y2: 26.0,
+        });
+        let pad = test_pad();
+        assert!(pour_stitch_detour_paths(&pad, 40.0, 20.0)
+            .iter()
+            .any(|path| stitch_path_clear(
+                StitchObstacles {
+                    project: &project,
+                    pads: &[],
+                    planned_traces: &[],
+                    planned_vias: &[]
+                },
+                &test_zone().net_name,
+                &pad,
+                2.0,
+                5.0,
+                path
+            )));
+    }
+
+    #[test]
+    fn stitch_preflight_uses_the_second_candidate_when_the_first_is_blocked() {
+        let mut project = Project::default();
+        project.board.traces.push(BoardTrace {
+            id: "foreign".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("OTHER".into()),
+            x1: 28.5,
+            y1: 10.0,
+            x2: 28.5,
+            y2: 30.0,
+        });
+        let pad = test_pad();
+        assert!(!stitch_candidate_clear(
+            StitchObstacles {
+                project: &project,
+                pads: &[],
+                planned_traces: &[],
+                planned_vias: &[]
+            },
+            &test_zone(),
+            &pad,
+            2.0,
+            5.0,
+            28.5,
+            20.0
+        ));
+        assert!(stitch_candidate_clear(
+            StitchObstacles {
+                project: &project,
+                pads: &[],
+                planned_traces: &[],
+                planned_vias: &[]
+            },
+            &test_zone(),
+            &pad,
+            2.0,
+            5.0,
+            11.5,
+            20.0
+        ));
+    }
+
+    #[test]
+    fn stitch_preflight_skips_when_every_candidate_is_blocked() {
+        let mut project = Project::default();
+        for (id, x1, y1, x2, y2) in [
+            ("r", 28.5, 10.0, 28.5, 30.0),
+            ("l", 11.5, 10.0, 11.5, 30.0),
+            ("b", 10.0, 28.5, 30.0, 28.5),
+            ("t", 10.0, 11.5, 30.0, 11.5),
+        ] {
+            project.board.traces.push(BoardTrace {
+                id: id.into(),
+                layer: "front_copper".into(),
+                width: 2.0,
+                net_name: Some("OTHER".into()),
+                x1,
+                y1,
+                x2,
+                y2,
+            });
+        }
+        let pad = test_pad();
+        assert!([(28.5, 20.0), (11.5, 20.0), (20.0, 28.5), (20.0, 11.5)]
+            .into_iter()
+            .all(|(x, y)| !stitch_candidate_clear(
+                StitchObstacles {
+                    project: &project,
+                    pads: &[],
+                    planned_traces: &[],
+                    planned_vias: &[]
+                },
+                &test_zone(),
+                &pad,
+                2.0,
+                5.0,
+                x,
+                y
+            )));
+    }
+
+    #[test]
+    fn stitch_preflight_checks_candidate_via_against_other_layers_and_pads() {
+        let mut project = Project::default();
+        project.board.traces.push(BoardTrace {
+            id: "back-foreign".into(),
+            layer: "back_copper".into(),
+            width: 2.0,
+            net_name: Some("OTHER".into()),
+            x1: 32.0,
+            y1: 10.0,
+            x2: 32.0,
+            y2: 30.0,
+        });
+        let pad = test_pad();
+        assert!(!stitch_candidate_clear(
+            StitchObstacles {
+                project: &project,
+                pads: &[],
+                planned_traces: &[],
+                planned_vias: &[]
+            },
+            &test_zone(),
+            &pad,
+            2.0,
+            5.0,
+            28.5,
+            20.0
+        ));
+
+        project.board.traces.clear();
+        let mut foreign_pad = test_pad();
+        foreign_pad.net = Some("OTHER".into());
+        foreign_pad.cx = 32.0;
+        foreign_pad.side = "back".into();
+        assert!(!stitch_candidate_clear(
+            StitchObstacles {
+                project: &project,
+                pads: &[foreign_pad],
+                planned_traces: &[],
+                planned_vias: &[]
+            },
+            &test_zone(),
+            &pad,
+            2.0,
+            5.0,
+            28.5,
+            20.0
+        ));
+    }
+
+    #[test]
+    fn stitch_preflight_allows_same_net_planned_copper_contacts() {
+        let project = Project::default();
+        let pad = test_pad();
+        let planned_trace = BoardTrace {
+            id: "planned".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("VCC".into()),
+            x1: 30.0,
+            y1: 10.0,
+            x2: 30.0,
+            y2: 30.0,
+        };
+        let planned_via = BoardVia {
+            id: "planned-via".into(),
+            x: 25.0,
+            y: 20.0,
+            diameter: 5.0,
+            drill: 3.0,
+            net_name: Some("VCC".into()),
+            stack: None,
+        };
+        assert!(stitch_candidate_clear(
+            StitchObstacles {
+                project: &project,
+                pads: &[],
+                planned_traces: &[planned_trace],
+                planned_vias: &[planned_via]
+            },
+            &test_zone(),
+            &pad,
+            2.0,
+            5.0,
+            40.0,
+            20.0
+        ));
+    }
+
+    #[test]
+    fn stitch_fanin_accepts_same_net_target_and_rejects_foreign_barrier() {
+        let mut project = Project::default();
+        let pad = test_pad();
+        let path = [(pad.cx, pad.cy), (40.0, 20.0)];
+        let same_net_target = BoardTrace {
+            id: "target".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("VCC".into()),
+            x1: 40.0,
+            y1: 20.0,
+            x2: 50.0,
+            y2: 20.0,
+        };
+        assert!(stitch_trace_path_clear(
+            StitchObstacles {
+                project: &project,
+                pads: &[],
+                planned_traces: std::slice::from_ref(&same_net_target),
+                planned_vias: &[]
+            },
+            "VCC",
+            "front_copper",
+            2.0,
+            &path
+        ));
+        project.board.traces.push(BoardTrace {
+            id: "barrier".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("OTHER".into()),
+            x1: 30.0,
+            y1: 10.0,
+            x2: 30.0,
+            y2: 30.0,
+        });
+        assert!(!stitch_trace_path_clear(
+            StitchObstacles {
+                project: &project,
+                pads: &[],
+                planned_traces: &[same_net_target],
+                planned_vias: &[]
+            },
+            "VCC",
+            "front_copper",
+            2.0,
+            &path
+        ));
+    }
+
+    #[test]
+    fn stitch_ids_are_unique_for_duplicate_pin_descriptors() {
+        let zone = test_zone();
+        let pad = test_pad();
+        let first = pour_stitch_id_base(&zone, &pad, 0);
+        let second = pour_stitch_id_base(&zone, &pad, 1);
+        assert_ne!(first, second);
+        assert!(first.contains("p0"));
+        assert!(second.contains("p1"));
+    }
+}

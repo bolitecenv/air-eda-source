@@ -621,3 +621,360 @@ fn trace_parameter(trace: &BoardTrace, point: Point) -> f64 {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_rs::{BoardDiffPairConstraint, BoardTrace, BoardVia, BoardZone, Project};
+    fn trace(
+        id: &str,
+        net: &str,
+        [x1, y1]: [f64; 2],
+        [x2, y2]: [f64; 2],
+        width: f64,
+        layer: &str,
+    ) -> BoardTrace {
+        BoardTrace {
+            id: id.into(),
+            net_name: Some(net.into()),
+            x1,
+            y1,
+            x2,
+            y2,
+            width,
+            layer: layer.into(),
+        }
+    }
+    fn pair_project() -> Project {
+        let mut p = Project::new("p");
+        p.board.diff_pair_constraints.push(BoardDiffPairConstraint {
+            id: "usb".into(),
+            plus_net: "DP".into(),
+            minus_net: "DM".into(),
+            target_impedance_ohms: 90.0,
+            spacing: 2.0,
+            max_skew: 1.0,
+            length_tolerance: 1.0,
+            reference_layer: Some("back_copper".into()),
+        });
+        p.board.traces = vec![
+            trace("p", "DP", [0., 0.], [100., 0.], 2., "front_copper"),
+            trace("m", "DM", [0., 2.], [100., 2.], 2., "front_copper"),
+        ];
+        p.board.zones.push(BoardZone {
+            id: "g".into(),
+            layer: "back_copper".into(),
+            net_name: "GND".into(),
+            outline: vec![],
+            clearance: 0.,
+            edge_clearance: 0.,
+            thermal_relief: true,
+            spoke_width: 0.,
+        });
+        p
+    }
+    #[test]
+    fn signal_fixture_passes() {
+        assert!(analyze_usb_signal_integrity(&pair_project())
+            .issues
+            .is_empty());
+    }
+    #[test]
+    fn signal_reports_partial_member_connectivity() {
+        let connectivity = BoardConnectivity {
+            nets: vec![
+                crate::common::connectivity::NetProgress {
+                    net_name: "DP".into(),
+                    required_segments: 2,
+                    connected_segments: 1,
+                    completion: 0.5,
+                },
+                crate::common::connectivity::NetProgress {
+                    net_name: "DM".into(),
+                    required_segments: 2,
+                    connected_segments: 0,
+                    completion: 0.0,
+                },
+            ],
+            open_connections: vec![],
+        };
+        let issue = analyze_usb_signal_integrity_with_connectivity(&pair_project(), &connectivity)
+            .issues
+            .into_iter()
+            .find(|issue| issue.code == "SIGPAIR_INCOMPLETE_CONNECTIVITY")
+            .expect("partial pair must be reported");
+        assert!(issue.message.contains("DP 1/2") && issue.message.contains("DM 0/2"));
+        assert!(issue.hint.unwrap().contains("DP 1/2"));
+    }
+    #[test]
+    fn pair_topology_checks_segment_interiors_on_the_same_layer() {
+        let base = trace("trunk", "DM", [0., 0.], [10., 0.], 2., "front_copper");
+        for (a, b, layer, branched) in [
+            ([6., -2.], [6., 3.], "front_copper", true),
+            ([6., 0.], [6., 3.], "front_copper", true),
+            ([6., 0.], [10., 0.], "front_copper", true),
+            ([10., 0.], [0., 0.], "front_copper", true),
+            ([10., 0.], [14., 0.], "front_copper", false),
+            ([10., 0.], [8., 3.], "front_copper", false),
+            ([10. - 1e-9, -1e-9], [8., 3.], "front_copper", false),
+            ([6., -2.], [6., 3.], "back_copper", false),
+        ] {
+            let leg = trace("leg", "DM", a, b, 2., layer);
+            assert_eq!(branch_detail(&[&base, &leg]).is_some(), branched, "{a:?} {b:?} {layer}");
+        }
+    }
+
+    #[test]
+    fn signal_stub_via_and_plane_are_reported() {
+        let mut p = pair_project();
+        p.board.traces.push(trace(
+            "branch-a",
+            "DP",
+            [0., 0.],
+            [0., 10.],
+            2.,
+            "front_copper",
+        ));
+        p.board.traces.push(trace(
+            "branch-b",
+            "DP",
+            [0., 0.],
+            [-10., 0.],
+            2.,
+            "front_copper",
+        ));
+        p.board.vias.push(BoardVia {
+            id: "v".into(),
+            x: 10.,
+            y: 0.,
+            diameter: 4.,
+            drill: 2.,
+            net_name: Some("DP".into()),
+            stack: None,
+        });
+        p.board.zones.clear();
+        let codes: Vec<_> = analyze_usb_signal_integrity(&p)
+            .issues
+            .into_iter()
+            .map(|i| i.code)
+            .collect();
+        assert!(
+            codes.contains(&"SIGPAIR_STUB_OR_BRANCH".into())
+                && codes.contains(&"SIGPAIR_VIA_COUNT_MISMATCH".into())
+                && codes.contains(&"SIGPAIR_REFERENCE_GND_MISSING".into())
+        );
+    }
+    #[test]
+    fn power_path_width_and_drop() {
+        let mut p = Project::new("p");
+        p.board
+            .traces
+            .push(trace("5v", "5V", [0., 0.], [1000., 0.], 1., "front_copper"));
+        let config = PowerIntegrityConfig {
+            net_name: "5V".into(),
+            current_a: 2.,
+            max_drop_v: 0.001,
+            copper_thickness_um: 35.,
+            min_width: 2.,
+            source: Point { x: 0., y: 0. },
+            sink: Point { x: 1000., y: 0. },
+        };
+        let report = analyze_power_integrity(&p, &[config]);
+        assert!(report.nets[0].path_found && report.nets[0].estimated_drop_v.unwrap() > 0.001);
+        let codes: Vec<_> = report.issues.into_iter().map(|i| i.code).collect();
+        assert!(
+            codes.contains(&"POWER_TRACE_TOO_NARROW".into())
+                && codes.contains(&"POWER_DROP_EXCEEDED".into())
+        );
+    }
+    #[test]
+    fn power_path_accepts_rotated_pad_roundoff_but_not_a_real_gap() {
+        let mut p = Project::new("p");
+        p.board.traces.push(trace(
+            "supply",
+            "3V3",
+            [292., 576.1],
+            [363.5, 576.1],
+            3.,
+            "front_copper",
+        ));
+        let mut config = PowerIntegrityConfig {
+            net_name: "3V3".into(),
+            current_a: 0.1,
+            max_drop_v: 0.03,
+            copper_thickness_um: 35.,
+            min_width: 1.5,
+            source: Point { x: 292., y: 576.1 },
+            sink: Point {
+                x: 363.50000000000006,
+                y: 576.1,
+            },
+        };
+        let report = analyze_power_integrity(&p, &[config.clone()]);
+        assert!(report.issues.is_empty());
+        assert!((report.nets[0].path_length_mm.unwrap() - 7.15).abs() < 1e-6);
+        config.sink.x += 1.;
+        assert!(!analyze_power_integrity(&p, &[config]).nets[0].path_found);
+    }
+    #[test]
+    fn power_missing_path_is_reported() {
+        let p = Project::new("p");
+        let config = PowerIntegrityConfig {
+            net_name: "5V".into(),
+            current_a: 1.,
+            max_drop_v: 1.,
+            copper_thickness_um: 35.,
+            min_width: 1.,
+            source: Point { x: 0., y: 0. },
+            sink: Point { x: 1., y: 0. },
+        };
+        assert!(analyze_power_integrity(&p, &[config])
+            .issues
+            .iter()
+            .any(|i| i.code == "POWER_PATH_MISSING"));
+    }
+    #[test]
+    fn power_path_uses_same_layer_t_junction() {
+        let mut p = Project::new("p");
+        p.board.traces = vec![
+            trace(
+                "trunk",
+                "B_VBUS",
+                [1035., 29.],
+                [1035., 380.],
+                3.,
+                "front_copper",
+            ),
+            trace(
+                "branch",
+                "B_VBUS",
+                [1035., 251.],
+                [1040., 251.],
+                3.,
+                "front_copper",
+            ),
+        ];
+        let config = PowerIntegrityConfig {
+            net_name: "B_VBUS".into(),
+            current_a: 1.,
+            max_drop_v: 1.,
+            copper_thickness_um: 35.,
+            min_width: 1.,
+            source: Point { x: 1035., y: 29. },
+            sink: Point { x: 1040., y: 251. },
+        };
+        let report = analyze_power_integrity(&p, &[config]);
+        assert!(report.nets[0].path_found);
+        assert_eq!(report.nets[0].path_length_mm, Some(22.7));
+    }
+    #[test]
+    fn power_path_does_not_cross_layers_without_via() {
+        let mut p = Project::new("p");
+        p.board.traces = vec![
+            trace("trunk", "B_VBUS", [0., 0.], [100., 0.], 3., "front_copper"),
+            trace("branch", "B_VBUS", [50., 0.], [50., 50.], 3., "back_copper"),
+        ];
+        let config = PowerIntegrityConfig {
+            net_name: "B_VBUS".into(),
+            current_a: 1.,
+            max_drop_v: 1.,
+            copper_thickness_um: 35.,
+            min_width: 1.,
+            source: Point { x: 0., y: 0. },
+            sink: Point { x: 50., y: 50. },
+        };
+        assert!(!analyze_power_integrity(&p, &[config]).nets[0].path_found);
+    }
+    #[test]
+    fn power_path_crosses_layers_through_same_net_via() {
+        let mut p = Project::new("p");
+        p.board.traces = vec![
+            trace("front", "B_VBUS", [0., 0.], [50., 0.], 3., "front_copper"),
+            trace("back", "B_VBUS", [50., 0.], [50., 50.], 3., "back_copper"),
+        ];
+        p.board.vias.push(BoardVia {
+            id: "via".into(),
+            x: 50.,
+            y: 0.,
+            diameter: 4.,
+            drill: 2.,
+            net_name: Some("B_VBUS".into()),
+            stack: None,
+        });
+        let config = PowerIntegrityConfig {
+            net_name: "B_VBUS".into(),
+            current_a: 1.,
+            max_drop_v: 1.,
+            copper_thickness_um: 35.,
+            min_width: 1.,
+            source: Point { x: 0., y: 0. },
+            sink: Point { x: 50., y: 50. },
+        };
+        assert!(analyze_power_integrity(&p, &[config]).nets[0].path_found);
+    }
+    #[test]
+    fn power_path_uses_the_actual_via_lands_and_layer_span() {
+        let mut p = Project::new("p");
+        p.board.traces = vec![
+            trace("front", "VCC", [0., 0.], [50., 0.], 1., "front_copper"),
+            trace("back", "VCC", [51., 3.], [51., 50.], 1., "back_copper"),
+        ];
+        p.board.vias.push(BoardVia {
+            id: "via".into(), x: 51., y: 1., diameter: 4., drill: 2.,
+            net_name: Some("VCC".into()), stack: None,
+        });
+        let mut config = PowerIntegrityConfig {
+            net_name: "VCC".into(), current_a: 1., max_drop_v: 1.,
+            copper_thickness_um: 35., min_width: 1.,
+            source: Point { x: 0., y: 0. }, sink: Point { x: 51., y: 50. },
+        };
+        let length = |p: &Project, c: &PowerIntegrityConfig| {
+            analyze_power_integrity(p, std::slice::from_ref(c)).nets[0].path_length_mm
+        };
+        assert_eq!(length(&p, &config), Some(9.7));
+        p.board.vias[0].stack = Some(core_rs::ViaStack {
+            kind: core_rs::ViaKind::Blind, start_layer: "front_copper".into(),
+            end_layer: "in1_copper".into(), layer_diameters: Default::default(),
+            filling: None, capping: None,
+        });
+        assert_eq!(length(&p, &config), None);
+        p.board.traces[1].layer = "in1_copper".into();
+        assert_eq!(length(&p, &config), Some(9.7));
+        config.source = Point { x: 51., y: 1. };
+        assert_eq!(length(&p, &config), Some(4.7));
+        p.board.vias[0].stack.as_mut().unwrap().layer_diameters.insert("in1_copper".into(), 2.2);
+        assert_eq!(length(&p, &config), None);
+    }
+
+    #[test]
+    fn power_path_uses_same_layer_segment_crossing() {
+        let mut p = Project::new("p");
+        p.board.traces = vec![
+            trace(
+                "horizontal",
+                "B_VBUS",
+                [0., 0.],
+                [100., 0.],
+                3.,
+                "front_copper",
+            ),
+            trace(
+                "vertical",
+                "B_VBUS",
+                [50., -50.],
+                [50., 50.],
+                3.,
+                "front_copper",
+            ),
+        ];
+        let config = PowerIntegrityConfig {
+            net_name: "B_VBUS".into(),
+            current_a: 1.,
+            max_drop_v: 1.,
+            copper_thickness_um: 35.,
+            min_width: 1.,
+            source: Point { x: 0., y: 0. },
+            sink: Point { x: 50., y: 50. },
+        };
+        assert!(analyze_power_integrity(&p, &[config]).nets[0].path_found);
+    }
+}

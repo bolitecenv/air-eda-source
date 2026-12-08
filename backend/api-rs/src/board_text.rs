@@ -123,3 +123,74 @@ pub(crate) fn author_text(
     })
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bounds_and_unsafe_controls_are_rejected() {
+        let mut request = TextGeometryRequest {
+            text: "USB-C\n電源".into(),
+            size: 10.,
+            thickness: 1.5,
+            rotation: 90.,
+            mirrored: false,
+        };
+        assert!(request.validate().is_ok());
+        request.text.push('\0');
+        assert!(request.validate().is_err());
+        request.text = "TEST".into();
+        request.thickness = 6.;
+        assert!(request.validate().is_err());
+        request.thickness = 1.5;
+        request.size = f64::NAN;
+        assert!(request.validate().is_err());
+    }
+    #[test]
+    fn authored_text_is_portable_and_supports_unicode() {
+        let text = author_text("USB-C\n電源", 12., 1.5, 90., true).unwrap();
+        assert_eq!(text.geometry_engine, stroke_text_rs::ENGINE);
+        assert!(!text.strokes.is_empty());
+        assert!(text.strokes.iter().all(|s| s.width > 0.
+            && s.points.len() >= 2
+            && s.points.iter().flatten().all(|p| p.is_finite())));
+        assert_eq!(text.shown_text, "USB-C\n電源");
+        let mut project = core_rs::Project::default();
+        let mut text = text;
+        text.id = "pcb-text-native".into();
+        let change = core_rs::ChangeSet {
+            id: "text-native".into(),
+            author: "test".into(),
+            created_at: String::new(),
+            rationale: None,
+            operations: vec![core_rs::ChangeSetOperation::SetBoardTexts {
+                texts: vec![text.clone()],
+            }],
+        };
+        let inverse = core_rs::invert_change_set(&project, &change).unwrap();
+        core_rs::apply_changeset(&mut project, &change).unwrap();
+        let model =
+            crate::board::build_board_render_model(&project, &std::collections::HashMap::new());
+        let resolved: Vec<_> = model
+            .silk
+            .iter()
+            .filter(|stroke| stroke.part_id == text.id)
+            .collect();
+        assert_eq!(resolved.len(), text.strokes.len());
+        for (actual, expected) in resolved.iter().zip(&text.strokes) {
+            assert_eq!(actual.points, expected.points);
+            assert_eq!(actual.width, expected.width);
+        }
+        let files = crate::project_archive::project_files(&project).unwrap();
+        let loaded = crate::project_archive::files_project(&files).unwrap();
+        assert_eq!(loaded.board.texts, vec![text.clone()]);
+        let mut duplicate = change.clone();
+        duplicate.operations = vec![core_rs::ChangeSetOperation::SetBoardTexts {
+            texts: vec![text.clone(), text],
+        }];
+        let baseline = project.board.texts.clone();
+        assert!(core_rs::apply_changeset(&mut project, &duplicate).is_err());
+        assert_eq!(project.board.texts, baseline);
+        core_rs::apply_changeset(&mut project, &inverse).unwrap();
+        assert!(project.board.texts.is_empty());
+    }
+}

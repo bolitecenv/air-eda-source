@@ -172,3 +172,48 @@ pub(super) fn copper_polygon(n: &[SExpr]) -> Result<Vec<[f64; 2]>, String> {
     Ok(out)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kicad_symbol::parse_sexpr;
+    #[test]
+    fn arc_preserves_endpoints_sweep_and_tolerance() {
+        let n = parse_sexpr("(gr_arc (start 10 0) (mid 0 -10) (end -10 0))").unwrap();
+        let pts = points(n.as_list().unwrap(), "gr_arc").unwrap().unwrap();
+        assert_eq!(pts[0], [10., 0.]);
+        assert_eq!(*pts.last().unwrap(), [-10., 0.]);
+        assert!(pts.iter().all(|p| p[1] <= 1e-10));
+        for pair in pts.windows(2) {
+            let midpoint = [
+                (pair[0][0] + pair[1][0]) / 2.,
+                (pair[0][1] + pair[1][1]) / 2.,
+            ];
+            assert!(10. - midpoint[0].hypot(midpoint[1]) <= 0.0050001);
+        }
+    }
+    #[test]
+    fn legacy_arc_matches_kicad_center_start_and_signed_sweep() {
+        for (angle, y) in [(90., 1.), (-90., -1.)] {
+            let n =
+                parse_sexpr(&format!("(gr_arc (start 0 0) (end 1 0) (angle {angle}))")).unwrap();
+            let pts = points(n.as_list().unwrap(), "gr_arc").unwrap().unwrap();
+            assert_eq!(pts[0], [1., 0.]);
+            let end = pts.last().unwrap();
+            assert!(end[0].abs() < 1e-9);
+            assert!((end[1] - y).abs() < 1e-9);
+        }
+    }
+    #[test]
+    fn invalid_and_unimplemented_graphics_are_distinct() {
+        let n = parse_sexpr("(gr_circle (center 0 0) (end nan 0))").unwrap();
+        assert!(points(n.as_list().unwrap(), "gr_circle").is_err());
+        let n = parse_sexpr("(gr_poly (fill solid) (pts (xy 0 0) (xy 1 0) (xy 1 1)))").unwrap();
+        assert_eq!(
+            points(n.as_list().unwrap(), "gr_poly")
+                .unwrap()
+                .unwrap()
+                .len(),
+            4
+        );
+    }
+}

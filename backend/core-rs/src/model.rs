@@ -990,6 +990,255 @@ fn module_to_legacy_view(module: &SchematicModule) -> (Vec<Component>, Vec<Net>,
     (module.components.clone(), nets, module.layout.clone())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    /// Annotations were stored without any style before the tool grew one, so
+    /// the style fields have to be optional on the way in or every sheet drawn
+    /// until now fails to load.
+    fn annotations_stored_without_a_style_load_with_the_default_one() {
+        let layout: SchematicLayout = serde_json::from_str(
+            r#"{"annotations":{"a":{"kind":"rect","x":0,"y":0,"width":10,"height":10},"b":{"kind":"text","x":1,"y":2,"text":"note"}}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            layout.annotations["a"],
+            SheetAnnotation::Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 10.0,
+                height: 10.0,
+                stroke: StrokeStyle::Solid,
+                stroke_width: 1.4,
+            }
+        );
+        assert_eq!(
+            layout.annotations["b"],
+            SheetAnnotation::Text {
+                x: 1.0,
+                y: 2.0,
+                text: "note".to_string(),
+                font_size: 13.0,
+            }
+        );
+    }
+
+    /// A wire ended in open sheet is kept as a drawing and nothing more. The
+    /// point of filing it with the annotations is that it stays out of the
+    /// netlist — if it ever reached one it would be a connection nobody drew.
+    #[test]
+    fn a_wire_annotation_round_trips_and_reaches_no_net() {
+        let layout: SchematicLayout = serde_json::from_str(
+            r#"{"annotations":{"w":{"kind":"wire","points":[{"x":0,"y":0},{"x":40,"y":0},{"x":40,"y":20}]}}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            layout.annotations["w"],
+            SheetAnnotation::Wire {
+                points: vec![
+                    WirePoint { x: 0.0, y: 0.0 },
+                    WirePoint { x: 40.0, y: 0.0 },
+                    WirePoint { x: 40.0, y: 20.0 },
+                ],
+                stroke: StrokeStyle::Solid,
+                stroke_width: 1.4,
+            }
+        );
+
+        // It survives a round trip, and it is still only an annotation: the
+        // schematic it belongs to has no net, no pin and nothing to export.
+        let encoded = serde_json::to_string(&layout).unwrap();
+        let decoded: SchematicLayout = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.annotations["w"], layout.annotations["w"]);
+
+        let mut project = Project::default();
+        project
+            .schematic
+            .modules
+            .get_mut(IMPLICIT_TOP_MODULE_ID)
+            .expect("implicit top exists")
+            .layout = decoded;
+        assert!(project.schematic.modules[IMPLICIT_TOP_MODULE_ID]
+            .nets
+            .is_empty());
+        assert!(project.schematic.nets.is_empty());
+    }
+
+    #[test]
+    fn legacy_flat_schematic_migrates_to_implicit_top_module() {
+        let schematic: Schematic = serde_json::from_str(
+            r#"{"components":[{"id":"cmp-r1","refdes":"R1","value":"10k","footprint_ref":"R_0603"}],"nets":[{"name":"GND","pins":["cmp-r1:1"]}],"layout":{"routes":{"GND":{"mode":"direct"}}}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(schematic.top_module_id, IMPLICIT_TOP_MODULE_ID);
+        assert_eq!(schematic.components.len(), 1);
+        assert_eq!(schematic.modules.len(), 1);
+        let top = schematic.modules.get(IMPLICIT_TOP_MODULE_ID).unwrap();
+        assert_eq!(top.components[0].id, "cmp-r1");
+        assert!(matches!(
+            top.nets[0].endpoints[0],
+            NetEndpoint::ComponentPin { .. }
+        ));
+
+        let serialized = serde_json::to_value(&schematic).unwrap();
+        assert_eq!(serialized["components"][0]["id"], "cmp-r1");
+        assert_eq!(serialized["nets"][0]["pins"][0], "cmp-r1:1");
+        assert_eq!(serialized["top_module_id"], IMPLICIT_TOP_MODULE_ID);
+    }
+
+    #[test]
+    fn resolve_net_name_joins_existing_net_or_picks_next_free_name() {
+        let schematic = Schematic {
+            nets: vec![
+                Net {
+                    name: "GND".to_string(),
+                    pins: vec!["cmp-r1:1".to_string()],
+                },
+                Net {
+                    name: "NET1".to_string(),
+                    pins: vec!["cmp-r2:1".to_string()],
+                },
+            ],
+            ..Schematic::default()
+        };
+
+        // Both pins already joined: keep the first net's name.
+        assert_eq!(
+            resolve_net_name_for_pins(&schematic, "cmp-r1:1", "cmp-r1:2", Some("SIG")),
+            "GND"
+        );
+        // One pin on a net: that net wins over a requested name.
+        assert_eq!(
+            resolve_net_name_for_pins(&schematic, "cmp-r1:1", "cmp-r3:1", Some("SIG")),
+            "GND"
+        );
+        // Both free: requested name is honoured when unused.
+        assert_eq!(
+            resolve_net_name_for_pins(&schematic, "cmp-r3:1", "cmp-r4:1", Some("SIG")),
+            "SIG"
+        );
+        // Both free, requested name taken: next free NET{n}.
+        assert_eq!(
+            resolve_net_name_for_pins(&schematic, "cmp-r3:1", "cmp-r4:1", Some("NET1")),
+            "NET2"
+        );
+        // Both free, no request: next free NET{n}.
+        assert_eq!(
+            resolve_net_name_for_pins(&schematic, "cmp-r3:1", "cmp-r4:1", None),
+            "NET2"
+        );
+    }
+
+    #[test]
+    fn hierarchical_schematic_serialization_round_trips_deterministically() {
+        let mut schematic = Schematic::default();
+        schematic.modules.insert(
+            "module-led".to_string(),
+            SchematicModule {
+                id: "module-led".to_string(),
+                name: "LED".to_string(),
+                interface_version: 1,
+                description: Some("indicator".to_string()),
+                ports: vec![ModulePort {
+                    id: "port-anode".to_string(),
+                    name: "ANODE".to_string(),
+                    direction: PortDirection::Input,
+                    signal_type: SignalType::Digital,
+                    width: 1,
+                    required: true,
+                    description: None,
+                }],
+                components: vec![],
+                instances: vec![],
+                nets: vec![],
+                layout: ModuleLayout::default(),
+            },
+        );
+        let top = schematic.modules.get_mut(IMPLICIT_TOP_MODULE_ID).unwrap();
+        top.instances.push(ModuleInstance {
+            id: "inst-led-1".to_string(),
+            refdes: "M1".to_string(),
+            module_id: "module-led".to_string(),
+            expected_interface_version: 1,
+            parameters: BTreeMap::new(),
+        });
+        top.nets.push(HierarchicalNet {
+            name: "STATUS".to_string(),
+            endpoints: vec![NetEndpoint::InstancePort {
+                instance_id: "inst-led-1".to_string(),
+                port_id: "port-anode".to_string(),
+                selection: PortSelection::Whole,
+            }],
+        });
+
+        let first = serde_json::to_string(&schematic).unwrap();
+        let restored: Schematic = serde_json::from_str(&first).unwrap();
+        let second = serde_json::to_string(&restored).unwrap();
+
+        assert_eq!(first, second);
+        assert!(matches!(
+            restored.modules[IMPLICIT_TOP_MODULE_ID].nets[0].endpoints[0],
+            NetEndpoint::InstancePort { .. }
+        ));
+    }
+
+    #[test]
+    fn synchronizing_legacy_view_preserves_top_hierarchy_for_serialization() {
+        let mut schematic = Schematic::default();
+        let top = schematic.modules.get_mut(IMPLICIT_TOP_MODULE_ID).unwrap();
+        top.nets.push(HierarchicalNet {
+            name: "STATUS".to_string(),
+            endpoints: vec![NetEndpoint::ModulePort {
+                port_id: "port-status".to_string(),
+                selection: PortSelection::Whole,
+            }],
+        });
+
+        schematic.synchronize_legacy_view_from_top();
+        let restored: Schematic =
+            serde_json::from_str(&serde_json::to_string(&schematic).unwrap()).unwrap();
+
+        assert!(restored.nets.is_empty());
+        assert!(matches!(
+            restored.modules[IMPLICIT_TOP_MODULE_ID].nets[0].endpoints[0],
+            NetEndpoint::ModulePort { .. }
+        ));
+    }
+
+    #[test]
+    fn legacy_hierarchy_defaults_interface_versions_and_whole_selection() {
+        let schematic: Schematic = serde_json::from_str(r#"{"top_module_id":"top","modules":{"top":{"id":"top","name":"Top","instances":[{"id":"i","refdes":"M1","module_id":"child"}],"nets":[{"name":"N","endpoints":[{"kind":"instance_port","instance_id":"i","port_id":"p"}]}]},"child":{"id":"child","name":"Child"}}}"#).unwrap();
+        assert_eq!(schematic.modules["top"].interface_version, 1);
+        assert_eq!(
+            schematic.modules["top"].instances[0].expected_interface_version,
+            1
+        );
+        assert!(matches!(
+            schematic.modules["top"].nets[0].endpoints[0],
+            NetEndpoint::InstancePort {
+                selection: PortSelection::Whole,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn bus_selection_expands_in_ascending_bit_order() {
+        assert_eq!(PortSelection::Whole.expand(1).unwrap(), vec![0]);
+        assert_eq!(PortSelection::Bit { index: 2 }.expand(4).unwrap(), vec![2]);
+        assert_eq!(
+            PortSelection::Range { start: 1, end: 3 }.expand(4).unwrap(),
+            vec![1, 2, 3]
+        );
+        assert!(PortSelection::Range { start: 3, end: 1 }.expand(4).is_err());
+        assert!(PortSelection::Bit { index: 4 }.expand(4).is_err());
+    }
+}
 
 /// Sheet size, in millimetres, so the editor can draw the paper outline the way
 /// a CAD tool does.
@@ -2144,5 +2393,89 @@ fn default_pour_clearance() -> f64 {
     2.5
 }
 
+#[cfg(test)]
+mod design_rules_config_tests {
+    use super::*;
+
+    #[test]
+    fn designer_acceptance_requires_identity_reason_and_unique_geometry() {
+        let acceptance = serde_json::json!({"geometry_key":"via-in-pad-v1:test",
+                "process":"epoxy_filled_capped", "reason":"Owner accepts the required POFV process", "accepted_by":"test owner"});
+        let mut rules = DesignRulesConfig {
+            dfm_owner_process_acceptances: vec![serde_json::from_value(acceptance.clone()).unwrap()],
+            ..Default::default()
+        };
+        assert!(rules.validate().is_ok());
+        assert!(rules.dfm_process_approvals.is_empty());
+        for (field, value) in [
+            ("geometry_key", "wrong"),
+            ("reason", " "),
+            ("accepted_by", ""),
+        ] {
+            let mut bad = acceptance.clone();
+            bad[field] = serde_json::json!(value);
+            rules.dfm_owner_process_acceptances = vec![serde_json::from_value(bad).unwrap()];
+            assert!(rules
+                .validate()
+                .unwrap_err()
+                .violations
+                .iter()
+                .any(|v| v.field == "dfm_owner_process_acceptances"));
+        }
+        rules.dfm_owner_process_acceptances =
+            vec![serde_json::from_value(acceptance.clone()).unwrap(); 2];
+        assert!(rules.validate().is_err());
+        let mut misleading = acceptance;
+        misleading["manufacturer_confirmed"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<DfmOwnerProcessAcceptance>(misleading).is_err());
+    }
+
+    #[test]
+    fn manufacturing_presets_are_valid() {
+        let two_layer = DesignRulesConfig::jlcpcb_default();
+        assert!(two_layer.validate().is_ok());
+
+        let four_layer = DesignRulesConfig::jlcpcb_four_layer();
+        assert!(four_layer.validate().is_ok());
+        assert_eq!(four_layer.pad_track_clearance(false), 1.0);
+        assert_eq!(four_layer.pad_track_clearance(true), 2.8);
+        // Unset pad rules fall back to the general clearance.
+        assert_eq!(two_layer.pad_track_clearance(false), two_layer.min_clearance);
+        assert_eq!(two_layer.pad_track_clearance(true), two_layer.min_clearance);
+    }
+
+    #[test]
+    fn validation_reports_non_finite_non_positive_and_relational_errors() {
+        let invalid = DesignRulesConfig {
+            preset: "  ".to_string(),
+            min_clearance: 2.0,
+            min_edge_clearance: 0.0,
+            min_via_clearance: f64::NAN,
+            default_via_diameter: 4.0,
+            default_via_drill: 4.0,
+            min_via_diameter: 5.0,
+            min_via_drill: 5.0,
+            min_track_width: 2.0,
+            default_track_width: 1.0,
+            default_pour_clearance: 1.0,
+            ..DesignRulesConfig::default()
+        };
+
+        let error = invalid.validate().expect_err("invalid rules must fail");
+        let codes: Vec<(&str, &str)> = error
+            .violations
+            .iter()
+            .map(|violation| (violation.field, violation.code))
+            .collect();
+        assert!(codes.contains(&("preset", "must_not_be_blank")));
+        assert!(codes.contains(&("min_via_clearance", "must_be_finite")));
+        assert!(codes.contains(&("min_edge_clearance", "must_be_positive")));
+        assert!(codes.contains(&("default_via_diameter", "must_be_at_least_minimum")));
+        assert!(codes.contains(&("default_via_drill", "must_be_less_than_diameter")));
+        assert!(codes.contains(&("min_via_drill", "must_be_less_than_diameter")));
+        assert!(codes.contains(&("default_track_width", "must_be_at_least_minimum")));
+        assert!(codes.contains(&("default_pour_clearance", "must_be_at_least_minimum")));
+    }
+}
 
 fn is_false(value: &bool) -> bool { !*value }

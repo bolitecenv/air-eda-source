@@ -337,7 +337,7 @@ fn candidates<'p>(project: &'p Project, pads: &'p [BoardPad]) -> Vec<Candidate> 
 
 /// Simplify only proposals created by this search. Recheck each removal on
 /// the current draft: independent redundancy judgements cannot be batched.
-pub(crate) fn simplify_supply_draft(
+pub fn simplify_supply_draft(
     project: &mut Project,
     library: &HashMap<String, ComponentFootprint>,
     pads: &[BoardPad],
@@ -491,3 +491,181 @@ fn judge(
     })
 }
 
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    fn trace(id: &str, a: Point, b: Point) -> BoardTrace {
+        BoardTrace {
+            id: id.into(),
+            net_name: Some("N".into()),
+            layer: "front_copper".into(),
+            width: 2.4,
+            x1: a.0,
+            y1: a.1,
+            x2: b.0,
+            y2: b.1,
+        }
+    }
+    fn returning_branch() -> Project {
+        let mut p = Project::default();
+        p.board.traces = vec![
+            trace("trunk", (57.5, 115.5), (73., 115.5)),
+            trace("onward", (73., 115.5), (87., 129.5)),
+            trace("return-1", (73., 115.5), (71., 117.5)),
+            trace("return-2", (71., 117.5), (67.375, 117.5)),
+            trace("return-3", (67.375, 117.5), (67.375, 117.)),
+        ];
+        p.board.vias.push(core_rs::BoardVia {
+            id: "v".into(),
+            net_name: Some("N".into()),
+            x: 67.375,
+            y: 117.,
+            diameter: 5.,
+            drill: 3.,
+            stack: None,
+        });
+        p
+    }
+    fn branches(p: &Project) -> Vec<Candidate> {
+        candidates(p, &[])
+            .into_iter()
+            .filter(|c| c.code == "BOARD_REDUNDANT_BRANCH")
+            .collect()
+    }
+
+
+
+    #[test]
+    fn open_supply_cleanup_keeps_input_branches_and_other_layers() {
+        let mut p = Project::default();
+        let mut back = trace("back", (2., 0.), (8., 0.));
+        back.layer = "back_copper".into();
+        p.board.traces = vec![
+            trace("original", (0., 0.), (3., 0.)),
+            trace("nested", (2., 0.), (8., 0.)),
+            trace("trunk", (0., 0.), (10., 0.)),
+            trace("partial-overlap", (8., 0.), (12., 0.)),
+            back,
+        ];
+        assert!(trim_contained_supply_tracks(&mut p, 1, "N"));
+        assert_eq!(
+            p.board
+                .traces
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            ["original", "trunk", "partial-overlap", "back"]
+        );
+        assert!(!trim_contained_supply_tracks(&mut p, 1, "N"));
+    }
+
+    #[test]
+    fn recognizes_physical_annular_contact_not_just_coincident_endpoints() {
+        let p = returning_branch();
+        let c = branches(&p);
+        assert_eq!(c.len(), 1);
+        assert_eq!(
+            c[0].indices
+                .iter()
+                .map(|&i| p.board.traces[i].id.as_str())
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(["return-1", "return-2", "return-3"])
+        );
+        assert_eq!(p.board.traces[c[0].witness].id, "trunk");
+    }
+    #[test]
+    fn rejects_necessary_branch_foreign_net_wrong_layer_and_drill_void() {
+        for mode in 0..4 {
+            let mut p = returning_branch();
+            match mode {
+                0 => {
+                    p.board.traces[0].x1 = 71.5;
+                }
+                1 => {
+                    p.board.traces[0].net_name = Some("OTHER".into());
+                }
+                2 => {
+                    p.board.traces[0].layer = "back_copper".into();
+                }
+                _ => {
+                    p.board.vias[0].diameter = 3.;
+                    p.board.vias[0].drill = 3.;
+                }
+            }
+            assert!(branches(&p).is_empty(), "mode {mode}");
+        }
+    }
+    #[test]
+    fn interior_branch_contact_must_survive() {
+        let mut p = returning_branch();
+        p.board
+            .traces
+            .push(trace("interior-tap", (69., 119.8), (69., 140.)));
+        // Tap meets the return body but not the horizontal trunk.
+        assert!(branches(&p).is_empty());
+    }
+    #[test]
+    fn explicit_pair_power_and_tuning_intent_are_excluded() {
+        for mode in 0..3 {
+            let mut p = returning_branch();
+            match mode {
+                0=>p.board.diff_pair_constraints.push(serde_json::from_value(serde_json::json!({"id":"pair","plus_net":"N","minus_net":"M","spacing":1.5})).unwrap()),
+                1=>p.board.power_paths.push(serde_json::from_value(serde_json::json!({"id":"supply","name":"Power","nets":["N"],"current_a":2.})).unwrap()),
+                _=>p.board.traces[2].id="lt-N-1-1".into(),
+            }
+            assert!(candidates(&p, &[]).is_empty());
+        }
+    }
+    #[test]
+    fn only_complete_capsule_containment_is_a_duplicate() {
+        let mut p = Project::default();
+        p.board.traces = vec![
+            trace("a", (0., 0.), (10., 0.)),
+            trace("b", (10., 0.), (0., 0.)),
+            trace("c", (3., 0.), (7., 0.)),
+        ];
+        let c = candidates(&p, &[]);
+        assert_eq!(c.len(), 2);
+        assert!(c.iter().all(|c| p.board.traces[c.witness].id == "a"));
+        p.board.traces[1].y1 = 0.1;
+        p.board.traces[1].y2 = 0.1;
+        p.board.traces[2].width = 3.;
+        assert!(
+            candidates(&p, &[]).is_empty(),
+            "partial overlap and thicker copper are not removable duplicates"
+        );
+    }
+    #[test]
+    fn no_unanchored_or_long_parallel_return_claims() {
+        let mut p = returning_branch();
+        p.board.vias.clear();
+        assert!(branches(&p).is_empty());
+        let mut p = returning_branch();
+        p.board.traces[2].x2 = 100.;
+        p.board.traces[3].x1 = 100.;
+        assert!(branches(&p).is_empty());
+    }
+    #[test]
+    fn almost_identical_tracks_never_reference_each_other_as_removable() {
+        let mut p = Project::default();
+        p.board.traces = vec![
+            trace("a", (0., 0.), (10., 0.)),
+            trace("b", (0., 0.), (10. + EPS / 2., 0.)),
+        ];
+        let c = candidates(&p, &[]);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].indices, vec![0]);
+        assert_eq!(c[0].witness, 1);
+    }
+    #[test]
+    fn a_single_terminal_fanout_is_not_labeled_a_return_detour() {
+        let mut p = returning_branch();
+        p.board.traces.truncate(2);
+        p.board
+            .traces
+            .push(trace("fanout", (73., 115.5), (67.375, 117.)));
+        assert!(candidates(&p, &[]).is_empty());
+    }
+}

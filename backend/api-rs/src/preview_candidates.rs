@@ -263,3 +263,349 @@ pub(crate) async fn apply_preview_candidate(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::ProjectDb;
+    use crate::LibraryPaths;
+    use axum::body::Body;
+    use axum::http::Request;
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    fn state_with_parts(project_id: &str) -> AppState {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("air-eda-candidates-{suffix}"));
+        let paths = LibraryPaths::new(root.join("library"));
+        paths.ensure_dirs().unwrap();
+        let state = AppState::new(
+            paths,
+            String::new(),
+            Arc::new(ProjectDb::open(&root.join("projects.sqlite")).unwrap()),
+        );
+        let mut project = Project::new(project_id);
+        project.board.parts.push(
+            serde_json::from_value(json!({
+                "id": "bp-r1", "component_id": "c1", "refdes": "R1",
+                "footprint_ref": "R_0603", "x": 100.0, "y": 100.0
+            }))
+            .unwrap(),
+        );
+        state
+            .projects
+            .try_write()
+            .unwrap()
+            .insert(project_id.into(), project);
+        state
+    }
+
+    async fn call(
+        app: axum::Router,
+        method: &str,
+        uri: &str,
+        body: serde_json::Value,
+    ) -> (StatusCode, serde_json::Value) {
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+        )
+    }
+
+    fn move_changeset(x: f64) -> serde_json::Value {
+        json!({
+            "id": "cs-move",
+            "author": "test",
+            "operations": [{ "op": "move_part", "part_id": "bp-r1", "x": x }],
+            "created_at": "now",
+        })
+    }
+
+    #[tokio::test]
+    async fn removal_candidate_can_apply_despite_connectivity_regression() {
+        let state = state_with_parts("remove");
+        {
+            let mut projects = state.projects.write().await;
+            let project = projects.get_mut("remove").unwrap();
+            project.board.traces.push(
+                serde_json::from_value(json!({
+                    "id":"trace-1", "layer":"front", "width":2.0, "net_name":"N",
+                    "x1":10.0, "y1":10.0, "x2":20.0, "y2":10.0
+                }))
+                .unwrap(),
+            );
+        }
+        let cs: ChangeSet = serde_json::from_value(json!({
+            "id":"remove-route", "author":"test", "created_at":"now",
+            "operations":[{"op":"remove_trace", "trace_id":"trace-1"}]
+        }))
+        .unwrap();
+        let id = {
+            let projects = state.projects.read().await;
+            register(&state, &projects["remove"], &cs, false).0
+        };
+        let (status, result) = call(
+            crate::build_router().with_state(state),
+            "POST",
+            &format!("/api/v1/projects/remove/board/candidates/{id}/apply"),
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{result}");
+        assert!(result["result"]["project"]["board"]["traces"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert_eq!(result["result"]["project"]["board"]["parts"][0]["x"], 100.0);
+    }
+
+    #[tokio::test]
+    async fn placement_courtyards_match_move_preview_and_page_independently_of_nets() {
+        let state = state_with_parts("courts");
+        {
+            let mut projects = state.projects.write().await;
+            let project = projects.get_mut("courts").unwrap();
+            for (footprint, plated) in [("R_0603", false), ("Test:Header", true)] {
+                project.library.footprints.insert(footprint.into(), json!({
+                    "ref": footprint, "name": footprint, "units": "canvas", "width": 20, "height": 10,
+                    "body": {"x": -5, "y": 0, "width": 20, "height": 10},
+                    "pads": [{"pin": "1", "x": 5, "y": 5, "width": 2, "height": 3, "plated_through": plated}]
+                }));
+            }
+            let parts = &mut project.board.parts;
+            let mut other = parts[0].clone();
+            other.id = "other".into();
+            other.refdes = "J2".into();
+            other.layer = "back".into();
+            other.flipped = true;
+            other.rotation = 45.0;
+            other.footprint_ref = "Test:Header".into();
+            parts.push(other);
+        }
+        let app = crate::build_router().with_state(state);
+        let url = "/api/v1/projects/courts/board/region?x_min=0&y_min=0&x_max=300&y_max=300&limit=1&net_names=ABSENT";
+        let (_, default) = call(app.clone(), "GET", url, json!(null)).await;
+        assert!(default.get("courtyards").is_none());
+        assert_eq!(default["truncated"], false);
+
+        let url = format!("{url}&include_courtyards=true");
+        let (status, first) = call(app.clone(), "GET", &url, json!(null)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(first["total"]["courtyards"], 2);
+        assert_eq!(first["next_offset"], 1);
+        assert_eq!(first["total"]["pads"], 0);
+        let r1 = &first["courtyards"][0];
+        assert_eq!(r1["part_id"], "bp-r1");
+        assert_eq!(r1["has_plated_pads"], false);
+        assert_eq!(r1["bounds"], json!([95.0, 100.0, 120.0, 110.0]));
+        let edge = "/api/v1/projects/courts/board/region?x_min=95&x_max=96&y_min=101&y_max=102&include_courtyards=true";
+        let (_, edge) = call(app.clone(), "GET", edge, json!(null)).await;
+        assert_eq!(edge["total"]["pads"], 0);
+        assert_eq!(edge["courtyards"][0]["part_id"], "bp-r1");
+        let page = format!(
+            "{url}&offset=1&revision={}",
+            first["revision"].as_str().unwrap()
+        );
+        let (_, second) = call(app.clone(), "GET", &page, json!(null)).await;
+        assert_eq!(second["courtyards"][0]["refdes"], "J2");
+        assert_eq!(second["courtyards"][0]["layer"], "back");
+        assert_eq!(second["courtyards"][0]["has_plated_pads"], true);
+        assert_eq!(second["truncated"], false);
+
+        let mut moves = move_changeset(150.0);
+        moves["operations"].as_array_mut().unwrap().push(json!({
+            "op": "move_part", "part_id": "other", "x": 200.0, "layer": "front", "flipped": false
+        }));
+        let (_, preview) = call(
+            app,
+            "POST",
+            "/api/v1/projects/courts/board/changeset-preview",
+            moves,
+        )
+        .await;
+        let part = &preview["moved_parts"][0];
+        let header = &preview["moved_parts"][1];
+        assert_eq!(header["part_id"], "other");
+        for placement in ["before", "after"] {
+            assert_eq!(part[placement]["has_plated_pads"], false);
+            assert_eq!(header[placement]["has_plated_pads"], true);
+        }
+        assert_eq!(part["before"]["courtyard_bounds"], r1["bounds"]);
+        assert_eq!(
+            r1["corners"],
+            json!([[95.0, 100.0], [120.0, 100.0], [120.0, 110.0], [95.0, 110.0]])
+        );
+        assert_eq!(part["before"]["courtyard_corners"], r1["corners"]);
+        assert_eq!(
+            part["after"]["courtyard_corners"],
+            json!([[145.0, 100.0], [170.0, 100.0], [170.0, 110.0], [145.0, 110.0]])
+        );
+        let rotated = &second["courtyards"][0]["corners"];
+        assert_eq!(rotated.as_array().unwrap().len(), 4);
+        let point = |i: usize, axis: usize| rotated[i][axis].as_f64().unwrap();
+        let projected_edge = 25.0 * std::f64::consts::FRAC_1_SQRT_2;
+        for axis in 0..2 {
+            assert!((point(0, axis) - point(1, axis) - projected_edge).abs() < 1e-9);
+        }
+        for (i, dx) in [50.0, 0.0, 50.0, 0.0].iter().enumerate() {
+            let expected = r1["bounds"][i].as_f64().unwrap() + dx;
+            assert!(
+                (part["after"]["courtyard_bounds"][i].as_f64().unwrap() - expected).abs() < 1e-9
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reviewed_candidate_applies_once_and_only_on_its_revision() {
+        let state = state_with_parts("cand");
+        let app = crate::build_router().with_state(state.clone());
+
+        let (status, preview) = call(
+            app.clone(),
+            "POST",
+            "/api/v1/projects/cand/board/changeset-preview",
+            move_changeset(150.0),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        let first = preview["candidate_id"].as_str().unwrap().to_string();
+        assert!(preview["base_revision"].is_string());
+        assert_eq!(preview["moved_parts"][0]["part_id"], "bp-r1");
+        assert_eq!(preview["moved_parts"][0]["after"]["x"], 150.0);
+
+        // A second preview that is then superseded by another write goes stale.
+        let (_, other) = call(
+            app.clone(),
+            "POST",
+            "/api/v1/projects/cand/board/changeset-preview",
+            move_changeset(170.0),
+        )
+        .await;
+        let stale = other["candidate_id"].as_str().unwrap().to_string();
+
+        let (status, applied) = call(
+            app.clone(),
+            "POST",
+            &format!("/api/v1/projects/cand/board/candidates/{first}/apply"),
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(
+            applied["result"]["project"]["board"]["parts"][0]["x"],
+            150.0
+        );
+
+        let (status, again) = call(
+            app.clone(),
+            "POST",
+            &format!("/api/v1/projects/cand/board/candidates/{first}/apply"),
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{again}");
+
+        let (status, conflict) = call(
+            app,
+            "POST",
+            &format!("/api/v1/projects/cand/board/candidates/{stale}/apply"),
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{conflict}");
+        assert_ne!(conflict["base_revision"], conflict["current_revision"]);
+    }
+
+    #[tokio::test]
+    async fn a_locked_part_move_is_refused_at_preview() {
+        let state = state_with_parts("cand-lock");
+        {
+            let mut projects = state.projects.write().await;
+            let project = projects.get_mut("cand-lock").unwrap();
+            project.board.parts[0].lock = Some(core_rs::BoardPartLock {
+                reason: Some("mounting hole".into()),
+                ..Default::default()
+            });
+        }
+        let app = crate::build_router().with_state(state);
+        let (status, body) = call(
+            app,
+            "POST",
+            "/api/v1/projects/cand-lock/board/changeset-preview",
+            move_changeset(150.0),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(body["error"]
+            .as_str()
+            .unwrap()
+            .contains("is locked (mounting hole)"));
+    }
+    #[tokio::test]
+    async fn qualified_candidate_refuses_changed_footprint_even_through_plain_apply() {
+        let state = state_with_parts("geometry");
+        let model: crate::FootprintModel=serde_json::from_value(json!({"width":40.0,"height":20.0,"body":{"x":0.0,"y":0.0,"width":40.0,"height":20.0},"pads":[],"silk":[]})).unwrap();
+        state.footprints.write().await.insert(
+            "R_0603".into(),
+            crate::ComponentFootprint {
+                footprint_ref: Some("R_0603".into()),
+                footprint_model: Some(model),
+                ..Default::default()
+            },
+        );
+        let p = state.projects.read().await["geometry"].clone();
+        let cs: ChangeSet = serde_json::from_value(move_changeset(120.0)).unwrap();
+        let lib = state.project_footprints(&p).await;
+        let fingerprint = geometry_fingerprint(&p, &cs, &lib).unwrap();
+        let (id, _) = register_with_geometry(&state, &p, &cs, true, Some(fingerprint));
+        assert!(matches_operations(&state, &p, &id, &cs));
+        let mut other = cs.clone();
+        other
+            .operations
+            .push(core_rs::ChangeSetOperation::SetSourcingPlan { plan: None });
+        assert!(!matches_operations(&state, &p, &id, &other));
+        state
+            .footprints
+            .write()
+            .await
+            .get_mut("R_0603")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .width = 41.0;
+        let (status, result) = call(
+            crate::build_router().with_state(state.clone()),
+            "POST",
+            &format!("/api/v1/projects/geometry/board/candidates/{id}/apply"),
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{result}");
+        assert!(result["error"]
+            .as_str()
+            .unwrap()
+            .contains("footprint geometry changed"));
+        assert_eq!(
+            state.projects.read().await["geometry"].board.parts[0].x,
+            100.0
+        );
+    }
+}

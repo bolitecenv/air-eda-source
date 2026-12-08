@@ -160,3 +160,61 @@ impl BoardStackup {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn layer(name: &str, kind: StackupLayerKind, copper: Option<&str>, t: f64) -> StackupLayer {
+        StackupLayer {
+            name: name.into(),
+            kind,
+            copper_layer: copper.map(str::to_string),
+            thickness_mm: Some(t),
+            material: None,
+            epsilon_r: None,
+            loss_tangent: None,
+            color: None,
+        }
+    }
+
+    fn four_layer() -> BoardStackup {
+        use StackupLayerKind::*;
+        BoardStackup {
+            layers: vec![
+                layer("F.Mask", SolderMask, None, 0.015),
+                layer("F.Cu", Copper, Some("front_copper"), 0.035),
+                layer("d1", Prepreg, None, 0.1),
+                layer("In1.Cu", Copper, Some("in1_copper"), 0.018),
+                layer("d2", Core, None, 1.2),
+                layer("In2.Cu", Copper, Some("in2_copper"), 0.018),
+                layer("d3", Prepreg, None, 0.1),
+                layer("B.Cu", Copper, Some("back_copper"), 0.035),
+            ],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_consistent_stackup_has_no_problems_and_measures_its_drill_depths() {
+        let s = four_layer();
+        assert!(s.problems(4).is_empty(), "{:?}", s.problems(4));
+        assert!((s.laminated_thickness_mm() - 1.506).abs() < 1e-9);
+        assert_eq!(s.dielectric_between_mm("front_copper", "in1_copper"), Some(0.1));
+        assert!((s.dielectric_between_mm("back_copper", "in1_copper").unwrap() - 1.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn layer_count_order_dielectric_and_thickness_mismatches_are_reported() {
+        let s = four_layer();
+        assert!(s.problems(6)[0].contains("do not match"));
+        let mut missing = four_layer();
+        missing.layers.remove(4);
+        assert!(missing.problems(4).iter().any(|p| p.contains("no dielectric between In1.Cu and In2.Cu")));
+        let mut thin = four_layer();
+        thin.layers[2].thickness_mm = Some(0.0);
+        assert!(thin.problems(4).iter().any(|p| p.contains("d1 has a non-positive thickness")));
+        let mut controlled = four_layer();
+        controlled.impedance_controlled = true;
+        assert!(controlled.problems(4).iter().any(|p| p.contains("permittivity")));
+    }
+}

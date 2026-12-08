@@ -537,3 +537,87 @@ pub(super) fn stitch_regions(
     })
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stitches_a_diagonal_overlap_between_grid_samples_unless_drilling_is_blocked() {
+        let mut project = Project::default();
+        let mut front = super::super::tests::test_zone();
+        front.layer = "front_copper".into();
+        front.edge_clearance = 0.0;
+        front.clearance = 0.0;
+        front.outline = vec![[0., 0.], [400., 0.], [400., 400.], [394., 400.], [0., 6.]];
+        let mut back = front.clone();
+        back.id = "back".into();
+        back.layer = "back_copper".into();
+        back.outline = vec![[0., 3.], [397., 400.], [0., 400.]];
+        project.board.zones = vec![front, back];
+        let regions = resolved_copper_regions(&project, &HashMap::new());
+        assert_eq!(regions.len(), 2);
+        let outline = [[-10., -10.], [410., -10.], [410., 410.], [-10., 410.]];
+        let find = |project: &Project| {
+            let scene = BridgeScene {
+                project,
+                outline: &outline,
+                lands: &[],
+                diameter: 6.0,
+                drill: 3.0,
+            };
+            scene.site(&regions[0], &regions[1], [0., 3., 397., 400.], &[], &[])
+        };
+        let (x, y) = find(&project).expect("a plated barrel can join the diagonal overlap");
+        assert!(y - x > 3.0 && y - x < 6.0);
+        project.board.keepouts.push(core_rs::BoardKeepout {
+            id: "no-drill".into(),
+            outline: outline.to_vec(),
+            layers: vec!["front_copper".into()],
+            forbid_parts: false,
+            forbid_traces: false,
+            forbid_vias: true,
+            forbid_pours: false,
+            max_component_height_mm: None,
+            reason: None,
+        });
+        assert!(find(&project).is_none());
+    }
+
+    #[test]
+    fn return_planning_splits_only_subminimum_native_necks() {
+        for (width, groups) in [(1.0, 2), (1.5, 1), (2.0, 1)] {
+            let mut project = Project::default();
+            project.design_rules.min_track_width = 1.5;
+            let mut zone = super::super::tests::test_zone();
+            zone.edge_clearance = 0.0;
+            zone.clearance = 0.0;
+            let bottom = 10.0 - width / 2.0;
+            let top = 10.0 + width / 2.0;
+            zone.outline = vec![
+                [0., 0.],
+                [20., 0.],
+                [20., bottom],
+                [40., bottom],
+                [40., 0.],
+                [60., 0.],
+                [60., 20.],
+                [40., 20.],
+                [40., top],
+                [20., top],
+                [20., 20.],
+                [0., 20.],
+            ];
+            project.board.zones.push(zone);
+            let regions = resolved_copper_regions(&project, &HashMap::new());
+            assert_eq!(regions.len(), 1);
+            let cores = return_cores(&project, regions.iter()).unwrap();
+            assert_eq!(cores.len(), groups, "neck width {width}");
+            assert_eq!(
+                cores
+                    .iter()
+                    .any(|r| r.contains_anchor(10., 10.) && r.contains_anchor(50., 10.)),
+                groups == 1
+            );
+        }
+    }
+}

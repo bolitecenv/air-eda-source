@@ -499,3 +499,256 @@ fn average_placement(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Component, Schematic, SymbolPlacement};
+
+    fn project() -> Project {
+        let mut schematic = Schematic::default();
+        let top = schematic.modules.get_mut("module-top").unwrap();
+        top.components = vec![
+            Component {
+                id: "a".into(),
+                refdes: "R1".into(),
+                value: "1k".into(),
+                footprint_ref: None,
+                symbol_ref: None,
+            },
+            Component {
+                id: "b".into(),
+                refdes: "R2".into(),
+                value: "1k".into(),
+                footprint_ref: None,
+                symbol_ref: None,
+            },
+            Component {
+                id: "c".into(),
+                refdes: "R3".into(),
+                value: "1k".into(),
+                footprint_ref: None,
+                symbol_ref: None,
+            },
+        ];
+        top.layout.components.insert(
+            "a".into(),
+            SymbolPlacement {
+                x: 10.0,
+                y: 20.0,
+                rotation: 0.0,
+            },
+        );
+        top.layout.components.insert(
+            "b".into(),
+            SymbolPlacement {
+                x: 30.0,
+                y: 40.0,
+                rotation: 0.0,
+            },
+        );
+        Project {
+            id: "p".into(),
+            name: "P".into(),
+            schematic,
+            ..Project::default()
+        }
+    }
+
+    fn request(ids: &[&str]) -> ModuleExtractionRequest {
+        ModuleExtractionRequest {
+            expected_fingerprint: None,
+            port_types: BTreeMap::new(),
+            parent_module_id: "module-top".into(),
+            component_ids: ids.iter().map(|id| (*id).into()).collect(),
+            module_id: "module-child".into(),
+            module_name: "Child".into(),
+            instance_id: "inst-child".into(),
+            instance_refdes: "M1".into(),
+        }
+    }
+
+    #[test]
+    fn extracting_a_component_keeps_library_unit_placements() {
+        let mut project=project();
+        let top=project.schematic.modules.get_mut("module-top").unwrap();
+        top.layout.symbol_units.insert("a".into(),vec![1,2]);
+        for unit in [1,2] {
+            top.layout.components.insert(crate::symbol_unit_key("a",&format!("unit-{unit}")),SymbolPlacement{x:unit as f64*100.,y:200.,rotation:90.});
+        }
+        apply_module_extraction(&mut project,&request(&["a"])).unwrap();
+        let top=&project.schematic.modules["module-top"];let child=&project.schematic.modules["module-child"];
+        assert!(!top.layout.symbol_units.contains_key("a"));
+        assert_eq!(child.layout.symbol_units["a"],vec![1,2]);
+        for unit in [1,2] {
+            let key=crate::symbol_unit_key("a",&format!("unit-{unit}"));
+            assert!(!top.layout.components.contains_key(&key));
+            assert_eq!(child.layout.components[&key].rotation,90.);
+        }
+    }
+
+    #[test]
+    fn extracts_internal_nets_and_moves_layout() {
+        let mut project = project();
+        project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .unwrap()
+            .nets
+            .push(HierarchicalNet {
+                name: "LOCAL".into(),
+                endpoints: vec![
+                    NetEndpoint::ComponentPin {
+                        component_id: "a".into(),
+                        pin: "1".into(),
+                    },
+                    NetEndpoint::ComponentPin {
+                        component_id: "b".into(),
+                        pin: "1".into(),
+                    },
+                ],
+            });
+        apply_module_extraction(&mut project, &request(&["a", "b"])).unwrap();
+        let top = &project.schematic.modules["module-top"];
+        let child = &project.schematic.modules["module-child"];
+        assert_eq!(
+            top.components
+                .iter()
+                .map(|component| component.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["c"]
+        );
+        assert!(top.nets.is_empty());
+        assert_eq!(child.nets[0].name, "LOCAL");
+        assert!(child.layout.components.contains_key("a"));
+        assert!(top.layout.instances.contains_key("inst-child"));
+    }
+
+    #[test]
+    fn splits_boundary_and_preserves_existing_hierarchical_endpoints() {
+        let mut project = project();
+        let top = project.schematic.modules.get_mut("module-top").unwrap();
+        top.ports.push(ModulePort {
+            id: "existing".into(),
+            name: "EXISTING".into(),
+            direction: PortDirection::Bidirectional,
+            signal_type: SignalType::Unspecified,
+            width: 1,
+            required: false,
+            description: None,
+        });
+        top.nets.push(HierarchicalNet {
+            name: "+3V3".into(),
+            endpoints: vec![
+                NetEndpoint::ComponentPin {
+                    component_id: "a".into(),
+                    pin: "1".into(),
+                },
+                NetEndpoint::ComponentPin {
+                    component_id: "c".into(),
+                    pin: "1".into(),
+                },
+                NetEndpoint::ModulePort {
+                    port_id: "existing".into(),
+                    selection: Default::default(),
+                },
+            ],
+        });
+        apply_module_extraction(&mut project, &request(&["a"])).unwrap();
+        let top = &project.schematic.modules["module-top"];
+        let child = &project.schematic.modules["module-child"];
+        assert!(matches!(
+            top.nets[0].endpoints[1],
+            NetEndpoint::ModulePort { .. }
+        ));
+        assert!(top.nets[0].endpoints.iter().any(|endpoint| matches!(endpoint, NetEndpoint::InstancePort { instance_id, .. } if instance_id == "inst-child")));
+        assert!(matches!(
+            child.nets[0].endpoints[1],
+            NetEndpoint::ModulePort { .. }
+        ));
+        assert!(matches!(child.ports[0].signal_type, SignalType::Power));
+        assert!(matches!(child.ports[0].direction, PortDirection::PowerIn));
+    }
+
+    #[test]
+    fn duplicate_net_names_receive_stable_unique_ports() {
+        let mut project = project();
+        let top = project.schematic.modules.get_mut("module-top").unwrap();
+        top.nets = vec![
+            HierarchicalNet {
+                name: "A B".into(),
+                endpoints: vec![
+                    NetEndpoint::ComponentPin {
+                        component_id: "a".into(),
+                        pin: "1".into(),
+                    },
+                    NetEndpoint::ComponentPin {
+                        component_id: "c".into(),
+                        pin: "1".into(),
+                    },
+                ],
+            },
+            HierarchicalNet {
+                name: "A-B".into(),
+                endpoints: vec![
+                    NetEndpoint::ComponentPin {
+                        component_id: "a".into(),
+                        pin: "2".into(),
+                    },
+                    NetEndpoint::ComponentPin {
+                        component_id: "c".into(),
+                        pin: "2".into(),
+                    },
+                ],
+            },
+        ];
+        apply_module_extraction(&mut project, &request(&["a"])).unwrap();
+        let ports = &project.schematic.modules["module-child"].ports;
+        assert_eq!(
+            ports
+                .iter()
+                .map(|port| port.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["port-a-b", "port-a-b-2"]
+        );
+    }
+
+    #[test]
+    fn invalid_request_rolls_back_without_mutation() {
+        let mut project = project();
+        let original = serde_json::to_string(&project).unwrap();
+        assert!(apply_module_extraction(&mut project, &request(&["missing"])).is_err());
+        assert_eq!(serde_json::to_string(&project).unwrap(), original);
+    }
+
+    #[test]
+    fn drawn_connectivity_extraction_is_rejected_without_mutation() {
+        // Exercise every persisted representation, including legacy forms
+        // that the API materializes into authored geometry before an edit.
+        for layout_json in [
+            r#"{"labels":{"netlabel:0:SIGNAL":{"x":20,"y":40}}}"#,
+            r#"{"label_nets":["SIGNAL"]}"#,
+            r#"{"wire_links":[["a:1","c:1"]]}"#,
+            r#"{"routes":{"SIGNAL":{"mode":"hv","mid":20}}}"#,
+            r#"{"wires":[{"id":"wire-1","points":[{"x":20,"y":40},{"x":80,"y":40}]}]}"#,
+        ] {
+            let mut project = project();
+            project
+                .schematic
+                .modules
+                .get_mut("module-top")
+                .unwrap()
+                .layout = serde_json::from_str(layout_json).unwrap();
+            let original = serde_json::to_value(&project).unwrap();
+            assert!(matches!(
+                preview_module_extraction(&project, &request(&["a"])),
+                Err(ModuleExtractionError::DrawnConnectivityUnsupported)
+            ));
+            assert!(matches!(
+                apply_module_extraction(&mut project, &request(&["a"])),
+                Err(ModuleExtractionError::DrawnConnectivityUnsupported)
+            ));
+            assert_eq!(serde_json::to_value(&project).unwrap(), original);
+        }
+    }
+}

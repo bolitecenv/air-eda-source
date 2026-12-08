@@ -348,3 +348,155 @@ fn issue(code: &str, hub: &Component, message: String) -> ValidationIssue {
         location: Some(IssueLocation::default().with_component(&hub.id)), detail: None }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_rs::{Component, HierarchicalNet, ModuleInstance, NetEndpoint, Project};
+
+    fn component(id: &str, value: &str, symbol: &str) -> Component {
+        Component {
+            id: id.into(),
+            refdes: id.into(),
+            value: value.into(),
+            footprint_ref: None,
+            symbol_ref: Some(symbol.into()),
+        }
+    }
+    fn fixture(complete: bool) -> Project {
+        let mut project = Project::new("usb-hub");
+        let top = project
+            .schematic
+            .modules
+            .get_mut(&project.schematic.top_module_id)
+            .unwrap();
+        top.components = vec![
+            component("hub", "uPD720210K8-BAF-A", "renesas_upd720210"),
+            component("xtal", "24MHz", "crystal"),
+            component("rref", "1.6k", "R"),
+            component("sw1", "TPS2561", "power switch"),
+            component("sw2", "TPS2561", "power switch"),
+            component("mcu", "RP2040", "mcu"),
+            component("pd", "10k", "R"),
+            component("rst", "10k", "R"),
+            component("esd", "TPD4E05U06", "ESD"),
+            component("bulk1", "120uF", "C"),
+            component("bulk2", "120uF", "C"),
+            component("bulk3", "120uF", "C"),
+            component("bulk4", "120uF", "C"),
+            component("pd1", "10k", "R"),
+            component("pd2", "10k", "R"),
+            component("pd3", "10k", "R"),
+            component("pd4", "10k", "R"),
+        ];
+        let mut nets = vec![
+            "VDD105",
+            "VDD33",
+            "GND",
+            "VBUSM",
+            "RREF",
+            "MCU_ALLOW",
+            "PORT1_ALLOW",
+            "PORT2_ALLOW",
+            "PORT3_ALLOW",
+            "PORT4_ALLOW",
+            "RESET",
+        ]
+        .into_iter()
+        .map(|name| HierarchicalNet {
+            name: name.into(),
+            endpoints: vec![NetEndpoint::ComponentPin {
+                component_id: if name == "MCU_ALLOW" {
+                    "pd".into()
+                } else if name == "PORT1_ALLOW" {
+                    "pd1".into()
+                } else if name == "PORT2_ALLOW" {
+                    "pd2".into()
+                } else if name == "PORT3_ALLOW" {
+                    "pd3".into()
+                } else if name == "PORT4_ALLOW" {
+                    "pd4".into()
+                } else if name == "RESET" {
+                    "rst".into()
+                } else {
+                    "hub".into()
+                },
+                pin: "pin".into(),
+            }],
+        })
+        .collect::<Vec<_>>();
+        if complete {
+            for p in 1..=4 {
+                for name in [
+                    format!("USB2_P{p}_DP"),
+                    format!("USB2_P{p}_DM"),
+                    format!("SSRX{p}"),
+                    format!("SSTX{p}"),
+                    format!("PPON{p}"),
+                    format!("OCI{p}"),
+                    format!("FAULT{p}"),
+                    format!("VBUS{p}"),
+                ] {
+                    nets.push(HierarchicalNet {
+                        name,
+                        endpoints: vec![],
+                    });
+                }
+            }
+        }
+        top.nets = nets;
+        project.schematic.synchronize_legacy_view_from_top();
+        project
+    }
+    #[test]
+    fn complete_fixture_passes() {
+        assert!(validate_usb3_hub(&fixture(true)).is_empty());
+    }
+
+    #[test]
+    fn parses_annotated_real_project_values() {
+        assert_eq!(parse_mhz("24.000MHz 100ppm"), Some(24.0));
+        assert_eq!(parse_resistor_ohm("1.60k 1%"), Some(1_600.0));
+    }
+    #[test]
+    fn missing_fixture_reports_required_evidence() {
+        let issues = validate_usb3_hub(&fixture(false));
+        assert!(issues.iter().any(|i| i.code == "USBHUB_PORT_DATA_MISSING"));
+        assert!(issues.iter().any(|i| i.code == "USBHUB_PPON_MISSING"));
+    }
+    #[test]
+    fn split_module_fixture_passes() {
+        let mut project = fixture(true);
+        let top_id = project.schematic.top_module_id.clone();
+        let mut peripheral = project.schematic.modules[&top_id].clone();
+        peripheral.id = "port-power".into();
+        peripheral.name = "Port power".into();
+        peripheral
+            .components
+            .retain(|c| !["hub", "xtal", "rref"].contains(&c.id.as_str()));
+        project
+            .schematic
+            .modules
+            .get_mut(&top_id)
+            .unwrap()
+            .components
+            .retain(|c| ["hub", "xtal", "rref"].contains(&c.id.as_str()));
+        project
+            .schematic
+            .modules
+            .insert(peripheral.id.clone(), peripheral);
+        project
+            .schematic
+            .modules
+            .get_mut(&top_id)
+            .unwrap()
+            .instances
+            .push(ModuleInstance {
+                id: "ports".into(),
+                refdes: "PORTS".into(),
+                module_id: "port-power".into(),
+                expected_interface_version: 1,
+                parameters: Default::default(),
+            });
+        assert!(validate_usb3_hub(&project).is_empty());
+    }
+}

@@ -401,3 +401,6 @@ pub(crate) fn start_sampler(state: AppState) {
     });
 }
 
+#[cfg(test)]
+#[path = "server_load/tests.rs"]
+mod tests;

@@ -331,3 +331,7 @@ pub(crate) struct BoardSyncQuery {
     #[serde(default)]
     pub(crate) history_token: Option<String>,
 }
+
+#[cfg(test)]
+#[path = "board_updates_tests.rs"]
+mod tests;

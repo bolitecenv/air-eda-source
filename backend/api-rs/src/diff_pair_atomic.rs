@@ -251,3 +251,95 @@ pub(crate) async fn route_diff_pair_atomic(
     (status, Json(out)).into_response()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, http::Request};
+    use std::sync::Arc;
+    use tower::ServiceExt;
+    fn fixture() -> (Project, AtomicRouteRequest) {
+        let mut p = Project::new("atomic");
+        p.board.diff_pair_constraints.push(serde_json::from_value(json!({"id":"usb", "plus_net":"P", "minus_net":"N", "target_impedance_ohms":90.0,"spacing":2.0,"max_skew":5.0,"length_tolerance":10.0,"reference_layer":null})).unwrap());
+        let r = serde_json::from_value(json!({"route":{"centerline":[],"plus_branches":[[{"x":100.0,"y":100.0},{"x":140.0,"y":100.0}]],"minus_branches":[[{"x":100.0,"y":104.0},{"x":140.0,"y":104.0}]],"layer":"front_copper","width":1.5}})).unwrap();
+        (p, r)
+    }
+    #[test]
+    fn bounded_copper_cannot_sneak_in_pair_copper_or_rule_changes() {
+        let (p, mut r) = fixture();
+        r.pre_operations = vec![serde_json::from_value(json!({"op":"add_trace","trace":{"id":"raw-p","layer":"front_copper","width":1.5,"net_name":"P","x1":100.0,"y1":100.0,"x2":140.0,"y2":100.0}})).unwrap()];
+        assert!(compose(&p, "usb", &r).is_err());
+        r.pre_operations = vec![Op::SetBoardOutline { outline: None }];
+        assert!(compose(&p, "usb", &r).is_err());
+    }
+    #[test]
+    fn compound_order_keeps_pair_builder_ids_and_metadata_in_the_full_gate() {
+        let (p, mut r) = fixture();
+        r.pre_operations =
+            vec![
+                serde_json::from_value(json!({"op":"move_part","part_id":"r1","x":120.0})).unwrap(),
+            ];
+        r.post_operations = vec![Op::SetSourcingPlan { plan: None }];
+        let (full, board, pair) = compose(&p, "usb", &r).unwrap();
+        assert_eq!(full.operations.len(), 4);
+        assert!(matches!(&full.operations[0], Op::MovePart { .. }));
+        assert!(matches!(&full.operations[3], Op::SetSourcingPlan { .. }));
+        assert_eq!(board.operations.len(), 3);
+        assert_eq!(pair.plus_trace_ids, ["diff-usb-p-branch-0-0"]);
+        assert_eq!(pair.minus_trace_ids, ["diff-usb-n-branch-0-0"]);
+        assert_eq!(pair.plus_length, pair.minus_length);
+    }
+    #[tokio::test]
+    async fn unsafe_atomic_preview_is_read_only_and_cannot_be_applied() {
+        let (mut p, _) = fixture();
+        p.board.traces.push(serde_json::from_value(json!({"id":"blocker","layer":"front_copper","width":1.5,"net_name":"OTHER","x1":110.0,"y1":107.0,"x2":130.0,"y2":107.0})).unwrap());
+        let tmp = std::env::temp_dir().join(format!(
+            "air-atomic-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let paths = crate::LibraryPaths::new(tmp.join("library"));
+        paths.ensure_dirs().unwrap();
+        let state = AppState::new(
+            paths,
+            String::new(),
+            Arc::new(crate::db::ProjectDb::open(&tmp.join("p.sqlite")).unwrap()),
+        );
+        state.projects.write().await.insert(p.id.clone(), p.clone());
+        let app = crate::build_router().with_state(state.clone());
+        let mut body = json!({"route":{"centerline":[],"plus_branches":[[{"x":100.0,"y":100.0},{"x":140.0,"y":100.0}]],"minus_branches":[[{"x":100.0,"y":104.0},{"x":140.0,"y":104.0}]],"layer":"front_copper","width":1.5}});
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/projects/atomic/board/diff-pairs/usb/route-atomic-preview")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let (status, result) = response_value(resp).await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{result}");
+        assert_eq!(result["safe_to_apply"], false, "{result}");
+        assert_eq!(
+            serde_json::to_value(&state.projects.read().await["atomic"]).unwrap(),
+            serde_json::to_value(&p).unwrap()
+        );
+        body["candidate_id"] = result["candidate_id"].clone();
+        let resp = app
+            .oneshot(
+                Request::post("/api/v1/projects/atomic/board/diff-pairs/usb/route-atomic")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            serde_json::to_value(&state.projects.read().await["atomic"]).unwrap(),
+            serde_json::to_value(&p).unwrap()
+        );
+    }
+}

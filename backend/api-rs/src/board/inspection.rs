@@ -400,3 +400,196 @@ pub(crate) async fn get_board_pads(
         .into_response()
 }
 
+#[cfg(test)]
+mod board_region_tests {
+    use super::super::{
+        build_interactive_grid, nearest_free_cell, nearest_reachable_cell, pad_escape,
+        CopperKeepouts, CopperShape, InteractiveRoutePoint, ResolvedInteractiveRoute,
+    };
+    use super::*;
+    use core_rs::*;
+
+    #[test]
+    fn a_fine_pitch_pad_escapes_along_its_axis_when_the_grid_boxes_it_in() {
+        // Three 0.4 x 1.35 mm pads at 0.65 mm pitch (J1 of the USB hub). The
+        // grid's halos leave no free cell on the middle pad's centreline, but a
+        // 0.15 mm track with 0.15 mm clearance fits straight out of it.
+        let pads = [(131.0, 371.75), (137.5, 371.75), (144.0, 371.75)];
+        let mut grid = crate::auto_router::RouteGrid::new(100.0, 330.0, 180.0, 400.0, 2.0);
+        for &(x, y) in &pads {
+            grid.block_rect(x, y, 4.0 + 6.4, 13.5 + 6.4);
+        }
+        let start = (137.5, 371.75);
+        assert!(grid.is_blocked_at(start.0, start.1));
+        let gap = 0.75 + 1.5;
+        let obstacles = CopperKeepouts {
+            shapes: vec![
+                (
+                    CopperShape::Rect {
+                        cx: 131.0,
+                        cy: 371.75,
+                        hw: 2.0,
+                        hh: 6.75,
+                    },
+                    gap,
+                ),
+                (
+                    CopperShape::Rect {
+                        cx: 144.0,
+                        cy: 371.75,
+                        hw: 2.0,
+                        hh: 6.75,
+                    },
+                    gap,
+                ),
+            ],
+        };
+        let stub = pad_escape(&grid, &obstacles, start, (137.5, 330.0)).expect("an escape exists");
+        assert_eq!(stub[0], start);
+        // Straight up the pad's own centreline, then onto a free grid cell.
+        assert_eq!(stub[1].0, start.0);
+        assert!(stub[1].1 < start.1);
+        let end = *stub.last().unwrap();
+        assert!(!grid.is_blocked_at(end.0, end.1));
+        for pair in stub.windows(2) {
+            assert!(obstacles.segment_is_clear(pair[0], pair[1]));
+            // Axis-aligned: no odd-angle jog onto the grid.
+            assert!(pair[0].0 == pair[1].0 || pair[0].1 == pair[1].1);
+        }
+
+        // A foreign track lying across the way up turns the escape another way.
+        let mut blocked_up = CopperKeepouts {
+            shapes: obstacles.shapes.clone(),
+        };
+        blocked_up.shapes.push((
+            CopperShape::Capsule {
+                a: (120.0, 360.0),
+                b: (160.0, 360.0),
+                r: 0.75,
+            },
+            gap,
+        ));
+        let stub = pad_escape(&grid, &blocked_up, start, (137.5, 330.0)).expect("another way out");
+        assert!(stub[1].1 > start.1, "escaped downward: {stub:?}");
+    }
+
+    #[test]
+    fn the_interactive_grid_opens_exactly_the_gaps_the_rules_allow() {
+        // Two foreign pads 0.4 mm wide; a 0.15 mm track with 0.15 mm clearance
+        // needs 0.45 mm between their edges.
+        let resolved = |width: f64| ResolvedInteractiveRoute {
+            net_name: "SIG".to_string(),
+            layer: "front_copper".to_string(),
+            width,
+            start: InteractiveRoutePoint { x: 105.0, y: 80.0 },
+            end: InteractiveRoutePoint { x: 105.0, y: 120.0 },
+            end_anchor: None,
+            endpoint_pad_centres: Vec::new(),
+            end_on_copper: false,
+            end_split_trace: None,
+        };
+        let mut project = Project::default();
+        project.design_rules.min_clearance = 1.5;
+        project.board.traces.clear();
+        let pads = |right: f64| CopperKeepouts {
+            shapes: vec![
+                (
+                    CopperShape::Rect {
+                        cx: 100.0,
+                        cy: 100.0,
+                        hw: 2.0,
+                        hh: 6.0,
+                    },
+                    0.75 + 1.5,
+                ),
+                (
+                    CopperShape::Rect {
+                        cx: right,
+                        cy: 100.0,
+                        hw: 2.0,
+                        hh: 6.0,
+                    },
+                    0.75 + 1.5,
+                ),
+            ],
+        };
+        // 0.6 mm between the pad edges: the gap's centreline is open, so a
+        // track can run straight through between them.
+        let wide = build_interactive_grid(&project, &pads(110.0), &resolved(1.5));
+        let column: Vec<bool> = (0..=24)
+            .map(|i| wide.is_blocked_at(105.0, 88.0 + i as f64))
+            .collect();
+        assert!(
+            column.iter().all(|blocked| !blocked),
+            "0.6 mm gap must be routable: {column:?}"
+        );
+        // 0.4 mm between the edges is less than 0.45 mm: nothing gets through.
+        let narrow = build_interactive_grid(&project, &pads(108.0), &resolved(1.5));
+        assert!((0..=8).any(|i| narrow.is_blocked_at(103.5 + i as f64 * 0.5, 100.0)));
+        assert!((0..=8).all(|i| narrow.is_blocked_at(103.5 + i as f64 * 0.5, 100.0)));
+    }
+
+    #[test]
+    fn a_walled_off_cursor_gets_the_reachable_cell_nearest_it() {
+        let mut grid = crate::auto_router::RouteGrid::new(0.0, 0.0, 40.0, 20.0, 1.0);
+        // A closed box around x 25..35, y 2..18: its inside cannot be reached,
+        // and its left wall is nearer the middle than its top or bottom.
+        for c in 25..=35 {
+            grid.set(c, 2, true);
+            grid.set(c, 18, true);
+        }
+        for r in 2..=18 {
+            grid.set(25, r, true);
+            grid.set(35, r, true);
+        }
+        let start = (5, 10);
+        let inside = (30, 10);
+        assert_eq!(nearest_reachable_cell(&grid, start, inside), Some((24, 10)));
+        // An open goal is its own nearest reachable cell.
+        assert_eq!(nearest_reachable_cell(&grid, start, (10, 1)), Some((10, 1)));
+        // No squeezing diagonally between two blocked cells.
+        let mut pinch = crate::auto_router::RouteGrid::new(0.0, 0.0, 4.0, 4.0, 1.0);
+        for (c, r) in [(0, 1), (1, 0), (1, 1), (2, 1), (1, 2)] {
+            pinch.set(c, r, true);
+        }
+        assert_eq!(nearest_reachable_cell(&pinch, (0, 0), (4, 4)), Some((0, 0)));
+    }
+
+    #[test]
+    fn an_interactive_leg_aimed_at_an_obstacle_stops_at_the_nearest_free_cell() {
+        let mut grid = crate::auto_router::RouteGrid::new(0.0, 0.0, 20.0, 20.0, 1.0);
+        // A foreign track two cells wide across x = 10..11; the cursor is on it.
+        for r in 0..grid.rows {
+            grid.set(10, r, true);
+            grid.set(11, r, true);
+        }
+        let start = (2, 5);
+        let goal = (10, 5);
+        assert_eq!(nearest_free_cell(&grid, goal, start, 3), Some((9, 5)));
+        // Too small a search finds nothing rather than an arbitrary far cell.
+        let mut solid = crate::auto_router::RouteGrid::new(0.0, 0.0, 20.0, 20.0, 1.0);
+        for cell in solid.blocked.iter_mut() {
+            *cell = true;
+        }
+        assert_eq!(nearest_free_cell(&solid, goal, start, 3), None);
+    }
+
+    #[test]
+    fn inspect_board_region_geometry_catches_crossings_and_touching_outlines() {
+        // Neither endpoint is in the box, but the segment is: this is the
+        // failure mode that made whole-board reads necessary for manual routes.
+        assert!(segment_intersects_rect(
+            [[-10.0, 5.0], [20.0, 5.0]],
+            [0.0, 0.0, 10.0, 10.0]
+        ));
+        assert!(rect_intersects(
+            [0.0, 0.0, 10.0, 10.0],
+            [10.0, 4.0, 12.0, 6.0]
+        ));
+        // Circle-vs-rectangle uses the same closest-point rule as the handler.
+        let (x, y) = (12.0_f64, 5.0_f64);
+        let closest_x = x.clamp(0.0, 10.0);
+        let closest_y = y.clamp(0.0, 10.0);
+        assert!((x - closest_x).hypot(y - closest_y) <= 2.0);
+    }
+}

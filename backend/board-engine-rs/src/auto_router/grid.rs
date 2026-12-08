@@ -176,6 +176,14 @@ pub fn build_route_grid(
     let cell = (max_w / 2.0).clamp(1.0, 2.0);
     // Explicit offline experiments may resolve a narrow, physically legal
     // diagonal corridor at finer pitch. Production routing is unchanged.
+    #[cfg(test)]
+    let cell = std::env::var("AIR_EDA_EXPERIMENT_GRID_CELL")
+        .ok()
+        .map(|v| v.parse::<f64>().expect("offline grid cell"))
+        .inspect(|v| {
+            assert!((0.25..=2.0).contains(v));
+        })
+        .unwrap_or(cell);
     // A fine BGA's legal interstitial via window can be narrower than a grid
     // cell. Preserve its pad-centre phase instead of letting an unrelated
     // connector's bounding box shift every possible layer-change site.
@@ -189,6 +197,26 @@ pub fn build_route_grid(
                 .then(a.x.total_cmp(&b.x))
                 .then(a.y.total_cmp(&b.y))
         });
+    #[cfg(test)]
+    let phase = if std::env::var_os("AIR_EDA_EXPERIMENT_GRID_CELL").is_some() {
+        // An offline functional-via override still belongs to the physical
+        // fine-pitch ball. Preserve that ball's sampling phase after fanout.
+        let pads = collect_part_pad_flashes(project, library);
+        phase.or_else(|| {
+            routes.iter().flat_map(|r| &r.anchors).find(|a| {
+                pads.iter().any(|(p, _)| {
+                    p.w < project.design_rules.min_via_diameter
+                        && (p.w - p.h).abs() < 1e-9
+                        && matches!(p.shape.as_str(), "circle" | "oval")
+                        && p.component_path
+                            .as_ref()
+                            .is_some_and(|path| format!("{}:{}", path, p.pin) == a.label)
+                })
+            })
+        })
+    } else {
+        phase
+    };
     let align =
         |lower: f64, reference: f64| reference + ((lower - reference) / cell).floor() * cell;
     let min_x = phase.map_or(bounds.min_x - margin, |a| align(bounds.min_x - margin, a.x));
@@ -294,3 +322,385 @@ pub fn build_route_grid(
 
 pub use route_preview_rs::layers::{copper_layers, layer_index};
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bga_grid_phase_is_not_shifted_by_unrelated_connector_bounds() {
+        let project = Project::default();
+        let mut routes = vec![NetRoute {
+            name: "BGA_SIGNAL".into(),
+            width: 1.5,
+            anchors: vec![
+                RouteAnchor {
+                    label: "B18".into(),
+                    x: 399.1,
+                    y: 296.0,
+                    ex: 412.4,
+                    ey: 296.0,
+                    pw: 2.6,
+                    ph: 2.6,
+                    layer: PadLayer::Front,
+                },
+                RouteAnchor {
+                    label: "J1.33".into(),
+                    x: 232.0,
+                    y: 108.5,
+                    ex: 232.0,
+                    ey: 95.5,
+                    pw: 5.0,
+                    ph: 11.0,
+                    layer: PadLayer::Front,
+                },
+            ],
+        }];
+        for offset in [0.0, 0.3, 0.7] {
+            routes[0].anchors[1].x = 232.0 + offset;
+            for layer in 0..2 {
+                let grid = build_route_grid(
+                    &project,
+                    &HashMap::new(),
+                    &routes,
+                    None,
+                    if layer == 0 {
+                        "front_copper"
+                    } else {
+                        "back_copper"
+                    },
+                    layer,
+                    2,
+                    &[],
+                );
+                let cell = grid.cell_of(403.1, 300.0);
+                let centre = grid.center(cell.0, cell.1);
+                assert!((centre.0 - 403.1).abs() < 1e-9);
+                assert!((centre.1 - 300.0).abs() < 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn circle_pad_via_grid_preserves_legal_bga_interstitial_site() {
+        let mut grid = RouteGrid::new(-8.0, -8.0, 16.0, 16.0, 0.5);
+        // 0.8 mm pitch, 0.26 mm lands, 0.45 mm via, 0.20 mm gap.
+        for (x, y) in [(0.0, 0.0), (8.0, 0.0), (0.0, 8.0), (8.0, 8.0)] {
+            grid.block_disk_centres(x, y, 1.3 + 2.25 + 2.0);
+        }
+        assert!(!grid.is_blocked_at(4.0, 4.0));
+        assert!(grid.is_blocked_at(3.5, 4.0));
+        assert!(grid.is_blocked_at(0.0, 0.0));
+    }
+    use crate::{ComponentFootprint, FootprintBody, FootprintModel, FootprintPad};
+    use core_rs::BoardPart;
+
+    fn test_library() -> HashMap<String, ComponentFootprint> {
+        HashMap::from([(
+            "endpoint-test".to_string(),
+            ComponentFootprint {
+                id: "endpoint-test".to_string(),
+                supplier: String::new(),
+                supplier_part_number: String::new(),
+                manufacturer: None,
+                mpn: None,
+                symbol_ref: None,
+                footprint_ref: Some("ENDPOINT_TEST".to_string()),
+                model_3d_ref: None,
+                origin: None,
+                model_3d: None,
+                source_footprint: None,
+                footprint_model: Some(FootprintModel {
+                    width: 20.0,
+                    height: 20.0,
+                    body: FootprintBody {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 20.0,
+                        height: 20.0,
+                        round: None,
+                    },
+                    pads: vec![FootprintPad {
+                        pin: "1".to_string(),
+                        x: 6.0,
+                        y: 6.0,
+                        width: 8.0,
+                        height: 8.0,
+                        round: None,
+                        shape: None,
+                        angle: None,
+                        roundrect_rratio: None,
+                        plated_through: None,
+                        hole_diameter: None,
+                        hole_shape: None,
+                        hole_width: None,
+                        hole_height: None,
+                        opposite_side: None,
+                    }],
+                    silk: vec![],
+                }),
+                pins: vec![],
+                added_at: String::new(),
+            },
+        )])
+    }
+
+    fn part(id: &str, x: f64, y: f64) -> BoardPart {
+        BoardPart {
+            lock: None,
+            id: id.to_string(),
+            component_id: id.to_string(),
+            component_path: None,
+            source_key: None,
+            refdes: id.to_uppercase(),
+            footprint_ref: "ENDPOINT_TEST".to_string(),
+            x,
+            y,
+            layer: "front".to_string(),
+            rotation: 0.0,
+            flipped: false,
+        }
+    }
+
+    #[test]
+    fn nonplated_drill_blocks_all_layers_even_at_an_endpoint() {
+        let mut project = Project::default();
+        let mut library = test_library();
+        let pad = &mut library
+            .get_mut("endpoint-test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads[0];
+        // The nominal pad is only 0.8 mm across. The actual slot is 4 x 1 mm.
+        pad.hole_width = Some(40.0);
+        pad.hole_height = Some(10.0);
+        pad.angle = Some(45.0);
+        project.board.parts = vec![part("mount", 100.0, 100.0)];
+        project.design_rules.min_hole_clearance = Some(5.0);
+        project.design_rules.min_track_width = 2.0;
+        let endpoint = (110.0, 110.0);
+        for (layer, name) in ["front_copper", "in1_copper", "in2_copper", "back_copper"]
+            .iter()
+            .enumerate()
+        {
+            let g = build_route_grid(&project, &library, &[], None, name, layer, 4, &[endpoint]);
+            assert!(g.is_blocked_at(110.0, 110.0));
+            assert!(g.is_blocked_at(127.0, 127.0));
+            assert!(!g.is_blocked_at(127.0, 93.0));
+        }
+    }
+
+    #[test]
+    fn excluding_an_endpoint_pad_keeps_a_nearby_foreign_pad_blocked() {
+        let mut project = Project::default();
+        // Pad centres are (110, 110) and (122, 110): their keepouts overlap.
+        // This guards against reopening a rectangular endpoint portal after
+        // grid construction, which used to clear both pads at once.
+        project.board.parts = vec![part("source", 100.0, 100.0), part("foreign", 112.0, 100.0)];
+        let routes = vec![NetRoute {
+            name: "SIG".to_string(),
+            width: 2.0,
+            anchors: vec![
+                RouteAnchor {
+                    label: "source".to_string(),
+                    x: 110.0,
+                    y: 110.0,
+                    ex: 110.0,
+                    ey: 110.0,
+                    layer: PadLayer::Front,
+                    pw: 8.0,
+                    ph: 8.0,
+                },
+                RouteAnchor {
+                    label: "target".to_string(),
+                    x: 200.0,
+                    y: 110.0,
+                    ex: 200.0,
+                    ey: 110.0,
+                    layer: PadLayer::Front,
+                    pw: 8.0,
+                    ph: 8.0,
+                },
+            ],
+        }];
+        let grid = build_route_grid(
+            &project,
+            &test_library(),
+            &routes,
+            None,
+            "front_copper",
+            0,
+            2,
+            &[(110.0, 110.0)],
+        );
+
+        let source = grid.cell_of(110.0, 110.0);
+        let foreign = grid.cell_of(122.0, 110.0);
+        assert!(!grid.is_blocked(source.0, source.1));
+        assert!(grid.is_blocked(foreign.0, foreign.1));
+    }
+
+    #[test]
+    fn round_via_envelope_keeps_a_clear_diagonal_corner_open() {
+        let mut grid = RouteGrid::new(0.0, 0.0, 100.0, 100.0, 1.0);
+        grid.block_segment_with_radius(50.0, 50.0, 50.0, 50.0, 5.0);
+        assert!(grid.is_blocked_at(54.0, 50.0));
+        assert!(!grid.is_blocked_at(54.0, 55.0));
+        let margin = 5.0 + std::f64::consts::FRAC_1_SQRT_2;
+        for row in 40..60 {
+            for col in 40..60 {
+                if !grid.is_blocked(col, row) {
+                    let (x, y) = grid.center(col, row);
+                    assert!((x - 50.0).hypot(y - 50.0) >= margin);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn routing_can_escape_its_own_pad_without_erasing_fixed_obstacles() {
+        let mut project = Project::default();
+        project.board.layer_count = 2;
+        project.board.parts = vec![part("source", 100.0, 100.0), part("target", 200.0, 100.0)];
+        for id in ["source", "target"] {
+            project.schematic.components.push(core_rs::Component {
+                id: id.into(),
+                refdes: id.to_uppercase(),
+                value: "test".into(),
+                footprint_ref: Some("ENDPOINT_TEST".into()),
+                symbol_ref: None,
+            });
+        }
+        project.schematic.nets.push(core_rs::Net {
+            name: "SIG".into(),
+            pins: vec!["source:1".into(), "target:1".into()],
+        });
+        // No via fits these pads: success must include a real surface escape.
+        project.design_rules.default_via_diameter = 15.0;
+        project.design_rules.min_via_diameter = 15.0;
+        let library = test_library();
+        let progress = ProgressReporter::new(None, "test".into());
+        let outcome = autoroute_project(
+            &mut project,
+            &library,
+            None,
+            "front_copper",
+            RouteMode::Astar,
+            true,
+            false,
+            1,
+            None,
+            None,
+            &progress,
+        );
+        assert_eq!(outcome.nets_routed, 1);
+        assert!(outcome.unrouted_connections.is_empty());
+        assert!(crate::common::drc::board_copper_drc(&project, &library).is_empty());
+    }
+
+    #[test]
+    fn a_single_net_grid_lets_the_net_through_its_own_vias_only() {
+        let mut project = Project::default();
+        project.design_rules.min_clearance = 0.9;
+        project.board.parts = vec![part("source", 100.0, 100.0)];
+        let via = |id: &str, x: f64, net: &str| BoardVia {
+            id: id.to_string(),
+            x,
+            y: 160.0,
+            diameter: 4.5,
+            drill: 2.5,
+            net_name: Some(net.to_string()),
+            stack: None,
+        };
+        project.board.vias = vec![
+            via("stitch-own", 140.0, "SIG"),
+            via("stitch-foreign", 180.0, "GND"),
+        ];
+        project.board.traces = vec![
+            BoardTrace {
+                id: "retained-own".into(),
+                layer: "front_copper".into(),
+                width: 2.0,
+                net_name: Some("SIG".into()),
+                x1: 130.0,
+                y1: 145.0,
+                x2: 150.0,
+                y2: 145.0,
+            },
+            BoardTrace {
+                id: "retained-foreign".into(),
+                layer: "front_copper".into(),
+                width: 2.0,
+                net_name: Some("GND".into()),
+                x1: 170.0,
+                y1: 145.0,
+                x2: 190.0,
+                y2: 145.0,
+            },
+        ];
+        let anchor = |x: f64| RouteAnchor {
+            label: "a".to_string(),
+            x,
+            y: 160.0,
+            ex: x,
+            ey: 160.0,
+            layer: PadLayer::Front,
+            pw: 0.0,
+            ph: 0.0,
+        };
+        let route = |name: &str| NetRoute {
+            name: name.to_string(),
+            width: 2.0,
+            anchors: vec![anchor(120.0), anchor(200.0)],
+        };
+        let filter = BTreeSet::new(); // retain all copper, including own fanout
+        let single = build_route_grid(
+            &project,
+            &test_library(),
+            &[route("SIG")],
+            Some(&filter),
+            "front_copper",
+            0,
+            2,
+            &[],
+        );
+        assert!(
+            !single.is_blocked_at(140.0, 160.0),
+            "own via must not wall the net in"
+        );
+        assert!(
+            single.is_blocked_at(180.0, 160.0),
+            "a foreign via still blocks"
+        );
+        assert!(
+            !single.is_blocked_at(140.0, 145.0),
+            "own retained trace must remain joinable"
+        );
+        assert!(
+            single.is_blocked_at(180.0, 145.0),
+            "foreign retained trace still blocks"
+        );
+        assert!(
+            !single.is_blocked_at(180.0, 149.0),
+            "legal lane uses the saved trace clearance, not a hard-coded larger gap"
+        );
+
+        // Several nets share one grid: every retained via stays an obstacle.
+        let shared = build_route_grid(
+            &project,
+            &test_library(),
+            &[route("SIG"), route("OTHER")],
+            Some(&filter),
+            "front_copper",
+            0,
+            2,
+            &[],
+        );
+        assert!(shared.is_blocked_at(140.0, 160.0));
+        assert!(
+            shared.is_blocked_at(140.0, 145.0),
+            "shared grids cannot discard a net's fanout"
+        );
+    }
+}

@@ -517,3 +517,343 @@ pub(crate) async fn apply_design_rules_preset(
     Json(project.design_rules.clone()).into_response()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{db::ProjectDb, LibraryPaths};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+        routing::{get, post},
+        Router,
+    };
+    use core_rs::Project;
+    use std::{
+        sync::Arc,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+    use tower::ServiceExt;
+
+    fn test_state() -> AppState {
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("air-eda-design-rules-api-{suffix}"));
+        let paths = LibraryPaths::new(root.join("library"));
+        paths.ensure_dirs().unwrap();
+        AppState::new(
+            paths,
+            String::new(),
+            Arc::new(ProjectDb::open(&root.join("projects.sqlite")).unwrap()),
+        )
+    }
+
+    async fn insert_project(state: &AppState, id: &str) -> Project {
+        let mut project = Project {
+            id: id.to_string(),
+            name: "Design rules test".to_string(),
+            ..Project::default()
+        };
+        project.design_rules.min_clearance = 1.75;
+        state.persist_project(&mut project);
+        state
+            .projects
+            .write()
+            .await
+            .insert(project.id.clone(), project.clone());
+        project
+    }
+
+    fn config_app(state: AppState) -> Router {
+        Router::new()
+            .route(
+                "/api/v1/projects/:id/design-rules-config",
+                get(get_project_design_rules_config).put(update_project_design_rules_config),
+            )
+            .route(
+                "/api/v1/projects/:id/design-rules-config/preset",
+                post(apply_design_rules_preset),
+            )
+            .with_state(state)
+    }
+
+    #[tokio::test]
+    async fn invalid_config_update_returns_422_and_is_not_persisted() {
+        let state = test_state();
+        let original = insert_project(&state, "rules-invalid").await;
+        let app = config_app(state.clone());
+
+        let response = app
+            .oneshot(
+                Request::put("/api/v1/projects/rules-invalid/design-rules-config")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"default_via_drill":6.0}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["error"], "invalid design rules configuration");
+        assert!(json["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|violation| {
+                violation["field"] == "default_via_drill"
+                    && violation["code"] == "must_be_less_than_diameter"
+            }));
+
+        assert_eq!(
+            state.projects.read().await["rules-invalid"]
+                .design_rules
+                .default_via_drill,
+            original.design_rules.default_via_drill,
+            "the in-memory project must remain unchanged"
+        );
+        let stored = state.project_db.get("rules-invalid").unwrap().unwrap();
+        assert_eq!(
+            stored.design_rules.default_via_drill, original.design_rules.default_via_drill,
+            "the durable project must remain unchanged"
+        );
+    }
+
+    #[tokio::test]
+    async fn valid_partial_config_update_preserves_unspecified_user_values() {
+        let state = test_state();
+        let original = insert_project(&state, "rules-valid").await;
+        let app = config_app(state.clone());
+
+        let response = app
+            .oneshot(
+                Request::put("/api/v1/projects/rules-valid/design-rules-config")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"default_track_width":3.0}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let updated: DesignRulesConfig = serde_json::from_slice(&body).unwrap();
+        assert_eq!(updated.default_track_width, 3.0);
+        assert_eq!(updated.min_clearance, original.design_rules.min_clearance);
+        let stored = state.project_db.get("rules-valid").unwrap().unwrap();
+        assert_eq!(
+            stored.design_rules.default_track_width,
+            updated.default_track_width
+        );
+        assert_eq!(stored.design_rules.min_clearance, updated.min_clearance);
+    }
+
+    #[tokio::test]
+    async fn manufacturing_preset_path_remains_valid() {
+        let state = test_state();
+        insert_project(&state, "rules-preset").await;
+        let app = config_app(state);
+
+        let response = app
+            .oneshot(
+                Request::post("/api/v1/projects/rules-preset/design-rules-config/preset")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"preset":"JLCPCB 4-layer"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let preset: DesignRulesConfig = serde_json::from_slice(&body).unwrap();
+        assert_eq!(preset.preset, "JLCPCB 4-layer");
+        assert!(preset.validate().is_ok());
+    }
+    #[tokio::test]
+    async fn a_preset_keeps_imported_net_classes_and_source_rules() {
+        let state = test_state();
+        insert_project(&state, "rules-classes").await;
+        {
+            let mut projects = state.projects.write().await;
+            let rules = &mut projects.get_mut("rules-classes").unwrap().design_rules;
+            rules.net_classes = vec![core_rs::NetClass {
+                name: core_rs::DEFAULT_NET_CLASS.into(),
+                clearance: Some(2.0),
+                ..Default::default()
+            }];
+            rules.net_class_assignments = vec![core_rs::NetClassAssignment {
+                pattern: "USB*".into(),
+                net_class: core_rs::DEFAULT_NET_CLASS.into(),
+            }];
+            rules.min_hole_clearance = Some(2.0);
+        }
+        let response = config_app(state)
+            .oneshot(
+                Request::post("/api/v1/projects/rules-classes/design-rules-config/preset")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"preset":"JLCPCB 4-layer"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let rules: DesignRulesConfig = serde_json::from_slice(&body).unwrap();
+        assert_eq!(rules.min_clearance, 0.9);
+        assert_eq!(rules.net_classes.len(), 1);
+        assert_eq!(rules.net_class_assignments.len(), 1);
+        assert_eq!(rules.min_hole_clearance, Some(2.0));
+    }
+
+    #[tokio::test]
+    async fn process_qualification_is_validated_persisted_and_preserved_by_preset() {
+        let state = test_state();
+        insert_project(&state, "process-rules").await;
+        let app = config_app(state.clone());
+        let url = "/api/v1/projects/process-rules/design-rules-config";
+        let approval = serde_json::json!({"geometry_key":"via-in-pad-v1:test-fixture-only",
+            "process":"epoxy_filled_capped", "evidence":"TEST ONLY", "reviewed_by":"test"});
+        let request = |body: serde_json::Value| {
+            Request::put(url)
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        let response = app
+            .clone()
+            .oneshot(request(serde_json::json!({
+            "jlcdfm_assembly_checks":true, "dfm_process_approvals":[approval.clone()]})))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let stored = state.project_db.get("process-rules").unwrap().unwrap();
+        assert!(stored.design_rules.jlcdfm_assembly_checks);
+        assert_eq!(stored.design_rules.dfm_process_approvals.len(), 1);
+        let mut invalid = approval.clone();
+        invalid["evidence"] = serde_json::json!(" ");
+        for approvals in [vec![invalid], vec![approval.clone(), approval.clone()]] {
+            let response = app
+                .clone()
+                .oneshot(request(
+                    serde_json::json!({"dfm_process_approvals":approvals}),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(
+                state
+                    .project_db
+                    .get("process-rules")
+                    .unwrap()
+                    .unwrap()
+                    .design_rules
+                    .dfm_process_approvals
+                    .len(),
+                1
+            );
+        }
+        let response = app
+            .oneshot(
+                Request::post(format!("{url}/preset"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"preset":"JLCPCB 4-layer"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let stored = state.project_db.get("process-rules").unwrap().unwrap();
+        assert!(stored.design_rules.jlcdfm_assembly_checks);
+        assert_eq!(
+            stored.design_rules.dfm_process_approvals[0].geometry_key,
+            approval["geometry_key"]
+        );
+    }
+
+    #[tokio::test]
+    async fn designer_acceptance_is_independent_persistent_and_revocable() {
+        let state = test_state();
+        insert_project(&state, "owner-rules").await;
+        let app = config_app(state.clone());
+        let url = "/api/v1/projects/owner-rules/design-rules-config";
+        let acceptance = serde_json::json!({"geometry_key":"via-in-pad-v1:test-owner-only",
+            "process":"epoxy_filled_capped","reason":"TEST ONLY: owner decision","accepted_by":"test owner"});
+        let request = |body: serde_json::Value| {
+            Request::put(url)
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        let response=app.clone().oneshot(request(serde_json::json!({"jlcdfm_assembly_checks":true,"dfm_owner_process_acceptances":[acceptance.clone()]}))).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let stored = state.project_db.get("owner-rules").unwrap().unwrap();
+        assert_eq!(stored.design_rules.dfm_owner_process_acceptances.len(), 1);
+        assert!(stored.design_rules.dfm_process_approvals.is_empty());
+        for field in ["reason", "accepted_by"] {
+            let mut bad = acceptance.clone();
+            bad[field] = serde_json::json!(" ");
+            let response = app
+                .clone()
+                .oneshot(request(
+                    serde_json::json!({"dfm_owner_process_acceptances":[bad]}),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(
+                state
+                    .project_db
+                    .get("owner-rules")
+                    .unwrap()
+                    .unwrap()
+                    .design_rules
+                    .dfm_owner_process_acceptances
+                    .len(),
+                1
+            );
+        }
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post(format!("{url}/preset"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"preset":"JLCPCB 4-layer"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            state
+                .project_db
+                .get("owner-rules")
+                .unwrap()
+                .unwrap()
+                .design_rules
+                .dfm_owner_process_acceptances
+                .len(),
+            1
+        );
+        let response = app
+            .oneshot(request(
+                serde_json::json!({"dfm_owner_process_acceptances":[]}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let stored = state.project_db.get("owner-rules").unwrap().unwrap();
+        assert!(stored.design_rules.dfm_owner_process_acceptances.is_empty());
+        assert!(stored.design_rules.dfm_process_approvals.is_empty());
+    }
+}

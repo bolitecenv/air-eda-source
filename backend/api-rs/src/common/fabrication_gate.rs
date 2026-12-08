@@ -183,3 +183,46 @@ pub(crate) fn recorded_via_process(
         .then_some(crate::export::GerberViaProcess::EpoxyFilledCapped)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn issue(code: &str, severity: ValidationSeverity) -> ValidationIssue {
+        ValidationIssue {
+            code: code.into(),
+            severity,
+            message: String::new(),
+            hint: None,
+            location: None,
+            detail: None,
+        }
+    }
+    #[test]
+    fn unresolved_dfm_and_manufacturing_warnings_block_but_recorded_process_does_not() {
+        for code in [
+            "DFM_CHECKS_DISABLED",
+            "DFM_POUR_NECK",
+            "DFM_POUR_NECK_UNCHECKED",
+            "DFM_TRACE_SPACING",
+            "DFM_VIA_IN_PAD_PROCESS",
+            "BOARD_TRACE_PAD_CLEARANCE",
+            "BOARD_TRACK_TOO_THIN",
+        ] {
+            assert!(blocks_fabrication(&issue(
+                code,
+                ValidationSeverity::Warning
+            )));
+        }
+        assert!(!blocks_fabrication(&issue(
+            "DFM_VIA_IN_PAD_PROCESS",
+            ValidationSeverity::Info
+        )));
+        assert!(blocks_fabrication(&issue(
+            "BOARD_COPPER_SHORT",
+            ValidationSeverity::Error
+        )));
+        assert!(!blocks_fabrication(&issue(
+            "BOARD_PLACEMENT_GROUP_SPREAD",
+            ValidationSeverity::Warning
+        )));
+    }
+}

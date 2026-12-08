@@ -632,3 +632,6 @@ fn connect_boundaries(
     Ok(())
 }
 
+#[cfg(test)]
+#[path = "extraction_tests.rs"]
+mod tests;
