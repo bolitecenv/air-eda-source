@@ -632,3 +632,37 @@ fn run_study(
     Ok(latest)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn report(step: f64, lines: [u64; 3], peak: f64) -> Value {
+        json!({"port_model":{"kind":"finite-square","resolved":true},"theta_deg":[0,90],"phi_deg":[0],"distance_m":3.0,
+            "known_features_resolved":true,"topology_check":{"resolved":true},
+            "mesh":{"requested_step_mm":step,"axis_lines":lines,"dielectric_cells":[(12.0/step) as u64],"domain_bounds_mm":[[0,1]],"nf2ff_start_mm":null,"nf2ff_stop_mm":null},
+            "convergence":{"energy_decay_confirmed":true},
+            "samples":[{"frequency_mhz":1000.0,"incident_power_w":0.001,"accepted_power_w":0.0009,"radiated_power_w":0.0005,
+                "pattern_power_relative_error":0.01,"peak_e_dbuv_m":peak,"directivity_dbi":2.0,"s11_real":0.1,"s11_imag":0.0,
+                "e_rms_v_m":[[0.001],[0.002]]}]})
+    }
+    #[test]
+    fn comparison_needs_refinement_and_matching_results() {
+        let a = report(1.0, [100, 100, 50], 80.0);
+        let b = report(0.66, [150, 150, 75], 80.2);
+        let c = compare(&a, &b).unwrap();
+        assert_eq!(c["passed"], true, "{c}");
+        let far = report(0.44, [200, 200, 100], 81.0);
+        assert_eq!(compare(&b, &far).unwrap()["passed"], false);
+        assert!(compare(&b, &a).unwrap()["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i == "mesh_not_refined"));
+    }
+    #[test]
+    fn digests_ignore_key_order() {
+        assert_eq!(
+            digest(&json!({"a":1,"b":[{"y":1,"x":2}]})),
+            digest(&json!({"b":[{"x":2,"y":1}],"a":1}))
+        );
+    }
+}

@@ -444,3 +444,5 @@ fn layout(text: &str, anchor: [f64; 2], style: &Style, replacement: Option<char>
     out
 }
 
+#[cfg(test)]
+mod tests;

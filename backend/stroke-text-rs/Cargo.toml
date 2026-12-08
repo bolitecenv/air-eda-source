@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license-file.workspace = true
 description = "Board text as pen strokes from the Hershey and KST32B stroke fonts. Pure Rust; builds for WebAssembly."
-include = ["src/**", "data/**", "Cargo.toml"]
+include = ["src/**", "data/**", "tests/regenerate_jis.rs", "Cargo.toml"]
 
 [dependencies]
 

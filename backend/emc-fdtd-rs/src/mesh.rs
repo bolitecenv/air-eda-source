@@ -672,3 +672,32 @@ pub fn current_contours(
     Ok((values, nodes[0], nodes[1], planes))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn graded_axis_is_bounded_and_anchored() {
+        let lines = graded_axis(-10., 10., 1., &[(-0.5, 0.5, 0.1)], &[0.25], &[]).unwrap();
+        assert_eq!(lines[0], -10.);
+        assert_eq!(*lines.last().unwrap(), 10.);
+        assert!(lines.contains(&0.25));
+        let d: Vec<f64> = lines.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(d.iter().all(|&s| s <= 1. + 1e-9));
+        // Inside the guide the step is the guide's.
+        for w in lines.windows(2) {
+            if w[0] >= -0.5 && w[1] <= 0.5 {
+                assert!(w[1] - w[0] <= 0.1 * 1.02 + 1e-9, "{w:?}");
+            }
+        }
+        // Growth is gradual.
+        assert!(d.windows(2).all(|w| (w[1] / w[0]).max(w[0] / w[1]) < 1.4));
+    }
+    #[test]
+    fn mesh_axis_grows_then_ends_with_nine_cells() {
+        let l = mesh_axis(-5., 5., 20., 1., 4.);
+        let d: Vec<f64> = l.windows(2).map(|w| w[1] - w[0]).collect();
+        let last9 = &d[d.len() - 9..];
+        assert!(last9.iter().all(|&s| (s - last9[0]).abs() < 1e-9));
+        assert!(l[0] < -25. && *l.last().unwrap() > 25.);
+    }
+}
