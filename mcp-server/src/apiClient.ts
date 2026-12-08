@@ -1,3 +1,4 @@
+import { connectionHint, projectActivities, fetchApi } from "./runtime.js";
 // Thin HTTP client over the AIR-eda api-rs server (Layer 5).
 // The MCP server never touches the domain directly — every tool goes through here.
 
@@ -7,10 +8,9 @@ export const API_BASE =
 // One active work unit per project in this MCP connection. The backend owns
 // the durable state and rejects stopped/stale IDs even after this client loses
 // contact. Unrelated projects never inherit the active activity header.
-const localActivities = new Map<string, string>();
-export function activeProjectActivity(projectId: string) { return localActivities.get(projectId); }
+export function activeProjectActivity(projectId: string) { return projectActivities().get(projectId); }
 export function setProjectActivity(projectId: string, id?: string) {
-  if (id) localActivities.set(projectId, id); else localActivities.delete(projectId);
+  if (id) projectActivities().set(projectId, id); else projectActivities().delete(projectId);
 }
 
 export class ApiError extends Error {
@@ -38,7 +38,7 @@ export async function api<T = unknown>(
   const projectMatch = path.match(/^\/api\/v1\/projects\/([^/?]+)(?:\/|$)/);
   const isActivityRoute = /^\/api\/v1\/projects\/[^/?]+\/activity(?:[/?]|$)/.test(path);
   const activityId = projectMatch && !isActivityRoute
-    ? localActivities.get(decodeURIComponent(projectMatch[1])) : undefined;
+    ? projectActivities().get(decodeURIComponent(projectMatch[1])) : undefined;
   let title: string | undefined;
   if (typeof init?.body === 'string') {
     try { title = (JSON.parse(init.body) as { rationale?: string }).rationale; } catch { /* binary/empty */ }
@@ -65,7 +65,7 @@ export async function api<T = unknown>(
     });
   } catch (error) {
     throw new Error(
-      `AIR-eda API unreachable at ${url}. Open AIR-eda Desktop and copy its MCP settings again if the port changed. ` +
+      `AIR-eda API unreachable at ${url}. ${connectionHint} ` +
         `Underlying error: ${(error as Error).message}`,
     );
   }
@@ -411,5 +411,5 @@ export async function previewDiffPairRoute(
 
 /** JSON requests and binary exports both use the local API directly. */
 export function apiFetch(url: string, init?: RequestInit): Promise<Response> {
-  return fetch(url, { ...init, redirect: 'error' });
+  return fetchApi(API_BASE, url, init);
 }

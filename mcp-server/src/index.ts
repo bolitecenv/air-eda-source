@@ -10,7 +10,6 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import {
   API_BASE,
@@ -34,6 +33,7 @@ import {
 } from "./apiClient.js";
 import { assertNoImplicitBoardIdReplacement, hasBoardObjectAdditions } from "./boardIdGuard.js";
 import { readSchematicSheet, schematicSvg, schematicPng } from "./schematicRender.js";
+import { localFiles } from "./runtime.js";
 import { describeSkills, loadSkills, registerSkills } from "./skills.js";
 import { WORKFLOW_SUMMARY, registerWorkflowPrompts } from "./prompts.js";
 import { MCP_MAX_POINTS, pointCount, runNetlist, runnableNetlist, summarize, type Analysis, type NetlistResult } from "./circuitSimulation.js";
@@ -113,7 +113,12 @@ saved differential constraints; a successful write or auto-route is not fabricat
 // Workflow skills served over MCP (SEP-2640) from mcp-server/skills/.
 const skills = loadSkills(fileURLToPath(new URL("../skills/", import.meta.url)));
 
-export function createServer() {
+type EditorSimulation = (
+  projectId: string,
+  request: { netlist: string; netlist_info: unknown; analysis: Analysis; nets?: string[]; max_samples: number; timeout_s: number },
+) => Promise<{ summary: unknown; engine_messages?: string[] }>;
+
+export function createServer(options: { simulateInEditor?: EditorSimulation } = {}) {
 const server = new McpServer(
   {
     name: "air-eda",
@@ -772,14 +777,15 @@ server.registerTool("download_project_archive", {
   description: "Download a portable AIR-eda ZIP with used symbols/footprints/provenance to a local directory. Unpack it for Git. Optionally include all checkpoint history. External 3D models/documents are references only. This is design backup, not manufacturing release.",
   inputSchema: z.object({ project_id: nonEmptyId, output_dir: nonEmptyId, version: z.number().int().positive().optional(), include_history: z.boolean().default(false) }),
 }, tool(async ({ project_id, output_dir, version, include_history }) => {
+  const files = localFiles();
   const query = new URLSearchParams({ include_history: String(include_history) });
   if (version !== undefined) query.set("version", String(version));
   const response = await apiFetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(project_id)}/download?${query}`);
   if (!response.ok) throw new Error(`project download failed: ${response.status} ${await response.text()}`);
   const bytes = Buffer.from(await response.arrayBuffer());
   const filename = `${project_id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80)}-${version === undefined ? 'working' : `v${version}`}.air-eda.zip`;
-  const root = resolve(output_dir); await mkdir(root, { recursive: true });
-  const path = join(root, filename); await writeFile(path, bytes, { flag: 'wx' });
+  const root = resolve(output_dir); await files.mkdir(root, { recursive: true });
+  const path = join(root, filename); await files.writeFile(path, bytes, { flag: 'wx' });
   return ok({ path, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
 }));
 
@@ -806,6 +812,7 @@ server.registerTool("export_board_3d", {
   }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 }, tool(async ({ project_id, output_dir, include_vias, overwrite }) => {
+  const files = localFiles();
   const base = `${API_BASE}/api/v1/projects/${encodeURIComponent(project_id)}/export/board-3d?include_vias=${include_vias}`;
   const described = await apiFetch(`${base}&format=json`);
   if (!described.ok) throw new Error(`board 3D export failed: ${described.status} ${await described.text()}`);
@@ -820,13 +827,13 @@ server.registerTool("export_board_3d", {
     throw new Error('the board changed between the STEP and JSON requests; run export_board_3d again');
   }
   const stem = project_id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
-  const root = resolve(output_dir); await mkdir(root, { recursive: true });
+  const root = resolve(output_dir); await files.mkdir(root, { recursive: true });
   const stepPath = join(root, `${stem}.step`);
   const mechPath = join(root, `${stem}.mech.json`);
   const flag = overwrite ? 'w' : 'wx';
   const mechText = JSON.stringify(mech, null, 2) + '\n';
-  await writeFile(stepPath, step, { flag });
-  await writeFile(mechPath, mechText, { flag });
+  await files.writeFile(stepPath, step, { flag });
+  await files.writeFile(mechPath, mechText, { flag });
   return ok({
     step_path: stepPath,
     mech_path: mechPath,
@@ -866,7 +873,8 @@ server.registerTool("preview_mechanical_constraints", {
   if ((constraints_path === undefined) === (constraints === undefined)) throw new Error("give exactly one of constraints_path or constraints");
   let body = constraints;
   if (constraints_path !== undefined) {
-    body = JSON.parse(await readFile(resolve(constraints_path), "utf8"));
+    const files = localFiles();
+    body = JSON.parse(await files.readFile(resolve(constraints_path), "utf8"));
   }
   return ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/mechanical-constraints/preview`, {
     constraints: body, allow_drift, unlock_locked,
@@ -902,7 +910,8 @@ async function footprintModelBody(args: { part: string; step_path?: string; mode
   const { step_path, ...rest } = args;
   let step_base64: string | undefined;
   if (step_path !== undefined) {
-    const bytes = await readFile(resolve(step_path));
+    const files = localFiles();
+    const bytes = await files.readFile(resolve(step_path));
     if (bytes.length > 16 * 1024 * 1024) throw new Error("the STEP file exceeds 16 MiB");
     step_base64 = bytes.toString("base64");
   }
@@ -990,7 +999,8 @@ server.registerTool("import_project_archive", {
   description: "Import a local AIR-eda project ZIP under a NEW project_id, including any checkpoint history. Verifies hashes and dependencies; refuses existing IDs and does not overwrite the shared library.",
   inputSchema: z.object({ archive_path: nonEmptyId, project_id: nonEmptyId }),
 }, tool(async ({ archive_path, project_id }) => {
-  const bytes = await readFile(resolve(archive_path));
+  const files = localFiles();
+  const bytes = await files.readFile(resolve(archive_path));
   if (bytes.length > 64 * 1024 * 1024) throw new Error('project ZIP exceeds 64 MiB');
   const response = await apiFetch(`${API_BASE}/api/v1/projects/import?project_id=${encodeURIComponent(project_id)}`, { method: 'POST', headers: { 'content-type': 'application/zip' }, body: bytes });
   const result = await response.json();
@@ -2215,6 +2225,7 @@ server.registerTool(
     }),
   },
   tool(async ({ project_id, draft, output_dir }) => {
+    const files = output_dir ? localFiles() : undefined;
     const base = `/api/v1/projects/${encodeURIComponent(project_id)}/export/jlcpcb-package?draft=${draft}`;
     const pkg = await get<{
       project_id: string; project_revision: string; draft: boolean; ready_to_order: boolean;
@@ -2224,18 +2235,18 @@ server.registerTool(
       project_revision: pkg.project_revision, draft: pkg.draft, ready_to_order: pkg.ready_to_order,
       checks: pkg.checks, files: Object.keys(pkg.files),
     };
-    if (!output_dir) return ok({ ...summary, files: pkg.files });
+    if (!output_dir || !files) return ok({ ...summary, files: pkg.files });
     const root = resolve(output_dir);
     for (const [name, content] of Object.entries(pkg.files)) {
       const path = join(root, name);
       if (!path.startsWith(root)) throw new Error(`refusing to write outside output_dir: ${name}`);
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, content);
+      await files.mkdir(dirname(path), { recursive: true });
+      await files.writeFile(path, content);
     }
     const zip = await apiFetch(`${API_BASE}${base}&format=zip`);
     if (!zip.ok) throw new Error(`zip export failed: ${zip.status} ${await zip.text()}`);
     const zipName = `${pkg.draft ? "DRAFT-" : ""}${pkg.project_id}-jlcpcb-${pkg.project_revision}.zip`;
-    await writeFile(join(root, zipName), Buffer.from(await zip.arrayBuffer()));
+    await files.writeFile(join(root, zipName), Buffer.from(await zip.arrayBuffer()));
     return ok({ ...summary, output_dir: root, zip: zipName });
   }),
 );
@@ -2254,8 +2265,9 @@ server.registerTool(
     }),
   },
   tool(async ({ project_id, manifest_path, revision }) => {
+    const files = manifest_path ? localFiles() : undefined;
     const exported = revision
-      ?? (manifest_path ? JSON.parse(await readFile(manifest_path, "utf8")).project_revision as string | undefined : undefined);
+      ?? (manifest_path && files ? JSON.parse(await files.readFile(manifest_path, "utf8")).project_revision as string | undefined : undefined);
     if (!exported) throw new Error("pass manifest_path or revision");
     return ok(await get(
       `/api/v1/projects/${encodeURIComponent(project_id)}/export/freshness?revision=${encodeURIComponent(exported)}`,
@@ -3131,7 +3143,10 @@ server.registerTool("set_circuit_simulation", {
 }, tool(async ({ project_id, expected_revision, settings }) => ok(await put(simulationBase(project_id), { expected_revision, settings }))));
 
 server.registerTool("run_circuit_simulation", {
-  description: "Run the schematic circuit simulation with AIR-eda's circuit simulator (WebAssembly, the same engine as the web editor; SPICE device models and numerical controls, checked against ngspice) and return a summary in schematic terms. Uses the saved setup, or `settings` as an unsaved draft without saving it. Refuses when the netlist has error diagnostics (returned) or would exceed 200000 points. Operating point: every net voltage, resistor drop/current/power, transistor/diode currents and source supply currents. Transient/DC sweep/AC: per-trace min/max (with where), first/final value, and at most max_samples evenly spaced samples; AC traces are magnitude dB and phase. `nets` limits waveform traces to those nets or refdes. Always report generic-model warnings with the numbers: they are textbook models, not the real parts. Not a manufacturing check. Runs on this computer using the bundled WebAssembly simulator.",
+  description: "Run the schematic circuit simulation with AIR-eda's circuit simulator (WebAssembly, the same engine as the web editor; SPICE device models and numerical controls, checked against ngspice) and return a summary in schematic terms. Uses the saved setup, or `settings` as an unsaved draft without saving it. Refuses when the netlist has error diagnostics (returned) or would exceed 200000 points. Operating point: every net voltage, resistor drop/current/power, transistor/diode currents and source supply currents. Transient/DC sweep/AC: per-trace min/max (with where), first/final value, and at most max_samples evenly spaced samples; AC traces are magnitude dB and phase. `nets` limits waveform traces to those nets or refdes. Always report generic-model warnings with the numbers: they are textbook models, not the real parts. Not a manufacturing check." +
+    (options.simulateInEditor
+      ? " The user's open AIR-eda web editor runs the simulation and returns the summary (computed_in). If no editor is open, open the project in the web editor and retry."
+      : " Runs on this computer using the bundled WebAssembly simulator."),
   inputSchema: z.object({
     project_id: nonEmptyId,
     settings: simSettingsSchema.optional(),
@@ -3166,6 +3181,17 @@ server.registerTool("run_circuit_simulation", {
     engine_messages: engineMessages.slice(-10),
     result,
   });
+  if (options.simulateInEditor) {
+    const done = await options.simulateInEditor(project_id, {
+      netlist,
+      netlist_info: { nodes: view.netlist.nodes, elements: view.netlist.elements },
+      analysis,
+      nets,
+      max_samples,
+      timeout_s,
+    });
+    return report("web editor", done.engine_messages ?? [], done.summary);
+  }
   const run = await runNetlist(netlist, timeout_s * 1000);
   return report("local MCP server", run.errors, summarize(run.result, view.netlist, analysis, { maxSamples: max_samples, nets }));
 }));
