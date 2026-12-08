@@ -34,6 +34,9 @@ pub(crate) struct AppState {
     pub(crate) paths: LibraryPaths,
     /// Durable SQLite store for projects (in-memory `projects` is the cache).
     pub(crate) project_db: Arc<ProjectDb>,
+    /// Canonical JSON for the most recently opened PCB, guarded by its content digests.
+    pub(crate) pcb_encoding:
+        Arc<std::sync::Mutex<Option<crate::projects::board_snapshot::Encoding>>>,
     /// Per-project undo/redo history (server-side). Kept in memory for the
     /// current editing session; see `projects::ProjectHistory`.
     pub(crate) project_history: Arc<RwLock<HashMap<String, crate::projects::ProjectHistory>>>,
@@ -94,6 +97,7 @@ impl AppState {
             analysis_policy: Default::default(),
             paths,
             project_db,
+            pcb_encoding: Default::default(),
             project_history: Arc::new(RwLock::new(HashMap::new())),
             project_revisions: Arc::new(std::sync::Mutex::new(HashMap::new())),
             revision_broadcast: broadcast::channel(64).0,
@@ -122,7 +126,15 @@ impl AppState {
 
     pub(crate) fn store_project(&self, project: &mut Project) -> bool {
         project_archive::pin_library(project, &self.paths.root);
-        if let Err(error) = self.project_db.upsert(project) {
+        self.finish_store(project, None)
+    }
+
+    pub(crate) fn finish_store(
+        &self,
+        project: &mut Project,
+        encoded: Option<&crate::projects::board_snapshot::EncodedBoard>,
+    ) -> bool {
+        if let Err(error) = self.project_db.upsert_encoded(project, encoded) {
             tracing::warn!("failed to persist project {}: {}", project.id, error);
             if let Ok(Some(saved)) = self.project_db.get(&project.id) {
                 *project = saved;

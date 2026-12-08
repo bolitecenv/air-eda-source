@@ -21,7 +21,7 @@ export function usePcbSchematicSync({ projectId, project, hydrated, applyServerB
       const response = await fetch(`/api/v1/projects/${projectId}/board/sync-from-schematic`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ strategy, apply }),
+        body: JSON.stringify({ strategy, apply, parts_only: !apply && strategy === 'merge' }),
       });
       if (!response.ok) {
         throw new Error(`${response.status} ${await response.text()}`);

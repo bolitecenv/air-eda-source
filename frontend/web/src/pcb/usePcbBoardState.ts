@@ -68,6 +68,7 @@ export function usePcbBoardState({
   const dirtyRef = useRef(false);
   const editSequenceRef = useRef(0);
   const historyTokenRef = useRef<string | null>(null);
+  const autosaveDelay = useRef(100);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const baseRef = useRef<{ raw: BoardDto; view: BoardDto } | null>(null);
   const missedSync = useRef(false);
@@ -125,6 +126,9 @@ export function usePcbBoardState({
     clearDrcResults();
     dirtyRef.current = true;
     editSequenceRef.current += 1;
+    // Coalesce moves during an ongoing gesture. A discrete placement already
+    // has final geometry and can be submitted sooner.
+    autosaveDelay.current = gestureToken ? 100 : 50;
     historyTokenRef.current = gestureToken ?? crypto.randomUUID();
   };
 
@@ -275,8 +279,9 @@ export function usePcbBoardState({
   /** Parts only: the copper on screen is left exactly as it is. */
   const mergeServerBoardParts = (board: BoardDto, status: string): number => {
     if (dirtyRef.current || inFlightWriteRef.current) return 0;
-    const inFlight = adoptServerParts(boardToPcbState(board));
-    refreshDerivedBoardData();
+    // A read-only schematic projection leaves the persisted copper, pads and
+    // render model intact. The board revision refreshes them after an actual edit.
+    const inFlight = adoptServerParts(boardToPcbState({ parts: board.parts }));
     setStatus(status);
     return inFlight;
   };
@@ -286,6 +291,20 @@ export function usePcbBoardState({
     ({ ...geometryView({ parts, traces, drawings, vias, netSettings, zones, layerCount }), texts }),
   [parts, traces, drawings, vias, netSettings, zones, texts, layerCount]);
 
+  const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (syncTimer.current !== null) clearTimeout(syncTimer.current);
+    syncTimer.current = null;
+  }, [projectId]);
+
+  const scheduleMissedSync = () => {
+    if (!missedSync.current || syncTimer.current !== null) return;
+    // A revision broadcast often supplies this board during a simultaneous save.
+    syncTimer.current = setTimeout(() => {
+      syncTimer.current = null;
+      if (!dirtyRef.current && activeProject.current === projectId) void refreshMissedSync();
+    }, 100);
+  };
   const refreshMissedSync = async () => {
     if (!missedSync.current) return;
     const sequence = editSequenceRef.current;
@@ -316,7 +335,7 @@ export function usePcbBoardState({
       const { edits, written } = prepareBoardEdits(base.raw, base.view, board);
       if (!Object.keys(edits).length) {
         dirtyRef.current = false;
-        await refreshMissedSync();
+        scheduleMissedSync();
         return baseRef.current?.raw ?? base.raw;
       }
       dirtyRef.current = true;
@@ -344,7 +363,9 @@ export function usePcbBoardState({
         return saved;
       }
       applyServerBoard(saved, null, false, Object.keys(edits).every(key => key === 'texts'));
-      await refreshMissedSync();
+      scheduleMissedSync();
+      performance.clearMarks('air-eda:pcb-save-complete');
+      performance.mark('air-eda:pcb-save-complete');
       return saved;
     })();
     inFlightWriteRef.current = request;
@@ -393,7 +414,7 @@ export function usePcbBoardState({
       void persistCurrentBoard().catch((error) => {
         setStatus(`プロジェクトに保存できませんでした: ${(error as Error).message}`);
       });
-    }, 100);
+    }, autosaveDelay.current);
     autosaveTimerRef.current = timer;
     return () => {
       clearTimeout(timer);

@@ -14,6 +14,14 @@ use crate::model::{NetEndpoint, Project, SchematicPage};
 use std::collections::BTreeSet;
 
 pub fn apply_changeset(project: &mut Project, changeset: &ChangeSet) -> Result<(), ChangeSetError> {
+    apply_changeset_with_previous(project, changeset).map(drop)
+}
+
+/// Apply atomically and transfer the replaced state to callers that keep undo history.
+pub fn apply_changeset_with_previous(
+    project: &mut Project,
+    changeset: &ChangeSet,
+) -> Result<Project, ChangeSetError> {
     let mut updated = project.clone();
     apply_changeset_in_place(&mut updated, changeset)?;
     if changeset.operations.iter().any(is_hierarchy_operation) {
@@ -27,8 +35,7 @@ pub fn apply_changeset(project: &mut Project, changeset: &ChangeSet) -> Result<(
         }
         updated.schematic.synchronize_legacy_view_from_top();
     }
-    *project = updated;
-    Ok(())
+    Ok(std::mem::replace(project, updated))
 }
 
 fn apply_changeset_in_place(

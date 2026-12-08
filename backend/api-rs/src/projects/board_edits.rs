@@ -99,6 +99,41 @@ fn merge<T: Serialize>(
 }
 
 impl BoardEdits {
+    // Lettering cannot affect an empty placement territory list. Reuse the
+    // ordinary record preconditions and SetBoardTexts validation without
+    // reconstructing and comparing every copper object.
+    pub(super) fn lettering_operations(
+        &mut self,
+        live: &Board,
+    ) -> Option<Result<Vec<ChangeSetOperation>, Failure>> {
+        if !live.territories.is_empty()
+            || !self.parts.is_empty()
+            || !self.traces.is_empty()
+            || !self.vias.is_empty()
+            || !self.zones.is_empty()
+            || !self.net_settings.is_empty()
+            || self.layer_count.is_some()
+        {
+            return None;
+        }
+        let mut texts = live.texts.clone();
+        Some(
+            merge(
+                "texts",
+                &mut texts,
+                std::mem::take(&mut self.texts),
+                |row| &row.id,
+            )
+            .map(|()| {
+                if texts == live.texts {
+                    vec![]
+                } else {
+                    vec![ChangeSetOperation::SetBoardTexts { texts }]
+                }
+            }),
+        )
+    }
+
     pub(super) fn apply(self, live: &Board) -> Result<Board, Failure> {
         let mut board = live.clone();
         merge("parts", &mut board.parts, self.parts, |r| &r.id)?;

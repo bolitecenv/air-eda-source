@@ -57,6 +57,7 @@ export function useCanvasViewport(options: CanvasViewportOptions) {
   const panOriginRef = useRef<{ clientX: number; clientY: number } | null>(null);
 
   const zoom = baseWidth / viewport.width;
+  const [screenWidth, setScreenWidth] = useState(0);
 
   // A callback ref rather than a ref object: the canvas unmounts and comes
   // back (the PCB editor's 3D view replaces it), and the observer has to
@@ -73,6 +74,7 @@ export function useCanvasViewport(options: CanvasViewportOptions) {
       if (width <= 0 || height <= 0) {
         return;
       }
+      setScreenWidth(width);
       // Keep the centre and the zoom; only the height follows the element, so
       // a resize reveals more board rather than rescaling it.
       setViewport((previous) => {
@@ -184,5 +186,5 @@ export function useCanvasViewport(options: CanvasViewportOptions) {
     return true;
   }, []);
 
-  return { viewport, setViewport, zoom, panning, toCanvasPoint, onWheel, beginPan, updatePan, endPan, fitRef };
+  return { viewport, setViewport, zoom, screenWidth, panning, toCanvasPoint, onWheel, beginPan, updatePan, endPan, fitRef };
 }

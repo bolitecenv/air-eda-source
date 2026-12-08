@@ -74,12 +74,29 @@ impl ProjectDb {
 
     /// Insert or replace a project by id.
     pub fn upsert(&self, project: &Project) -> Result<(), String> {
+        self.upsert_encoded(project, None)
+    }
+
+    pub(crate) fn upsert_encoded(
+        &self,
+        project: &Project,
+        raw: Option<&crate::projects::board_snapshot::EncodedBoard>,
+    ) -> Result<(), String> {
         let mut conn = self
             .conn
             .lock()
             .map_err(|_| "db mutex poisoned".to_string())?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
-        crate::project_versions::write_project(&tx, project)?;
+        match raw {
+            Some(board) => crate::project_versions::write_encoded_project(
+                &tx,
+                project,
+                &board.raw,
+                &board.storage,
+                board.unchanged_summary_from.as_deref(),
+            )?,
+            None => crate::project_versions::write_project(&tx, project)?,
+        }
         tx.commit().map_err(|e| e.to_string())?;
         drop(conn);
         self.notify_activity(&project.id);
@@ -144,7 +161,8 @@ impl ProjectDb {
         for table in [
             "project_activity_entries",
             "project_activity_groups",
-            "project_activity_snapshots",
+            "project_activity_splices",
+            "project_activity_full_snapshots",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE project_id=?1"),
