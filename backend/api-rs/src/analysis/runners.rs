@@ -85,6 +85,10 @@ impl Store {
     pub(super) fn local_available(&self, project: &str, owner: &str) -> Result<bool, String> {
         self.conn.query_row("SELECT EXISTS(SELECT 1 FROM runners WHERE project=?1 AND owner=?2 AND revoked=0 AND expires>?3 AND heartbeat>=?4)",params![project,owner,now(),now()-40],|r|r.get(0)).map_err(|e|e.to_string())
     }
+    #[cfg(test)]
+    pub(super) fn remote_claim(&mut self, r: &Runner, p: &Policy) -> Result<Value, String> {
+        self.remote_claim_supported(r, p, None)
+    }
     fn remote_claim_supported(
         &mut self,
         r: &Runner,

@@ -25,7 +25,7 @@ pub(crate) struct ComputeContext {
     project_id: String,
     revision: u64,
     library_hash: String,
-    request: ComputeRequest,
+    pub(crate) request: ComputeRequest,
     created: Instant,
 }
 pub(crate) fn compute_library(
@@ -111,7 +111,7 @@ pub(crate) async fn context(
     }
     ([(axum::http::header::CACHE_CONTROL,"no-store")],Json(json!({"context_id":context_id,"snapshot":{"engine_build":env!("BOARD_COMPUTE_BUILD"),"project":project,"library":library}}))).into_response()
 }
-async fn resolve(
+pub(crate) async fn resolve(
     state: &AppState,
     id: &str,
     context_id: &str,

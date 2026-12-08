@@ -738,3 +738,342 @@ pub(crate) fn read_with_project(
     Ok(p)
 }
 
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn kicad10_named_nets_keep_pads_zones_tracks_and_vias_connected() {
+        let mut source = include_str!("../fixtures/docker-smoke.kicad_pcb")
+            .replace("20221018", "20260206")
+            .replace("(net 0 \"\") (net 1 \"GND\")", "")
+            .replace("(net 1 \"GND\")", "(net \"GND\")")
+            .replace("(net 1) (net_name \"GND\")", "(net \"GND\")");
+        let end = source.rfind(')').unwrap();
+        source.insert_str(
+            end,
+            r#"
+          (segment (start 9.175 10) (end 10.825 10) (width 0.2) (layer "F.Cu") (net "GND"))
+          (via (at 15 10) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net "0"))
+          (segment (start 15 10) (end 16 10) (width 0.2) (layer "B.Cu") (net "0"))
+          (segment (start 15 15) (end 16 15) (width 0.2) (layer "B.Cu") (net ""))
+        "#,
+        );
+        let p = super::read(&source).unwrap();
+        assert_eq!(
+            p.schematic
+                .nets
+                .iter()
+                .find(|n| n.name == "GND")
+                .unwrap()
+                .pins
+                .len(),
+            2
+        );
+        assert_eq!(p.board.zones.len(), 1);
+        assert_eq!(p.board.zones[0].net_name, "GND");
+        assert_eq!(p.board.vias[0].net_name.as_deref(), Some("0"));
+        assert!(p
+            .board
+            .traces
+            .iter()
+            .any(|t| t.net_name.as_deref() == Some("GND")));
+        assert!(p
+            .board
+            .traces
+            .iter()
+            .any(|t| t.net_name.as_deref() == Some("0")));
+        // Legacy unknown numeric codes must still fail instead of becoming names.
+        let legacy = "(kicad_pcb (version 20221018) (segment (start 0 0) (end 1 0) (width 0.2) (layer F.Cu) (net 123)))";
+        assert!(super::read(legacy).is_err());
+    }
+    #[test]
+    fn imported_model_reference_and_origin_survive_project_archive() {
+        let content = include_str!("../fixtures/docker-smoke.kicad_pcb");
+        let project = super::read(content).unwrap();
+        let part = &project.board.parts[0];
+        let geometry = &project.library.footprints[&part.footprint_ref];
+        assert_eq!(
+            geometry["model_3d"]["source_path"],
+            "${KICAD10_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0603_1608Metric.step"
+        );
+        assert_eq!(
+            geometry["model_3d"]["scale"],
+            serde_json::json!([1., 1., 1.])
+        );
+        assert!((part.x + geometry["origin"][0].as_f64().unwrap() - 100.).abs() < 1e-9);
+        assert!((part.y + geometry["origin"][1].as_f64().unwrap() - 100.).abs() < 1e-9);
+        let files = crate::project_archive::project_files(&project).unwrap();
+        let restored = crate::project_archive::files_project(&files).unwrap();
+        assert_eq!(restored.library.footprints, project.library.footprints);
+    }
+    use super::*;
+    const BOARD: &str = r#"(kicad_pcb (version 20171130) (layers (0 F.Cu signal) (31 B.Cu signal)) (net 0 "") (net 1 GND)
+ (module Test:R (layer F.Cu) (at 10 20 90) (fp_text reference R1) (fp_text value 1k)
+ (pad 1 smd rect (at 2 0 90) (size 1 2) (layers F.Cu) (net 1 GND)))
+ (segment (start 10 18) (end 12 18) (width 0.25) (layer F.Cu) (net 1))
+ (via (at 12 18) (size 0.6) (drill 0.3) (layers F.Cu B.Cu) (net 1))
+ (zone (net 1) (layer B.Cu) (connect_pads (clearance 0.2)) (polygon (pts (xy 0 0) (xy 20 0) (xy 20 20)))))"#;
+    #[test]
+    fn imports_geometry_and_net_identity() {
+        let p = read(BOARD).unwrap();
+        assert_eq!(p.board.parts.len(), 1);
+        assert_eq!(p.board.zones.len(), 1);
+        assert_eq!(p.board.traces.len(), 1);
+        assert_eq!(p.board.vias[0].drill, 3.);
+        let part = &p.board.parts[0];
+        let g = &p.library.footprints[&part.footprint_ref];
+        let pad = &g["pads"][0];
+        assert!(
+            (part.x + pad["x"].as_f64().unwrap() + pad["width"].as_f64().unwrap() / 2. - 100.)
+                .abs()
+                < 1e-8
+        );
+        assert!(
+            (part.y + pad["y"].as_f64().unwrap() + pad["height"].as_f64().unwrap() / 2. - 180.)
+                .abs()
+                < 1e-8
+        );
+        assert_eq!(pad["width"], 20.);
+        assert_eq!(p.schematic.nets[0].pins.len(), 1);
+        let loaded: Project = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        assert_eq!(loaded.board.parts[0].x, part.x);
+        let candidates = crate::board::schematic_part_candidates(&loaded, &Default::default());
+        let sync = crate::board::reconcile_board_parts(
+            &loaded.board.parts,
+            &candidates,
+            crate::board::PartSyncStrategy::Replace,
+        );
+        assert_eq!(sync.kept, 1);
+        assert_eq!(
+            serde_json::to_value(&sync.parts).unwrap(),
+            serde_json::to_value(&p.board.parts).unwrap()
+        );
+    }
+    #[test]
+    fn footprint_locks_survive_import_archive_and_schematic_sync() {
+        let mut board = String::from("(kicad_pcb");
+        for (i, flag) in ["locked", "(locked yes)", "(locked no)", "", "(locked)"].iter().enumerate() {
+            board.push_str(&format!(
+                "(footprint Test:R {flag} (layer F.Cu) (at {i} 1) (fp_text reference R{i})
+                 (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu)))"
+            ));
+        }
+        board.push(')');
+        let imported = read(&board).unwrap();
+        let files = crate::project_archive::project_files(&imported).unwrap();
+        let loaded = crate::project_archive::files_project(&files).unwrap();
+        let candidates = crate::board::schematic_part_candidates(&loaded, &Default::default());
+        let sync = crate::board::reconcile_board_parts(
+            &loaded.board.parts,
+            &candidates,
+            crate::board::PartSyncStrategy::Replace,
+        );
+        assert_eq!(sync.kept, 5);
+        for part in &sync.parts {
+            assert_eq!(part.lock.is_some(), matches!(part.refdes.as_str(), "R0" | "R1" | "R4"));
+            assert_eq!(part.component_path.as_ref().unwrap().component_id(), part.component_id);
+        }
+    }
+    #[test]
+    fn footprint_copper_omissions_are_explicit_persisted_fabrication_blockers() {
+        let content = r#"(kicad_pcb (version 20171130)
+          (module Test:R (layer F.Cu) (at 10 20) (fp_text reference R1) (fp_text value 0)
+            (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu))
+            (fp_line (start 0 0) (end 2 0) (width 0.2) (layer F.Cu))
+            (fp_line (start 0 1) (end 2 1) (width 0.2) (layer F.Cu))
+            (fp_circle (center 0 0) (end 1 0) (width 0.2) (layer B.Cu))
+            (fp_text user copper (at 0 0) (layer In1.Cu))
+            (fp_line (start 0 3) (end 2 3) (width 0.2) (layer F.SilkS))))"#;
+        let p = read(content).unwrap();
+        let files = crate::project_archive::project_files(&p).unwrap();
+        let loaded = crate::project_archive::files_project(&files).unwrap();
+        let evidence = &loaded
+            .import_report
+            .as_ref()
+            .unwrap()
+            .omitted_footprint_copper;
+        assert_eq!(evidence.len(), 4);
+        assert_eq!(
+            evidence
+                .iter()
+                .filter(|s| s.source_line_mm.is_some())
+                .count(),
+            2
+        );
+        assert!(evidence
+            .iter()
+            .all(|s| s.refdes == "R1" && s.source_footprint_sexpr.contains("pad")));
+        let mut legacy = serde_json::to_value(&loaded).unwrap();
+        legacy["import_report"]
+            .as_object_mut()
+            .unwrap()
+            .remove("omitted_footprint_copper");
+        let legacy: Project = serde_json::from_value(legacy).unwrap();
+        assert!(legacy
+            .import_report
+            .unwrap()
+            .omitted_footprint_copper
+            .is_empty());
+        let findings: Vec<_> = loaded
+            .import_report
+            .as_ref()
+            .unwrap()
+            .findings
+            .iter()
+            .filter(|f| f.code.starts_with("FOOTPRINT_COPPER_"))
+            .collect();
+        assert_eq!(findings.len(), 3);
+        assert!(findings.iter().all(|f| f.blocks_fabrication));
+        assert_eq!(
+            findings
+                .iter()
+                .find(|f| f.code.ends_with("fp_line:F.Cu"))
+                .unwrap()
+                .count,
+            2
+        );
+        // Isolate this blocker from the unrelated project-rule limitation.
+        let mut only_copper = loaded;
+        only_copper
+            .import_report
+            .as_mut()
+            .unwrap()
+            .findings
+            .retain(|f| f.code.starts_with("FOOTPRINT_COPPER_"));
+        let issues: Vec<_> = crate::common::fabrication_gate::configuration_issues(&only_copper)
+            .into_iter()
+            .filter(|i| i.code == "MFG_IMPORT_INCOMPLETE")
+            .collect();
+        assert_eq!(issues.len(), 3);
+        assert!(issues
+            .iter()
+            .all(crate::common::fabrication_gate::blocks_fabrication));
+    }
+    #[test]
+    fn omitted_copper_evidence_preserves_rotation_side_and_separate_pad_nets() {
+        for (side, angle) in [("F.Cu", 90.), ("B.Cu", 90.), ("B.Cu", 33.)] {
+            let content = format!(
+                r#"(kicad_pcb (version 20171130)
+              (net 1 A) (net 2 B)
+              (module Jumper (layer {side}) (at 10 20 {angle})
+                (fp_text reference J1) (fp_text value "Closed(1-2)")
+                (pad 1 smd rect (at 1 2) (size 1 1) (layers {side}) (net 1 A))
+                (pad 2 smd rect (at 3 4) (size 1 1) (layers {side}) (net 2 B))
+                (fp_line (start 1 2) (end 3 4) (stroke (width 0.254) (type default)) (layer {side}))))"#
+            );
+            let p = read(&content).unwrap();
+            let source = &p.import_report.as_ref().unwrap().omitted_footprint_copper[0];
+            assert_eq!(source.source_layer, side);
+            assert_eq!(source.value, "Closed(1-2)");
+            let line = source.source_line_mm.as_ref().unwrap();
+            let a: f64 = -angle * std::f64::consts::PI / 180.;
+            for (actual, [x, y]) in [(line.start, [1., 2.]), (line.end, [3., 4.])] {
+                assert!((actual[0] - (10. + x * a.cos() - y * a.sin())).abs() < 1e-12);
+                assert!((actual[1] - (20. + x * a.sin() + y * a.cos())).abs() < 1e-12);
+            }
+            assert_eq!(line.width, 0.254);
+            assert!(p.board.traces.is_empty());
+            assert_eq!(p.schematic.nets.len(), 2);
+            assert!(p.schematic.nets.iter().all(|n| n.pins.len() == 1));
+            let restored = read(&format!(
+                "(kicad_pcb (version 20171130) (net 1 A) (net 2 B) {})",
+                source.source_footprint_sexpr
+            ))
+            .unwrap();
+            assert_eq!(
+                serde_json::to_value(restored.board).unwrap(),
+                serde_json::to_value(p.board).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn omitted_copper_line_never_fabricates_missing_or_nonfinite_coordinates() {
+        for line in [
+            "(fp_line (start nan 0) (end 1 0) (width 0.2) (layer F.Cu))",
+            "(fp_line (start 0 0) (width 0.2) (layer F.Cu))",
+            "(fp_line (start 0 0) (end 1 0) (width 0) (layer F.Cu))",
+        ] {
+            assert!(read(&format!(
+                "(kicad_pcb (module J (at 0 0) (fp_text reference J1) {line}))"
+            ))
+            .is_err());
+        }
+    }
+    #[test]
+    fn physical_silk_side_width_and_report_survive_archiving() {
+        let content = r#"(kicad_pcb (version 20171130)
+        (module T:R (at 10 20) (layer B.Cu) (fp_text reference R1) (fp_text value 1k)
+        (pad 1 smd rect (at 0 0) (size 1 2) (layers B.Cu))
+        (fp_line (start 0 4) (end 2 4) (width 0.254) (layer B.SilkS)))
+        (gr_line (start 1 2) (end 3 4) (stroke (width 0.3) (type default)) (layer F.SilkS))
+        (gr_circle (center 0 0) (end 1 0) (width 0.2) (layer B.SilkS))
+        (gr_text omitted (at 0 0) (layer F.SilkS)))"#;
+        let p = read(content).unwrap();
+        assert_eq!(p.board.traces[0].layer, "front_silkscreen");
+        assert_eq!(p.board.traces[0].width, 3.);
+        assert!(p
+            .board
+            .traces
+            .iter()
+            .skip(1)
+            .all(|t| t.layer == "back_silkscreen"));
+        let library = p
+            .library
+            .footprints
+            .iter()
+            .map(|(id, f)| {
+                (
+                    id.clone(),
+                    crate::ComponentFootprint {
+                        footprint_model: crate::footprint_model_from_json(f),
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect();
+        let pads = crate::common::footprint::resolve_board_pads(&p, &library);
+        let silk = crate::board::build_board_silk(&p, &library, &pads);
+        let owner = core_rs::board_part_component_path(&p.board.parts[0]).unwrap().to_string();
+        let footprint = silk
+            .iter()
+            .find(|s| s.part_id == owner)
+            .unwrap();
+        assert_eq!(footprint.side, "back");
+        assert!((footprint.width - 2.54).abs() < 1e-9);
+        let files = crate::project_archive::project_files(&p).unwrap();
+        assert!(files.contains_key("import-report.json"));
+        let loaded = crate::project_archive::files_project(&files).unwrap();
+        assert_eq!(
+            loaded.import_report.as_ref().unwrap().source_sha256,
+            crate::project_archive::hash(content.as_bytes())
+        );
+        assert!(loaded
+            .import_report
+            .as_ref()
+            .unwrap()
+            .findings
+            .iter()
+            .any(|f| f.code == "GRAPHIC_NOT_IMPORTED:gr_text:F.SilkS"
+                && f.count == 1
+                && f.blocks_fabrication));
+        let issues = crate::common::fabrication_gate::configuration_issues(&loaded);
+        assert!(issues.iter().any(|i| i.code == "MFG_IMPORT_INCOMPLETE"
+            && crate::common::fabrication_gate::blocks_fabrication(i)));
+    }
+    #[test]
+    fn malformed_geometry_fails_without_panicking() {
+        for text in [
+            "(kicad_pcb (via (at nan 1) (size 1) (drill 0.3) (net 0)))",
+            "(kicad_pcb (segment (start 1 2) (end 3 4) (width -1)))",
+            "(kicad_pcb (module R (at 1 2) (pad 1 smd rect (at 0 0) (size 1) (layers F.Cu))))",
+            "(kicad_pcb) trailing",
+        ] {
+            assert!(read(text).is_err(), "{text}");
+        }
+    }
+    #[test]
+    fn rejects_other_formats() {
+        assert!(read("(foo)").is_err());
+        assert!(read("not a board").is_err());
+    }
+}

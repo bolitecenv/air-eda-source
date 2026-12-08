@@ -16,12 +16,12 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 
-mod copper;
-mod mask;
+pub(crate) mod copper;
+pub(crate) mod mask;
 
-const EPS: f64 = 1e-7;
+pub(crate) const EPS: f64 = 1e-7;
 const SAMPLE_LIMIT: usize = 50;
-const MIL: f64 = 0.0254;
+pub(crate) const MIL: f64 = 0.0254;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -37,7 +37,7 @@ pub(crate) struct Counts {
     pub good: usize,
 }
 impl Counts {
-    fn add(&mut self, b: Band) {
+    pub(crate) fn add(&mut self, b: Band) {
         match b {
             Band::Danger => self.danger += 1,
             Band::Warning => self.warning += 1,
@@ -53,7 +53,7 @@ pub(crate) struct Ranges {
     pub thresholds_inclusive: bool,
 }
 impl Ranges {
-    fn mil(a: f64, b: f64, c: f64) -> Self {
+    pub(crate) fn mil(a: f64, b: f64, c: f64) -> Self {
         Self {
             danger_below_mm: a * MIL,
             warning_below_mm: b * MIL,
@@ -123,7 +123,7 @@ pub(crate) struct DisplayCutoffTie {
     pub candidates: Vec<Measurement>,
     pub candidates_truncated: bool,
 }
-fn display_cutoff_tie(points: &[Measurement]) -> Option<DisplayCutoffTie> {
+pub(crate) fn display_cutoff_tie(points: &[Measurement]) -> Option<DisplayCutoffTie> {
     if points.len() <= SAMPLE_LIMIT {
         return None;
     }
@@ -171,10 +171,10 @@ pub(crate) struct Category {
     pub displayed: Option<Counts>,
     pub layers: Vec<LayerResults>,
     #[serde(skip)]
-    points: Vec<Measurement>,
+    pub(crate) points: Vec<Measurement>,
 }
 impl Category {
-    fn new(id: &str, group: &str, label: &str, ranges: Option<Ranges>, note: &str) -> Self {
+    pub(crate) fn new(id: &str, group: &str, label: &str, ranges: Option<Ranges>, note: &str) -> Self {
         Self {
             id: id.into(),
             group: group.into(),
@@ -236,7 +236,7 @@ impl Category {
             location,
         });
     }
-    fn finish(mut self) -> Self {
+    pub(crate) fn finish(mut self) -> Self {
         if self.coverage == "unavailable" {
             return self;
         }
@@ -303,7 +303,7 @@ pub(crate) struct ComparisonReport {
 fn outer(layer: &str) -> bool {
     matches!(layer, "front_copper" | "back_copper")
 }
-fn side(back: bool) -> &'static str {
+pub(crate) fn side(back: bool) -> &'static str {
     if back {
         "back_copper"
     } else {
@@ -317,13 +317,13 @@ fn mask_side(back: bool) -> &'static str {
         "front_mask"
     }
 }
-fn pad_label(p: &GerberFlash) -> String {
+pub(crate) fn pad_label(p: &GerberFlash) -> String {
     format!("{}.{}", p.refdes, p.pin)
 }
 fn pad_location(p: &GerberFlash) -> IssueLocation {
     IssueLocation::default().with_point(p.cx, p.cy)
 }
-fn expanded(mut l: Land, e: f64) -> Land {
+pub(crate) fn expanded(mut l: Land, e: f64) -> Land {
     if l.r > 0. || l.right_triangle {
         l.r += e;
     } else {
@@ -332,7 +332,7 @@ fn expanded(mut l: Land, e: f64) -> Land {
     }
     l
 }
-fn hole(p: &GerberFlash) -> Land {
+pub(crate) fn hole(p: &GerberFlash) -> Land {
     Land::new(
         p.cx,
         p.cy,
@@ -343,26 +343,26 @@ fn hole(p: &GerberFlash) -> Land {
         p.hole_angle,
     )
 }
-fn ring(p: &GerberFlash) -> f64 {
+pub(crate) fn ring(p: &GerberFlash) -> f64 {
     measure::component_annular_width(p).canvas()
 }
 #[derive(Clone)]
-struct Track {
-    id: String,
-    layer: String,
-    width: f64,
-    a: [f64; 2],
-    b: [f64; 2],
-    net: Option<String>,
+pub(crate) struct Track {
+    pub(crate) id: String,
+    pub(crate) layer: String,
+    pub(crate) width: f64,
+    pub(crate) a: [f64; 2],
+    pub(crate) b: [f64; 2],
+    pub(crate) net: Option<String>,
 }
-struct DrillFeature {
+pub(crate) struct DrillFeature {
     land: Land,
     label: String,
     location: IssueLocation,
     plated: bool,
     net: Option<String>,
 }
-fn raw_outer_tracks(project: &Project) -> Vec<Track> {
+pub(crate) fn raw_outer_tracks(project: &Project) -> Vec<Track> {
     project
         .board
         .traces
@@ -378,7 +378,7 @@ fn raw_outer_tracks(project: &Project) -> Vec<Track> {
         })
         .collect()
 }
-fn merge_tracks(project: &Project) -> Vec<Track> {
+pub(crate) fn merge_tracks(project: &Project) -> Vec<Track> {
     // Adjacent collinear primitives of the same net/width are one physical line.
     let mut groups = BTreeMap::<String, (Track, [f64; 2], f64, Vec<(f64, f64, String)>)>::new();
     for t in project.board.traces.iter().filter(|t| outer(&t.layer)) {
@@ -441,7 +441,7 @@ fn merge_tracks(project: &Project) -> Vec<Track> {
     }
     out
 }
-fn segment_gap(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> f64 {
+pub(crate) fn segment_gap(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> f64 {
     let (p, q) =
         closest_points_segment_segment((a[0], a[1]), (b[0], b[1]), (c[0], c[1]), (d[0], d[1]));
     (p.0 - q.0).hypot(p.1 - q.1)
@@ -720,7 +720,7 @@ fn trace_facing_land_covered(
     })
 }
 
-fn evaluate_trace_spacing(
+pub(crate) fn evaluate_trace_spacing(
     tracks: &[Track],
     sources: &[Track],
     pads: &[(GerberFlash, bool)],
@@ -783,7 +783,7 @@ fn evaluate_trace_spacing(
         }
     }
 }
-fn parallel_overlap(t: &Track, u: &Track) -> bool {
+pub(crate) fn parallel_overlap(t: &Track, u: &Track) -> bool {
     let v = [t.b[0] - t.a[0], t.b[1] - t.a[1]];
     let w = [u.b[0] - u.a[0], u.b[1] - u.a[1]];
     let lv = v[0].hypot(v[1]);
@@ -830,7 +830,7 @@ fn polygon_gap(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
     }
     d
 }
-fn region_gap(a: &crate::board::MaskRegion, b: &crate::board::MaskRegion) -> f64 {
+pub(crate) fn region_gap(a: &crate::board::MaskRegion, b: &crate::board::MaskRegion) -> f64 {
     std::iter::once(&a.outline)
         .chain(&a.holes)
         .flat_map(|x| {
@@ -841,7 +841,7 @@ fn region_gap(a: &crate::board::MaskRegion, b: &crate::board::MaskRegion) -> f64
         .fold(f64::INFINITY, f64::min)
 }
 
-fn measure_silk_clearances(
+pub(crate) fn measure_silk_clearances(
     categories: &mut [Category],
     [a, b]: [[f64; 2]; 2],
     width: f64,
@@ -886,7 +886,7 @@ pub(crate) fn compare(
     let pads = collect_part_pad_flashes(project, library);
     compare_geometry(project, library, &pads)
 }
-fn compare_geometry(
+pub(crate) fn compare_geometry(
     project: &Project,
     library: &HashMap<String, ComponentFootprint>,
     pads: &[(GerberFlash, bool)],
@@ -1407,3 +1407,871 @@ pub(crate) async fn compare_board(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_rs::{BoardTrace, BoardVia};
+    fn pad(pin: &str, x: f64, y: f64) -> GerberFlash {
+        GerberFlash {
+            angle: 0.,
+            refdes: "U1".into(),
+            component_path: Some("/top/c/u1".into()),
+            pin: pin.into(),
+            net: Some(pin.into()),
+            mechanical: false,
+            cx: x,
+            cy: y,
+            w: 4.,
+            h: 4.,
+            shape: "roundrect".into(),
+            roundrect_rratio: 0.25,
+            plated: false,
+            npth: false,
+            hole_width: 0.,
+            hole_height: 0.,
+            hole_angle: 0.,
+        }
+    }
+    fn track(id: &str, a: [f64; 2], b: [f64; 2]) -> BoardTrace {
+        BoardTrace {
+            id: id.into(),
+            x1: a[0],
+            y1: a[1],
+            x2: b[0],
+            y2: b[1],
+            width: 1.5,
+            layer: "front_copper".into(),
+            net_name: Some(id.into()),
+        }
+    }
+    fn category<'a>(r: &'a ComparisonReport, id: &str) -> &'a Category {
+        r.categories.iter().find(|c| c.id == id).unwrap()
+    }
+    #[test]
+    fn observed_mil_bands_have_exact_boundaries_and_do_not_change_gate() {
+        let b = Ranges::mil(4., 6., 8.);
+        assert_eq!(b.band(0.10), Band::Danger);
+        assert_eq!(b.band(0.1016), Band::Warning);
+        assert_eq!(b.band(0.1524), Band::Good);
+        assert_eq!(b.observed_mil, Some([4., 6., 8.]));
+        assert_eq!(Ranges::mm(2.03, 3.05).band(2.5), Band::Warning);
+        let p = Project::new("bands");
+        let before = serde_json::to_value(&p).unwrap();
+        let r = compare(&p, &HashMap::new());
+        assert!(!r.affects_fabrication_gate);
+        assert!(r.approximate);
+        assert_eq!(serde_json::to_value(&p).unwrap(), before);
+    }
+    #[test]
+    fn per_layer_worst_fifty_preserves_uncapped_counts() {
+        let mut c = Category::new(
+            "test",
+            "routing",
+            "test",
+            Some(Ranges::mil(4., 6., 8.)),
+            "test",
+        );
+        for layer in ["front_copper", "back_copper"] {
+            for i in 0..70 {
+                c.measure(
+                    i as f64 / 100.,
+                    layer,
+                    format!("v{i}"),
+                    None,
+                    IssueLocation::default(),
+                );
+            }
+        }
+        let c = c.finish();
+        assert_eq!(c.total.as_ref().unwrap().danger, 140);
+        assert_eq!(c.displayed.as_ref().unwrap().danger, 100);
+        assert_eq!(c.layers.len(), 2);
+        assert!(c
+            .layers
+            .iter()
+            .all(|l| l.measured_count == 70 && l.samples.len() == 50 && l.truncated));
+        assert!(c.layers.iter().all(|l| l.samples[0].value_mm == Some(0.)));
+    }
+    #[test]
+    fn equal_measurements_on_distinct_physical_locations_are_retained() {
+        let mut c = Category::new(
+            "test",
+            "routing",
+            "test",
+            Some(Ranges::mil(4., 6., 8.)),
+            "test",
+        );
+        c.measure(
+            1.,
+            "front_copper",
+            "same pin".into(),
+            None,
+            IssueLocation::default().with_point(0., 0.),
+        );
+        c.measure(
+            1.,
+            "front_copper",
+            "same pin".into(),
+            None,
+            IssueLocation::default().with_point(20., 0.),
+        );
+        assert_eq!(c.finish().total.unwrap().danger, 2);
+    }
+    #[test]
+    fn display_cap_exposes_omitted_exact_ties_without_changing_counts() {
+        let mut c = Category::new(
+            "test",
+            "mask",
+            "test",
+            Some(Ranges::mil(3., 6., 8.)),
+            "test",
+        );
+        for i in 0..48 {
+            c.measure(
+                1.,
+                "front_mask",
+                format!("warning{i}"),
+                None,
+                IssueLocation::default(),
+            );
+        }
+        for i in 0..4 {
+            c.measure(
+                1.75,
+                "front_mask",
+                format!("tie{i}"),
+                None,
+                IssueLocation::default(),
+            );
+        }
+        // Same displayed 0.18 mm is insufficient: this physically different
+        // measurement must not enter the exact numerical tie cohort.
+        c.measure(
+            1.7500001,
+            "front_mask",
+            "near".into(),
+            None,
+            IssueLocation::default(),
+        );
+        let c = c.finish();
+        assert_eq!(
+            c.total.unwrap(),
+            Counts {
+                danger: 0,
+                warning: 48,
+                good: 5
+            }
+        );
+        assert_eq!(
+            c.displayed.unwrap(),
+            Counts {
+                danger: 0,
+                warning: 48,
+                good: 2
+            }
+        );
+        let l = &c.layers[0];
+        let t = l.display_cutoff_tie.as_ref().unwrap();
+        assert_eq!(
+            (t.eligible_count, t.shown_count, t.omitted_count),
+            (4, 2, 2)
+        );
+        assert_eq!(t.candidates.len(), 4);
+        assert!(!t.candidates_truncated);
+        assert!(t.candidates.iter().all(|m| m.object_a.starts_with("tie")));
+        assert_eq!(l.samples.len(), 50);
+    }
+    #[test]
+    fn cutoff_tie_reports_its_own_bounded_candidate_list() {
+        let mut c = Category::new(
+            "test",
+            "mask",
+            "test",
+            Some(Ranges::mil(3., 6., 8.)),
+            "test",
+        );
+        for i in 0..150 {
+            c.measure(
+                1.75,
+                "front_mask",
+                format!("p{i}"),
+                None,
+                IssueLocation::default(),
+            );
+        }
+        let c = c.finish();
+        let t = c.layers[0].display_cutoff_tie.as_ref().unwrap();
+        assert_eq!(
+            (t.eligible_count, t.shown_count, t.omitted_count),
+            (150, 50, 100)
+        );
+        assert_eq!(t.candidates.len(), 50);
+        assert!(t.candidates_truncated);
+        assert_eq!(c.total.unwrap().good, 150);
+    }
+    #[test]
+    fn physical_parallel_lines_merge_without_counting_corners_or_centrelines() {
+        let mut p = Project::new("lines");
+        p.board.traces = vec![
+            track("a", [0., 0.], [10., 0.]),
+            track("b", [10., 0.], [20., 0.]),
+            track("c", [0., 2.5], [20., 2.5]),
+            track("corner", [30., -20.], [30., 20.]),
+        ];
+        p.board.traces[1].net_name = Some("a".into());
+        assert_eq!(merge_tracks(&p).len(), 3);
+        let r = compare(&p, &HashMap::new());
+        let c = category(&r, "trace_spacing");
+        assert_eq!(
+            c.total,
+            Some(Counts {
+                danger: 1,
+                warning: 0,
+                good: 0
+            })
+        );
+        assert!((c.layers[0].samples[0].value_mm.unwrap() - 0.10).abs() < 1e-12);
+    }
+    #[test]
+    fn separated_collinear_spans_keep_distinct_source_ids() {
+        let mut p = Project::new("spans");
+        p.board.traces = vec![
+            track("a", [0., 0.], [10., 0.]),
+            track("b", [20., 0.], [30., 0.]),
+        ];
+        p.board.traces[1].net_name = Some("a".into());
+        let t = merge_tracks(&p);
+        assert_eq!(t.len(), 2);
+        assert_ne!(t[0].id, t[1].id);
+    }
+    #[test]
+    fn via_and_slot_bands_are_not_manufacturer_acceptance_limits() {
+        let mut p = Project::new("drills");
+        p.board.layer_count = 8;
+        p.board.vias.push(BoardVia {
+            id: "vip".into(),
+            x: 100.,
+            y: 100.,
+            diameter: 3.5,
+            drill: 2.,
+            net_name: Some("N".into()),
+            stack: None,
+        });
+        let mut slot = pad("SH", 0., 0.);
+        slot.plated = true;
+        slot.w = 12.;
+        slot.h = 24.;
+        slot.hole_width = 6.;
+        slot.hole_height = 17.;
+        slot.hole_angle = 90.;
+        let r = compare_geometry(&p, &HashMap::new(), &[(slot, false)]);
+        assert_eq!(
+            category(&r, "annular_ring")
+                .displayed
+                .as_ref()
+                .unwrap()
+                .danger,
+            2
+        );
+        assert_eq!(
+            category(&r, "annular_ring")
+                .displayed
+                .as_ref()
+                .unwrap()
+                .good,
+            0 // The 0.30-mm slot ring is outside the comparison window.
+        );
+        assert_eq!(
+            category(&r, "slot_width")
+                .displayed
+                .as_ref()
+                .unwrap()
+                .danger,
+            1
+        );
+        assert!(!r.affects_fabrication_gate);
+        assert!((hole(&pad("probe", 0., 0.)).x).abs() < EPS);
+    }
+    #[test]
+    fn rounded_mask_corners_are_not_axis_aligned_bounding_boxes() {
+        let p = Project::new("mask-corners");
+        let pads = vec![(pad("1", 0., 0.), false), (pad("2", 4.6, 4.6), false)];
+        let mut p = p;
+        p.board.soldermask_expansion = Some(0.);
+        let r = compare_geometry(&p, &HashMap::new(), &pads);
+        let c = category(&r, "mask_bridge");
+        assert_eq!(
+            c.total,
+            Some(Counts {
+                danger: 0,
+                warning: 0,
+                good: 1
+            })
+        );
+        assert!(c.layers[0].samples[0].value_mm.unwrap() > 0.16);
+    }
+    #[test]
+    fn overlapping_compound_windows_merge_and_one_to_one_is_not_negative() {
+        let mut p = Project::new("compound");
+        p.board.soldermask_expansion = Some(0.);
+        let pads = vec![(pad("1", 0., 0.), false), (pad("1", 2., 0.), false)];
+        let r = compare_geometry(&p, &HashMap::new(), &pads);
+        assert_eq!(category(&r, "mask_bridge").total, Some(Counts::default()));
+        assert_eq!(category(&r, "negative_mask").total, Some(Counts::default()));
+        assert_eq!(category(&r, "negative_mask").coverage, "model_invariant");
+    }
+    #[test]
+    fn unavailable_checks_are_never_reported_as_zero_passes() {
+        let r = compare(&Project::new("coverage"), &HashMap::new());
+        let c = category(&r, "bga_pad");
+        assert_eq!(c.coverage, "unavailable");
+        assert!(c.total.is_none());
+        assert!(c.displayed.is_none());
+        assert!(
+            category(&r, "trace_edge").total.is_none(),
+            "missing outline must be unavailable"
+        );
+    }
+    #[test]
+    fn rotated_slots_use_the_actual_major_axis() {
+        let mut p = pad("slot", 20., 30.);
+        p.hole_width = 6.;
+        p.hole_height = 17.;
+        p.hole_angle = 90.;
+        let h = hole(&p);
+        assert!(h.point_sdf(20., 38.) < 0.);
+        assert!(h.point_sdf(28., 30.) > 0.);
+    }
+    #[test]
+    fn mask_bridge_measures_hole_boundaries_inside_a_compound_region() {
+        let ring = crate::board::MaskRegion {
+            outline: vec![[0., 0.], [20., 0.], [20., 20.], [0., 20.]],
+            holes: vec![vec![[5., 5.], [15., 5.], [15., 15.], [5., 15.]]],
+        };
+        let island = crate::board::MaskRegion {
+            outline: vec![[6., 6.], [8., 6.], [8., 8.], [6., 8.]],
+            holes: vec![],
+        };
+        assert!((region_gap(&ring, &island) - 1.).abs() < EPS);
+    }
+    #[test]
+    fn nonplated_holes_are_not_plated_clearance_samples() {
+        let mut p = Project::new("npth");
+        p.board.traces = vec![track("near", [0., 4.], [20., 4.])];
+        let mut h = pad("peg", 10., 0.);
+        h.npth = true;
+        h.hole_width = 6.;
+        h.hole_height = 6.;
+        let r = compare_geometry(&p, &HashMap::new(), &[(h, false)]);
+        assert_eq!(category(&r, "pth_trace").total, Some(Counts::default()));
+    }
+    #[test]
+    fn copper_filled_local_corridor_is_not_a_separate_hole_to_track_gap() {
+        let mut p = Project::new("filled-hole");
+        let mut t = track("near", [0., 3.], [20., 3.]);
+        t.net_name = Some("N".into());
+        p.board.traces.push(t);
+        p.board.vias.push(BoardVia {
+            id: "v".into(),
+            x: 0.,
+            y: 0.,
+            diameter: 4.,
+            drill: 2.,
+            net_name: Some("N".into()),
+            stack: None,
+        });
+        let r = compare(&p, &HashMap::new());
+        assert_eq!(category(&r, "pth_trace").total.as_ref().unwrap().danger, 1);
+        p.board.zones.push(core_rs::BoardZone {
+            id: "fill".into(),
+            layer: "front_copper".into(),
+            net_name: "N".into(),
+            outline: vec![[-10., -10.], [30., -10.], [30., 10.], [-10., 10.]],
+            clearance: 0.,
+            edge_clearance: 0.,
+            thermal_relief: false,
+            spoke_width: 2.,
+        });
+        let r = compare(&p, &HashMap::new());
+        assert_eq!(category(&r, "pth_trace").total, Some(Counts::default()));
+    }
+
+    fn mask_window(id: &str, side: &str, points: Vec<[f64; 2]>) -> core_rs::BoardMaskGraphic {
+        core_rs::BoardMaskGraphic {
+            id: id.into(),
+            side: side.into(),
+            owner_part_id: None,
+            points,
+            filled: true,
+            width: 0.,
+        }
+    }
+    fn mask_test_board() -> (Project, GerberFlash) {
+        let mut p = Project::new("mask-recognition");
+        p.board.soldermask_expansion = Some(0.);
+        let mut land = pad("1", 0., 0.);
+        land.w = 3.5;
+        land.h = 3.5;
+        land.shape = "circle".into();
+        p.board
+            .traces
+            .push(track("foreign", [-4., 3.75], [4., 3.75]));
+        (p, land)
+    }
+    #[test]
+    fn enclosing_authored_region_does_not_create_phantom_flash_warning() {
+        let (mut p, land) = mask_test_board();
+        p.board.mask_graphics.push(mask_window(
+            "arbitrary-name",
+            "front",
+            Land::new(0., 0., 5., 5., "circle", 0., 0.).contour(0.),
+        ));
+        let original = serde_json::to_value(&p).unwrap();
+        let r = compare_geometry(&p, &HashMap::new(), &[(land, false)]);
+        assert_eq!(
+            r.mask_comparison_scope
+                .overlapping_aperture_windows_unverified,
+            1
+        );
+        assert_eq!(category(&r, "mask_trace").total, Some(Counts::default()));
+        let reference = &r.reference_checks[0];
+        assert_eq!(reference.total_candidates, 1);
+        assert!((reference.minimum_gap_mm.unwrap() - 0.05).abs() < 1e-7);
+        assert_eq!(
+            reference.layers[0].samples[0].mapped_pad.as_deref(),
+            Some("U1.1")
+        );
+        assert!(!reference.affects_fabrication_gate && !reference.automatic_reroute_required);
+        assert!(!r.mask_comparison_scope.external_object_match_verified);
+        let sample = serde_json::to_value(&reference.layers[0].samples[0]).unwrap();
+        assert!(sample.get("band").is_none() && sample.get("severity").is_none());
+        assert_eq!(serde_json::to_value(&p).unwrap(), original);
+    }
+    #[test]
+    fn disjoint_or_opposite_side_region_keeps_valid_single_aperture_measurement() {
+        for (side, offset) in [("front", 20.), ("back", 0.)] {
+            let (mut p, land) = mask_test_board();
+            p.board.mask_graphics.push(mask_window(
+                "window",
+                side,
+                Land::new(offset, offset, 5., 5., "circle", 0., 0.).contour(0.),
+            ));
+            let r = compare_geometry(&p, &HashMap::new(), &[(land, false)]);
+            assert_eq!(
+                r.mask_comparison_scope
+                    .overlapping_aperture_windows_unverified,
+                0
+            );
+            assert_eq!(
+                category(&r, "mask_trace").total.as_ref().unwrap().warning,
+                1
+            );
+            assert_eq!(r.reference_checks[0].total_candidates, 0);
+        }
+    }
+    #[test]
+    fn partial_overlap_is_also_unverified_instead_of_using_an_internal_flash_edge() {
+        let (mut p, land) = mask_test_board();
+        p.board.mask_graphics.push(mask_window(
+            "partial",
+            "front",
+            vec![[1., -1.], [5., -1.], [5., 1.], [1., 1.]],
+        ));
+        p.board.traces[0] = track("foreign", [3., 2.5], [7., 2.5]);
+        let r = compare_geometry(&p, &HashMap::new(), &[(land, false)]);
+        assert_eq!(
+            r.mask_comparison_scope
+                .overlapping_aperture_windows_unverified,
+            1
+        );
+        assert_eq!(category(&r, "mask_trace").total, Some(Counts::default()));
+        assert_eq!(r.reference_checks[0].total_candidates, 1);
+        assert!((r.reference_checks[0].minimum_gap_mm.unwrap() - 0.075).abs() < 1e-7);
+    }
+    #[test]
+    fn compound_same_pin_region_uses_export_merge_and_is_not_two_flash_warnings() {
+        let mut p = Project::new("compound-region");
+        p.board.soldermask_expansion = Some(0.);
+        p.board.traces.push(track("foreign", [-4., 3.5], [6., 3.5]));
+        let r = compare_geometry(
+            &p,
+            &HashMap::new(),
+            &[(pad("1", 0., 0.), false), (pad("1", 2., 0.), false)],
+        );
+        assert_eq!(r.mask_comparison_scope.compound_pad_groups, 1);
+        assert_eq!(r.mask_comparison_scope.region_windows, 1);
+        assert_eq!(r.mask_comparison_scope.single_aperture_windows, 0);
+        assert_eq!(category(&r, "mask_trace").total, Some(Counts::default()));
+        assert_eq!(r.reference_checks[0].total_candidates, 1);
+        assert_eq!(
+            r.reference_checks[0].layers[0].samples[0].source_kind,
+            "compound_pad_region"
+        );
+    }
+    #[test]
+    fn mapped_same_net_region_is_not_a_foreign_trace_candidate() {
+        let (mut p, land) = mask_test_board();
+        p.board.traces[0].net_name = land.net.clone();
+        p.board.mask_graphics.push(mask_window(
+            "same-net",
+            "front",
+            Land::new(0., 0., 5., 5., "circle", 0., 0.).contour(0.),
+        ));
+        let r = compare_geometry(&p, &HashMap::new(), &[(land, false)]);
+        assert_eq!(r.reference_checks[0].total_candidates, 0);
+        assert_eq!(
+            r.mask_comparison_scope
+                .overlapping_aperture_windows_unverified,
+            1
+        );
+    }
+    #[test]
+    fn unmapped_mask_region_overlap_is_preserved_as_ungraded_geometry() {
+        let mut p = Project::new("unmapped-region");
+        p.board.traces.push(track("foreign", [-1., 0.], [1., 0.]));
+        p.board.mask_graphics.push(mask_window(
+            "unmapped",
+            "front",
+            vec![[-3., -3.], [3., -3.], [3., 3.], [-3., 3.]],
+        ));
+        let r = compare_geometry(&p, &HashMap::new(), &[]);
+        let reference = &r.reference_checks[0];
+        assert_eq!(reference.total_candidates, 1);
+        assert_eq!(reference.minimum_gap_mm, Some(0.));
+        assert!(reference.layers[0].samples[0].mapped_pad.is_none());
+        assert_eq!(reference.classification, "reference_geometry_only");
+        assert!(!reference.affects_fabrication_gate && !reference.automatic_reroute_required);
+    }
+
+    /// Replays a frozen project + its pinned footprints, without opening a DB or
+    /// creating/restoring a live project. The exact exported files bind geometry.
+    #[test]
+    fn pad_spacing_uses_physical_copper_instead_of_schematic_net_equality() {
+        let mut p = Project::new("pad-via-copper");
+        let mut land = pad("1", 0., 0.);
+        land.w = 5.6;
+        land.h = 6.2;
+        land.roundrect_rratio = 0.25;
+        p.board.vias.push(BoardVia {
+            id: "via".into(),
+            x: 5.55,
+            y: 0.,
+            diameter: 3.5,
+            drill: 2.,
+            net_name: land.net.clone(),
+            stack: None,
+        });
+        let r = compare_geometry(&p, &HashMap::new(), &[(land.clone(), false)]);
+        assert_eq!(
+            category(&r, "pad_spacing").total.as_ref().unwrap().danger,
+            1
+        );
+        // An unlabeled physical bridge must suppress the geometry-only slit,
+        // even if the schematic labels differ; native electrical DRC is separate.
+        p.board.vias[0].net_name = Some("different".into());
+        let mut t = track("bridge", [0., 0.], [5.55, 0.]);
+        t.width = 1.5;
+        t.net_name = None;
+        p.board.traces.push(t);
+        let r = compare_geometry(&p, &HashMap::new(), &[(land, false)]);
+        assert_eq!(category(&r, "pad_spacing").total, Some(Counts::default()));
+        assert!(!r.affects_fabrication_gate);
+    }
+
+    #[test]
+    fn coincident_bga_pad_and_via_are_one_emitted_pad_object() {
+        let mut p = Project::new("coincident-copper");
+        let mut land = pad("1", 0., 0.);
+        land.w = 3.5;
+        land.h = 3.5;
+        land.shape = "circle".into();
+        for (id, x) in [("vip", 0.), ("neighbor", 6.)] {
+            p.board.vias.push(BoardVia {
+                id: id.into(),
+                x,
+                y: 0.,
+                diameter: 3.5,
+                drill: 2.,
+                net_name: None,
+                stack: None,
+            });
+        }
+        let r = compare_geometry(&p, &HashMap::new(), &[(land, false)]);
+        let c = category(&r, "pad_spacing");
+        assert_eq!(
+            c.total,
+            Some(Counts {
+                danger: 0,
+                warning: 0,
+                good: 2
+            })
+        );
+        assert_eq!(c.layers.len(), 2);
+    }
+
+    #[test]
+    fn larger_round_pad_retains_the_observed_corner_in_pad_spacing() {
+        let mut p = Project::new("round-pad-witness");
+        let mut land = pad("1", 0., 0.);
+        land.w = 8.;
+        land.h = 9.5;
+        land.roundrect_rratio = 0.25;
+        p.board.vias.push(BoardVia {
+            id: "via".into(),
+            x: 7.25,
+            y: 4.4,
+            diameter: 3.5,
+            drill: 2.,
+            net_name: None,
+            stack: None,
+        });
+        let r = compare_geometry(&p, &HashMap::new(), &[(land, false)]);
+        let c = category(&r, "pad_spacing");
+        assert_eq!(
+            c.total,
+            Some(Counts {
+                danger: 0,
+                warning: 0,
+                good: 1
+            })
+        );
+        assert!((c.layers[0].samples[0].value_mm.unwrap() - 0.17531808983532438).abs() < 1e-9);
+    }
+
+    #[test]
+    fn routing_coupon_matches_all_spacing_and_width_bands() {
+        let mut p = Project::new("routing-coupon");
+        for (i, gap) in [
+            0.07, 0.1015, 0.1016, 0.1017, 0.1523, 0.1524, 0.1525, 0.2031, 0.2032, 0.2033, 0.25,
+            0.2539, 0.254, 0.2541, 0.3, 0.5,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let x = 80. + (i % 6) as f64 * 160.;
+            let y = 80. + (i / 6) as f64 * 160.;
+            for (k, yy) in [y, y + (0.15 + gap) * 10.].into_iter().enumerate() {
+                let mut t = track(&format!("gap{}-{k}", i + 1), [x - 20., yy], [x + 20., yy]);
+                t.width = 1.5;
+                p.board.traces.push(t);
+            }
+        }
+        for (i, width) in [0.07, 0.1015, 0.1016, 0.12, 0.127, 0.15, 0.2, 0.21]
+            .into_iter()
+            .enumerate()
+        {
+            let x = 80. + ((i + 16) % 6) as f64 * 160.;
+            let y = 80. + ((i + 16) / 6) as f64 * 160.;
+            let mut t = track(&format!("width{}", i + 17), [x - 20., y], [x + 20., y]);
+            t.width = width * 10.;
+            p.board.traces.push(t);
+        }
+        let r = compare(&p, &HashMap::new());
+        assert_eq!(
+            category(&r, "trace_spacing").total,
+            Some(Counts {
+                danger: 2,
+                warning: 3,
+                good: 7
+            })
+        );
+        assert_eq!(
+            category(&r, "trace_width").total,
+            Some(Counts {
+                danger: 3,
+                warning: 2,
+                good: 35
+            })
+        );
+        let samples = &category(&r, "trace_spacing").layers[0].samples;
+        assert!(samples.iter().all(|m| m.value_mm.unwrap() < 0.254));
+        assert!(samples
+            .iter()
+            .any(|m| (m.value_mm.unwrap() - 0.2539).abs() < 1e-9));
+        assert!(!r.affects_fabrication_gate);
+    }
+
+    #[test]
+    fn calibrated_width_boundaries_and_clearance_windows_stay_separate() {
+        for (id, limits) in [
+            ("trace_width", [4., 5., 8.]),
+            ("annular_ring", [4., 6., 8.]),
+            ("silk_width", [4., 6., 8.]),
+        ] {
+            let range = Ranges::mil_inclusive(limits[0], limits[1], limits[2]);
+            assert_eq!(range.band(limits[0] * MIL), Band::Danger, "{id}");
+            assert_eq!(range.band(limits[1] * MIL), Band::Warning, "{id}");
+            assert_eq!(range.band(limits[1] * MIL + 0.0001), Band::Good, "{id}");
+        }
+        let r = compare(&Project::new("windows"), &HashMap::new());
+        for id in ["trace_spacing", "silk_pad", "silk_hole", "pth_spacing"] {
+            let template = category(&r, id);
+            let mut c = Category::new(id, "test", "test", template.ranges, "");
+            c.search_radius_mm = template.search_radius_mm;
+            c.search_radius_inclusive = template.search_radius_inclusive;
+            for (i, gap) in [0.25, 0.2539, 0.254, 0.2541, 0.5].into_iter().enumerate() {
+                c.measure(
+                    gap * 10.,
+                    "test",
+                    i.to_string(),
+                    None,
+                    IssueLocation::default(),
+                );
+            }
+            assert_eq!(c.points.len(), 2, "{id}");
+        }
+    }
+
+    #[test]
+    fn silk_keeps_each_nearby_pad_and_hole_instead_of_only_nearest() {
+        let mut r = compare(&Project::new("silk-neighbors"), &HashMap::new());
+        let mut p1 = pad("1", 0., 0.);
+        p1.w = 4.;
+        p1.h = 4.;
+        let mut p2 = pad("2", 8., 0.);
+        p2.w = 4.;
+        p2.h = 4.;
+        let pads = [(p1, false), (p2, false)];
+        let electrical = pads.iter().collect::<Vec<_>>();
+        let holes = [0., 8.]
+            .into_iter()
+            .enumerate()
+            .map(|(i, x)| DrillFeature {
+                land: Land::new(x, 0., 3., 3., "circle", 0., 0.),
+                label: format!("hole{i}"),
+                location: IssueLocation::default(),
+                plated: true,
+                net: None,
+            })
+            .collect::<Vec<_>>();
+        measure_silk_clearances(
+            &mut r.categories,
+            [[-2., 4.75], [10., 4.75]],
+            1.5,
+            "front_silkscreen",
+            "silk",
+            &electrical,
+            &holes,
+        );
+        let c = category(&r, "silk_pad");
+        assert_eq!(c.points.len(), 2);
+        assert!(c
+            .points
+            .iter()
+            .all(|m| (m.value_mm.unwrap() - 0.2).abs() < 1e-9));
+        assert_eq!(category(&r, "silk_hole").points.len(), 2);
+        measure_silk_clearances(
+            &mut r.categories,
+            [[-2., 0.], [10., 0.]],
+            1.5,
+            "front_silkscreen",
+            "overlap",
+            &electrical,
+            &holes,
+        );
+        assert!(category(&r, "silk_pad")
+            .points
+            .iter()
+            .filter(|m| m.object_a == "overlap")
+            .all(|m| m.value_mm == Some(0.) && m.band == Band::Danger));
+    }
+
+    #[test]
+    fn raw_silk_coupon_preserves_observed_bands_and_exposes_boundary_gaps() {
+        // Raw emitted Gerber strokes, intentionally before the production
+        // exporter's clipping; the external coupon used these exact strokes.
+        let mut r = compare(&Project::new("raw-silk"), &HashMap::new());
+        let widths = [0.05, 0.1015, 0.1016, 0.12, 0.127, 0.15, 0.1524, 0.2];
+        for (i, w) in widths.into_iter().enumerate() {
+            r.categories[13].measure(
+                w * 10.,
+                "front_silkscreen",
+                format!("w{i}"),
+                None,
+                IssueLocation::default(),
+            );
+        }
+        let gaps = [0.1, 0.1269, 0.127, 0.15, 0.1777, 0.1778, 0.25, 0.254];
+        let mut pads = vec![];
+        let mut holes = vec![];
+        let mut strokes = vec![];
+        for (i, g) in gaps.into_iter().enumerate() {
+            let x = i as f64 * 160.;
+            let mut p = pad(&format!("p{i}"), x, 0.);
+            p.w = 12.;
+            p.h = 8.;
+            p.roundrect_rratio = 0.125;
+            pads.push((p, false));
+            strokes.push(([x - 5., 4. + 0.75 + g * 10.], [x + 5., 4. + 0.75 + g * 10.]));
+            let x = x + 1600.;
+            let mut p = pad(&format!("h{i}"), x, 0.);
+            p.w = 6.;
+            p.h = 6.;
+            p.shape = "circle".into();
+            p.plated = true;
+            p.hole_width = 3.;
+            p.hole_height = 3.;
+            pads.push((p, false));
+            holes.push(DrillFeature {
+                land: Land::new(x, 0., 3., 3., "circle", 0., 0.),
+                label: format!("h{i}"),
+                location: IssueLocation::default(),
+                plated: true,
+                net: None,
+            });
+            strokes.push((
+                [x - 5., 1.5 + 0.75 + g * 10.],
+                [x + 5., 1.5 + 0.75 + g * 10.],
+            ));
+        }
+        let electrical = pads.iter().collect::<Vec<_>>();
+        for (i, (a, b)) in strokes.into_iter().enumerate() {
+            r.categories[13].measure(
+                1.5,
+                "front_silkscreen",
+                format!("s{i}"),
+                None,
+                IssueLocation::default(),
+            );
+            measure_silk_clearances(
+                &mut r.categories,
+                [a, b],
+                1.5,
+                "front_silkscreen",
+                &format!("s{i}"),
+                &electrical,
+                &holes,
+            );
+        }
+        let silk = r.categories.remove(13).finish();
+        assert_eq!(
+            silk.total,
+            Some(Counts {
+                danger: 3,
+                warning: 20,
+                good: 1
+            })
+        );
+        // The vendor's exact-limit pad and hole clearances differ. Preserve
+        // these known gaps rather than silently fitting its rounded labels.
+        let pad = r.categories.remove(11).finish();
+        assert_eq!(
+            pad.total,
+            Some(Counts {
+                danger: 10,
+                warning: 3,
+                good: 2
+            })
+        ); // vendor 10/4/1
+        let hole = r.categories.remove(11).finish();
+        assert_eq!(
+            hole.total,
+            Some(Counts {
+                danger: 2,
+                warning: 3,
+                good: 2
+            })
+        ); // vendor 3/3/1
+    }
+
+}

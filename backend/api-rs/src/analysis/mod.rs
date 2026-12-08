@@ -12,8 +12,14 @@ mod pc_runtime;
 #[cfg(windows)]
 mod pc_windows;
 pub(crate) mod policy;
+#[cfg(test)]
+mod pairing_tests;
+#[cfg(test)]
+pub(crate) mod runner_tests;
 pub(crate) mod runners;
 mod store;
+#[cfg(test)]
+pub(crate) mod tests;
 mod thermal;
 mod types;
 mod view;

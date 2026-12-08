@@ -8,6 +8,9 @@
     "dev": "vite --mode oss",
     "prebuild": "npm run build:wasm",
     "build": "tsc -p tsconfig.oss.json && vite build --mode oss",
+    "pretest": "npm run build:wasm",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "build:wasm": "node scripts/build-route-wasm.mjs",
     "preview": "vite preview --mode oss"
   },

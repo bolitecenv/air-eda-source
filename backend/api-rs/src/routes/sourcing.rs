@@ -234,7 +234,7 @@ pub async fn put_sourcing_catalog(
     plan["applied"] = json!(request.apply);
     Json(plan).into_response()
 }
-fn fits(c: &Candidate, value: &str, footprint: &str) -> bool {
+pub(crate) fn fits(c: &Candidate, value: &str, footprint: &str) -> bool {
     // Deliberately exact: no SOIC/WSON substitution, unit guessing or lost C0G suffix.
     c.values.iter().any(|v| v == value) && c.footprint_refs.iter().any(|f| f == footprint)
 }
@@ -270,7 +270,7 @@ pub async fn search_sourcing_catalog(Query(q): Query<CatalogQuery>) -> Json<Valu
     result["content_hash"] = json!(content_hash);
     Json(result)
 }
-fn physical_components(project: &Project) -> Result<Vec<ExpandedComponent>, String> {
+pub(crate) fn physical_components(project: &Project) -> Result<Vec<ExpandedComponent>, String> {
     let expanded = expand_components(&project.schematic);
     if !expanded.issues.is_empty() {
         return Err(format!("hierarchy expansion failed: {:?}", expanded.issues));
@@ -336,7 +336,7 @@ fn selection_error(s: &SourcingSelection, c: &ExpandedComponent, cat: &Catalog) 
         _ => Some("candidate_value_or_footprint_mismatch".into()),
     }
 }
-fn refdes(c: &ExpandedComponent) -> String {
+pub(crate) fn refdes(c: &ExpandedComponent) -> String {
     c.instance_chain
         .iter()
         .map(|i| i.refdes.clone())

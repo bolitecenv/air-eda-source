@@ -623,3 +623,250 @@ pub(super) fn enrich(project: &mut Project, content: &str) {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nanometres_are_read_exactly() {
+        assert_eq!(nanometres("35.338708"), Some(35_338_708));
+        assert_eq!(nanometres("-0.5"), Some(-500_000));
+        assert_eq!(nanometres("12"), Some(12_000_000));
+        assert_eq!(nanometres(".25"), Some(250_000));
+        assert_eq!(nanometres("1.0000005"), Some(1_000_001));
+        assert_eq!(nanometres("1e3"), None);
+        assert_eq!(nanometres(""), None);
+    }
+
+    fn p(x: i64, y: i64) -> IntPoint<i64> {
+        IntPoint::new(x, y)
+    }
+
+    #[test]
+    fn a_fractured_square_with_a_hole_comes_back_as_outline_and_hole() {
+        // Outline 0..10 walked anticlockwise, bridged at (0,5)-(3,5) to a hole
+        // 3..7 walked clockwise, then back over the same bridge.
+        let fractured = [
+            p(0, 0),
+            p(10, 0),
+            p(10, 10),
+            p(0, 10),
+            p(0, 5),
+            p(3, 5),
+            p(3, 7),
+            p(7, 7),
+            p(7, 3),
+            p(3, 3),
+            p(3, 5),
+            p(0, 5),
+        ];
+        let mut loops = unfracture(&fractured);
+        loops.sort_by_key(|l| l.len());
+        assert_eq!(loops.len(), 2);
+        let area = |l: &[IntPoint<i64>]| -> i64 {
+            (0..l.len())
+                .map(|i| {
+                    let (a, b) = (l[i], l[(i + 1) % l.len()]);
+                    a.x * b.y - b.x * a.y
+                })
+                .sum()
+        };
+        let areas: Vec<i64> = loops.iter().map(|l| area(l)).collect();
+        assert!(areas.contains(&200) && areas.contains(&-32), "{areas:?}");
+        let shapes = layer_regions_from(&fractured);
+        assert_eq!(shapes.len(), 1);
+        assert_eq!(shapes[0].holes.len(), 1);
+    }
+
+    fn layer_regions_from(points: &[IntPoint<i64>]) -> Vec<CopperShape> {
+        let contours = unfracture(points);
+        Overlay::from_subj(&contours)
+            .overlay(OverlayRule::Subject, FillRule::NonZero)
+            .into_iter()
+            .map(|shape| {
+                let mut rings = shape
+                    .into_iter()
+                    .map(|r| r.into_iter().map(canvas).collect());
+                CopperShape {
+                    outline: rings.next().unwrap(),
+                    holes: rings.collect(),
+                }
+            })
+            .collect()
+    }
+
+    /// The KiCad SDK's reading of the same file: the reference the file
+    /// reader is compared with. Test-only.
+    fn sdk_zones(content: &str) -> Result<(String, Vec<SourceZone>), String> {
+        #[derive(Deserialize)]
+        struct Sdk {
+            engine: String,
+            zones: Vec<SourceZone>,
+        }
+        let bytes = super::super::text::run_native(
+            content,
+            include_str!("../scripts/kicad_zone_geometry.py"),
+        )?;
+        let sdk: Sdk = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        Ok((sdk.engine, sdk.zones))
+    }
+
+    fn integer(shapes: &[CopperShape]) -> Vec<Vec<Vec<IntPoint<i64>>>> {
+        shapes
+            .iter()
+            .map(|s| {
+                std::iter::once(&s.outline)
+                    .chain(&s.holes)
+                    .enumerate()
+                    .map(|(i, r)| {
+                        let mut ring: Vec<IntPoint<i64>> = r
+                            .iter()
+                            .map(|v| {
+                                IntPoint::new(
+                                    (v[0] * 100_000.).round() as i64,
+                                    (v[1] * 100_000.).round() as i64,
+                                )
+                            })
+                            .collect();
+                        let a: i128 = (0..ring.len())
+                            .map(|k| {
+                                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                                a.x as i128 * b.y as i128 - b.x as i128 * a.y as i128
+                            })
+                            .sum();
+                        if (a > 0) != (i == 0) {
+                            ring.reverse();
+                        }
+                        ring
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn area_nm2(shapes: &[Vec<Vec<IntPoint<i64>>>]) -> f64 {
+        shapes
+            .iter()
+            .flatten()
+            .map(|r| {
+                (0..r.len())
+                    .map(|k| {
+                        let (a, b) = (r[k], r[(k + 1) % r.len()]);
+                        a.x as f64 * b.y as f64 - b.x as f64 * a.y as f64
+                    })
+                    .sum::<f64>()
+                    / 2.
+            })
+            .sum::<f64>()
+            .abs()
+    }
+
+    /// Compare the file reader with the KiCad SDK on every board of a corpus
+    /// directory. Settings must match exactly; copper must cover the same
+    /// area to within 2 nm along its perimeter.
+    #[test]
+    #[ignore = "needs the KiCad SDK; set KICAD_ZONE_CORPUS to a directory of .kicad_pcb files"]
+    fn the_file_reader_matches_the_kicad_sdk_on_a_corpus() {
+        let dir = std::path::PathBuf::from(std::env::var("KICAD_ZONE_CORPUS").unwrap());
+        let mut boards: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "kicad_pcb"))
+            .collect();
+        boards.sort();
+        let mut failures = Vec::new();
+        for path in boards {
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            let content = std::fs::read_to_string(&path).unwrap();
+            let project = match crate::kicad_import::read(&content) {
+                Ok(project) => project,
+                Err(error) => {
+                    eprintln!(
+                        "{name}: the importer refuses the board ({error}); zones not compared"
+                    );
+                    continue;
+                }
+            };
+            let sdk =
+                sdk_zones(&content).and_then(|(engine, z)| bind(&project, &content, engine, z));
+            let file =
+                source_zones(&content).and_then(|z| bind(&project, &content, ENGINE.into(), z));
+            let (sdk, file) = match (sdk, file) {
+                (Ok(a), Ok(b)) => (a, b),
+                (Err(a), Err(b)) => {
+                    eprintln!("{name}: both refuse (sdk: {a}; file: {b})");
+                    continue;
+                }
+                (a, b) => {
+                    failures.push(format!("{name}: sdk {:?} vs file {:?}", a.err(), b.err()));
+                    continue;
+                }
+            };
+            assert_eq!(sdk.zones.len(), file.zones.len(), "{name}");
+            let (mut shapes, mut holes, mut worst) = (0usize, 0usize, 0f64);
+            for (a, b) in sdk.zones.iter().zip(&file.zones) {
+                assert_eq!(a.zone_id, b.zone_id, "{name}");
+                let settings = |z: &ImportedZoneFill| {
+                    (
+                        z.priority,
+                        z.min_thickness,
+                        z.thermal_gap,
+                        z.spoke_width,
+                        z.pad_connection.clone(),
+                        z.fill_mode.clone(),
+                        z.filled,
+                        z.source_definition.clone(),
+                    )
+                };
+                if settings(a) != settings(b) {
+                    failures.push(format!(
+                        "{name} {}: settings {:?} vs {:?}",
+                        a.zone_id,
+                        settings(a),
+                        settings(b)
+                    ));
+                }
+                if integer(&a.boundary) != integer(&b.boundary) {
+                    failures.push(format!("{name} {}: boundary differs", a.zone_id));
+                }
+                let (ia, ib) = (integer(&a.regions), integer(&b.regions));
+                let xor = Overlay::from_subj_and_clip(&ia, &ib)
+                    .overlay(OverlayRule::Xor, FillRule::NonZero);
+                let perimeter: f64 = ia
+                    .iter()
+                    .flatten()
+                    .map(|r| {
+                        (0..r.len())
+                            .map(|k| {
+                                let (p, q) = (r[k], r[(k + 1) % r.len()]);
+                                ((p.x - q.x) as f64).hypot((p.y - q.y) as f64)
+                            })
+                            .sum::<f64>()
+                    })
+                    .sum();
+                let difference = area_nm2(&xor);
+                worst = worst.max(difference / perimeter.max(1.));
+                if difference > 2. * perimeter {
+                    failures.push(format!("{name} {}: copper differs by {difference:.0} nm2 over a {perimeter:.0} nm perimeter", a.zone_id));
+                }
+                let count =
+                    |s: &[CopperShape]| (s.len(), s.iter().map(|x| x.holes.len()).sum::<usize>());
+                if count(&a.regions) != count(&b.regions) {
+                    failures.push(format!(
+                        "{name} {}: regions/holes {:?} vs {:?}",
+                        a.zone_id,
+                        count(&a.regions),
+                        count(&b.regions)
+                    ));
+                }
+                shapes += b.regions.len();
+                holes += b.regions.iter().map(|x| x.holes.len()).sum::<usize>();
+            }
+            eprintln!(
+                "{name}: {} zone layers, {shapes} regions, {holes} holes; largest copper difference {worst:.3} nm2 per nm of edge",
+                file.zones.len()
+            );
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+}

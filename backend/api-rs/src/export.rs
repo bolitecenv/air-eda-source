@@ -2,6 +2,8 @@
 use crate::auth::State;
 use crate::auto_router::{copper_layers, layer_index};
 use crate::board::build_board_render_model;
+#[cfg(test)]
+use crate::board::{PourKnockout, RenderPour};
 use crate::common::footprint::*;
 use crate::common::geometry::*;
 use crate::common::pour_geometry::{contour_area2, filled_pour_shapes, output_coord};
@@ -913,6 +915,52 @@ fn pad_aperture(flash: &GerberFlash, expansion: f64) -> String {
     }
 }
 
+/// Split weakly-simple clipping output into simple contours at the actual
+/// Gerber resolution. Concave pour clipping can return an out-and-back boundary
+/// walk, and coordinate rounding can collapse its vertices. Those zero-area
+/// excursions must not become self-touching G36 regions in a CAM reader.
+#[cfg(test)]
+fn gerber_region_contours(mut points: Vec<[i64; 2]>) -> Vec<Vec<[i64; 2]>> {
+    loop {
+        points.dedup();
+        if points.len() > 1 && points.first() == points.last() {
+            points.pop();
+        }
+        if points.len() < 3 {
+            return Vec::new();
+        }
+        // Split before simplifying: a repeated junction can be collinear on
+        // one visit but still bound two separate islands on the other visit.
+        for i in 0..points.len() {
+            if let Some(j) = (i + 1..points.len()).find(|&j| points[i] == points[j]) {
+                let mut result = gerber_region_contours(points[i..j].to_vec());
+                let remainder = points[..i].iter().chain(&points[j..]).copied().collect();
+                result.extend(gerber_region_contours(remainder));
+                return result;
+            }
+        }
+        let collinear = (0..points.len()).find(|&i| {
+            let a = points[(i + points.len() - 1) % points.len()];
+            let b = points[i];
+            let c = points[(i + 1) % points.len()];
+            let u = [b[0] as i128 - a[0] as i128, b[1] as i128 - a[1] as i128];
+            let v = [c[0] as i128 - b[0] as i128, c[1] as i128 - b[1] as i128];
+            let cross = u[0] * v[1] - u[1] * v[0];
+            let dot = u[0] * v[0] + u[1] * v[1];
+            // Rounding an exactly retraced edge may turn it into a tiny
+            // crossing sliver. Collapse only reversals within one output
+            // grid unit (0.0001 mm), not ordinary shallow-angle corners.
+            let len2 = (u[0] * u[0] + u[1] * u[1]).max(v[0] * v[0] + v[1] * v[1]);
+            cross == 0 || (dot < 0 && cross * cross <= len2)
+        });
+        if let Some(i) = collinear {
+            points.remove(i);
+        } else {
+            break;
+        }
+    }
+    vec![points]
+}
 
 fn validate_pth_drills(flashes: &[(GerberFlash, bool)]) -> Result<(), String> {
     for (flash, _) in flashes.iter().filter(|(flash, _)| flash.plated) {
@@ -1065,6 +1113,14 @@ fn export_bounds(board: &Board, pad_flashes: &[(GerberFlash, bool)]) -> GerberBo
     bounds
 }
 
+/// Build the default-process file set for geometry regression tests.
+#[cfg(test)]
+pub(crate) fn generate_gerber_files(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+) -> std::collections::BTreeMap<String, String> {
+    generate_gerber_files_with_process(project, library, None)
+}
 
 pub(crate) fn generate_gerber_files_with_process(
     project: &Project,
@@ -2008,3 +2064,1118 @@ pub(crate) async fn export_gerber(
         .into_response()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::footprint::KicadSilkDto;
+    use crate::{FootprintBody, FootprintModel, FootprintPad};
+
+    #[test]
+    fn native_profile_gerber_retains_circle_and_fillet_arcs() {
+        let mut project = Project::new("native-profile");
+        project.board.outline = Some(core_rs::BoardOutline::Circle {
+            center: [100., 200.],
+            radius: 50.,
+        });
+        let files = generate_gerber_files(&project, &HashMap::new());
+        let profile = &files["native-profile-Edge_Cuts.gm1"];
+        assert_eq!(profile.matches("G03X").count(), 2, "{profile}");
+        assert!(profile.contains("I-50000J0D01*"), "{profile}");
+        assert!(profile.contains("I50000J0D01*"), "{profile}");
+        assert!(profile.contains("%TF.FileFunction,Profile,NP*%"));
+        assert!(profile.trim_end().ends_with("M02*"));
+        assert_eq!(
+            profile.matches("D01*").count(),
+            2,
+            "No rectangle fallback: {profile}"
+        );
+        project.board.outline = Some(core_rs::BoardOutline::rectangle(
+            0.,
+            0.,
+            100.,
+            80.,
+            core_rs::OutlineCorner::Fillet { size: 10. },
+        ));
+        let files = generate_gerber_files(&project, &HashMap::new());
+        let profile = &files["native-profile-Edge_Cuts.gm1"];
+        assert_eq!(profile.matches("G03X").count(), 4, "{profile}");
+        assert_eq!(profile.matches("D01*").count(), 8);
+        if let Some(core_rs::BoardOutline::Polygon { vertices }) = &mut project.board.outline {
+            vertices.reverse();
+        }
+        let files = generate_gerber_files(&project, &HashMap::new());
+        assert_eq!(
+            files["native-profile-Edge_Cuts.gm1"]
+                .matches("G02X")
+                .count(),
+            4
+        );
+    }
+
+    #[test]
+    fn compound_mask_unites_only_overlapping_same_physical_pin() {
+        let mut project = Project::new("mask-compound");
+        project
+            .board
+            .parts
+            .push(part("q1", "Q1", 100.0, 100.0, "front", 0.0));
+        project.board.soldermask_expansion = Some(0.0);
+        let mut library = placement_test_library();
+        let mut a = pth_pad("5", 0.0, None, None);
+        a.plated_through = Some(false);
+        a.shape = Some("rect".into());
+        a.round = Some(false);
+        a.width = 20.0;
+        a.height = 10.0;
+        let mut b = a.clone();
+        b.x = 10.0;
+        library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads = vec![a, b];
+        let flashes = collect_part_pad_flashes(&project, &library);
+        let shapes = compound_mask_shapes(
+            &flashes.iter().map(|x| &x.0).collect::<Vec<_>>(),
+            0.5,
+            &|x| x / 10.0,
+            &|y| y / 10.0,
+        );
+        assert_eq!(shapes.len(), 1);
+        // Exact 3.1 x 1.1 mm union; positive expansion must keep square corners.
+        assert!((contour_area2(&shapes[0][0]).abs() as f64 / 2e8 - 3.41).abs() < 1e-9);
+        let merged = generate_gerber_files(&project, &library);
+        assert_eq!(
+            merged["mask-compound-F_Mask.gts"].matches("G36*").count(),
+            1
+        );
+        assert_eq!(
+            merged["mask-compound-F_Mask.gts"].matches("D03*").count(),
+            0
+        );
+        library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads[1]
+            .pin = "6".into();
+        let separate = generate_gerber_files(&project, &library);
+        assert_eq!(
+            separate["mask-compound-F_Mask.gts"].matches("D03*").count(),
+            2
+        );
+        assert!(!separate["mask-compound-F_Mask.gts"].contains("G36*"));
+        // Repeated pin numbers in disconnected lands must not bridge a gap.
+        let pads = &mut library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads;
+        pads[1].pin = "5".into();
+        pads[1].x = 40.0;
+        let separate = generate_gerber_files(&project, &library);
+        assert_eq!(
+            separate["mask-compound-F_Mask.gts"].matches("D03*").count(),
+            2
+        );
+    }
+
+    #[test]
+    fn triangle_copper_region_tracks_each_physical_vertex_after_rotation_and_flip() {
+        let mut library = placement_test_library();
+        let model = library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap();
+        let mut pad = pth_pad("1", 2., None, None);
+        pad.width = 12.;
+        pad.height = 6.;
+        pad.round = Some(false);
+        pad.shape = Some("right_triangle".into());
+        pad.plated_through = Some(false);
+        model.pads = vec![pad];
+        let (width, height) = (model.width, model.height);
+        for (rotation, flipped) in [(0., false), (90., false), (0., true), (270., true)] {
+            let mut project = Project::new("tri");
+            let mut device = part("u1", "U1", 100., 100., "front", rotation);
+            device.flipped = flipped;
+            project.board.parts.push(device);
+            let flashes = collect_part_pad_flashes(&project, &library);
+            let bounds = export_bounds(&project.board, &flashes);
+            let files = generate_gerber_files(&project, &library);
+            let copper = &files[if flipped {
+                "tri-B_Cu.gbl"
+            } else {
+                "tri-F_Cu.gtl"
+            }];
+            let region = copper
+                .split_once("G36*")
+                .unwrap()
+                .1
+                .split_once("G37*")
+                .unwrap()
+                .0;
+            assert_eq!(region.lines().filter(|l| l.starts_with('X')).count(), 4);
+            for (x, y) in [(2., 0.), (14., 0.), (2., 6.)] {
+                let (x, y) = crate::common::geometry::transform_footprint_point(
+                    width, height, rotation, flipped, x, y,
+                );
+                let gx = gerber_coord((100. + x - bounds.min_x + 50.) / 10.);
+                let gy = gerber_coord((bounds.max_y + 50. - 100. - y) / 10.);
+                assert!(region.contains(&format!("X{gx}Y{gy}D")), "{region}");
+            }
+        }
+    }
+
+    #[test]
+    fn square_and_rounded_lands_preserve_library_shape_on_copper_and_mask() {
+        let mut project = Project::new("shape-r1");
+        project.board.layer_count = 4;
+        project
+            .board
+            .parts
+            .push(part("j1", "J1", 100.0, 100.0, "front", 0.0));
+        let mut library = placement_test_library();
+        let mut pad = pth_pad("1", 0.0, Some(17.5), Some(17.5));
+        // Real RA6T2 solder-wire terminal: square roundrect, not a circle.
+        pad.width = 27.5;
+        pad.height = 27.5;
+        pad.shape = Some("roundrect".into());
+        pad.round = Some(false);
+        pad.roundrect_rratio = Some(0.1);
+        library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads = vec![pad];
+        let files = generate_gerber_files(&project, &library);
+        for ext in ["F_Cu.gtl", "In1_Cu.g1", "In2_Cu.g2", "B_Cu.gbl"] {
+            let content = &files[&format!("shape-r1-{ext}")];
+            assert!(content.contains("21,1,2.20000,2.75000,0,0,0*"));
+            assert!(content.contains("1,1,0.55000,1.10000,1.10000,0*"));
+            assert!(!content.contains("C,2.7500*%"));
+            assert_eq!(content.matches("%AMAIR_RR").count(), 1);
+            assert!(!content.contains('$'));
+            assert_eq!(content.matches("D03*").count(), 1);
+        }
+        for ext in ["F_Mask.gts", "B_Mask.gbs"] {
+            let content = &files[&format!("shape-r1-{ext}")];
+            assert!(content.contains("21,1,2.20000,2.85000,0,0,0*"));
+            assert!(content.contains("1,1,0.65000,1.10000,1.10000,0*"));
+        }
+        assert!(files["shape-r1.drl"].contains("C1.7500"));
+        project.board.soldermask_expansion = Some(0.0);
+        let one_to_one = generate_gerber_files(&project, &library);
+        for ext in ["F_Mask.gts", "B_Mask.gbs"] {
+            let content = &one_to_one[&format!("shape-r1-{ext}")];
+            assert!(content.contains("21,1,2.20000,2.75000,0,0,0*"));
+            assert!(content.contains("1,1,0.55000,1.10000,1.10000,0*"));
+            assert_eq!(content.matches("D03*").count(), 1);
+        }
+        for (name, content) in &files {
+            if !name.contains("_Mask.") {
+                assert_eq!(content, &one_to_one[name], "{name}");
+            }
+        }
+        project.board.soldermask_expansion = None;
+        assert_eq!(generate_gerber_files(&project, &library), files);
+        let stored = &mut library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads[0];
+        stored.shape = Some("rect".into());
+        let files = generate_gerber_files(&project, &library);
+        assert!(files["shape-r1-F_Cu.gtl"].contains("R,2.7500X2.7500*%"));
+        assert!(!files["shape-r1-F_Cu.gtl"].contains("%AM"));
+    }
+
+    #[test]
+    fn oval_and_roundrect_pads_rotate_and_flip_without_changing_drills() {
+        let mut project = Project::new("shape-rotation");
+        let mut placed = part("j1", "J1", 100.0, 100.0, "back", 90.0);
+        placed.flipped = true;
+        project.board.parts.push(placed);
+        let mut library = placement_test_library();
+        let mut pad = pth_pad("1", 0.0, Some(10.0), Some(10.0));
+        pad.width = 30.0;
+        pad.height = 20.0;
+        pad.shape = Some("oval".into());
+        library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads = vec![pad];
+        let files = generate_gerber_files(&project, &library);
+        assert!(files["shape-rotation-F_Cu.gtl"].contains("O,2.0000X3.0000*%"));
+        assert!(files["shape-rotation-B_Mask.gbs"].contains("O,2.1000X3.1000*%"));
+        let stored = &mut library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads[0];
+        stored.shape = Some("roundrect".into());
+        stored.roundrect_rratio = Some(0.25);
+        let rounded = generate_gerber_files(&project, &library);
+        assert!(rounded["shape-rotation-B_Cu.gbl"].contains("21,1,1.00000,3.00000,0,0,0*"));
+        assert!(rounded["shape-rotation-B_Cu.gbl"].contains("1,1,1.00000,0.50000,1.00000,0*"));
+        assert_eq!(files["shape-rotation.drl"], rounded["shape-rotation.drl"]);
+    }
+
+    /// Read-only clone preview for a user-selected part on a captured project.
+    #[test]
+    fn gerber_fields_escape_delimiters_backslashes_and_line_breaks() {
+        assert_eq!(
+            gerber_field("A,B%*\\\n電"),
+            "A\\u002CB\\u0025\\u002A\\u005C\\u000A\\u96FB"
+        );
+        assert_eq!(gerber_field("/top/i/a/c/U1 GND"), "/top/i/a/c/U1 GND");
+    }
+
+    #[test]
+    fn aperture_identity_includes_function_and_object_attributes_do_not_leak() {
+        let mut b = GerberLayerBuilder::new();
+        b.copper_metadata(Some("SMDPad,CuDef"), Some("GND"), Some(("U1", "3")));
+        let pad = b.aperture("C,0.5500");
+        b.body.push_str(&format!("D{}*\nX0Y0D03*\n", pad));
+        b.copper_metadata(Some("ViaPad"), Some("VCC"), None);
+        let via = b.aperture("C,0.5500");
+        assert_ne!(pad, via);
+        b.body.push_str(&format!("D{}*\nX100Y100D03*\n", via));
+        b.copper_metadata(Some("ViaPad"), None, None);
+        assert_eq!(via, b.aperture("C,0.5500"));
+        let rendered = b.render("F.Cu", "Copper,L1,Top", "Positive");
+        assert!(rendered.contains("%TD.AperFunction*%\nG01*"));
+        let objects: Vec<_> = b.body.split("%TD*%\n").collect();
+        assert!(objects[1].contains("%TO.P,U1,3*%"));
+        assert!(objects[2].contains("%TO.N,VCC*%") && !objects[2].contains("TO.P"));
+        assert!(!objects[3].contains("TO.N") && !objects[3].contains("TO.P"));
+    }
+
+    #[test]
+    fn filled_capped_is_explicit_and_never_applies_to_component_or_mounting_holes() {
+        let mut project = Project::new("via-process");
+        let mut library = placement_test_library();
+        library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads = vec![pth_pad("1", 0.0, Some(2.5), Some(2.5))];
+        let mut mounting = library["test"].clone();
+        mounting.footprint_ref = Some("MountingHole:Test".into());
+        library.insert("mounting".into(), mounting);
+        project
+            .board
+            .parts
+            .push(part("j1", "J1", 0.0, 0.0, "front", 0.0));
+        let mut h = part("h1", "H1", 100.0, 100.0, "front", 0.0);
+        h.footprint_ref = "MountingHole:Test".into();
+        project.board.parts.push(h);
+        project.board.vias.push(BoardVia {
+            id: "v1".into(),
+            x: 60.0,
+            y: 60.0,
+            diameter: 5.5,
+            drill: 2.5,
+            net_name: Some("GND".into()),
+            stack: None,
+        });
+        let normal = generate_gerber_files(&project, &library);
+        let filled = generate_gerber_files_with_process(
+            &project,
+            &library,
+            Some(GerberViaProcess::EpoxyFilledCapped),
+        );
+        assert!(!normal["via-process.drl"].contains("ViaDrill,VII"));
+        let d = &filled["via-process.drl"];
+        assert!(d.contains("TA.AperFunction,ViaDrill,VII\nT1C0.2500"));
+        assert!(d.contains("TA.AperFunction,ComponentDrill\nT2C0.2500"));
+        assert!(d.contains("TA.AperFunction,MechanicalDrill\nT3C0.2500"));
+        assert!(!d.contains("ComponentDrill,VII") && !d.contains("MechanicalDrill,VII"));
+        for (name, content) in &normal {
+            if !name.ends_with(".drl") {
+                assert_eq!(content, &filled[name]);
+            }
+        }
+        let hits = |s: &str| {
+            s.lines()
+                .filter(|l| l.starts_with('X') || l.starts_with("G85"))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(hits(&normal["via-process.drl"]), hits(d));
+        assert_eq!(hits(d).len(), 3);
+    }
+
+    #[test]
+    fn gerber_regions_drop_retraced_edges_after_quantization() {
+        // Real RA6T2 back-copper clipped rectangle: the top edge walks left
+        // and then returns across itself. Emit exactly the retained rectangle.
+        let contours = gerber_region_contours(vec![
+            [295000, 264400],
+            [295000, 275600],
+            [293900, 275600],
+            [293900, 275600],
+            [304500, 275600],
+            [304500, 264400],
+            [295000, 264400],
+        ]);
+        assert_eq!(
+            contours,
+            vec![vec![
+                [295000, 264400],
+                [295000, 275600],
+                [304500, 275600],
+                [304500, 264400],
+            ]]
+        );
+        assert!(gerber_region_contours(vec![[0, 0], [10, 0], [20, 0], [10, 0], [0, 0]]).is_empty());
+        // Another actual contour: quantizing its retraced arc leaves a
+        // sub-grid crossing at x=145000. Retain the polygon, drop the spike.
+        let rounded = gerber_region_contours(vec![
+            [145104, 216249],
+            [145000, 216194],
+            [145000, 215000],
+            [143564, 215000],
+            [143963, 215487],
+            [144496, 215924],
+        ]);
+        assert_eq!(rounded.len(), 1);
+        assert!(!rounded[0].contains(&[145104, 216249]));
+        assert!(rounded[0].contains(&[145000, 216194]));
+    }
+
+    #[test]
+    fn gerber_regions_separate_islands_without_clearing_the_bridge() {
+        // Two squares connected only by an out-and-back walk must produce
+        // two regions, never a single self-touching contour or filled bridge.
+        let contours = gerber_region_contours(vec![
+            [0, 0],
+            [10, 0],
+            [10, 10],
+            [0, 10],
+            [0, 0],
+            [-10, 0],
+            [-20, 0],
+            [-20, -10],
+            [-10, -10],
+            [-10, 0],
+            [0, 0],
+        ]);
+        assert_eq!(contours.len(), 2);
+        let mut areas: Vec<i128> = contours
+            .iter()
+            .map(|ring| {
+                assert_eq!(ring.len(), 4);
+                ring.iter()
+                    .zip(ring.iter().cycle().skip(1))
+                    .map(|(a, b)| a[0] as i128 * b[1] as i128 - b[0] as i128 * a[1] as i128)
+                    .sum::<i128>()
+                    .abs()
+                    / 2
+            })
+            .collect();
+        areas.sort();
+        assert_eq!(areas, vec![100, 100]);
+    }
+
+    fn part(id: &str, refdes: &str, x: f64, y: f64, layer: &str, rotation: f64) -> BoardPart {
+        BoardPart {
+            lock: None,
+            id: id.to_string(),
+            component_id: id.to_string(),
+            component_path: None,
+            source_key: None,
+            refdes: refdes.to_string(),
+            footprint_ref: "Package:Test".to_string(),
+            x,
+            y,
+            layer: layer.to_string(),
+            rotation,
+            flipped: false,
+        }
+    }
+
+    fn placement_test_library() -> HashMap<String, ComponentFootprint> {
+        HashMap::from([(
+            "test".into(),
+            ComponentFootprint {
+                footprint_ref: Some("Package:Test".into()),
+                footprint_model: Some(FootprintModel {
+                    width: 40.0,
+                    height: 20.0,
+                    body: FootprintBody {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 40.0,
+                        height: 20.0,
+                        round: None,
+                    },
+                    pads: vec![],
+                    silk: vec![],
+                }),
+                ..Default::default()
+            },
+        )])
+    }
+
+    #[test]
+    fn placement_centres_transform_asymmetric_body_and_reject_missing_geometry() {
+        let mut project = Project::new("centroid");
+        let mut p = part("u1", "U1", 100.0, 200.0, "back", 90.0);
+        p.flipped = true;
+        project.board.parts.push(p);
+        let mut library = placement_test_library();
+        // Body centre (10,5), footprint centre (20,10). Mirror → (30,5),
+        // rotate 90 → (25,20), world → (125,220), Gerber → (17.5,13).
+        let model = library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap();
+        model.body.width = 20.0;
+        model.body.height = 10.0;
+        let csv = generate_placement_csv(&project, &library).unwrap();
+        assert!(
+            csv.contains("17.5000,13.0000,bottom,270.0000,/top/c/u1,true"),
+            "{csv}"
+        );
+        assert!(generate_placement_csv(&project, &HashMap::new()).is_err());
+        library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .body
+            .width = f64::NAN;
+        assert!(generate_placement_csv(&project, &library).is_err());
+    }
+
+    #[test]
+    fn placement_csv_is_sorted_converts_units_and_reflects_bottom_rotation() {
+        let mut project = Project::new("hub-r1");
+        project.board.parts = vec![
+            part("part-r2", "R2", 125.0, 250.0, "back", 90.0),
+            part("part-r1", "R1", 10.0, 20.0, "front", 450.0),
+        ];
+
+        assert_eq!(
+            generate_placement_csv(&project, &placement_test_library()).unwrap(),
+            concat!(
+                "refdes,value,footprint,x_mm,y_mm,side,rotation,component_path,mirrored\n",
+                "R1,N/A,Package:Test,8.0000,32.0000,top,270.0000,/top/c/part-r1,false\n",
+                "R2,N/A,Package:Test,19.5000,9.0000,bottom,270.0000,/top/c/part-r2,false\n",
+            )
+        );
+    }
+
+    #[test]
+    fn placement_csv_uses_the_resolved_schematic_value() {
+        let mut project = Project::new("hub-r1");
+        project
+            .schematic
+            .modules
+            .get_mut(&project.schematic.top_module_id)
+            .unwrap()
+            .components
+            .push(Component {
+                id: "part-c1".to_string(),
+                refdes: "C1".to_string(),
+                value: "10 uF".to_string(),
+                footprint_ref: Some("Package:Test".to_string()),
+                symbol_ref: None,
+            });
+        project
+            .board
+            .parts
+            .push(part("part-c1", "C1", 0.0, 0.0, "front", 0.0));
+
+        assert!(generate_placement_csv(&project, &placement_test_library())
+            .unwrap()
+            .contains("C1,10 uF,Package:Test"));
+    }
+
+    #[test]
+    fn assembly_svg_uses_rotated_part_world_bbox_and_centre() {
+        let mut project = Project::new("assembly-r1");
+        project
+            .board
+            .parts
+            .push(part("r1", "R1", 10.0, 20.0, "front", 90.0));
+        let library = HashMap::from([(
+            "rotated".to_string(),
+            ComponentFootprint {
+                id: "rotated".to_string(),
+                footprint_ref: Some("Package:Test".to_string()),
+                footprint_model: Some(FootprintModel {
+                    width: 40.0,
+                    height: 20.0,
+                    body: FootprintBody {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 40.0,
+                        height: 20.0,
+                        round: None,
+                    },
+                    pads: vec![],
+                    silk: vec![],
+                }),
+                ..Default::default()
+            },
+        )]);
+
+        let svg = generate_assembly_svg(&project, &library);
+        assert!(svg.contains("<rect x=\"20.00\" y=\"10.00\" width=\"20.00\" height=\"40.00\"/>"));
+        assert!(svg.contains("<circle cx=\"30.00\" cy=\"30.00\" r=\"1.5\"/>"));
+    }
+
+    fn pth_pad(
+        pin: &str,
+        x: f64,
+        hole_width: Option<f64>,
+        hole_height: Option<f64>,
+    ) -> FootprintPad {
+        FootprintPad {
+            pin: pin.to_string(),
+            x,
+            y: 0.0,
+            width: 30.0,
+            height: 30.0,
+            round: Some(true),
+            shape: Some("circle".to_string()),
+            angle: Some(0.0),
+            roundrect_rratio: None,
+            plated_through: Some(true),
+            hole_diameter: hole_width,
+            hole_shape: Some("oval".to_string()),
+            hole_width,
+            hole_height,
+            opposite_side: None,
+        }
+    }
+
+    #[test]
+    fn gerber_emits_via_and_rotated_pth_round_and_slot_drills() {
+        let mut project = Project::new("drill-r1");
+        project
+            .board
+            .parts
+            .push(part("j1", "J1", 100.0, 200.0, "front", 90.0));
+        project.board.vias.push(BoardVia {
+            id: "v1".to_string(),
+            x: 50.0,
+            y: 50.0,
+            diameter: 20.0,
+            drill: 10.0,
+            net_name: None,
+            stack: None,
+        });
+        let library = HashMap::from([(
+            "pth".to_string(),
+            ComponentFootprint {
+                id: "pth".to_string(),
+                footprint_ref: Some("Package:Test".to_string()),
+                footprint_model: Some(FootprintModel {
+                    width: 80.0,
+                    height: 40.0,
+                    body: FootprintBody {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 80.0,
+                        height: 40.0,
+                        round: None,
+                    },
+                    pads: vec![
+                        pth_pad("1", 0.0, Some(10.0), Some(10.0)),
+                        pth_pad("2", 40.0, Some(10.0), Some(30.0)),
+                    ],
+                    silk: vec![],
+                }),
+                ..Default::default()
+            },
+        )]);
+        let drill = &generate_gerber_files(&project, &library)["drill-r1.drl"];
+        assert!(drill.contains("T1C1.0000")); // Via and component drill must have distinct tools.
+        assert!(drill.contains("T2C1.0000"));
+        assert!(drill.contains("TA.AperFunction,ViaDrill"));
+        assert!(drill.contains("TA.AperFunction,ComponentDrill"));
+        assert_eq!(drill.matches("T1\n").count(), 1);
+        // A complete start/G85/end block prevents a long diagonal from the
+        // preceding round hole when an independent CAM reader loads the file.
+        let slots: Vec<_> = drill.lines().filter(|line| line.contains("G85")).collect();
+        assert_eq!(slots, vec!["X14.5000Y6.5000G85X16.5000Y6.5000"]);
+        assert_eq!(
+            drill
+                .lines()
+                .filter(|line| line.starts_with('X') && !line.contains("G85"))
+                .count(),
+            2
+        );
+        assert!(drill.trim_end().ends_with("M30"));
+    }
+
+    fn zone(id: &str, net: &str, x0: f64, x1: f64) -> BoardZone {
+        BoardZone {
+            id: id.to_string(),
+            layer: "front_copper".to_string(),
+            net_name: net.to_string(),
+            outline: vec![[x0, 0.0], [x1, 0.0], [x1, 100.0], [x0, 100.0]],
+            clearance: 5.0,
+            edge_clearance: 0.0,
+            thermal_relief: false,
+            spoke_width: 0.0,
+        }
+    }
+
+    #[test]
+    fn touching_clearances_emit_separate_simple_gerber_holes() {
+        let pour = RenderPour {
+            regions: None,
+            fill_stale: false,
+            id: "touching-holes".into(),
+            net: "GND".into(),
+            layer: "front_copper".into(),
+            outline: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]],
+            edge_clearance: 0.0,
+            spokes: vec![],
+            knockouts: vec![
+                PourKnockout::Rect {
+                    x: 20.0,
+                    y: 20.0,
+                    w: 20.0,
+                    h: 20.0,
+                },
+                PourKnockout::Rect {
+                    x: 40.0,
+                    y: 40.0,
+                    w: 20.0,
+                    h: 20.0,
+                },
+            ],
+        };
+        let shapes = filled_pour_shapes(&pour, &|x| x / 10.0, &|y| y / 10.0);
+        assert_eq!(shapes.len(), 1);
+        assert_eq!(shapes[0].len(), 3);
+        for contour in &shapes[0] {
+            let vertices: std::collections::HashSet<_> =
+                contour.iter().map(|p| (p.x, p.y)).collect();
+            assert_eq!(
+                vertices.len(),
+                contour.len(),
+                "G36 contour must not revisit a touching junction"
+            );
+        }
+        let area2: i128 = shapes[0].iter().map(|c| contour_area2(c)).sum();
+        assert_eq!(
+            area2,
+            2 * (100_000_i128 * 100_000 - 2 * 20_000_i128 * 20_000)
+        );
+    }
+
+    #[test]
+    fn adjoining_diagonal_pours_have_no_foreign_copper_sliver() {
+        // A foreign circular land straddles an oblique subdivision. The old
+        // independently rounded clipped clears left a conductive seam here.
+        let make = |outline| RenderPour {
+            regions: None,
+            fill_stale: false,
+            id: "seam".into(),
+            net: "GND".into(),
+            layer: "front_copper".into(),
+            outline,
+            edge_clearance: 0.0,
+            spokes: vec![],
+            knockouts: vec![PourKnockout::Disc {
+                x: 50.0,
+                y: 36.5173,
+                r: 8.0,
+            }],
+        };
+        let a = make(vec![[0.0, 0.0], [100.0, 0.0], [100.0, 73.0346]]);
+        let b = make(vec![
+            [0.0, 0.0],
+            [100.0, 73.0346],
+            [100.0, 100.0],
+            [0.0, 100.0],
+        ]);
+        let mut pieces = filled_pour_shapes(&a, &|x| x / 10.0, &|y| y / 10.0);
+        pieces.extend(filled_pour_shapes(&b, &|x| x / 10.0, &|y| y / 10.0));
+        let shapes = Overlay::from_subj(&pieces).overlay(OverlayRule::Subject, FillRule::NonZero);
+        assert_eq!(
+            shapes.len(),
+            1,
+            "same-net seam must remain conducting outside the clearance"
+        );
+        assert_eq!(
+            shapes[0].len(),
+            2,
+            "the foreign land must leave one closed clearance hole"
+        );
+        let hole: Vec<_> = shapes[0][1]
+            .iter()
+            .map(|p| [p.x as f64, p.y as f64])
+            .collect();
+        // Sample the former sliver at sub-output-grid offsets on both sides
+        // of the diagonal, including the complete foreign land diameter.
+        for i in -60..=60 {
+            let x = 50.0 + i as f64 / 10.0;
+            for offset in [-0.0001, 0.0, 0.0001] {
+                let y = x * 0.730346 + offset;
+                assert!(point_in_polygon(x * 1000.0, y * 1000.0, &hole));
+            }
+        }
+    }
+
+    #[test]
+    fn pour_knockouts_never_clear_a_neighbouring_pour() {
+        // Pour A (0..100) and pour B (102..200) abut. A's own via sits 3 units
+        // from B, so B must clear around it — but only inside B's outline.
+        let mut project = Project::new("pours-r1");
+        project.board.zones.push(zone("a", "A", 0.0, 100.0));
+        project.board.zones.push(zone("b", "B", 102.0, 200.0));
+        project.board.vias.push(BoardVia {
+            id: "v1".to_string(),
+            x: 95.0,
+            y: 50.0,
+            diameter: 6.0,
+            drill: 3.0,
+            net_name: Some("A".to_string()),
+            stack: None,
+        });
+        let files = generate_gerber_files(&project, &HashMap::new());
+        let front = &files["pours-r1-F_Cu.gtl"];
+        assert!(front.contains("G36*"));
+        assert!(!front.contains("AIR_POUR"));
+        let model = build_board_render_model(&project, &HashMap::new());
+        let shapes = filled_pour_shapes(&model.pours[1], &|x| x / 10.0, &|y| y / 10.0);
+        assert!(!shapes.is_empty());
+        // Every emitted positive contour stays inside B. Its clearance can
+        // no longer delete the copper at A's via outside B.
+        assert!(shapes
+            .iter()
+            .flat_map(|s| s.iter())
+            .flatten()
+            .all(|p| p.x >= gerber_coord(10.2)));
+    }
+
+    #[test]
+    fn four_layer_gerbers_are_identified_by_x2_attributes_and_protel_extensions() {
+        let mut project = Project::new("stack-r1");
+        project.board.layer_count = 4;
+        project.board.zones.push(zone("a", "A", 0.0, 100.0));
+        let files = generate_gerber_files(&project, &HashMap::new());
+        for (name, function) in [
+            ("stack-r1-F_Cu.gtl", "Copper,L1,Top"),
+            ("stack-r1-In1_Cu.g1", "Copper,L2,Inr"),
+            ("stack-r1-In2_Cu.g2", "Copper,L3,Inr"),
+            ("stack-r1-B_Cu.gbl", "Copper,L4,Bot"),
+            ("stack-r1-Edge_Cuts.gm1", "Profile,NP"),
+        ] {
+            let content = files
+                .get(name)
+                .unwrap_or_else(|| panic!("missing {name}: {:?}", files.keys()));
+            assert!(
+                content.contains(&format!("%TF.FileFunction,{function}*%")),
+                "{name}"
+            );
+            assert!(content.ends_with("M02*\n"));
+        }
+        assert!(files["stack-r1.drl"].contains("TF.FileFunction,Plated,1,4,PTH"));
+    }
+
+    #[test]
+    fn non_plated_holes_carry_no_copper_and_drill_in_their_own_file() {
+        let mut project = Project::new("npth-r1");
+        project
+            .board
+            .parts
+            .push(part("h1", "H1", 100.0, 100.0, "front", 0.0));
+        let mut hole = pth_pad("", 0.0, Some(22.0), Some(22.0));
+        hole.width = 22.0;
+        hole.height = 22.0;
+        hole.plated_through = Some(false);
+        hole.hole_shape = Some("circle".to_string());
+        let library = HashMap::from([(
+            "pth".to_string(),
+            ComponentFootprint {
+                id: "pth".to_string(),
+                footprint_ref: Some("Package:Test".to_string()),
+                footprint_model: Some(FootprintModel {
+                    width: 32.0,
+                    height: 32.0,
+                    body: FootprintBody {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 32.0,
+                        height: 32.0,
+                        round: None,
+                    },
+                    pads: vec![hole],
+                    silk: vec![],
+                }),
+                ..Default::default()
+            },
+        )]);
+        let files = generate_gerber_files(&project, &library);
+        for copper in ["npth-r1-F_Cu.gtl", "npth-r1-B_Cu.gbl"] {
+            assert!(
+                !files[copper].contains("D03*"),
+                "{copper} must carry no copper for a hole"
+            );
+        }
+        let npth = &files["npth-r1-NPTH.drl"];
+        assert!(npth.contains("TF.FileFunction,NonPlated,1,2,NPTH"));
+        assert!(npth.contains("T1C2.2000"));
+        assert_eq!(npth.lines().filter(|l| l.starts_with('X')).count(), 1);
+        assert!(!files["npth-r1.drl"].lines().any(|l| l.starts_with('X')));
+        // Exposed on both sides, like KiCad's *.Mask hole.
+        assert!(files["npth-r1-F_Mask.gts"].contains("D03*"));
+        assert!(files["npth-r1-B_Mask.gbs"].contains("D03*"));
+    }
+
+    #[test]
+    fn pth_drill_validation_rejects_missing_or_non_cardinal_oval_holes() {
+        let missing = GerberFlash {
+            angle: 0.0,
+            refdes: "J1".into(),
+            component_path: None,
+            pin: "1".into(),
+            net: None,
+            mechanical: false,
+            cx: 0.0,
+            cy: 0.0,
+            w: 10.0,
+            h: 10.0,
+            shape: "circle".into(),
+            roundrect_rratio: 0.0,
+            plated: true,
+            npth: false,
+            hole_width: 0.0,
+            hole_height: 0.0,
+            hole_angle: 0.0,
+        };
+        assert!(validate_pth_drills(&[(missing, false)]).is_err());
+        let angled = GerberFlash {
+            angle: 0.0,
+            refdes: "J1".into(),
+            component_path: None,
+            pin: "1".into(),
+            net: None,
+            mechanical: false,
+            cx: 0.0,
+            cy: 0.0,
+            w: 10.0,
+            h: 10.0,
+            shape: "circle".into(),
+            roundrect_rratio: 0.0,
+            plated: true,
+            npth: false,
+            hole_width: 10.0,
+            hole_height: 20.0,
+            hole_angle: 45.0,
+        };
+        assert!(validate_pth_drills(&[(angled, false)]).is_err());
+    }
+
+    #[test]
+    fn stored_silk_survives_legacy_deserialization_and_clips_on_the_part_side() {
+        let legacy: FootprintModel = serde_json::from_str(
+            r#"{"width":80.0,"height":40.0,"body":{"x":0.0,"y":0.0,"width":80.0,"height":40.0,"round":null},"pads":[]}"#,
+        ).unwrap();
+        assert!(legacy.silk.is_empty());
+
+        let mut project = Project::new("silk-r1");
+        project
+            .board
+            .parts
+            .push(part("j1", "J1", 0.0, 0.0, "front", 0.0));
+        let library = HashMap::from([(
+            "silk".to_string(),
+            ComponentFootprint {
+                id: "silk".to_string(),
+                footprint_ref: Some("Package:Test".to_string()),
+                footprint_model: Some(FootprintModel {
+                    width: 80.0,
+                    height: 40.0,
+                    body: FootprintBody {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 80.0,
+                        height: 40.0,
+                        round: None,
+                    },
+                    pads: vec![pth_pad("1", 0.0, Some(10.0), Some(10.0))],
+                    silk: vec![
+                        KicadSilkDto {
+                            side: "front".to_string(),
+                            width: 1.0,
+                            points: vec![[0.0, 39.0], [80.0, 39.0]],
+                        },
+                        KicadSilkDto {
+                            side: "front".to_string(),
+                            width: 1.0,
+                            points: vec![[0.0, 15.0], [80.0, 15.0]],
+                        },
+                    ],
+                }),
+                ..Default::default()
+            },
+        )]);
+        let pads = vec![crate::common::footprint::BoardPad {
+            angle: 0.0,
+            shape: String::new(),
+            roundrect_rratio: 0.25,
+            refdes: "J1".to_string(),
+            component_id: "j1".to_string(),
+            component_path: None,
+            pin: "1".to_string(),
+            net: None,
+            cx: 15.0,
+            cy: 15.0,
+            w: 30.0,
+            h: 30.0,
+            part_cx: 40.0,
+            part_cy: 20.0,
+            side: "front".to_string(),
+            plated: false,
+            round: true,
+        }];
+        let silk = crate::board::build_board_silk(&project, &library, &pads);
+        assert_eq!(silk.len(), 1); // crossing stroke is clipped away; safe stroke remains.
+        assert_eq!(silk[0].side, "front");
+        assert!(generate_gerber_files(&project, &library).contains_key("silk-r1-F_Silkscreen.gto"));
+
+        project.board.parts[0].flipped = true;
+        let flipped = crate::board::build_board_silk(&project, &library, &pads);
+        assert_eq!(flipped[0].side, "back");
+    }
+
+    #[test]
+    fn hierarchical_exports_keep_repeated_instance_references_unique() {
+        let mut project = Project::new("hub-r1");
+        project.schematic.modules.insert(
+            "port".to_string(),
+            SchematicModule {
+                id: "port".to_string(),
+                name: "Port".to_string(),
+                interface_version: 1,
+                description: None,
+                ports: vec![],
+                components: vec![Component {
+                    id: "r1".to_string(),
+                    refdes: "R1".to_string(),
+                    value: "10k".to_string(),
+                    footprint_ref: Some("R_0603".to_string()),
+                    symbol_ref: None,
+                }],
+                instances: vec![],
+                nets: vec![HierarchicalNet {
+                    name: "SIG".to_string(),
+                    endpoints: vec![NetEndpoint::ComponentPin {
+                        component_id: "r1".to_string(),
+                        pin: "1".to_string(),
+                    }],
+                }],
+                layout: Default::default(),
+            },
+        );
+        project
+            .schematic
+            .modules
+            .get_mut(&project.schematic.top_module_id)
+            .unwrap()
+            .instances = vec![
+            ModuleInstance {
+                id: "port-a".to_string(),
+                refdes: "PORT_A".to_string(),
+                module_id: "port".to_string(),
+                expected_interface_version: 1,
+                parameters: Default::default(),
+            },
+            ModuleInstance {
+                id: "port-b".to_string(),
+                refdes: "PORT_B".to_string(),
+                module_id: "port".to_string(),
+                expected_interface_version: 1,
+                parameters: Default::default(),
+            },
+        ];
+
+        let rows = build_bom_rows(&project);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].quantity, 2);
+        assert_eq!(
+            rows[0].references,
+            vec![
+                "PORT_A/R1 (/top/i/port-a/c/r1)".to_string(),
+                "PORT_B/R1 (/top/i/port-b/c/r1)".to_string(),
+            ]
+        );
+
+        let nets = build_netlist_json(&project);
+        assert_eq!(nets.len(), 2);
+        assert_eq!(
+            nets[0].resolved_pins[0].refdes,
+            "PORT_A/R1 (/top/i/port-a/c/r1)"
+        );
+        assert_eq!(
+            nets[1].resolved_pins[0].refdes,
+            "PORT_B/R1 (/top/i/port-b/c/r1)"
+        );
+
+        let mut left = part("placed-a", "R1", 0.0, 0.0, "front", 0.0);
+        left.component_id = "r1".to_string();
+        left.component_path = Some(ComponentInstancePath::parse("/top/i/port-a/c/r1").unwrap());
+        let mut right = part("placed-b", "R1", 10.0, 0.0, "front", 0.0);
+        right.component_id = "r1".to_string();
+        right.component_path = Some(ComponentInstancePath::parse("/top/i/port-b/c/r1").unwrap());
+        project.board.parts = vec![left, right];
+        let placement = generate_placement_csv(&project, &placement_test_library()).unwrap();
+        assert!(placement.contains("PORT_A/R1,10k,Package:Test,7.0000"));
+        assert!(placement.contains("PORT_B/R1,10k,Package:Test,8.0000"));
+
+        let mut library = placement_test_library();
+        let mut pad = pth_pad("1", 0.0, None, None);
+        pad.plated_through = Some(false);
+        library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads = vec![pad];
+        let files = generate_gerber_files(&project, &library);
+        let front = &files["hub-r1-F_Cu.gtl"];
+        assert!(front.contains("%TO.P,R1@/top/i/port-a/c/r1,1*%"));
+        assert!(front.contains("%TO.P,R1@/top/i/port-b/c/r1,1*%"));
+        assert!(front.contains("%TO.N,port-a/SIG*%"));
+        assert!(front.contains("%TO.N,port-b/SIG*%"));
+
+        let assembly = generate_assembly_svg(&project, &HashMap::new());
+        assert_eq!(assembly.matches("data-refdes=").count(), 2);
+        assert!(assembly.contains("data-refdes=\"PORT_A/R1\""));
+        assert!(assembly.contains("data-refdes=\"PORT_B/R1\""));
+        assert!(assembly.contains("data-component-path=\"/top/i/port-a/c/r1\""));
+        assert!(assembly.contains("blue=top, orange dashed=bottom"));
+    }
+}

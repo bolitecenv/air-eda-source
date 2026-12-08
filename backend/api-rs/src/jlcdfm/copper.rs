@@ -51,7 +51,7 @@ fn bridge(a: Land, b: Land) -> ([f64; 2], [f64; 2]) {
     )
 }
 
-fn body_copper(
+pub(crate) fn body_copper(
     project: &Project,
     pads: &[(GerberFlash, bool)],
     mut pours: Vec<CopperRegion>,
@@ -82,7 +82,7 @@ fn body_copper(
     crate::common::pour_geometry::with_board_copper(&geometry, &pads, &pours)
 }
 
-pub(super) fn evaluate_pads(
+pub(crate) fn evaluate_pads(
     project: &Project,
     pads: &[(GerberFlash, bool)],
     pours: Vec<CopperRegion>,

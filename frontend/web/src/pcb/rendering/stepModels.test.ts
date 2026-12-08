@@ -1,0 +1,80 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { readStep } = vi.hoisted(() => ({ readStep: vi.fn() }));
+vi.mock('./stepWorkerClient', () => ({ tessellateStep: readStep }));
+
+describe('portable STEP models', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    readStep.mockReset().mockReturnValue({ success: true, meshes: [{
+      attributes: { position: { array: [0, 0, 0, 1, 0, 0, 0, 1, 0] } },
+      index: { array: [0, 1, 2] },
+    }] });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('uses content-addressed bytes and retains the placement transform', async () => {
+    const metadata = { model_id: 'a'.repeat(64), format: 'step', offset: [1, 2, 3], scale: [1, 1, 1], rotate: [0, 0, 90] };
+    const fetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(metadata)))
+      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3])));
+    vi.stubGlobal('fetch', fetch);
+    const { loadFootprintModel } = await import('./stepModels');
+    const model = await loadFootprintModel('Test:Part');
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/library/footprint-model?ref=Test%3APart', `/api/v1/models3d/${metadata.model_id}`,
+    ]);
+    expect(model?.object.children).toHaveLength(1);
+    expect(model?.offset).toEqual(metadata.offset);
+    expect(model?.rotate).toEqual(metadata.rotate);
+    await loadFootprintModel('Test:Part');
+    expect(readStep).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps models from different imported boards separate even when their generated footprint IDs match', async () => {
+    const fetch = vi.fn(async (url: string) => new Response(url.includes('/models3d/')
+      ? new Uint8Array([1]) : JSON.stringify({ model_id: 'b'.repeat(64), format: 'step' })));
+    vi.stubGlobal('fetch', fetch);
+    const { loadFootprintModel } = await import('./stepModels');
+    const source = { source_path: '${KICAD10_3DMODEL_DIR}/Test.3dshapes/A.step',
+      offset: [1, 2, 0] as [number, number, number], scale: [1, 1, 1] as [number, number, number],
+      rotate: [0, 0, 0] as [number, number, number], source_rotation: 90, source_back: false };
+    const a = await loadFootprintModel('KiCad:ki-1', source);
+    const b = await loadFootprintModel('KiCad:ki-1', { ...source, source_path: 'Test.3dshapes/B.step', offset: [4, 5, 0] });
+    expect(a?.offset).toEqual([1, 2, 0]);
+    expect(b?.offset).toEqual([4, 5, 0]);
+    expect(fetch.mock.calls[0][0]).toContain('source_path=%24%7B');
+    expect(readStep).toHaveBeenCalledTimes(1);
+    expect(a?.object).toBe(b?.object); // identical content is shared; placement transforms remain separate
+  });
+
+  it('loads the model the server chose for the board, with its placement', async () => {
+    const id = 'c'.repeat(64);
+    const fetch = vi.fn(async (url: string) => new Response(url.includes('/models3d/')
+      ? new Uint8Array([1])
+      : JSON.stringify({ models: {
+        'KiCad:ki-7': { model_id: id, format: 'step', offset: [0, 0, 0.1], scale: [1, 1, 1], rotate: [0, 0, 0], source_rotation: 90, source_back: true, source: 'contributed' },
+        'Vendor:NoModel': { model_id: null, note: 'none' },
+      } })));
+    vi.stubGlobal('fetch', fetch);
+    const { fetchBoardModels, loadBoardModel } = await import('./stepModels');
+    const models = await fetchBoardModels('my board');
+    expect(fetch.mock.calls[0][0]).toBe('/api/v1/projects/my%20board/board/models');
+    const loaded = await loadBoardModel(models!['KiCad:ki-7']);
+    expect(fetch.mock.calls[1][0]).toBe(`/api/v1/models3d/${id}`);
+    expect(loaded?.offset).toEqual([0, 0, 0.1]);
+    expect(await loadBoardModel(models!['Vendor:NoModel'])).toBeNull();
+  });
+
+  it('reports no board map when the server cannot answer', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 404 })));
+    const { fetchBoardModels } = await import('./stepModels');
+    expect(await fetchBoardModels('p')).toBeNull();
+  });
+
+  it('returns the existing outline fallback for missing models', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 404 })));
+    const { loadFootprintModel } = await import('./stepModels');
+    expect(await loadFootprintModel('Custom:Unavailable')).toBeNull();
+    expect(readStep).not.toHaveBeenCalled();
+  });
+});
