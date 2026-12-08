@@ -260,7 +260,10 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
         )
         .route("/api/v1/projects/:id/undo", post(undo_project))
         .route("/api/v1/projects/:id/redo", post(redo_project))
-        .route("/api/v1/projects/:id/board", post(set_project_board))
+        .route(
+            "/api/v1/projects/:id/board",
+            post(set_project_board).patch(set_project_board),
+        )
         .route(
             "/api/v1/projects/:id/board/text-geometry",
             post(board_text::text_geometry),

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { prepareBoardEdits } from './boardEdits';
+import { useText } from '../common/language';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { boardToPcbState, pcbStateToBoard, type BoardDto, type PcbEditorState, type BoardTextDto } from './boardSync';
 import { useBoardConnectivity } from './useBoardConnectivity';
 import { useBoardPads } from './useBoardPads';
@@ -62,6 +64,7 @@ export function usePcbBoardState({
   clearDrcResults: () => void;
   setStatus: (status: string) => void;
 }) {
+  const text = useText();
   const [texts, setTexts] = useState<BoardTextDto[]>([]);
   const [parts, setParts] = useState<PcbPart[]>([]);
   const [traces, setTraces] = useState<PcbSegment[]>([]);
@@ -74,6 +77,13 @@ export function usePcbBoardState({
   const editSequenceRef = useRef(0);
   const historyTokenRef = useRef<string | null>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const baseRef = useRef<{ raw: BoardDto; view: BoardDto } | null>(null);
+  const missedSync = useRef(false);
+  const activeProject = useRef(projectId);
+  useEffect(() => {
+    activeProject.current = projectId;
+    return () => { activeProject.current = ''; };
+  }, [projectId]);
   const latestBoardRef = useRef<BoardDto>({});
   // The debounced board sync and an Undo/Redo request must retain their
   // ordering. A shortcut pressed immediately after a drag waits for this.
@@ -181,6 +191,9 @@ export function usePcbBoardState({
   const announcedSyncRef = useRef(false);
   const applyServerBoard = (board: BoardDto, status: string | null, recordHistory = true) => {
     const mapped = boardToPcbState(board);
+    const view = pcbStateToBoard({ ...mapped, layerCount: board.layer_count });
+    baseRef.current = { raw: board, view };
+    latestBoardRef.current = view;
     cancelAutosave();
     editSequenceRef.current += 1;
     historyTokenRef.current = null;
@@ -236,58 +249,77 @@ export function usePcbBoardState({
 
   /** Parts only: the copper on screen is left exactly as it is. */
   const mergeServerBoardParts = (board: BoardDto, status: string): number => {
+    if (dirtyRef.current || inFlightWriteRef.current) return 0;
     const inFlight = adoptServerParts(boardToPcbState(board));
     refreshDerivedBoardData();
     setStatus(status);
     return inFlight;
   };
 
-  const mergeServerBoard = (board: BoardDto, status: string): number => {
-    const mapped = boardToPcbState(board);
-    const inFlight = adoptServerParts(mapped);
-    if (!dirtyRef.current) setTexts(mapped.texts);
-    setTraces(mapped.traces);
-    setDrawings(mapped.drawings);
-    setVias(mapped.vias);
-    setZones(mapped.zones);
-    setUnfilledZones(mapped.unfilledZones);
-    setNetSettings(mapped.netSettings);
-    refreshDerivedBoardData();
-    setStatus(status);
-    return inFlight;
+  // Save callbacks can outlive their render while another writer is in flight.
+  latestBoardRef.current = useMemo(() =>
+    pcbStateToBoard({ parts, traces, drawings, vias, netSettings, zones, texts, layerCount }),
+  [parts, traces, drawings, vias, netSettings, zones, texts, layerCount]);
+
+  const refreshMissedSync = async () => {
+    if (!missedSync.current) return;
+    const sequence = editSequenceRef.current;
+    try {
+      const response = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}`);
+      if (!response.ok) return;
+      const { board } = await response.json();
+      if (activeProject.current === projectId && sequence === editSequenceRef.current && !dirtyRef.current) {
+        missedSync.current = false;
+        applyServerBoard(board, null, false);
+      }
+    } catch {
+      // The write was acknowledged. The next revision or save can retry the read.
+    }
   };
 
-  const currentBoard = (): BoardDto => ({
-    ...pcbStateToBoard({ parts, traces, drawings, vias, netSettings, zones, texts, layerCount }),
-    // Membership and placement envelopes are projected by the server. Sending
-    // an old project prop here can reject otherwise valid placement edits.
-  });
-
-  // Save/flush callbacks can outlive their render. Capture the current mirror
-  // when a save is queued, preserving each gesture while requests serialize.
-  latestBoardRef.current = currentBoard();
-
   /** Serialize saves; an earlier response cannot acknowledge a later edit. */
-  const persistCurrentBoard = ({ refreshDerived = false }: { refreshDerived?: boolean } = {}): Promise<BoardDto> => {
+  const persistCurrentBoard = (): Promise<BoardDto> => {
     cancelAutosave();
     const previous = inFlightWriteRef.current;
-    const board = latestBoardRef.current;
-    const editSequence = editSequenceRef.current;
-    const token = historyTokenRef.current;
     const request = (async () => {
-      if (previous) await previous.catch(() => { /* An explicit save may retry a failed write. */ });
+      if (previous) await previous;
+      const base = baseRef.current;
+      if (!base || activeProject.current !== projectId) throw new Error('PCB is not loaded');
+      const board = latestBoardRef.current;
+      const sequence = editSequenceRef.current;
+      const { edits, written } = prepareBoardEdits(base.raw, base.view, board);
+      if (!Object.keys(edits).length) {
+        dirtyRef.current = false;
+        await refreshMissedSync();
+        return baseRef.current?.raw ?? base.raw;
+      }
+      dirtyRef.current = true;
+      const token = historyTokenRef.current;
       const query = token ? `?history_token=${encodeURIComponent(token)}` : '';
-      const response = await fetch(`/api/v1/projects/${projectId}/board` + query, {
-        method: 'POST',
+      const path = `/api/v1/projects/${encodeURIComponent(projectId)}`;
+      const response = await fetch(path + '/board' + query, {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(board),
+        body: JSON.stringify(edits),
       });
+      if (response.status === 409) {
+        const { error } = await response.json();
+        const message = text('編集が競合しました。未保存の編集を確認してから基板を再読み込みしてください。',
+          'Conflicting PCB edit. Review your unsaved changes before reloading the board.');
+        throw new Error(`${message} (${error})`);
+      }
       if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
-      dirtyRef.current = editSequenceRef.current !== editSequence;
-      rememberSavedParts(boardToPcbState(board).parts);
-      if (refreshDerived) refreshDerivedBoardData();
-      else setBoardRevision((version) => version + 1);
-      return board;
+      const saved: BoardDto = (await response.json()).board;
+      if (activeProject.current !== projectId || baseRef.current !== base) return saved;
+      if (sequence !== editSequenceRef.current) {
+        // A second gesture is already on screen. Advance only our own changes;
+        // unrelated remote records are still absent from this canvas snapshot.
+        baseRef.current = { raw: written, view: board };
+        return saved;
+      }
+      applyServerBoard(saved, null, false);
+      await refreshMissedSync();
+      return saved;
     })();
     inFlightWriteRef.current = request;
     void request.then(
@@ -306,7 +338,7 @@ export function usePcbBoardState({
 
   const finishBoardGesture = () => {
     if (!dirtyRef.current) return;
-    void persistCurrentBoard({ refreshDerived: true }).catch((error) => {
+    void persistCurrentBoard().catch((error) => {
       setStatus(`プロジェクトに保存できませんでした: ${(error as Error).message}`);
     });
   };
@@ -314,11 +346,13 @@ export function usePcbBoardState({
   useEffect(() => {
     if (!serverBoard || !hydrated) return;
     if (dirtyRef.current) {
-      mergeServerBoard(serverBoard, 'Synced from server (in-flight parts kept)');
+      // Keep the working copy and its original preconditions together.
+      missedSync.current = true;
       return;
     }
     // The first sync says what was loaded. Later ones are mostly the echo of
     // this editor's own edit, whose result is already on the status line.
+    missedSync.current = false;
     applyServerBoard(serverBoard, announcedSyncRef.current ? null : boardStatus('Synced from server', serverBoard));
     announcedSyncRef.current = true;
     // Only a server board or hydration transition should adopt the external board.
@@ -330,7 +364,7 @@ export function usePcbBoardState({
     const timer = setTimeout(() => {
       autosaveTimerRef.current = null;
       if (!dirtyRef.current) return;
-      void persistCurrentBoard({ refreshDerived: true }).catch((error) => {
+      void persistCurrentBoard().catch((error) => {
         setStatus(`プロジェクトに保存できませんでした: ${(error as Error).message}`);
       });
     }, 600);
@@ -341,14 +375,24 @@ export function usePcbBoardState({
     };
     // A write occurs only after an edit; do not restart the debounce for status callbacks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parts, traces, drawings, vias, netSettings, zones, texts, hydrated, projectId]);
+  }, [parts, traces, drawings, vias, netSettings, zones, texts, layerCount, hydrated, projectId]);
 
-  const loadFromProjectBoard = () => {
-    if (!serverBoard || serverBoardPartCount === 0) {
+  const loadFromProjectBoard = async () => {
+    if (!serverBoard) {
       setStatus('このプロジェクトにはまだ基板レイアウトがありません（API/MCP で作成してから Load してください）');
       return;
     }
-    applyServerBoard(serverBoard, boardStatus('Loaded from project', serverBoard));
+    try {
+      await inFlightWriteRef.current?.catch(() => {});
+      const sequence = editSequenceRef.current;
+      const response = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}`);
+      if (!response.ok) throw new Error(String(response.status));
+      const { board } = await response.json();
+      if (sequence === editSequenceRef.current && activeProject.current === projectId) {
+        missedSync.current = false;
+        applyServerBoard(board, boardStatus('Loaded from project', board));
+      }
+    } catch (error) { setStatus(`Could not reload board: ${(error as Error).message}`); }
   };
 
   const saveToProjectBoard = async () => {
