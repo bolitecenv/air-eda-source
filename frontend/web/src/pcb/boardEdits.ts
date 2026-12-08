@@ -39,6 +39,7 @@ export function prepareBoardEdits(raw: BoardDto, base: BoardDto, next: BoardDto)
   const edits: Record<string, unknown> = {};
   const written: BoardDto = { ...raw };
   function add<K extends 'parts' | 'traces' | 'vias' | 'texts' | 'zones' | 'net_settings'>(field: K) {
+    if (base[field] === next[field]) return;
     type Row = NonNullable<BoardDto[K]>[number];
     const result = collection<Row>(raw[field] ?? [], base[field] ?? [], next[field] ?? [],
       row => 'id' in row ? row.id : row.net_name);

@@ -44,7 +44,7 @@ pub(crate) struct AppState {
     /// Announces `(project_id, revision)` pairs whose content revision changed.
     /// SSE subscribers (GET /api/v1/projects/:id/events) wait on it and get
     /// pushed live updates instead of polling.
-    pub(crate) revision_broadcast: broadcast::Sender<(String, u64)>,
+    pub(crate) revision_broadcast: broadcast::Sender<(String, u64, Option<Arc<str>>)>,
     /// Live auto-route progress per project (threads, step, elapsed) so the web
     /// editor can show running status while the router works in the background.
     pub(crate) autoroute_progress:
@@ -113,6 +113,14 @@ impl AppState {
     /// its new revision to any connected editor. Returns that revision, so a
     /// handler can hand it back to the caller with `REVISION_HEADER`.
     pub(crate) fn persist_project(&self, project: &mut Project) -> u64 {
+        if self.store_project(project) {
+            self.announce_revision(project)
+        } else {
+            project_revision(project)
+        }
+    }
+
+    pub(crate) fn store_project(&self, project: &mut Project) -> bool {
         project_archive::pin_library(project, &self.paths.root);
         if let Err(error) = self.project_db.upsert(project) {
             tracing::warn!("failed to persist project {}: {}", project.id, error);
@@ -120,9 +128,9 @@ impl AppState {
                 *project = saved;
             }
             project_activity::persistence_failed(self.clone(), &project.id, error);
-            return project_revision(project);
+            return false;
         }
-        self.announce_revision(project)
+        true
     }
 
     /// Announce a project's content revision on the broadcast channel, and
@@ -133,6 +141,14 @@ impl AppState {
     /// several times a second. A write that leaves the content identical
     /// (re-saving the same layout) announces nothing.
     pub(crate) fn announce_revision(&self, project: &Project) -> u64 {
+        self.announce_board_revision(project, None)
+    }
+
+    pub(crate) fn announce_board_revision(
+        &self,
+        project: &Project,
+        partial: Option<Arc<str>>,
+    ) -> u64 {
         let revision = project_revision(project);
         let changed = match self.project_revisions.lock() {
             Ok(mut revisions) => revisions.insert(project.id.clone(), revision) != Some(revision),
@@ -144,7 +160,9 @@ impl AppState {
         if changed {
             // No subscribers (nobody is watching) is fine — the next change just
             // broadcasts again.
-            let _ = self.revision_broadcast.send((project.id.clone(), revision));
+            let _ = self
+                .revision_broadcast
+                .send((project.id.clone(), revision, partial));
         }
         revision
     }

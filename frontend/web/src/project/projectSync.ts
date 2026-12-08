@@ -1,4 +1,5 @@
 import { isSelfRevision } from '../common/revisionSync';
+import { applyBoardNotice, type BoardNotice, readProjectSnapshot, sameBoardContext, snapshotHeaders } from './boardSnapshot';
 import type { ProjectDto } from './projectModel';
 
 /** A stream the server accepted can still deliver nothing: the production web
@@ -11,7 +12,8 @@ const POLL_MS = 3000;
 /** Subscribe to external edits; return a disposer for the stream and every timer. */
 export function subscribeToProjectUpdates(
   projectId: string,
-  onProject: (project: ProjectDto) => void,
+  onProject: (project: ProjectDto, sameGeometry?: boolean) => void,
+  currentProject?: () => ProjectDto | null,
 ): () => void {
   let disposed = false;
   // Re-baseline on project / toggle change so the first event doesn't reload.
@@ -21,11 +23,14 @@ export function subscribeToProjectUpdates(
   async function pullProject() {
     const generation = ++pullGeneration;
     try {
-      const pr = await fetch(`/api/v1/projects/${projectId}`);
+      const base = currentProject?.() ?? undefined;
+      const url = `/api/v1/projects/${projectId}`;
+      const pr = base ? await fetch(url, { headers: snapshotHeaders(base.board) }) : await fetch(url);
       if (pr.ok && !disposed) {
-        const data = (await pr.json()) as ProjectDto;
+        const data = await readProjectSnapshot(pr, base);
         if (disposed || generation !== pullGeneration) return;
-        onProject(data);
+        if (base && sameBoardContext(base.board, data.board)) onProject(data, true);
+        else onProject(data);
       }
     } catch {
       // offline / transient — the next push retries
@@ -87,7 +92,22 @@ export function subscribeToProjectUpdates(
   eventSource = new EventSource(`/api/v1/projects/${projectId}/events`);
   eventSource.addEventListener('revision', (event) => {
     try {
-      const { revision } = JSON.parse((event as MessageEvent).data) as { revision: number };
+      const { revision, pcb } = JSON.parse((event as MessageEvent).data) as { revision: number; pcb?: BoardNotice };
+      // The revision already covers any earlier activity announcement.
+      if (activityTimer !== null) window.clearTimeout(activityTimer);
+      activityTimer = null;
+      if (pcb && currentProject) {
+        const next = applyBoardNotice(currentProject(), pcb);
+        if (next) {
+          ++pullGeneration;
+          if (graceTimer !== null) window.clearTimeout(graceTimer);
+          graceTimer = null;
+          pendingRevision = null;
+          lastRevision = revision;
+          onProject(next, true);
+          return;
+        }
+      }
       applyRevision(revision);
     } catch {
       // malformed payload — ignore and wait for the next event

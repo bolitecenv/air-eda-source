@@ -169,6 +169,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
   );
 
   const schematic = useSchematicController({
+    sheetVisible: activePage === 'schematic',
     projectId,
     stateScopeKey: activeModuleId ?? projectId,
     canEditLayout,

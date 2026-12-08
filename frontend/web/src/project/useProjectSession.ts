@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ProjectDto } from './projectModel';
+import { readProjectSnapshot } from './boardSnapshot';
 import { subscribeToProjectUpdates } from './projectSync';
 import { serveSimulationRun, watchSimulationRuns } from '../simulation/editorRuns';
 
 export function useProjectSession(projectId: string, refreshHierarchy: () => void) {
   const [project, setProject] = useState<ProjectDto | null>(null);
+  const current = useRef(project);
+  current.current = project;
   const [liveSync, setLiveSync] = useState(true);
   const [status, setStatus] = useState('プロジェクトを読み込んでいます…');
   const [busy, setBusy] = useState(false);
@@ -20,7 +23,7 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}`);
         }
-        const data = (await response.json()) as ProjectDto;
+        const data = await readProjectSnapshot(response);
         if (!disposed) {
           setProject(data);
           setStatus('プロジェクトを読み込みました');
@@ -41,11 +44,12 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
 
   useEffect(() => {
     if (!liveSync) return;
-    return subscribeToProjectUpdates(projectId, (data) => {
+    return subscribeToProjectUpdates(projectId, (data, sameGeometry) => {
+      current.current = data;
       setProject(data);
-      refreshHierarchy();
+      if (!sameGeometry) refreshHierarchy();
       setStatus('MCP/APIの更新を同期しました');
-    });
+    }, () => current.current);
   }, [projectId, liveSync, refreshHierarchy]);
 
   // Circuit simulations an agent asked for run in this tab while sync is on.
@@ -63,7 +67,7 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
       throw new Error(`ensure failed: ${response.status}`);
     }
 
-    const data = (await response.json()) as ProjectDto;
+    const data = await readProjectSnapshot(response);
     setProject(data);
     return data;
   }
@@ -79,7 +83,7 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
         throw new Error(`load failed: ${response.status}`);
       }
 
-      const data = (await response.json()) as ProjectDto;
+      const data = await readProjectSnapshot(response);
       setProject(data);
       refreshHierarchy();
       setStatus('プロジェクトを再取得しました');

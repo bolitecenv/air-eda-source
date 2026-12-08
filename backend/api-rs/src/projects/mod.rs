@@ -134,20 +134,29 @@ pub(crate) async fn ensure_project(
     Json(project).into_response()
 }
 
+mod board_snapshot;
+
 pub(crate) async fn get_project(
     Path(id): Path<String>,
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
 ) -> impl IntoResponse {
     let mut projects = state.projects.write().await;
 
     if let Some(project) = projects.get_mut(&id) {
         let pinned = crate::project_archive::pin_library(project, &state.paths.root);
+        if !pinned && headers.contains_key("x-air-pcb-context") {
+            let snapshot = board_snapshot::Snapshot::new(project);
+            if let Some(fields) = snapshot.fields_since(project, &headers) {
+                return snapshot.partial(fields);
+            }
+        }
         let graphics = project_symbol_graphics(&state, project);
         if migrate::freeze_wires(project, &graphics) || pinned {
             refresh_geometric_nets_for_project(&state, project);
             state.persist_project(project);
         }
-        return (StatusCode::OK, Json(project.clone())).into_response();
+        return board_snapshot::Snapshot::new(project).full(project);
     }
 
     (

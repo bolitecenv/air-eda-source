@@ -5,6 +5,7 @@ import { parseSymbolRef, type SymbolGraphic } from './symbolGraphics';
 import type { LibraryPart, SchematicProjectDto } from './types';
 
 type Params = {
+  sheetVisible?: boolean;
   projectId: string;
   project: SchematicProjectDto | null;
   setStatus: (status: string) => void;
@@ -56,7 +57,7 @@ function buildSymbolLibraryItems(parts: LibraryPart[]): Array<{ symbol_ref: stri
 }
 
 /** Owns catalog searches and the lazy symbol-geometry cache. */
-export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
+export function useSchematicLibrary({ projectId, project, setStatus, sheetVisible = true }: Params) {
   const [libraryParts, setLibraryParts] = useState<LibraryPart[]>([]);
   const [symbolGraphics, setSymbolGraphics] = useState<Record<string, SymbolGraphic>>({});
   const [symbolGraphicsVersion, setSymbolGraphicsVersion] = useState(0);
@@ -133,7 +134,7 @@ export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
   const loadedSymbolIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!project) return;
+    if (!sheetVisible || !project) return;
     const ids = new Set<string>();
     for (const component of project.schematic.components ?? []) {
       const id = componentIdFromSymbolRef(component.symbol_ref);
@@ -146,7 +147,7 @@ export function useSchematicLibrary({ projectId, project, setStatus }: Params) {
       void loadSymbolGraphics(newIds);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project]);
+  }, [sheetVisible, project?.schematic.components]);
 
   async function loadSymbolGraphics(ids: string[]): Promise<Record<string, SymbolGraphic>> {
     const requests = symbolRequests.current;

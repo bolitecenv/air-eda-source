@@ -95,6 +95,13 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
   const isItemSelected = (kind: 'trace' | 'drawing' | 'via' | 'text', id: string) =>
     selectedKeySet.has(`${kind}:${id}`) || (controller.selected?.kind === kind && controller.selected.id === id);
 
+  const geometrySelection = JSON.stringify([
+    controller.selected?.kind === 'text' ? null : controller.selected,
+    controller.selectedItems.filter(item => item.kind !== 'text'), controller.selectedPartIds,
+  ]);
+  const partLabels = useMemo(() => JSON.stringify((project?.board?.texts ?? [])
+    .filter(text => text.owner_part_id).map(text => [text.owner_part_id, text.role])), [project?.board?.texts]);
+
   // The board itself — pours, mask, tracks, graphics, parts, vias, silk — is
   // thousands of SVG elements, and none of it depends on where the pointer is.
   // Rebuilt on every cursor move it cost ~35 ms a frame in the dev build on the
@@ -371,7 +378,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
   ), [
     controller.activeLayer, controller.autoRoutePartial, controller.drawings,
     controller.pourRender, controller.traces, controller.routeDragRemovedIds, controller.copperGraphicsLive, controller.visibleLayers, controller.zones,
-    controller.selected, controller.selectedItems, routingNetName, authoredSilk, authoredSilkIds,
+    geometrySelection, cursorScale, routingNetName, authoredSilk, authoredSilkIds,
     connectedHighlight, partText.netNames, project?.board?.keepouts, controller.solidActivePours,
   ]);
 
@@ -430,7 +437,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [controller.parts, controller.partSides]);
 
-  const boardAboveHandles = useMemo(() => (
+  const componentsAndVias = useMemo(() => (
     <>
                 {/* Back-side parts first, so a part on the top side is drawn
                     over one underneath it — the board is seen from the top. */}
@@ -747,6 +754,18 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                   </g>
                 ) : null}
 
+    </>
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ), [
+    controller.autoRoutePartial, controller.geometryErrors, controller.getPartFootprintGeometry,
+    controller.layers, controller.parts, geometrySelection, controller.partSides, controller.shownVias,
+    controller.viaDisplay, controller.activeLayer, controller.visibleLayers, hoveredPinNumber,
+    partText, routingPadKeys, connectedHighlight, controller.padNets, activeSide, partLabels, routingNetName,
+  ]);
+
+  const boardAboveHandles = useMemo(() => (
+    <>
+                {componentsAndVias}
                 {/* Non-manufacturing text uses the same saved KiCad vectors; physical silk comes from render-model. */}
                 {controller.texts.filter((text) => !isEditableText(text) && !text.hidden && !text.layer.endsWith('silkscreen') && !text.layer.endsWith('_mask')).map((text) => {
                   const part = text.owner_part_id ? controller.parts.find((p) => p.id === text.owner_part_id) : undefined;
@@ -805,12 +824,9 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [
-    controller.autoRoutePartial, controller.geometryErrors, controller.getPartFootprintGeometry,
-    controller.layers, controller.parts, controller.selected, controller.selectedItems, controller.partSides, hiddenPartKeys,
-    controller.selectedPartIds, controller.silkRenderLive, controller.shownVias, controller.viaDisplay,
-    controller.activeLayer, controller.visibleLayers,
-    authoredSilk, hoveredPinNumber, partText, routingPadKeys, connectedHighlight, controller.padNets, activeSide,
-    project?.board?.texts, controller.texts,
+    componentsAndVias, controller.selected, controller.selectedItems, controller.parts, controller.texts,
+    controller.silkRenderLive, controller.visibleLayers, controller.getPartFootprintGeometry,
+    controller.partSides, authoredSilk, authoredSilkIds, hiddenPartKeys,
   ]);
 
   return { boardBelowHandles, boardAboveHandles, pourEntryMarks, pin1Marks, silkWithText };

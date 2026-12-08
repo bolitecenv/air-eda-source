@@ -58,16 +58,18 @@ pub async fn project_events(
 
     let project_id = id.clone();
     let events = BroadcastStream::new(revisions).filter_map(move |item| {
-        let Ok((broadcast_project_id, revision)) = item else {
+        let Ok((broadcast_project_id, revision, partial)) = item else {
             return None;
         };
         if broadcast_project_id != project_id {
             return None;
         }
+        let data = match partial {
+            Some(board) => format!(r#"{{"revision":{revision},"pcb":{board}}}"#),
+            None => format!(r#"{{"revision":{revision}}}"#),
+        };
         Some(Ok::<Event, std::convert::Infallible>(
-            Event::default()
-                .event("revision")
-                .data(format!(r#"{{"revision":{revision}}}"#)),
+            Event::default().event("revision").data(data),
         ))
     });
 

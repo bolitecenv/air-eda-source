@@ -21,6 +21,7 @@ pub(crate) async fn set_project_board(
     State(state): State<AppState>,
     Query(query): Query<BoardSyncQuery>,
     method: axum::http::Method,
+    headers: axum::http::HeaderMap,
     Json(payload): Json<serde_json::Value>,
 ) -> impl IntoResponse {
     let mut projects = state.projects.write().await;
@@ -79,7 +80,7 @@ pub(crate) async fn set_project_board(
     // edit made in the browser is applied by the same code — and held to the
     // same rules — as one made over MCP.
     let operations = board_sync_operations(&project.board, &board);
-    if !operations.is_empty() {
+    let changeset = if !operations.is_empty() {
         let changeset = ChangeSet {
             id: format!("board-sync-{}", operations.len()),
             author: "pcb-editor".to_string(),
@@ -96,29 +97,51 @@ pub(crate) async fn set_project_board(
             )
                 .into_response();
         }
-        let mut histories = state.project_history.write().await;
-        histories
-            .entry(id.clone())
-            .or_default()
-            .record_with_merge_key(
-                before,
-                project.clone(),
-                changeset,
-                query.history_token.clone(),
-            );
-    }
+        Some(changeset)
+    } else {
+        None
+    };
 
     // `footprints` is an obsolete compatibility field. It has no editor-owned
     // geometry and is deliberately preserved instead of accepting a blind
     // replacement from the board mirror.
-    let revision = state.persist_project(project);
-
-    (
-        StatusCode::OK,
-        crate::revision_header(revision),
-        Json(project.clone()),
-    )
-        .into_response()
+    if !state.store_project(project) {
+        return (
+            StatusCode::CONFLICT,
+            Json(ErrorResponse {
+                error: "PCB save failed".into(),
+            }),
+        )
+            .into_response();
+    }
+    if let Some(changeset) = changeset {
+        state
+            .project_history
+            .write()
+            .await
+            .entry(id.clone())
+            .or_default()
+            .record_with_merge_key(before, project.clone(), changeset, query.history_token);
+    }
+    let snapshot = super::board_snapshot::Snapshot::new(project);
+    let fields = snapshot.fields_since(project, &headers);
+    // Keep the shared broadcast queue bounded. Larger geometry changes use
+    // the normal revision event and a conditional project read.
+    let notice = fields.as_ref().and_then(|fields| {
+        let message =
+            serde_json::to_string(&serde_json::json!({"tag": snapshot.tag(), "fields": fields}))
+                .ok()?;
+        (message.len() <= 65536).then(|| std::sync::Arc::from(message))
+    });
+    let revision = state.announce_board_revision(project, notice);
+    let mut response = match fields {
+        Some(fields) => snapshot.partial(fields),
+        None => snapshot.full(project),
+    };
+    response
+        .headers_mut()
+        .insert(crate::app_state::REVISION_HEADER, revision.into());
+    response
 }
 
 /// Bring the board's parts in line with the schematic. The reconciliation —
@@ -268,4 +291,3 @@ pub(crate) struct BoardSyncQuery {
     #[serde(default)]
     pub(crate) history_token: Option<String>,
 }
-
