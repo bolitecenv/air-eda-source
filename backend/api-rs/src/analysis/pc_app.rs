@@ -655,3 +655,36 @@ pub(super) fn await_solver_gate() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn connection_lock_and_status_replacement_are_portable() {
+        let root = std::env::temp_dir().join(format!("air-pc-lock-{}", std::process::id()));
+        private_dir(&root).unwrap();
+        let guard = lock(&root, "worker.lock").unwrap();
+        assert!(lock(&root, "worker.lock").is_err());
+        save(&root.join("status.json"), &json!({"state":"first"})).unwrap();
+        save(&root.join("status.json"), &json!({"state":"second"})).unwrap();
+        assert_eq!(read(&root.join("status.json")).unwrap()["state"], "second");
+        drop(guard);
+        drop(lock(&root, "worker.lock").unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn origins_are_strict() {
+        for u in ["http://127.0.0.1:15173", "https://air-eda.example"] {
+            assert!(valid_server(u).is_ok());
+        }
+        for u in [
+            "http://evil.example",
+            "https://u:p@example.com",
+            "https://example.com/path",
+            "file:///tmp/x",
+            "https://example.com?token=x",
+        ] {
+            assert!(valid_server(u).is_err());
+        }
+    }
+}

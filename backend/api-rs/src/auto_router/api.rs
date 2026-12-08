@@ -400,7 +400,6 @@ fn commit_routed_snapshot(
     Ok(())
 }
 
-
 // ── Advanced fix: rip up the short cluster and re-route it jointly ────
 
 #[derive(Debug, Deserialize)]
@@ -683,3 +682,397 @@ pub(crate) async fn fix_shorts_handler(
         .into_response()
 }
 
+#[cfg(test)]
+mod length_tune_api_tests {
+    use super::*;
+    use crate::{db::ProjectDb, LibraryPaths};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+        routing::post,
+        Router,
+    };
+    use core_rs::{BoardTrace, Project};
+    use std::{
+        sync::Arc,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+    use tower::ServiceExt;
+
+    struct TestDirectory(std::path::PathBuf);
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct TestState {
+        // Drop database handles before removing the owned directory.
+        state: AppState,
+        _directory: TestDirectory,
+    }
+
+    impl std::ops::Deref for TestState {
+        type Target = AppState;
+
+        fn deref(&self) -> &Self::Target {
+            &self.state
+        }
+    }
+
+    fn state() -> TestState {
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        state_at(suffix)
+    }
+
+    fn state_at(suffix: u128) -> TestState {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        // as_nanos() changes the unit, not the clock's resolution. Parallel
+        // tests can observe the same tick; never reuse an existing directory.
+        let directory = loop {
+            let root = std::env::temp_dir().join(format!(
+                "air-eda-length-tune-api-{}-{suffix}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+            ));
+            match std::fs::create_dir(&root) {
+                Ok(()) => break TestDirectory(root),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("cannot create test fixture {}: {error}", root.display()),
+            }
+        };
+        let paths = LibraryPaths::new(directory.0.join("library"));
+        paths.ensure_dirs().unwrap();
+        let state = AppState::new(
+            paths,
+            String::new(),
+            Arc::new(ProjectDb::open(&directory.0.join("projects.sqlite")).unwrap()),
+        );
+        TestState {
+            state,
+            _directory: directory,
+        }
+    }
+
+    #[test]
+    fn same_clock_tick_fixtures_have_independent_persistent_stores() {
+        let tick = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let first = state_at(tick);
+        let second = state_at(tick);
+        assert_ne!(
+            first.paths.root, second.paths.root,
+            "a clock tick is not a unique fixture ID"
+        );
+        let mut first_project = Project::new("shared-id");
+        first_project.name = "first fixture".into();
+        let mut second_project = first_project.clone();
+        second_project.name = "second fixture".into();
+        // Another fixture's active SQLite writer must not block this save.
+        // With the old shared path, the read-to-write upgrade fails SQLITE_BUSY.
+        {
+            let mut connection = second.project_db.conn.lock().unwrap();
+            let _writer = connection
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .unwrap();
+            first.project_db.upsert(&first_project).unwrap();
+        }
+        second.project_db.upsert(&second_project).unwrap();
+        assert_eq!(
+            first.project_db.get("shared-id").unwrap().unwrap().name,
+            "first fixture"
+        );
+        assert_eq!(
+            second.project_db.get("shared-id").unwrap().unwrap().name,
+            "second fixture"
+        );
+    }
+
+    #[test]
+    fn parallel_same_tick_fixtures_keep_concurrent_writes_isolated() {
+        const WORKERS: usize = 8;
+        let tick = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let start = std::sync::Barrier::new(WORKERS);
+        let fixtures = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..WORKERS)
+                .map(|worker| {
+                    let start = &start;
+                    scope.spawn(move || {
+                        start.wait();
+                        let state = state_at(tick);
+                        let mut project = Project::new("same-project-id");
+                        for revision in 0..8 {
+                            project.name = format!("worker-{worker}-revision-{revision}");
+                            state.project_db.upsert(&project).unwrap();
+                        }
+                        (state, project.name)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let roots: std::collections::BTreeSet<_> = fixtures
+            .iter()
+            .map(|(state, _)| &state.paths.root)
+            .collect();
+        assert_eq!(roots.len(), WORKERS);
+        for (state, expected_name) in fixtures {
+            let stored = state.project_db.get("same-project-id").unwrap().unwrap();
+            assert_eq!(stored.name, expected_name);
+        }
+    }
+
+    #[tokio::test]
+    async fn preview_and_commit_use_the_persisted_trace_and_return_the_updated_board() {
+        let state = state();
+        let mut project = Project {
+            id: "tune-api".into(),
+            name: "Tune API".into(),
+            ..Project::default()
+        };
+        project.board.traces.push(BoardTrace {
+            id: "stored-run".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("SIG".into()),
+            x1: 0.0,
+            y1: 0.0,
+            x2: 120.0,
+            y2: 0.0,
+        });
+        project.board.traces.push(BoardTrace {
+            id: "silk-run".into(),
+            layer: "silkscreen".into(),
+            width: 2.0,
+            net_name: Some("SIG".into()),
+            x1: 0.0,
+            y1: 20.0,
+            x2: 120.0,
+            y2: 20.0,
+        });
+        state.persist_project(&mut project);
+        state
+            .projects
+            .write()
+            .await
+            .insert(project.id.clone(), project);
+        let app = Router::new()
+            .route(
+                "/api/v1/projects/:id/autoroute/length-tune/preview",
+                post(preview_length_tune_handler),
+            )
+            .route(
+                "/api/v1/projects/:id/autoroute/length-tune/commit",
+                post(commit_length_tune_handler),
+            )
+            .with_state(state.clone());
+
+        let preview = app.clone().oneshot(
+            Request::post("/api/v1/projects/tune-api/autoroute/length-tune/preview")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"x":50,"y":5,"target":300,"tolerance":5,"visible_layers":["front_copper"]}"#))
+                .unwrap(),
+        ).await.unwrap();
+        assert_eq!(preview.status(), StatusCode::OK);
+        let preview_json: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(preview.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(preview_json["source_trace_id"], "stored-run");
+        assert!(preview_json["teeth"].as_u64().unwrap() > 0);
+
+        let silk = app
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/projects/tune-api/autoroute/length-tune/preview")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"trace_id":"silk-run","x":50,"y":20,"target":300,"tolerance":5}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(silk.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        let committed = app
+            .oneshot(
+                Request::post("/api/v1/projects/tune-api/autoroute/length-tune/commit")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"trace_id":"stored-run","x":50,"y":30,"target":300,"tolerance":5}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(committed.status(), StatusCode::OK);
+        let stored = state.project_db.get("tune-api").unwrap().unwrap();
+        assert!(stored
+            .board
+            .traces
+            .iter()
+            .all(|trace| trace.id != "stored-run"));
+        assert!(stored
+            .board
+            .traces
+            .iter()
+            .any(|trace| trace.id.starts_with("lt-SIG-")));
+    }
+
+    #[tokio::test]
+    async fn diff_pair_command_uses_the_persisted_board_stackup_not_client_layer_count() {
+        let state = state();
+        let mut project = Project {
+            id: "diff-api".into(),
+            name: "Diff API".into(),
+            ..Project::default()
+        };
+        project.board.layer_count = 2;
+        for (id, net, y) in [("p", "USB_P", 0.0), ("n", "USB_N", 20.0)] {
+            project.board.traces.push(BoardTrace {
+                id: id.into(),
+                layer: "front_copper".into(),
+                width: 2.0,
+                net_name: Some(net.into()),
+                x1: 0.0,
+                y1: y,
+                x2: 120.0,
+                y2: y,
+            });
+        }
+        state.persist_project(&mut project);
+        state
+            .projects
+            .write()
+            .await
+            .insert(project.id.clone(), project);
+        let app = Router::new()
+            .route(
+                "/api/v1/projects/:id/autoroute/match-diff-pairs",
+                post(match_diff_pairs_handler),
+            )
+            .with_state(state.clone());
+
+        let response = app
+            .oneshot(
+                Request::post("/api/v1/projects/diff-api/autoroute/match-diff-pairs")
+                    .header("content-type", "application/json")
+                    // `layer_count` is intentionally ignored: board.layer_count is
+                    // the source of authority for this command.
+                    .body(Body::from(r#"{"offset":0,"tolerance":5,"layer_count":20}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let stored = state.project_db.get("diff-api").unwrap().unwrap();
+        assert_eq!(stored.board.layer_count, 2);
+    }
+
+    #[tokio::test]
+    async fn regular_routing_commands_ignore_client_layer_count_and_keep_board_stackup() {
+        let state = state();
+        let mut project = Project {
+            id: "stackup-api".into(),
+            name: "Stackup API".into(),
+            ..Project::default()
+        };
+        project.board.layer_count = 2;
+        state.persist_project(&mut project);
+        state
+            .projects
+            .write()
+            .await
+            .insert(project.id.clone(), project);
+        let app = Router::new()
+            .route(
+                "/api/v1/projects/:id/autoroute",
+                post(autoroute_project_handler),
+            )
+            .route(
+                "/api/v1/projects/:id/autoroute/match-lengths",
+                post(match_lengths_handler),
+            )
+            .with_state(state.clone());
+
+        let autoroute = app
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/projects/stackup-api/autoroute")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"layer_count":20}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(autoroute.status(), StatusCode::OK);
+
+        let length_match = app
+            .oneshot(
+                Request::post("/api/v1/projects/stackup-api/autoroute/match-lengths")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"layer_count":20}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(length_match.status(), StatusCode::OK);
+        assert_eq!(
+            state
+                .project_db
+                .get("stackup-api")
+                .unwrap()
+                .unwrap()
+                .board
+                .layer_count,
+            2
+        );
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn routing_never_overwrites_intervening_design_rule_edits() {
+        let db = ProjectDb::open(std::path::Path::new(":memory:")).unwrap();
+        let baseline = Project::new("routing-snapshot");
+        let mut current = baseline.clone();
+        current.design_rules.min_clearance += 1.0;
+        db.upsert(&current).unwrap();
+        let before = serde_json::to_value(&current).unwrap();
+        assert_eq!(
+            commit_routed_snapshot(&mut current, &baseline, baseline.clone(), &db)
+                .unwrap_err()
+                .0,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(serde_json::to_value(&current).unwrap(), before);
+        assert_eq!(
+            serde_json::to_value(db.get(&current.id).unwrap().unwrap()).unwrap(),
+            before
+        );
+        let baseline = current.clone();
+        let mut routed = baseline.clone();
+        routed.name = "accepted snapshot".into();
+        commit_routed_snapshot(&mut current, &baseline, routed, &db).unwrap();
+        assert_eq!(current.name, "accepted snapshot");
+    }
+}

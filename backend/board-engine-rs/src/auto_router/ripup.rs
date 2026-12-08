@@ -862,6 +862,12 @@ fn preferred_connection_layer(
     b: &RouteAnchor,
     fixed_vias: &[core_rs::BoardVia],
 ) -> usize {
+    #[cfg(test)]
+    if let Ok(value) = std::env::var("AIR_EDA_EXPERIMENT_PREFERRED_LAYER") {
+        let layer = value.parse::<usize>().expect("offline preferred layer");
+        assert!(layer < layer_count);
+        return layer;
+    }
     let retained_fanout = |anchor: &RouteAnchor| {
         matches!(anchor.layer, PadLayer::Both)
             && fixed_vias.iter().any(|v| {
@@ -1680,3 +1686,707 @@ pub fn rip_up_retry_route(
     best
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retained_fanout_prefers_inner_without_reclassifying_foreign_or_smd_anchors() {
+        let mut a = anchor(10.0, 20.0);
+        let mut b = anchor(60.0, 80.0);
+        a.layer = PadLayer::Both;
+        b.layer = PadLayer::Both;
+        let vias = [(&a, "SIG"), (&b, "SIG")]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (p, net))| BoardVia {
+                id: format!("fanout-{i}"),
+                x: p.x,
+                y: p.y,
+                diameter: 4.5,
+                drill: 2.5,
+                net_name: Some(net.into()),
+                stack: None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(preferred_connection_layer(0, 4, "SIG", &a, &b, &vias), 1);
+        assert_eq!(preferred_connection_layer(1, 4, "SIG", &a, &b, &vias), 2);
+        assert_eq!(preferred_connection_layer(0, 2, "SIG", &a, &b, &vias), 0);
+        assert_eq!(preferred_connection_layer(0, 4, "OTHER", &a, &b, &vias), 0);
+        assert_eq!(
+            preferred_connection_layer(0, 4, "SIG", &a, &b, &vias[..1]),
+            0
+        );
+        a.layer = PadLayer::Front;
+        assert_eq!(preferred_connection_layer(0, 4, "SIG", &a, &b, &vias), 0);
+    }
+
+    #[test]
+    fn edge_routing_uses_project_clearance_and_each_copper_radius() {
+        let outline = [[0., 0.], [40., 0.], [40., 40.], [0., 40.]];
+        for (edge_clearance, track_fits) in [(2.031, true), (3.02, false)] {
+            let obstacles = StubObstacles {
+                pads: &[],
+                nonplated_drills: &[],
+                traces: &[],
+                vias: &[],
+                drill_gap: 0.,
+                clearance: 0.,
+                via_track_gap: 0.,
+                via_pad_gap: 0.,
+                outline: Some(&outline),
+                edge_clearance,
+            };
+            assert_eq!(
+                obstacles.clear(0, "front_copper", "SIG", 2., (3.5, 8.), (3.5, 18.)),
+                track_fits
+            );
+            assert!(!obstacles.via_clear("SIG", 3.5, 8., 5.));
+            assert!(obstacles.via_clear("SIG", edge_clearance + 2.5, 8., 5.));
+            let mut project = Project::default();
+            project.board.outline = Some(core_rs::BoardOutline::rectangle(
+                0.,
+                0.,
+                40.,
+                40.,
+                Default::default(),
+            ));
+            project.design_rules.min_edge_clearance = edge_clearance;
+            project.design_rules.min_track_width = 2.;
+            let routes = [NetRoute {
+                name: "SIG".into(),
+                width: 2.,
+                anchors: vec![anchor(3.5, 8.), anchor(3.5, 18.)],
+            }];
+            let grid = build_route_grid(
+                &project,
+                &HashMap::new(),
+                &routes,
+                None,
+                "front_copper",
+                0,
+                2,
+                &[],
+            );
+            assert_eq!(grid.is_blocked_at(3.5, 8.), !track_fits);
+            let result = rip_up_retry_route(
+                &project,
+                &HashMap::new(),
+                &routes,
+                None,
+                RetryOptions {
+                    optimize: false,
+                    max_trials: 1,
+                    layer_count: 2,
+                },
+                None,
+                &ProgressReporter::new(None, "edge".into()),
+            );
+            assert_eq!(!result.traces.is_empty(), track_fits);
+        }
+        // Both endpoints are inside, but the segment cuts across a concave notch.
+        let notched = [
+            [0., 0.],
+            [40., 0.],
+            [40., 40.],
+            [21., 40.],
+            [21., 16.],
+            [19., 16.],
+            [19., 40.],
+            [0., 40.],
+        ];
+        assert!(!track_inside_outline((12., 20.), (28., 20.), &notched, 2.));
+    }
+
+    #[test]
+    fn cross_layer_route_requires_room_for_the_via_annulus() {
+        for (gap, fits) in [(2.0, true), (3.1, false)] {
+            let mut project = Project::default();
+            project.board.outline = Some(core_rs::BoardOutline::rectangle(
+                0.,
+                0.,
+                12.,
+                80.,
+                Default::default(),
+            ));
+            project.design_rules.min_edge_clearance = gap;
+            project.design_rules.min_via_diameter = 6.;
+            project.design_rules.default_via_diameter = 6.;
+            project.design_rules.min_track_width = 2.;
+            let mut back = anchor(6., 65.);
+            back.layer = PadLayer::Back;
+            let routes = [NetRoute {
+                name: "SIG".into(),
+                width: 2.,
+                anchors: vec![anchor(6., 15.), back],
+            }];
+            let result = rip_up_retry_route(
+                &project,
+                &HashMap::new(),
+                &routes,
+                None,
+                RetryOptions {
+                    optimize: false,
+                    max_trials: 1,
+                    layer_count: 2,
+                },
+                None,
+                &ProgressReporter::new(None, "annulus".into()),
+            );
+            assert_eq!(!result.vias.is_empty(), fits);
+            for via in result.vias {
+                assert!(via.x.min(12. - via.x) - via.diameter / 2.0 >= gap - 1e-6);
+            }
+        }
+    }
+
+    #[test]
+    fn rotated_custom_pad_edge_blocks_its_copper_and_leaves_the_notch_open() {
+        // A diagonal primitive on a custom pad, as resolved by the KiCad importer.
+        let pads = [PadObstacle {
+            net: Some("OTHER".into()),
+            layers: vec![true, false],
+            land: Land::new(0., 0., 30., 2., "oval", 0., 45.),
+        }];
+        let obs = StubObstacles {
+            pads: &pads,
+            nonplated_drills: &[],
+            drill_gap: 2.,
+            traces: &[],
+            vias: &[],
+            outline: None,
+            edge_clearance: 2.0,
+            via_track_gap: 2.,
+            clearance: 2.,
+            via_pad_gap: 2.,
+        };
+        let mut grid = RouteGrid::new(-20., -20., 20., 20., 1.);
+        block_land(&mut grid, pads[0].land, 3.);
+        assert!(grid.is_blocked_at(9., 9.));
+        assert!(!grid.is_blocked_at(9., -2.));
+        assert!(!obs.clear(0, "front_copper", "SIG", 2., (9., 8.), (9., 10.)));
+        assert!(obs.clear(0, "front_copper", "SIG", 2., (9., -3.), (9., -1.)));
+        assert!(obs.clear(1, "back_copper", "SIG", 2., (9., 8.), (9., 10.)));
+        assert!(!obs.via_clear("SIG", 9., 9., 4.));
+        assert!(obs.via_clear("SIG", 9., -2., 4.));
+    }
+
+    #[test]
+    fn mounting_hole_checks_trace_and_via_copper_radii() {
+        let drills = [Land::new(0.0, 0.0, 21.0, 21.0, "oval", 0.0, 0.0)];
+        let obstacles = StubObstacles {
+            nonplated_drills: &drills,
+            drill_gap: 2.5,
+            pads: &[],
+            traces: &[],
+            vias: &[],
+            outline: None,
+            edge_clearance: 2.0,
+            via_track_gap: 2.0,
+            clearance: 2.0,
+            via_pad_gap: 2.0,
+        };
+        // At the same centre distance a 0.15 mm stub fits but a 0.60 mm via does not.
+        assert!(obstacles.clear(1, "back_copper", "SIG", 1.5, (-15.0, 14.0), (15.0, 14.0)));
+        assert!(!obstacles.clear(0, "front_copper", "SIG", 1.5, (-15.0, 13.0), (15.0, 13.0)));
+        assert!(!obstacles.via_clear("SIG", 0.0, 14.0, 6.0));
+        assert!(obstacles.via_clear("SIG", 0.0, 16.0, 6.0));
+    }
+
+    #[test]
+    fn circle_pad_stub_guard_accepts_only_clear_bga_dogbone() {
+        let mut pads: Vec<_> = [(0.0, 0.0), (8.0, 0.0), (0.0, 8.0), (8.0, 8.0)]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (x, y))| PadObstacle {
+                net: Some(if i == 0 { "SIG" } else { "OTHER" }.into()),
+                land: Land::new(x, y, 2.6, 2.6, "circle", 0., 0.),
+                layers: vec![true, false],
+            })
+            .collect();
+        let check = |pads: &[PadObstacle], x, y| {
+            StubObstacles {
+                nonplated_drills: &[],
+                drill_gap: 2.0,
+                pads,
+                traces: &[],
+                vias: &[],
+                outline: None,
+                edge_clearance: 2.0,
+                via_track_gap: 2.0,
+                clearance: 2.0,
+                via_pad_gap: 2.0,
+            }
+            .via_clear("SIG", x, y, 4.5)
+        };
+        assert!(check(&pads, 4.0, 4.0));
+        assert!(!check(&pads, 4.5, 4.0));
+        let obstacles = StubObstacles {
+            nonplated_drills: &[],
+            drill_gap: 2.0,
+            pads: &pads,
+            traces: &[],
+            vias: &[],
+            outline: None,
+            edge_clearance: 2.0,
+            via_track_gap: 2.0,
+            clearance: 2.0,
+            via_pad_gap: 2.0,
+        };
+        assert!(obstacles.clear(0, "front_copper", "SIG", 1.5, (0.0, 0.0), (4.0, 4.0)));
+        for pad in &mut pads {
+            pad.land = Land::new(pad.land.x, pad.land.y, 2.6, 2.6, "rect", 0., 0.);
+        }
+        assert!(!check(&pads, 4.0, 4.0));
+    }
+    use crate::common::footprint::PadLayer;
+    use core_rs::DesignRulesConfig;
+
+    #[test]
+    fn bga_escape_uses_project_clearances_without_a_fixed_floor() {
+        // A64: 0.65 mm pitch, 0.30 mm lands, 0.327 mm dogbone via.
+        let pads: Vec<_> = [(0.0, 0.0), (6.5, 0.0), (0.0, 6.5), (6.5, 6.5)]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (x, y))| PadObstacle {
+                net: Some(if i == 0 { "SIG" } else { "OTHER" }.into()),
+                land: Land::new(x, y, 3.0, 3.0, "circle", 0., 0.),
+                layers: vec![true, false],
+            })
+            .collect();
+        let narrow = StubObstacles {
+            nonplated_drills: &[],
+            drill_gap: 2.0,
+            pads: &pads,
+            traces: &[],
+            vias: &[],
+            outline: None,
+            edge_clearance: 2.0,
+            clearance: 1.0668,
+            via_pad_gap: 1.0668,
+            via_track_gap: 1.0668,
+        };
+        assert!(narrow.via_clear("SIG", 3.25, 3.25, 3.27));
+        assert!(narrow.clear(0, "front_copper", "SIG", 1.27, (0.0, 0.0), (3.25, 3.25)));
+        let strict = StubObstacles {
+            via_pad_gap: 2.0,
+            ..narrow
+        };
+        assert!(!strict.via_clear("SIG", 3.25, 3.25, 3.27));
+        // Exact final guard must agree, including stricter custom rules.
+        let routes = vec![NetRoute {
+            name: "SIG".into(),
+            width: 1.27,
+            anchors: vec![],
+        }];
+        let conns = vec![Conn {
+            net: 0,
+            a: 0,
+            b: 1,
+            width: 1.27,
+            alternatives: vec![],
+        }];
+        let routed = vec![Some(RoutedConn {
+            a: 0,
+            b: 1,
+            segments: vec![],
+            vias: vec![(3.25, 3.25)],
+            via_in_pad: vec![],
+            width: 1.27,
+            owned: vec![],
+            wirelength: 0.0,
+        })];
+        let spec = ViaSpec {
+            diameter: 3.27,
+            drill: 2.0,
+            pad_diameter: 3.27,
+            pad_drill: 2.0,
+        };
+        let mut rules = DesignRulesConfig {
+            min_via_pad_clearance: 1.0668,
+            ..Default::default()
+        };
+        assert!(rrr_find_violations(&routed, &conns, &routes, &pads, 2, spec, &rules).is_empty());
+        rules.min_via_pad_clearance = 2.0;
+        assert!(!rrr_find_violations(&routed, &conns, &routes, &pads, 2, spec, &rules).is_empty());
+    }
+
+    fn anchor(x: f64, y: f64) -> RouteAnchor {
+        RouteAnchor {
+            label: format!("pad-{x}-{y}"),
+            x,
+            y,
+            ex: x,
+            ey: y,
+            layer: PadLayer::Front,
+            pw: 8.0,
+            ph: 8.0,
+        }
+    }
+
+    #[test]
+    fn escape_stub_is_rejected_when_it_crosses_a_hard_obstacle() {
+        let pads = vec![
+            PadObstacle {
+                net: Some("SIG".into()),
+                land: Land::new(0.0, 20.0, 8.0, 8.0, "rect", 0., 0.),
+                layers: vec![true, false],
+            },
+            PadObstacle {
+                net: Some("OTHER".into()),
+                land: Land::new(20.0, 20.0, 8.0, 8.0, "rect", 0., 0.),
+                layers: vec![true, false],
+            },
+        ];
+        let obstacles = StubObstacles {
+            nonplated_drills: &[],
+            drill_gap: 2.0,
+            pads: &pads,
+            traces: &[],
+            vias: &[],
+            outline: None,
+            edge_clearance: 2.0,
+            via_track_gap: 2.0,
+            clearance: 2.0,
+            via_pad_gap: 2.0,
+        };
+        assert!(!obstacles.clear(0, "front_copper", "SIG", 2.0, (0.0, 20.0), (40.0, 20.0)));
+        assert!(obstacles.clear(0, "front_copper", "SIG", 2.0, (0.0, 20.0), (10.0, 20.0)));
+        let fixed_trace = BoardTrace {
+            id: "barrier".into(),
+            layer: "front_copper".into(),
+            net_name: Some("OTHER".into()),
+            width: 2.0,
+            x1: 5.0,
+            y1: 0.0,
+            x2: 5.0,
+            y2: 40.0,
+        };
+        let traces = [fixed_trace];
+        let obstacles_with_trace = StubObstacles {
+            traces: &traces,
+            ..obstacles
+        };
+        assert!(!obstacles_with_trace.via_clear("SIG", 5.0, 20.0, 4.5));
+        assert!(obstacles_with_trace.via_clear("SIG", -1.0, 20.0, 4.5));
+        let obstacles = StubObstacles {
+            traces: &traces,
+            ..obstacles
+        };
+        assert!(!obstacles.clear(0, "front_copper", "SIG", 2.0, (0.0, 20.0), (10.0, 20.0)));
+        let vias = [BoardVia {
+            id: "barrel".into(),
+            net_name: Some("OTHER".into()),
+            x: 5.0,
+            y: 20.0,
+            diameter: 6.0,
+            drill: 3.0,
+            stack: None,
+        }];
+        let obstacles = StubObstacles {
+            traces: &[],
+            vias: &vias,
+            ..obstacles
+        };
+        assert!(!obstacles.clear(1, "back_copper", "SIG", 2.0, (0.0, 20.0), (10.0, 20.0)));
+    }
+
+    #[test]
+    fn clearance_guard_uses_the_emitted_via_in_pad_radius() {
+        let routes = vec![NetRoute {
+            name: "SIG".into(),
+            width: 1.5,
+            anchors: vec![anchor(0.0, 0.0), anchor(50.0, 0.0)],
+        }];
+        let conns = vec![Conn {
+            net: 0,
+            a: 0,
+            b: 1,
+            width: 1.5,
+            alternatives: vec![],
+        }];
+        let mut routed = vec![Some(RoutedConn {
+            a: 0,
+            b: 1,
+            segments: vec![],
+            vias: vec![(0.0, 0.0)],
+            via_in_pad: vec![(0.0, 0.0)],
+            width: 1.5,
+            owned: vec![],
+            wirelength: 0.0,
+        })];
+        let pads = vec![PadObstacle {
+            net: Some("OTHER".into()),
+            land: Land::new(6.8, 0.0, 4.0, 4.0, "rect", 0., 0.),
+            layers: vec![true, false],
+        }];
+        let spec = ViaSpec {
+            diameter: 6.0,
+            drill: 3.0,
+            pad_diameter: 4.5,
+            pad_drill: 2.5,
+        };
+        assert!(rrr_find_violations(
+            &routed,
+            &conns,
+            &routes,
+            &pads,
+            2,
+            spec,
+            &DesignRulesConfig::default()
+        )
+        .is_empty());
+        routed[0].as_mut().unwrap().via_in_pad.clear();
+        assert!(!rrr_find_violations(
+            &routed,
+            &conns,
+            &routes,
+            &pads,
+            2,
+            spec,
+            &DesignRulesConfig::default()
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn selected_net_via_geometry_overrides_default_but_not_minimum() {
+        let mut p = Project::default();
+        p.design_rules.min_via_diameter = 4.5;
+        p.design_rules.min_via_drill = 2.5;
+        p.board.net_settings = vec![
+            core_rs::BoardNetSetting {
+                net_name: "SIG".into(),
+                trace_width: Some(1.5),
+                via_diameter: Some(4.5),
+                via_drill: Some(2.5),
+            },
+            core_rs::BoardNetSetting {
+                net_name: "POWER".into(),
+                trace_width: Some(20.0),
+                via_diameter: Some(8.0),
+                via_drill: Some(4.0),
+            },
+        ];
+        let route = |name: &str| NetRoute {
+            name: name.into(),
+            width: 1.5,
+            anchors: vec![],
+        };
+        let small = via_spec_for_routes(&p, &[route("SIG")]);
+        assert_eq!((small.diameter, small.drill), (4.5, 2.5));
+        let mixed = via_spec_for_routes(&p, &[route("SIG"), route("POWER")]);
+        assert_eq!((mixed.diameter, mixed.drill), (8.0, 4.0));
+        p.board.net_settings[0].via_diameter = Some(1.0);
+        p.board.net_settings[0].via_drill = Some(0.5);
+        let minimum = via_spec_for_routes(&p, &[route("SIG")]);
+        assert_eq!(minimum.diameter, p.design_rules.min_via_diameter);
+        assert_eq!(minimum.drill, p.design_rules.min_via_drill);
+    }
+
+    #[test]
+    fn via_spec_follows_the_project_design_rules() {
+        let defaults = DesignRulesConfig::default();
+        let stock = ViaSpec::from_rules(&defaults);
+        assert_eq!(stock.diameter, RRR_VIA_DIAMETER);
+        assert_eq!(stock.drill, RRR_VIA_DRILL);
+        assert_eq!(
+            stock.pad_diameter,
+            RRR_VIP_DIAMETER.max(defaults.min_via_diameter)
+        );
+        assert_eq!(stock.pad_drill, RRR_VIP_DRILL.max(defaults.min_via_drill));
+
+        // A bigger default via scales the via-in-pad with it.
+        let rules = DesignRulesConfig {
+            default_via_diameter: 12.0,
+            default_via_drill: 6.0,
+            ..DesignRulesConfig::default()
+        };
+        let big = ViaSpec::from_rules(&rules);
+        assert_eq!(big.diameter, 12.0);
+        assert_eq!(big.drill, 6.0);
+        assert_eq!(big.pad_diameter, 8.0);
+        assert_eq!(big.pad_drill, 4.0);
+
+        // A default below the stated minimum is lifted to the minimum, and the
+        // drill always stays inside the barrel.
+        let tight = DesignRulesConfig {
+            default_via_diameter: 1.0,
+            default_via_drill: 9.0,
+            min_via_diameter: 5.0,
+            min_via_drill: 3.0,
+            ..DesignRulesConfig::default()
+        };
+        let clamped = ViaSpec::from_rules(&tight);
+        assert_eq!(clamped.diameter, 5.0);
+        assert!(
+            clamped.drill < clamped.diameter,
+            "drill outside the barrel: {clamped:?}"
+        );
+    }
+
+    #[test]
+    fn routed_vias_are_built_to_the_run_geometry() {
+        let routes = vec![NetRoute {
+            name: "SIG".into(),
+            width: 2.4,
+            anchors: vec![anchor(0.0, 0.0), anchor(100.0, 0.0)],
+        }];
+        let conns = vec![Conn {
+            net: 0,
+            a: 0,
+            b: 1,
+            width: 2.4,
+            alternatives: Vec::new(),
+        }];
+        let routed = vec![Some(RoutedConn {
+            a: 0,
+            b: 1,
+            segments: Vec::new(),
+            // One free-standing via and one dropped into a pad.
+            vias: vec![(50.0, 0.0), (0.0, 0.0)],
+            via_in_pad: vec![(0.0, 0.0)],
+            width: 2.4,
+            owned: Vec::new(),
+            wirelength: 0.0,
+        })];
+        let via = ViaSpec {
+            diameter: 12.0,
+            drill: 6.0,
+            pad_diameter: 8.0,
+            pad_drill: 4.0,
+        };
+
+        let candidate = assemble_candidate(&routed, &conns, &routes, 1, via);
+
+        let free = candidate
+            .vias
+            .iter()
+            .find(|v| v.x == 50.0)
+            .expect("free-standing via");
+        assert_eq!((free.diameter, free.drill), (12.0, 6.0));
+        let in_pad = candidate
+            .vias
+            .iter()
+            .find(|v| v.x == 0.0)
+            .expect("via in pad");
+        assert_eq!((in_pad.diameter, in_pad.drill), (8.0, 4.0));
+    }
+
+    #[test]
+    fn repair_checks_drill_spacing_even_for_two_legs_of_one_net() {
+        let routes = [NetRoute {
+            name: "SIG".into(),
+            width: 1.5,
+            anchors: vec![anchor(0., 0.), anchor(10., 0.), anchor(20., 0.)],
+        }];
+        let conns = [0, 1].map(|a| Conn {
+            net: 0,
+            a,
+            b: a + 1,
+            width: 1.5,
+            alternatives: vec![],
+        });
+        let rules = DesignRulesConfig {
+            min_via_clearance: 1.,
+            min_via_hole_clearance: 5.,
+            ..Default::default()
+        };
+        let spec = ViaSpec {
+            diameter: 6.,
+            drill: 4.,
+            pad_diameter: 4.,
+            pad_drill: 2.,
+        };
+        let check = |distance: f64| {
+            let routed = [0, 1].map(|a| {
+                let point = (a as f64 * distance, 0.);
+                Some(RoutedConn {
+                    a,
+                    b: a + 1,
+                    width: 1.5,
+                    segments: vec![],
+                    vias: vec![point],
+                    via_in_pad: if a == 0 { vec![point] } else { vec![] },
+                    owned: vec![],
+                    wirelength: 0.,
+                })
+            });
+            rrr_find_violations(&routed, &conns, &routes, &[], 2, spec, &rules)
+        };
+        // Lands need six units centre-to-centre; the two drills need eight.
+        assert!(matches!(check(7.9).as_slice(), [Violation::ConnConn(0, 1)]));
+        assert!(check(8.).is_empty());
+    }
+
+    #[test]
+    fn via_barrels_are_checked_on_every_layer() {
+        let routes = vec![
+            NetRoute {
+                name: "SIG".into(),
+                width: 2.0,
+                anchors: vec![anchor(0.0, 0.0), anchor(100.0, 0.0)],
+            },
+            NetRoute {
+                name: "OTHER".into(),
+                width: 2.0,
+                anchors: vec![anchor(0.0, 50.0), anchor(100.0, 50.0)],
+            },
+        ];
+        let conn = |net| Conn {
+            net,
+            a: 0,
+            b: 1,
+            width: 2.0,
+            alternatives: Vec::new(),
+        };
+        let conns = vec![conn(0), conn(1)];
+        let routed_conn = |segments: Vec<(Vec<(f64, f64)>, String)>, vias| RoutedConn {
+            a: 0,
+            b: 1,
+            segments,
+            vias,
+            via_in_pad: Vec::new(),
+            width: 2.0,
+            owned: Vec::new(),
+            wirelength: 0.0,
+        };
+        // SIG drops from F.Cu to In1.Cu at (50, 0); OTHER runs on B.Cu through
+        // that point, and a back-only GND pad sits under the via too.
+        let routed = vec![
+            Some(routed_conn(
+                vec![
+                    (vec![(0.0, 0.0), (50.0, 0.0)], "front_copper".into()),
+                    (vec![(50.0, 0.0), (100.0, 0.0)], "in1_copper".into()),
+                ],
+                vec![(50.0, 0.0)],
+            )),
+            Some(routed_conn(
+                vec![(vec![(50.0, -40.0), (50.0, 40.0)], "back_copper".into())],
+                Vec::new(),
+            )),
+        ];
+        let pad = PadObstacle {
+            net: Some("GND".into()),
+            land: Land::new(50.0, 0.0, 6.0, 6.0, "rect", 0., 0.),
+            layers: vec![false, false, false, true],
+        };
+
+        let violations = rrr_find_violations(
+            &routed,
+            &conns,
+            &routes,
+            &[pad],
+            4,
+            ViaSpec::default(),
+            &DesignRulesConfig::default(),
+        );
+
+        assert!(violations
+            .iter()
+            .any(|v| matches!(v, Violation::ConnConn(0, 1) | Violation::ConnConn(1, 0))));
+        assert!(violations
+            .iter()
+            .any(|v| matches!(v, Violation::ConnPad { victim: 0, .. })));
+    }
+}

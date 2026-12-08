@@ -282,3 +282,68 @@ pub(crate) async fn save_simulation(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vendor_model_index_parses() {
+        model_library().unwrap();
+    }
+
+    #[test]
+    fn library_pin_names_and_hierarchy_reach_the_circuit() {
+        let root = std::env::temp_dir().join(format!("air-sim-api-{}", std::process::id()));
+        let mut project: Project = serde_json::from_value(json!({
+            "id": "sim", "name": "sim",
+            "schematic": {"components": [
+                {"id":"q1","refdes":"Q1","value":"Q","footprint_ref":null,"symbol_ref":"npn_test"},
+                {"id":"r1","refdes":"R1","value":"1k","footprint_ref":null,"symbol_ref":"res_test"}
+            ], "nets": [
+                {"name":"BASE","pins":["q1:1","r1:2"]},
+                {"name":"GND","pins":["q1:2"]},
+                {"name":"OUT","pins":["q1:3"]},
+                {"name":"IN","pins":["r1:1"]}
+            ]},
+            "board": {}, "constraints": {"rules": []}
+        }))
+        .unwrap();
+        project.library.components.insert(
+            "npn_test".into(),
+            json!({"category":"transistor","symbol":{"designator_prefix":"Q","name":"Q_NPN","pins":[
+                {"number":"1","name":"B"},{"number":"2","name":"E"},{"number":"3","name":"C"}]}}),
+        );
+        project.library.components.insert(
+            "res_test".into(),
+            json!({"category":"resistor","symbol":{"designator_prefix":"R","pins":[
+                {"number":"1","name":""},{"number":"2","name":""}]}}),
+        );
+        let circuit = sim_circuit(&project, &root);
+        let q1 = circuit
+            .components
+            .iter()
+            .find(|c| c.refdes == "Q1")
+            .unwrap();
+        let pins: Vec<_> = q1
+            .pins
+            .iter()
+            .map(|p| (p.number.as_str(), p.name.as_deref(), p.net.as_deref()))
+            .collect();
+        assert_eq!(
+            pins,
+            vec![
+                ("1", Some("B"), Some("BASE")),
+                ("2", Some("E"), Some("GND")),
+                ("3", Some("C"), Some("OUT")),
+            ]
+        );
+        assert_eq!(q1.symbol_name.as_deref(), Some("Q_NPN"));
+        let r1 = circuit
+            .components
+            .iter()
+            .find(|c| c.refdes == "R1")
+            .unwrap();
+        assert_eq!(r1.pins[0].name, None);
+        assert_eq!(r1.pins[1].net.as_deref(), Some("BASE"));
+    }
+}

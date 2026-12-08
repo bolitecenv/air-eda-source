@@ -417,3 +417,115 @@ pub fn parse_library(input: &str) -> Vec<SymbolGraphic> {
     result
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIBRARY: &str = r#"(kicad_symbol_lib (version 20251024)
+  (symbol "NAND"
+    (property "Reference" "U" (at 0 0 0))
+    (property "Footprint" "Package_SO:SOIC-14" (at 0 0 0))
+    (symbol "NAND_0_1" (rectangle (start -1 -1) (end 1 1)))
+    (symbol "NAND_1_1"
+      (pin input line (at -5 1 0) (length 2.54) (name "A" (effects)) (number "1" (effects)))
+      (pin output line (at 5 0 180) (length 2.54) (name "~" (effects)) (number "3" (effects))))
+    (symbol "NAND_1_2"
+      (circle (center 0 0) (radius 2))
+      (pin input inverted (at -5 1 0) (length 2.54) (name "A" (effects)) (number "1" (effects))))
+    (symbol "NAND_2_1"
+      (unit_name "Power")
+      (pin power_in line (at 0 5 270) (length 2.54) (name "VCC" (effects)) (number "14" (effects)))))
+  (symbol "NAND_Alt" (extends "NAND")
+    (property "Footprint" "Package_DIP:DIP-14" (at 0 0 0))))"#;
+
+    #[test]
+    fn skips_the_de_morgan_body_and_keeps_unit_names() {
+        let symbols = parse_library(LIBRARY);
+        assert_eq!(symbols.len(), 2);
+        let nand = &symbols[0];
+        assert_eq!(nand.reference.as_deref(), Some("U"));
+        assert_eq!(nand.units.len(), 2);
+
+        // Unit 1: the shared rectangle plus its own two pins, and nothing
+        // from the alternate body (no circle, no second pin 1).
+        let first = &nand.units[0];
+        assert_eq!(first.unit, 1);
+        assert_eq!(first.label, None);
+        assert_eq!(first.primitives.len(), 1);
+        assert!(matches!(
+            first.primitives[0],
+            SymbolPrimitive::Rectangle { .. }
+        ));
+        let numbers: Vec<_> = first.pins.iter().map(|p| p.number.as_str()).collect();
+        assert_eq!(numbers, ["1", "3"]);
+        assert_eq!(first.pins[1].name, None, "~ means no name");
+
+        let power = &nand.units[1];
+        assert_eq!(power.label.as_deref(), Some("Power"));
+        assert_eq!(power.pins.last().unwrap().number, "14");
+    }
+
+    #[test]
+    fn a_derived_symbol_inherits_the_drawing_but_keeps_its_own_footprint() {
+        let symbols = parse_library(LIBRARY);
+        let alt = &symbols[1];
+        assert_eq!(alt.name, "NAND_Alt");
+        assert_eq!(alt.reference.as_deref(), Some("U"));
+        assert_eq!(alt.footprint.as_deref(), Some("Package_DIP:DIP-14"));
+        assert_eq!(alt.units.len(), 2);
+        assert_eq!(alt.pins.len(), 2);
+    }
+
+    #[test]
+    fn reads_unit_and_body_style_from_the_sub_symbol_name() {
+        assert_eq!(parse_subname("Q_Dual_NMOS_2_1"), (2, 1));
+        assert_eq!(parse_subname("74LS00_1_2"), (1, 2));
+        assert_eq!(parse_subname("R_0_1"), (0, 1));
+        assert_eq!(parse_subname("odd"), (0, 0));
+    }
+
+    /// Every symbol of a real KiCad install. A pin number drawn twice at the
+    /// same place in one unit is a second body merged in, which is what the
+    /// De Morgan alternate used to do (KiCad's own data does repeat a few
+    /// numbers, but always at a different place).
+    /// Run with `KICAD_SYMBOL_DIR=…/SharedSupport/symbols cargo test -- --ignored`.
+    #[test]
+    #[ignore = "needs a KiCad install"]
+    fn no_unit_of_a_kicad_install_draws_a_pin_twice() {
+        let dir = std::env::var("KICAD_SYMBOL_DIR").unwrap_or_else(|_| {
+            "/Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols".into()
+        });
+        let mut symbols = 0;
+        let mut doubled = Vec::new();
+        for entry in std::fs::read_dir(&dir)
+            .expect("KiCad symbol directory")
+            .flatten()
+        {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("kicad_sym") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).unwrap();
+            for symbol in parse_library(&source) {
+                symbols += 1;
+                for unit in &symbol.units {
+                    let mut seen = std::collections::HashSet::new();
+                    for pin in &unit.pins {
+                        let key = (pin.number.clone(), pin.x.to_bits(), pin.y.to_bits());
+                        if !seen.insert(key) {
+                            doubled
+                                .push(format!("{}:{} pin {}", symbol.name, unit.unit, pin.number));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(symbols > 20_000, "only {symbols} symbols read from {dir}");
+        assert!(
+            doubled.is_empty(),
+            "{} doubled pins, e.g. {:?}",
+            doubled.len(),
+            &doubled[..doubled.len().min(5)]
+        );
+    }
+}

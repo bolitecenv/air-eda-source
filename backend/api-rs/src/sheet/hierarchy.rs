@@ -662,3 +662,597 @@ pub fn build_module_hierarchy_sheet(
     })
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kicad_symbol::SymbolPin;
+    use core_rs::{
+        HierarchicalNet, ModuleInstance, ModuleInstancePlacement, ModulePort, PortDirection,
+        Project, SchematicModule, SignalType,
+    };
+
+    fn module_port(id: &str, direction: PortDirection) -> ModulePort {
+        ModulePort {
+            id: id.to_string(),
+            name: id.to_string(),
+            direction,
+            signal_type: SignalType::Digital,
+            width: 1,
+            required: false,
+            description: None,
+        }
+    }
+
+    fn two_pin_graphic() -> SymbolGraphic {
+        SymbolGraphic {
+            name: "Device:R".to_string(),
+            symbol_name: None,
+            reference: Some("R".to_string()),
+            footprint: None,
+            primitives: vec![],
+            pins: vec![
+                SymbolPin {
+                    x: -3.81,
+                    y: 0.0,
+                    angle: 0.0,
+                    length: 1.27,
+                    number: "1".to_string(),
+                    name: Some("~".to_string()),
+                    pin_type: None,
+                },
+                SymbolPin {
+                    x: 3.81,
+                    y: 0.0,
+                    angle: 180.0,
+                    length: 1.27,
+                    number: "2".to_string(),
+                    name: Some("~".to_string()),
+                    pin_type: None,
+                },
+            ],
+            units: vec![],
+        }
+    }
+
+    fn child_module() -> SchematicModule {
+        SchematicModule {
+            id: "module-child".to_string(),
+            name: "Child".to_string(),
+            interface_version: 1,
+            description: None,
+            ports: vec![
+                module_port("in", PortDirection::Input),
+                module_port("out", PortDirection::Output),
+            ],
+            components: vec![],
+            instances: vec![],
+            nets: vec![],
+            layout: Default::default(),
+        }
+    }
+
+    fn project_with_hierarchy() -> Project {
+        let mut project = Project {
+            id: "p".to_string(),
+            name: "p".to_string(),
+            ..Project::default()
+        };
+        project
+            .schematic
+            .modules
+            .insert("module-child".to_string(), child_module());
+        let parent = project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .expect("implicit top exists");
+        let mut power_in = module_port("in", PortDirection::Input);
+        power_in.signal_type = SignalType::Power;
+        parent.ports.push(power_in);
+        parent.instances.push(ModuleInstance {
+            id: "inst-1".to_string(),
+            refdes: "U1".to_string(),
+            module_id: "module-child".to_string(),
+            expected_interface_version: 1,
+            parameters: Default::default(),
+        });
+        parent.layout.instances.insert(
+            "inst-1".to_string(),
+            ModuleInstancePlacement {
+                x: 300.0,
+                y: 200.0,
+                width: 200.0,
+                height: 120.0,
+            },
+        );
+        parent.nets.push(HierarchicalNet {
+            name: "SIG".to_string(),
+            endpoints: vec![
+                NetEndpoint::InstancePort {
+                    instance_id: "inst-1".to_string(),
+                    port_id: "out".to_string(),
+                    selection: Default::default(),
+                },
+                NetEndpoint::ModulePort {
+                    port_id: "in".to_string(),
+                    selection: Default::default(),
+                },
+            ],
+        });
+        // The line the operator drew between them; nothing is derived.
+        parent
+            .layout
+            .wire_links
+            .insert(core_rs::wire_link("instance:inst-1:out", "module:in"));
+        project
+    }
+
+    #[test]
+    fn builds_instances_terminals_routes_and_boxes() {
+        let project = project_with_hierarchy();
+        let model = build_module_hierarchy_sheet(&project, "module-top", &HashMap::new(), 1600.0)
+            .expect("hierarchy sheet");
+        assert_eq!(model.instances.len(), 1);
+        let instance = &model.instances[0];
+        assert_eq!(instance.refdes, "U1");
+        assert_eq!(instance.ports.len(), 2);
+        let out = instance
+            .ports
+            .iter()
+            .find(|port| port.port.id == "out")
+            .expect("out port");
+        assert_eq!(out.side, "right");
+        assert_eq!(out.x, instance.x + instance.width);
+        assert!(out.connected);
+        assert_eq!(model.terminals.len(), 1);
+        assert_eq!(model.terminals[0].port.id, "in");
+        assert_eq!(model.routes.len(), 1);
+        assert_eq!(model.routes[0].key, "hier-link:0");
+        assert_eq!(model.routes[0].name, "SIG");
+        assert_eq!(model.boxes.len(), 1);
+        assert_eq!(model.boxes[0].left, instance.x);
+    }
+
+    /// A hierarchical label dropped on a pin: the tool adds a digital module
+    /// port and joins it to the pin's net. The terminal it places is on the
+    /// sheet, the pin is on the sheet, and the wire between them has to be
+    /// drawn — that is the whole point of dropping the label on the pin.
+    #[test]
+    fn wires_a_hierarchical_label_to_the_pin_it_was_dropped_on() {
+        use crate::kicad_symbol::SymbolPin;
+        use core_rs::{Component, SymbolPlacement};
+
+        let mut project = Project {
+            id: "p".to_string(),
+            name: "p".to_string(),
+            ..Project::default()
+        };
+        let top = project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .expect("implicit top exists");
+        top.components.push(Component {
+            id: "r1".to_string(),
+            refdes: "R1".to_string(),
+            value: "10k".to_string(),
+            footprint_ref: None,
+            symbol_ref: Some("Device:R".to_string()),
+        });
+        top.layout.components.insert(
+            "r1".to_string(),
+            SymbolPlacement {
+                x: 400.0,
+                y: 300.0,
+                rotation: 0.0,
+            },
+        );
+        // Exactly what `labelPinAsModulePort` posts: a digital input port…
+        top.ports.push(module_port("SWIO", PortDirection::Input));
+        // …joined to the clicked pin on a net named after it.
+        top.nets.push(HierarchicalNet {
+            name: "SWIO".to_string(),
+            endpoints: vec![
+                NetEndpoint::ComponentPin {
+                    component_id: "r1".to_string(),
+                    pin: "1".to_string(),
+                },
+                NetEndpoint::ModulePort {
+                    port_id: "SWIO".to_string(),
+                    selection: Default::default(),
+                },
+            ],
+        });
+        // …and dropped next to the pin, not at the sheet edge.
+        top.layout.labels.insert(
+            "module-port:SWIO".to_string(),
+            core_rs::WirePoint { x: 360.0, y: 300.0 },
+        );
+        top.layout
+            .wire_links
+            .insert(core_rs::wire_link("module:SWIO", "component:r1:1"));
+
+        let graphics = HashMap::from([(
+            "Device:R".to_string(),
+            SymbolGraphic {
+                name: "Device:R".to_string(),
+                symbol_name: None,
+                reference: Some("R".to_string()),
+                footprint: None,
+                primitives: vec![],
+                pins: vec![SymbolPin {
+                    x: -3.81,
+                    y: 0.0,
+                    angle: 0.0,
+                    length: 1.27,
+                    number: "1".to_string(),
+                    name: Some("~".to_string()),
+                    pin_type: None,
+                }],
+                units: vec![],
+            },
+        )]);
+
+        let model = build_module_hierarchy_sheet(&project, "module-top", &graphics, 1600.0)
+            .expect("hierarchy sheet");
+        assert_eq!(
+            model.terminals.len(),
+            1,
+            "the port terminal is on the sheet"
+        );
+        assert_eq!(
+            model.routes.len(),
+            1,
+            "a wire runs from the terminal to the pin it was dropped on"
+        );
+        assert_eq!(model.routes[0].name, "SWIO");
+    }
+
+    #[test]
+    fn resolves_pin_bound_hierarchy_label_geometry_on_the_server() {
+        use core_rs::{Component, SymbolPlacement};
+
+        let mut project = Project {
+            id: "p".to_string(),
+            name: "p".to_string(),
+            ..Project::default()
+        };
+        let top = project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .expect("implicit top exists");
+        top.components.push(Component {
+            id: "r1".to_string(),
+            refdes: "R1".to_string(),
+            value: "10k".to_string(),
+            footprint_ref: None,
+            symbol_ref: Some("Device:R".to_string()),
+        });
+        top.layout.components.insert(
+            "r1".to_string(),
+            SymbolPlacement {
+                x: 320.0,
+                y: 240.0,
+                rotation: 0.0,
+            },
+        );
+        top.ports.push(module_port("IO", PortDirection::Input));
+        top.nets.push(HierarchicalNet {
+            name: "SENSE".to_string(),
+            endpoints: vec![
+                NetEndpoint::ComponentPin {
+                    component_id: "r1".to_string(),
+                    pin: "1".to_string(),
+                },
+                NetEndpoint::ModulePort {
+                    port_id: "IO".to_string(),
+                    selection: Default::default(),
+                },
+            ],
+        });
+        let graphics = HashMap::from([("Device:R".to_string(), two_pin_graphic())]);
+
+        let model = build_module_hierarchy_sheet(&project, "module-top", &graphics, 1600.0)
+            .expect("hierarchy sheet");
+        assert_eq!(model.pin_labels.len(), 1);
+        let label = &model.pin_labels[0];
+        assert_eq!(label.key, "hier-label:SENSE:r1:1");
+        assert_eq!(label.pin, "r1:1");
+        assert_eq!(label.x, label.default_x);
+        assert_eq!(label.y, label.default_y);
+        assert_eq!(label.anchor, "end");
+        assert!(label.connected);
+        let dto = serde_json::to_value(&model).expect("hierarchy DTO serializes");
+        assert_eq!(dto["pin_labels"][0]["pin"], "r1:1");
+        assert_eq!(dto["pin_labels"][0]["default_x"], label.default_x);
+        assert_eq!(dto["pin_labels"][0]["connected"], true);
+
+        let top = project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .expect("top");
+        top.layout.labels.insert(
+            label.key.clone(),
+            core_rs::WirePoint {
+                x: label.default_x + 80.0,
+                y: label.default_y + 40.0,
+            },
+        );
+        let moved = build_module_hierarchy_sheet(&project, "module-top", &graphics, 1600.0)
+            .expect("hierarchy sheet");
+        assert!(!moved.pin_labels[0].connected);
+        assert_eq!(moved.pin_labels[0].x, label.default_x + 80.0);
+    }
+
+    /// A net label standing on its own, wired to a hierarchical label: the two
+    /// endpoints of the connection are a module terminal and a name on the
+    /// sheet, and the line between them is what says they are one net.
+    #[test]
+    fn wires_a_free_standing_net_label_to_a_module_terminal() {
+        let mut project = Project {
+            id: "p".to_string(),
+            name: "p".to_string(),
+            ..Project::default()
+        };
+        let top = project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .expect("implicit top exists");
+        top.ports.push(module_port("SWIO", PortDirection::Input));
+        top.nets.push(HierarchicalNet {
+            // The net carries the label's name, not the port's — the label is
+            // what names a net, so joining the two adopts VBUS.
+            name: "VBUS".to_string(),
+            endpoints: vec![NetEndpoint::ModulePort {
+                port_id: "SWIO".to_string(),
+                selection: Default::default(),
+            }],
+        });
+        // The terminal was placed, so it is wired rather than drawn as a name…
+        top.layout.labels.insert(
+            "module-port:SWIO".to_string(),
+            core_rs::WirePoint { x: 400.0, y: 300.0 },
+        );
+        // …and the label stands on its own further along the sheet, recorded as
+        // wired to the terminal, which is what draws the line.
+        top.layout.labels.insert(
+            "netlabel:0:VBUS".to_string(),
+            core_rs::WirePoint { x: 600.0, y: 300.0 },
+        );
+        top.layout
+            .wire_links
+            .insert(core_rs::wire_link("netlabel:0:VBUS", "module:SWIO"));
+
+        let model = build_module_hierarchy_sheet(&project, "module-top", &HashMap::new(), 1600.0)
+            .expect("hierarchy sheet");
+
+        assert_eq!(model.net_labels.len(), 1);
+        assert_eq!(model.net_labels[0].net, "VBUS");
+        assert!(model.net_labels[0].connected, "its net has the port on it");
+        assert_eq!(model.routes.len(), 1, "one wire, terminal to label");
+        let route = &model.routes[0];
+        assert_eq!(route.name, "VBUS");
+        assert_eq!((route.x1, route.y1), (400.0, 300.0));
+        assert_eq!((route.x2, route.y2), (600.0, 300.0));
+    }
+
+    /// A second label of the same name is a connection by name, the way a
+    /// reader already understands a label — not another line to draw.
+    #[test]
+    fn further_labels_of_one_net_join_by_name_without_another_wire() {
+        let mut project = Project {
+            id: "p".to_string(),
+            name: "p".to_string(),
+            ..Project::default()
+        };
+        let top = project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .expect("implicit top exists");
+        top.ports.push(module_port("SWIO", PortDirection::Input));
+        top.nets.push(HierarchicalNet {
+            name: "VBUS".to_string(),
+            endpoints: vec![NetEndpoint::ModulePort {
+                port_id: "SWIO".to_string(),
+                selection: Default::default(),
+            }],
+        });
+        top.layout.labels.insert(
+            "module-port:SWIO".to_string(),
+            core_rs::WirePoint { x: 400.0, y: 300.0 },
+        );
+        for (index, x) in [(0, 600.0), (1, 900.0)] {
+            top.layout.labels.insert(
+                format!("netlabel:{index}:VBUS"),
+                core_rs::WirePoint { x, y: 300.0 },
+            );
+            // Only the first is wired. The second carries the same name, which
+            // is what joins it — a label does not need a line to be on a net.
+            if index == 0 {
+                top.layout.wire_links.insert(core_rs::wire_link(
+                    format!("netlabel:{index}:VBUS"),
+                    "module:SWIO",
+                ));
+            }
+        }
+
+        let model = build_module_hierarchy_sheet(&project, "module-top", &HashMap::new(), 1600.0)
+            .expect("hierarchy sheet");
+
+        assert_eq!(model.net_labels.len(), 2, "both are drawn");
+        assert_eq!(
+            model.routes.len(),
+            1,
+            "only the one that was drawn is a line"
+        );
+        assert_eq!(model.routes[0].x2, 600.0);
+    }
+
+    /// No record of what the operator wired the label to means no line. The
+    /// alternative is to infer one, and every inference answers a question
+    /// nobody asked: the line ends up somewhere the operator never drew it.
+    #[test]
+    fn a_label_with_no_recorded_anchor_gets_no_wire() {
+        let mut project = Project {
+            id: "p".to_string(),
+            name: "p".to_string(),
+            ..Project::default()
+        };
+        let top = project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .expect("implicit top exists");
+        top.ports.push(module_port("SWIO", PortDirection::Input));
+        top.nets.push(HierarchicalNet {
+            name: "VBUS".to_string(),
+            endpoints: vec![NetEndpoint::ModulePort {
+                port_id: "SWIO".to_string(),
+                selection: Default::default(),
+            }],
+        });
+        top.layout.labels.insert(
+            "module-port:SWIO".to_string(),
+            core_rs::WirePoint { x: 400.0, y: 300.0 },
+        );
+        top.layout.labels.insert(
+            "netlabel:0:VBUS".to_string(),
+            core_rs::WirePoint {
+                x: 1000.0,
+                y: 700.0,
+            },
+        );
+
+        let model = build_module_hierarchy_sheet(&project, "module-top", &HashMap::new(), 1600.0)
+            .expect("hierarchy sheet");
+        assert_eq!(model.net_labels.len(), 1, "the label is still drawn");
+        assert_eq!(
+            model.routes.len(),
+            0,
+            "but nothing is invented to join it to"
+        );
+    }
+
+    /// A label placed with nothing on its net yet is still on the drawing —
+    /// it has to be, or there would be nothing to pick up and wire.
+    #[test]
+    fn an_unwired_net_label_is_drawn_and_reports_itself_unconnected() {
+        let mut project = Project {
+            id: "p".to_string(),
+            name: "p".to_string(),
+            ..Project::default()
+        };
+        project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .expect("implicit top exists")
+            .layout
+            .labels
+            .insert(
+                "netlabel:0:VBUS".to_string(),
+                core_rs::WirePoint { x: 600.0, y: 300.0 },
+            );
+
+        let model = build_module_hierarchy_sheet(&project, "module-top", &HashMap::new(), 1600.0)
+            .expect("hierarchy sheet");
+
+        assert_eq!(model.net_labels.len(), 1);
+        assert!(!model.net_labels[0].connected);
+        assert_eq!(model.routes.len(), 0);
+    }
+
+    #[test]
+    fn a_net_label_marker_tracks_its_own_authored_geometry() {
+        let mut project = project_with_hierarchy();
+        let top = project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .expect("implicit top exists");
+        // SIG is already a populated net in this fixture. The free label is
+        // nevertheless open until its own anchor is placed on a wire or pin.
+        top.layout.labels.insert(
+            "netlabel:0:SIG".to_string(),
+            core_rs::WirePoint {
+                x: 1000.0,
+                y: 700.0,
+            },
+        );
+
+        let open = build_module_hierarchy_sheet(&project, "module-top", &HashMap::new(), 1600.0)
+            .expect("hierarchy sheet");
+        assert!(!open.net_labels[0].connected);
+
+        project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .expect("implicit top exists")
+            .layout
+            .wires
+            .push(core_rs::SchematicWire {
+                id: "wire-to-label".to_string(),
+                points: vec![
+                    core_rs::WirePoint { x: 880.0, y: 700.0 },
+                    core_rs::WirePoint {
+                        x: 1000.0,
+                        y: 700.0,
+                    },
+                ],
+            });
+        let connected =
+            build_module_hierarchy_sheet(&project, "module-top", &HashMap::new(), 1600.0)
+                .expect("hierarchy sheet");
+        assert!(connected.net_labels[0].connected);
+
+        project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .expect("implicit top exists")
+            .layout
+            .wires
+            .clear();
+        let reopened =
+            build_module_hierarchy_sheet(&project, "module-top", &HashMap::new(), 1600.0)
+                .expect("hierarchy sheet");
+        assert!(!reopened.net_labels[0].connected);
+    }
+
+    /// The key has to survive a net name that itself contains a colon, and it
+    /// must not swallow the pin-bound `label:` entries sitting beside it.
+    #[test]
+    fn only_indexed_netlabel_keys_are_read_as_free_standing_labels() {
+        assert_eq!(net_label_name("netlabel:0:VBUS"), Some("VBUS"));
+        assert_eq!(net_label_name("netlabel:12:BUS:0"), Some("BUS:0"));
+        assert_eq!(net_label_name("label:VBUS:cmp-r1:1"), None);
+        assert_eq!(net_label_name("module-port:SWIO"), None);
+        assert_eq!(net_label_name("netlabel:VBUS"), None);
+        assert_eq!(net_label_name("netlabel:0:"), None);
+    }
+
+    #[test]
+    fn instances_snap_to_grid_and_fall_back_when_unplaced() {
+        let mut project = project_with_hierarchy();
+        project
+            .schematic
+            .modules
+            .get_mut("module-top")
+            .expect("implicit top exists")
+            .layout
+            .instances
+            .clear();
+        let model = build_module_hierarchy_sheet(&project, "module-top", &HashMap::new(), 1600.0)
+            .expect("hierarchy sheet");
+        let instance = &model.instances[0];
+        assert_eq!(instance.x % 20.0, 0.0);
+        assert_eq!(instance.y % 20.0, 0.0);
+        assert_eq!(instance.x, 180.0);
+        assert_eq!(instance.y, 160.0);
+    }
+}

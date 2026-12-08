@@ -199,3 +199,67 @@ impl DesignRulesConfig {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wildcards_are_anchored() {
+        assert!(wildcard_match("USB0_P", "USB0_P"));
+        assert!(!wildcard_match("USB0_P", "USB0_P1"));
+        assert!(wildcard_match("USB*_P", "USB10_P"));
+        assert!(wildcard_match("DDR?_DQ*", "DDR0_DQA15"));
+        assert!(!wildcard_match("DDR?_DQ*", "DDR10_DQA15"));
+        assert!(wildcard_match("*", ""));
+    }
+
+    #[test]
+    fn a_net_takes_each_field_from_its_highest_priority_class_then_default() {
+        let rules = DesignRulesConfig {
+            net_classes: vec![
+                NetClass { name: DEFAULT_NET_CLASS.into(), priority: i64::MAX, clearance: Some(1.0), track_width: Some(2.0), ..Default::default() },
+                NetClass { name: "USB".into(), priority: 0, track_width: Some(1.15), ..Default::default() },
+                NetClass { name: "Wide".into(), priority: 5, clearance: Some(3.0), track_width: Some(4.0), ..Default::default() },
+            ],
+            net_class_assignments: vec![
+                NetClassAssignment { pattern: "USB*".into(), net_class: "Wide".into() },
+                NetClassAssignment { pattern: "USB0_P".into(), net_class: "USB".into() },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(rules.net_class_value(Some("USB0_P"), |c| c.track_width), Some(1.15));
+        assert_eq!(rules.net_class_value(Some("USB0_P"), |c| c.clearance), Some(3.0));
+        assert_eq!(rules.net_class_value(Some("GND"), |c| c.clearance), Some(1.0));
+        assert_eq!(rules.net_class_value(None, |c| c.track_width), Some(2.0));
+        let clearances = rules.net_class_clearances(["USB0_P", "GND"]);
+        assert_eq!(clearances.between(1.5, Some("GND"), Some("USB0_P")), 3.0);
+        assert_eq!(clearances.between(1.5, Some("GND"), None), 1.5);
+        assert!(DesignRulesConfig::default().net_class_clearances(["GND"]).is_empty());
+    }
+
+    #[test]
+    fn the_last_via_rule_that_sets_a_limit_wins_for_that_kind() {
+        let rules = DesignRulesConfig {
+            via_size_rules: vec![
+                ViaSizeRule { name: "all".into(), min_annular_width: Some(0.762), min_drill: Some(2.0), ..Default::default() },
+                ViaSizeRule { name: "micro".into(), via_kinds: vec![ViaKind::Micro], min_drill: Some(1.0), max_drill: Some(1.5), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let mut via = BoardVia { id: "v".into(), net_name: None, x: 0., y: 0., diameter: 2.75, drill: 1.0, stack: None };
+        let through = rules.via_size_limits(&via);
+        assert_eq!(through.min_drill, Some((2.0, "all".into())));
+        assert_eq!(through.max_drill, None);
+        via.stack = Some(crate::model::ViaStack {
+            kind: ViaKind::Micro,
+            start_layer: "front_copper".into(),
+            end_layer: "in1_copper".into(),
+            layer_diameters: Default::default(),
+            filling: None,
+            capping: None,
+        });
+        let micro = rules.via_size_limits(&via);
+        assert_eq!(micro.min_drill, Some((1.0, "micro".into())));
+        assert_eq!(micro.min_annular_width, Some((0.762, "all".into())));
+    }
+}

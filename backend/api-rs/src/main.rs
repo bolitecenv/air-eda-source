@@ -15,6 +15,10 @@ use app_state::{project_revision, revision_header, AppState};
 pub(crate) use library_state::footprint_model_from_json;
 pub use library_state::LibraryPaths;
 use library_state::{load_footprint_library, ComponentFootprint};
+#[cfg(test)]
+use library_state::{FootprintBody, FootprintModel, FootprintPad};
+#[cfg(test)]
+use router::build_router;
 use settings::{
     load_kicad_settings_from_disk, migrate_project_json_files, DEFAULT_KICAD_ROOT_PATH,
 };

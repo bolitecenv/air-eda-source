@@ -293,3 +293,176 @@ pub(crate) fn board_sync_operations(current: &Board, incoming: &Board) -> Vec<Ch
 
     operations
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(id: &str, x: f64) -> BoardPart {
+        BoardPart {
+            lock: None,
+            id: id.to_string(),
+            component_id: "c1".to_string(),
+            component_path: None,
+            source_key: None,
+            refdes: "R1".to_string(),
+            footprint_ref: "R_0603".to_string(),
+            x,
+            y: 0.0,
+            rotation: 0.0,
+            layer: "front".to_string(),
+            flipped: false,
+        }
+    }
+
+    fn trace(id: &str, width: f64) -> BoardTrace {
+        BoardTrace {
+            id: id.to_string(),
+            layer: "front_copper".to_string(),
+            width,
+            net_name: Some("N1".to_string()),
+            x1: 0.0,
+            y1: 0.0,
+            x2: 10.0,
+            y2: 0.0,
+        }
+    }
+
+    fn zone(id: &str, clearance: f64) -> BoardZone {
+        BoardZone {
+            id: id.to_string(),
+            layer: "back_copper".to_string(),
+            net_name: "GND".to_string(),
+            outline: vec![[0.0, 0.0], [20.0, 0.0], [20.0, 20.0]],
+            clearance,
+            edge_clearance: clearance,
+            thermal_relief: true,
+            spoke_width: 2.5,
+        }
+    }
+
+    fn territory(path: &str, x: f64) -> BoardTerritory {
+        BoardTerritory {
+            path: path.to_string(),
+            name: "Top".to_string(),
+            refdes_chain: vec![],
+            member_component_paths: vec![],
+            bounds: Some(core_rs::BoardTerritoryBounds {
+                x,
+                y: 0.0,
+                width: 20.0,
+                height: 20.0,
+            }),
+        }
+    }
+
+    #[test]
+    fn an_unchanged_board_needs_no_operations() {
+        let mut board = Board::default();
+        board.parts.push(part("bp1", 0.0));
+        board.traces.push(trace("t1", 2.0));
+
+        assert!(board_sync_operations(&board, &board.clone()).is_empty());
+    }
+
+    #[test]
+    fn a_dragged_part_becomes_a_move() {
+        let mut current = Board::default();
+        current.parts.push(part("bp1", 0.0));
+        let mut incoming = Board::default();
+        incoming.parts.push(part("bp1", 40.0));
+
+        let operations = board_sync_operations(&current, &incoming);
+
+        assert_eq!(operations.len(), 1);
+        assert!(matches!(
+            &operations[0],
+            ChangeSetOperation::MovePart { part_id, x: Some(x), .. }
+                if part_id == "bp1" && (*x - 40.0).abs() < 1e-9
+        ));
+    }
+
+    #[test]
+    fn a_new_track_becomes_an_add_and_a_deleted_one_a_remove() {
+        let mut current = Board::default();
+        current.traces.push(trace("t1", 2.0));
+        let mut incoming = Board::default();
+        incoming.traces.push(trace("t2", 2.0));
+
+        let operations = board_sync_operations(&current, &incoming);
+
+        assert_eq!(operations.len(), 2);
+        assert!(matches!(
+            &operations[0],
+            ChangeSetOperation::RemoveTrace { trace_id } if trace_id == "t1"
+        ));
+        assert!(matches!(
+            &operations[1],
+            ChangeSetOperation::AddTrace { trace } if trace.id == "t2"
+        ));
+    }
+
+    #[test]
+    fn an_edited_track_is_written_back_once() {
+        let mut current = Board::default();
+        current.traces.push(trace("t1", 2.0));
+        let mut incoming = Board::default();
+        incoming.traces.push(trace("t1", 4.0));
+
+        let operations = board_sync_operations(&current, &incoming);
+
+        assert_eq!(operations.len(), 1);
+        assert!(matches!(
+            &operations[0],
+            ChangeSetOperation::AddTrace { trace } if (trace.width - 4.0).abs() < 1e-9
+        ));
+    }
+
+    #[test]
+    fn a_part_swapped_for_another_footprint_is_placed_rather_than_moved() {
+        let mut current = Board::default();
+        current.parts.push(part("bp1", 0.0));
+        let mut incoming = Board::default();
+        let mut replacement = part("bp1", 0.0);
+        replacement.footprint_ref = "R_0805".to_string();
+        incoming.parts.push(replacement);
+
+        let operations = board_sync_operations(&current, &incoming);
+
+        assert!(matches!(
+            &operations[0],
+            ChangeSetOperation::PlacePart { part } if part.footprint_ref == "R_0805"
+        ));
+    }
+
+    #[test]
+    fn zones_territories_and_stackup_are_changeset_operations() {
+        let mut current = Board::default();
+        current.zones.push(zone("old-zone", 2.5));
+        current.territories.push(territory("/top", 0.0));
+        let mut incoming = Board::default();
+        incoming.zones.push(zone("new-zone", 3.0));
+        incoming.territories.push(territory("/top", 40.0));
+        incoming.layer_count = 4;
+
+        let operations = board_sync_operations(&current, &incoming);
+
+        assert!(matches!(
+            operations[0],
+            ChangeSetOperation::RemoveBoardZone { ref zone_id } if zone_id == "old-zone"
+        ));
+        assert!(operations.iter().any(|operation| matches!(
+            operation,
+            ChangeSetOperation::AddBoardZone { zone } if zone.id == "new-zone"
+        )));
+        assert!(operations.iter().any(|operation| matches!(
+            operation,
+            ChangeSetOperation::SetBoardTerritory { territory }
+                if territory.path == "/top" && territory.bounds.as_ref().is_some_and(|bounds| bounds.x == 40.0)
+        )));
+        assert!(operations.iter().any(|operation| matches!(
+            operation,
+            ChangeSetOperation::SetBoardLayerCount { layer_count: 4 }
+        )));
+    }
+}

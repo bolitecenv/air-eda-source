@@ -607,3 +607,254 @@ pub(crate) async fn preview_mechanical_constraints(
     Json(out).into_response()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 6 x 4 mm footprint, origin 2 mm from its left, with one Ø1 mm NPTH.
+    fn footprint() -> Value {
+        json!({
+            "ref": "T:MH", "units": "canvas", "width": 60.0, "height": 40.0, "origin": [20.0, 20.0],
+            "body": {"x": 0.0, "y": 0.0, "width": 60.0, "height": 40.0},
+            "pads": [{"pin": "1", "x": 0.0, "y": 10.0, "width": 20.0, "height": 20.0, "shape": "circle",
+                      "hole_width": 10.0, "hole_height": 10.0}]
+        })
+    }
+
+    fn board() -> (Project, HashMap<String, ComponentFootprint>) {
+        let mut p = Project::new("mech-c");
+        p.board.outline = Some(
+            serde_json::from_value(json!({"kind": "polygon", "vertices": [
+                {"point": [100.0, 100.0]}, {"point": [500.0, 100.0], "corner": {"kind": "fillet", "size": 30.0}},
+                {"point": [500.0, 400.0]}, {"point": [100.0, 400.0]}
+            ]}))
+            .unwrap(),
+        );
+        for (id, refdes, x) in [("p1", "H1", 150.0), ("p2", "J1", 300.0)] {
+            p.board.parts.push(
+                serde_json::from_value(json!({
+                    "id": id, "component_id": id, "refdes": refdes, "footprint_ref": "T:MH",
+                    "x": x, "y": 200.0, "rotation": 0.0, "layer": "front"
+                }))
+                .unwrap(),
+            );
+        }
+        p.library.footprints.insert("T:MH".into(), footprint());
+        let library = HashMap::from([(
+            "T:MH".to_string(),
+            ComponentFootprint::from_record("T:MH", &footprint()).unwrap(),
+        )]);
+        (p, library)
+    }
+
+    fn request(
+        p: &Project,
+        library: &HashMap<String, ComponentFootprint>,
+        body: Value,
+    ) -> PreviewRequest {
+        let fingerprint = mechanical::export(p, library, None, Options::default())
+            .unwrap()
+            .json
+            .mechanical_fingerprint;
+        let mut c = json!({"schema": SCHEMA, "based_on": fingerprint});
+        for (k, v) in body.as_object().unwrap() {
+            c[k] = v.clone();
+        }
+        serde_json::from_value(json!({"constraints": c})).unwrap()
+    }
+
+    fn apply(p: &mut Project, ops: Vec<ChangeSetOperation>) {
+        let changeset = ChangeSet {
+            id: "t".into(),
+            author: "t".into(),
+            created_at: String::new(),
+            rationale: None,
+            operations: ops,
+        };
+        core_rs::apply_changeset(p, &changeset).unwrap();
+    }
+
+    #[test]
+    fn the_export_quoted_back_changes_nothing() {
+        let (p, library) = board();
+        let mech = mechanical::export(&p, &library, None, Options::default())
+            .unwrap()
+            .json;
+        // Every part at its exported origin and rotation, unlocked; the outline as authored.
+        let parts: Vec<Value> = mech
+            .parts
+            .iter()
+            .map(|q| json!({"part_id": q.part_id, "origin": q.origin, "rotation_deg": q.rotation_deg, "lock": false}))
+            .collect();
+        let outline = json!({"kind": "polygon", "vertices": [
+            {"point": [0.0, 30.0]}, {"point": [40.0, 30.0], "corner": {"kind": "fillet", "radius_mm": 3.0}},
+            {"point": [40.0, 0.0]}, {"point": [0.0, 0.0]}
+        ]});
+        let req = request(&p, &library, json!({"parts": parts, "outline": outline}));
+        let (ops, _) = plan(&p, &library, None, &req).unwrap();
+        assert!(ops.is_empty(), "{ops:?}");
+    }
+
+    #[test]
+    fn parts_land_where_the_enclosure_puts_them_and_stay_locked() {
+        let (mut p, library) = board();
+        // J1's origin to (25, 15) mm, turned 90°; H1's hole centre to (5, 25) mm.
+        let req = request(
+            &p,
+            &library,
+            json!({"parts": [
+                {"refdes": "J1", "origin": [25.0, 15.0], "rotation_deg": 90.0, "reason": "USB opening", "tolerance_mm": 0.2},
+                {"refdes": "H1", "hole_center": [5.0, 25.0]}
+            ]}),
+        );
+        let (ops, _) = plan(&p, &library, None, &req).unwrap();
+        apply(&mut p, ops);
+        let mech = mechanical::export(&p, &library, None, Options::default())
+            .unwrap()
+            .json;
+        let j1 = mech.parts.iter().find(|q| q.refdes == "J1").unwrap();
+        assert_eq!((j1.origin, j1.rotation_deg), ([25.0, 15.0], 90.0));
+        let hole = mech
+            .holes
+            .iter()
+            .find(|h| h.refdes.as_deref() == Some("H1"))
+            .unwrap();
+        assert_eq!(hole.center, [5.0, 25.0]);
+        let lock = p
+            .board
+            .parts
+            .iter()
+            .find(|q| q.refdes == "J1")
+            .unwrap()
+            .lock
+            .clone()
+            .unwrap();
+        assert_eq!(
+            (lock.reason.as_deref(), lock.tolerance_mm),
+            (Some("enclosure: USB opening"), Some(0.2))
+        );
+        // Planning the same constraints again (against the new export) changes nothing.
+        let again = request(
+            &p,
+            &library,
+            json!({"parts": [
+                {"refdes": "J1", "origin": [25.0, 15.0], "rotation_deg": 90.0, "reason": "USB opening", "tolerance_mm": 0.2},
+                {"refdes": "H1", "hole_center": [5.0, 25.0]}
+            ]}),
+        );
+        assert!(plan(&p, &library, None, &again).unwrap().0.is_empty());
+    }
+
+    #[test]
+    fn locked_parts_and_stale_exports_are_refused_unless_asked() {
+        let (mut p, library) = board();
+        p.board.parts[1].lock = Some(BoardPartLock {
+            reason: Some("user".into()),
+            tolerance_mm: None,
+            anchor: None,
+        });
+        let body = json!({"parts": [{"refdes": "J1", "origin": [30.0, 15.0]}]});
+        let mut req = request(&p, &library, body.clone());
+        assert_eq!(
+            plan(&p, &library, None, &req).unwrap_err().0,
+            StatusCode::CONFLICT
+        );
+        req.unlock_locked = true;
+        let (ops, _) = plan(&p, &library, None, &req).unwrap();
+        assert!(matches!(
+            ops[0],
+            ChangeSetOperation::SetPartLock { lock: None, .. }
+        ));
+        assert!(matches!(ops[1], ChangeSetOperation::MovePart { .. }));
+        assert!(matches!(
+            ops[2],
+            ChangeSetOperation::SetPartLock { lock: Some(_), .. }
+        ));
+        apply(&mut p, ops);
+        // The old export no longer describes the board.
+        let mut stale = req;
+        stale.unlock_locked = false;
+        stale.constraints.parts.clear();
+        let (status, error) = plan(&p, &library, None, &stale).unwrap_err();
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(error["current_fingerprint"].is_string());
+        stale.allow_drift = true;
+        assert!(plan(&p, &library, None, &stale).is_ok());
+    }
+
+    #[test]
+    fn owned_zones_are_added_kept_and_removed() {
+        let (mut p, library) = board();
+        let zones = json!({
+            "height_limits": [{"polygon": [[0, 0], [10, 0], [10, 10], [0, 10]], "side": "top", "max_height_mm": 3.5, "reason": "lid"}],
+            "keepouts": [{"polygon": [[20, 20], [30, 20], [30, 30]], "side": "both"}]
+        });
+        let (ops, _) = plan(&p, &library, None, &request(&p, &library, zones.clone())).unwrap();
+        assert_eq!(ops.len(), 2);
+        apply(&mut p, ops);
+        let height = p
+            .board
+            .keepouts
+            .iter()
+            .find(|k| k.max_component_height_mm.is_some())
+            .unwrap();
+        assert!(
+            height.id.starts_with(OWNED)
+                && height.layers == ["front_copper"]
+                && !height.forbid_parts
+        );
+        assert_eq!(height.outline[2], [200.0, 300.0]);
+        // A user keep-out is never touched; the same zones plan nothing.
+        p.board.keepouts.push(BoardKeepout {
+            id: "user".into(),
+            ..height.clone()
+        });
+        assert!(plan(&p, &library, None, &request(&p, &library, zones))
+            .unwrap()
+            .0
+            .is_empty());
+        let (ops, _) = plan(&p, &library, None, &request(&p, &library, json!({}))).unwrap();
+        assert_eq!(ops.len(), 2);
+        assert!(ops.iter().all(|op| matches!(op, ChangeSetOperation::RemoveBoardKeepout { keepout_id } if keepout_id.starts_with(OWNED))));
+    }
+
+    #[test]
+    fn a_new_outline_replaces_a_drawn_one() {
+        let (mut p, library) = board();
+        p.board.outline = None;
+        for (i, (a, b)) in [
+            ([100.0, 100.0], [500.0, 100.0]),
+            ([500.0, 100.0], [500.0, 400.0]),
+            ([500.0, 400.0], [100.0, 400.0]),
+            ([100.0, 400.0], [100.0, 100.0]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            p.board.traces.push(serde_json::from_value(json!({
+                "id": format!("e{i}"), "layer": "board_outline", "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1], "width": 1.0
+            })).unwrap());
+        }
+        let req = request(
+            &p,
+            &library,
+            json!({"outline": {"kind": "circle", "center": [20.0, 15.0], "radius_mm": 15.0}}),
+        );
+        let (ops, _) = plan(&p, &library, None, &req).unwrap();
+        assert_eq!(
+            ops.iter()
+                .filter(|op| matches!(op, ChangeSetOperation::RemoveTrace { .. }))
+                .count(),
+            4
+        );
+        apply(&mut p, ops);
+        assert!(p.board.traces.iter().all(|t| t.layer != "board_outline"));
+        assert_eq!(
+            p.board.outline,
+            Some(BoardOutline::Circle {
+                center: [300.0, 250.0],
+                radius: 150.0
+            })
+        );
+    }
+}

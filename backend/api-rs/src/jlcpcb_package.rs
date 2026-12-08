@@ -515,3 +515,246 @@ pub(crate) async fn export_freshness(
     .into_response()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crc32_matches_the_reference_value() {
+        assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
+    }
+
+    #[test]
+    fn stored_zip_has_one_entry_per_file_and_a_valid_end_record() {
+        let files = BTreeMap::from([
+            ("a.txt".to_string(), "alpha".to_string()),
+            ("gerber/b.gbr".to_string(), "M02*".to_string()),
+        ]);
+        let zip = zip_store(&files);
+        assert_eq!(&zip[..4], &[0x50, 0x4b, 0x03, 0x04]);
+        let end = zip.len() - 22;
+        assert_eq!(&zip[end..end + 4], &[0x50, 0x4b, 0x05, 0x06]);
+        assert_eq!(u16::from_le_bytes([zip[end + 10], zip[end + 11]]), 2);
+    }
+
+    #[test]
+    fn quoted_designator_lists_split_into_designators() {
+        assert_eq!(
+            parse_csv_line("\"10k\",\"R1,R2\",\"R_0402\",\"C25744\""),
+            vec!["10k", "R1,R2", "R_0402", "C25744"]
+        );
+    }
+
+    fn library(footprint: &str) -> HashMap<String, ComponentFootprint> {
+        use crate::{FootprintBody, FootprintModel, FootprintPad};
+        let pad = |pin: &str, x: f64| FootprintPad {
+            pin: pin.to_string(),
+            x,
+            y: 5.0,
+            width: 6.0,
+            height: 6.0,
+            round: None,
+            shape: None,
+            angle: None,
+            roundrect_rratio: None,
+            plated_through: None,
+            hole_diameter: None,
+            hole_shape: None,
+            hole_width: None,
+            hole_height: None,
+            opposite_side: None,
+        };
+        HashMap::from([(
+            footprint.to_string(),
+            ComponentFootprint {
+                id: footprint.to_string(),
+                footprint_ref: Some(footprint.to_string()),
+                footprint_model: Some(FootprintModel {
+                    width: 20.0,
+                    height: 16.0,
+                    body: FootprintBody {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 20.0,
+                        height: 16.0,
+                        round: None,
+                    },
+                    pads: vec![pad("1", 2.0), pad("2", 12.0)],
+                    silk: vec![],
+                }),
+                ..Default::default()
+            },
+        )])
+    }
+
+    fn status(fabrication: StageStatus) -> ManufacturingStatus {
+        ManufacturingStatus {
+            project_id: "pkg".into(),
+            revision: "0".into(),
+            ready_to_order: false,
+            counts: BTreeMap::new(),
+            stages: vec![crate::manufacturing_status::Stage {
+                id: "fabrication_files",
+                label: "PCB fabrication files",
+                status: fabrication,
+                reason: "test".into(),
+                evidence: Value::Null,
+                next_action: None,
+            }],
+        }
+    }
+
+    /// R1 (back side, reviewed rotation), R2 (front, no review), J1 by hand and
+    /// H1 a mounting hole that is not a purchased part at all.
+    fn project() -> (Project, String) {
+        use crate::routes::sourcing::{build_plan, SaveSourcingRequest, SelectionBatch};
+        use core_rs::model::{AssemblyMethod, RotationReview};
+        let cat = catalog();
+        let item = cat.items.first().unwrap().clone();
+        let (value, footprint) = (item.values[0].clone(), item.footprint_refs[0].clone());
+        let mut project = Project::new("pkg");
+        for (id, refdes) in [("r1", "R1"), ("r2", "R2"), ("j1", "J1"), ("h1", "H1")] {
+            project.schematic.components.push(core_rs::Component {
+                id: id.into(),
+                refdes: refdes.into(),
+                value: value.clone(),
+                footprint_ref: Some(footprint.clone()),
+                symbol_ref: None,
+            });
+        }
+        project.schematic.synchronize_top_module_from_legacy_view();
+        for (index, id) in ["r1", "r2", "j1", "h1"].iter().enumerate() {
+            project.board.parts.push(core_rs::BoardPart {
+                lock: None,
+                id: format!("bp-{id}"),
+                component_id: id.to_string(),
+                component_path: Some(
+                    core_rs::ComponentInstancePath::parse(&format!("/top/c/{id}")).unwrap(),
+                ),
+                source_key: None,
+                refdes: id.to_uppercase(),
+                footprint_ref: footprint.clone(),
+                x: 100.0 + 50.0 * index as f64,
+                y: 100.0,
+                layer: if *id == "r1" { "back" } else { "front" }.into(),
+                rotation: 90.0,
+                flipped: *id == "r1",
+            });
+        }
+        let path =
+            |id: &str| core_rs::ComponentInstancePath::parse(&format!("/top/c/{id}")).unwrap();
+        let batch = |ids: &[&str],
+                     method: AssemblyMethod,
+                     candidate: Option<String>,
+                     reason: Option<&str>| SelectionBatch {
+            component_paths: ids.iter().map(|id| path(id)).collect(),
+            expected_value: value.clone(),
+            expected_footprint: footprint.clone(),
+            method,
+            candidate_id: candidate,
+            exclusion_reason: reason.map(str::to_string),
+        };
+        let request = SaveSourcingRequest {
+            expected_revision: String::new(),
+            catalog_revision: cat.revision.clone(),
+            board_quantity: 5,
+            apply: false,
+            rotation_reviews: Some(vec![RotationReview {
+                candidate_id: item.id.clone(),
+                footprint_ref: footprint.clone(),
+                rotation_offset_deg: 180,
+                status: "pending".into(),
+                reviewer: None,
+                note: None,
+            }]),
+            selections: vec![
+                batch(
+                    &["r1", "r2"],
+                    AssemblyMethod::Jlcpcb,
+                    Some(item.id.clone()),
+                    None,
+                ),
+                batch(&["j1"], AssemblyMethod::Hand, None, None),
+                batch(
+                    &["h1"],
+                    AssemblyMethod::NotAssembled,
+                    None,
+                    Some("M3 mounting hole"),
+                ),
+            ],
+        };
+        project.sourcing = Some(build_plan(&project, &request, &cat).unwrap());
+        (project, footprint)
+    }
+
+    #[test]
+    fn package_bom_and_cpl_name_the_same_parts_and_exclusions_carry_reasons() {
+        let (project, footprint) = project();
+        let package = build_package(
+            &project,
+            &library(&footprint),
+            &status(StageStatus::Pass),
+            false,
+        )
+        .unwrap();
+        assert_eq!(package.checks["bom_cpl_match"], true, "{}", package.checks);
+        assert_eq!(package.checks["cpl_designators"], 2);
+        let cpl = &package.files["pkg-CPL-JLCPCB.csv"];
+        assert!(cpl.contains("\r\nR1,") && cpl.contains("Bottom"), "{cpl}");
+        assert!(!cpl.contains("J1") && !cpl.contains("H1"));
+        let excluded = &package.files["pkg-excluded-parts.csv"];
+        assert!(
+            excluded.contains("H1,not_assembled,M3 mounting hole"),
+            "{excluded}"
+        );
+        assert!(excluded.contains("J1,hand,"));
+        // A pending review shifts the CPL angle but leaves the part unverified.
+        let checklist = &package.files["pkg-assembly-checklist.csv"];
+        assert!(
+            checklist.contains(",180,") && checklist.contains("review_pending"),
+            "{checklist}"
+        );
+        assert_eq!(
+            package.checks["orientation_unverified"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(package.files.keys().any(|name| name.starts_with("gerber/")));
+        let manifest: Value = serde_json::from_str(&package.files["manifest.json"]).unwrap();
+        assert_eq!(
+            manifest["project_revision"],
+            project_revision(&project).to_string()
+        );
+    }
+
+    #[test]
+    fn a_blocked_gate_refuses_unless_draft_and_draft_names_every_file() {
+        let (project, footprint) = project();
+        let library = library(&footprint);
+        assert!(build_package(&project, &library, &status(StageStatus::Fail), false).is_err());
+        let draft = build_package(&project, &library, &status(StageStatus::Fail), true).unwrap();
+        assert!(!draft.ready_to_order);
+        assert!(draft
+            .files
+            .keys()
+            .filter(|name| !matches!(name.as_str(), "README.txt" | "manifest.json"))
+            .all(|name| name.contains("DRAFT-")));
+        assert!(draft.files["README.txt"].contains("DRAFT"));
+    }
+
+    #[test]
+    fn bottom_side_position_is_not_mirrored_twice() {
+        let (mut project, footprint) = project();
+        let library = library(&footprint);
+        let rows = placement_rows(&project, &library).unwrap();
+        let before = rows.iter().find(|row| row.refdes == "R1").unwrap().x_mm;
+        // Flipping to the back keeps the body centre where it is in top view.
+        project.board.parts[0].flipped = false;
+        project.board.parts[0].layer = "front".into();
+        let rows = placement_rows(&project, &library).unwrap();
+        let after = rows.iter().find(|row| row.refdes == "R1").unwrap().x_mm;
+        assert!((before - after).abs() < 1e-9, "{before} vs {after}");
+    }
+}

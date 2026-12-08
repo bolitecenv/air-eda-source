@@ -7,6 +7,7 @@
 //! expected "not routed yet" and resume at the earliest stage whose gate
 //! fails. Each issue code belongs to exactly one stage; a code nobody has
 //! mapped falls into the release stage, so nothing is ever dropped.
+#[path = "design_stage/placement.rs"]
 mod placement;
 
 use crate::auth::State;
@@ -741,3 +742,224 @@ pub(crate) async fn get_design_stage(
     Json(design_stage_report(&state, &project, query.stage).await).into_response()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_rs::IssueLocation;
+
+    fn issue(code: &str, location: Option<IssueLocation>) -> ValidationIssue {
+        ValidationIssue {
+            code: code.into(),
+            severity: ValidationSeverity::Error,
+            message: code.into(),
+            hint: None,
+            location,
+            detail: None,
+        }
+    }
+
+    #[test]
+    fn each_code_lands_in_its_gate_and_unknown_codes_fall_into_release() {
+        let at = |code| stage_of(&issue(code, None));
+        assert_eq!(at("ERC_UNCONNECTED_PIN"), StageId::Schematic);
+        assert_eq!(at("DRC_COMPONENT_FOOTPRINT_MISSING"), StageId::Schematic);
+        assert_eq!(at("BOARD_DESIGN_RULES_LAYER_MISMATCH"), StageId::Rules);
+        assert_eq!(at("BOARD_PART_OVERLAP"), StageId::Placement);
+        assert_eq!(at("BOARD_PAD_EDGE_CLEARANCE"), StageId::Placement);
+        assert_eq!(at("BOARD_COMPONENT_HEIGHT"), StageId::Placement);
+        assert_eq!(at("BOARD_COMPONENT_HEIGHT_UNVERIFIED"), StageId::Placement);
+        assert_eq!(at("DFM_VIA_IN_PAD_PROCESS"), StageId::Fanout);
+        assert_eq!(at("BOARD_NET_UNROUTED"), StageId::Routing);
+        assert_eq!(at("BOARD_VIA_PAD_CLEARANCE"), StageId::Routing);
+        assert_eq!(at("SIGPAIR_SKEW_EXCEEDED"), StageId::Routing);
+        assert_eq!(at("BOARD_SILK_EDGE"), StageId::Release);
+        assert_eq!(at("BOARD_SILK_HOLE_CLEARANCE"), StageId::Release);
+        assert_eq!(at("MFG_CRITICAL_PART_UNVERIFIED"), StageId::Release);
+        assert_eq!(at("SOMETHING_NEW"), StageId::Release);
+    }
+
+    #[test]
+    fn only_interpart_pad_collisions_move_to_placement() {
+        for code in ["DFM_PAD_SPACING", "BOARD_HOLE_CLEARANCE"] {
+            for (kind, owner, expected) in [
+                ("pad", "top/C1", true),
+                ("pad", "top/U1", false),
+                ("via", "top/C1", false),
+            ] {
+                let mut finding = issue(code, None);
+                finding.detail = Some(
+                    serde_json::from_value(json!({
+                        "collision": {
+                            "kind": "pad_spacing", "actual_gap_mm": 0.08,
+                            "subject": {"kind": "pad", "part_id": "top/U1"},
+                            "other": {"kind": kind, "part_id": owner}
+                        }
+                    }))
+                    .unwrap(),
+                );
+                assert_eq!(stage_of(&finding) == StageId::Placement, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn edge_and_keepout_follow_the_object_that_breaks_them() {
+        let part = IssueLocation {
+            part_id: Some("U1".into()),
+            ..IssueLocation::default()
+        };
+        let trace = IssueLocation {
+            trace_id: Some("t1".into()),
+            ..IssueLocation::default()
+        };
+        assert_eq!(
+            stage_of(&issue("BOARD_EDGE_CLEARANCE", Some(part.clone()))),
+            StageId::Placement
+        );
+        assert_eq!(
+            stage_of(&issue("BOARD_EDGE_CLEARANCE", Some(trace.clone()))),
+            StageId::Routing
+        );
+        assert_eq!(
+            stage_of(&issue("BOARD_KEEPOUT_VIOLATION", Some(part))),
+            StageId::Placement
+        );
+        assert_eq!(
+            stage_of(&issue("BOARD_KEEPOUT_VIOLATION", Some(trace))),
+            StageId::Routing
+        );
+    }
+
+    #[test]
+    fn ball_names_are_letters_then_a_column() {
+        for name in ["A1", "AB12", "Y9", "AAA3"] {
+            assert!(is_ball_name(name), "{name}");
+        }
+        for name in ["1", "VCC", "A123", "a1", "EP", "A1B"] {
+            assert!(!is_ball_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn named_pairs_without_a_constraint_are_found_once() {
+        let mut project = Project::default();
+        let nets: BTreeSet<String> = [
+            "USB_DP", "USB_DM", "ETH_TXP", "ETH_TXN", "LVDS+", "LVDS-", "VCC", "GND", "SW_P",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        let pairs = unconstrained_pairs(&nets, &project);
+        assert_eq!(
+            pairs,
+            vec![
+                ("ETH_TXP".to_string(), "ETH_TXN".to_string()),
+                ("LVDS+".to_string(), "LVDS-".to_string()),
+                ("USB_DP".to_string(), "USB_DM".to_string()),
+            ]
+        );
+        project
+            .board
+            .diff_pair_constraints
+            .push(core_rs::BoardDiffPairConstraint {
+                id: "usb".into(),
+                plus_net: "USB_DP".into(),
+                minus_net: "USB_DM".into(),
+                ..serde_json::from_value(
+                    json!({"id":"x","plus_net":"a","minus_net":"b","spacing":1.0}),
+                )
+                .unwrap()
+            });
+        assert_eq!(unconstrained_pairs(&nets, &project).len(), 2);
+    }
+
+    fn ball(pin: &str, x: f64, y: f64, net: Option<&str>) -> BoardPad {
+        BoardPad {
+            angle: 0.0,
+            shape: "circle".into(),
+            roundrect_rratio: 0.0,
+            refdes: "U1".into(),
+            component_id: "u1".into(),
+            component_path: None,
+            pin: pin.into(),
+            net: net.map(str::to_string),
+            cx: x,
+            cy: y,
+            w: 4.0,
+            h: 4.0,
+            part_cx: 0.0,
+            part_cy: 0.0,
+            side: "front".into(),
+            plated: false,
+            round: true,
+        }
+    }
+
+    #[test]
+    fn a_ball_counts_as_escaped_by_a_trace_end_or_a_via_on_its_pad() {
+        // A 4 x 4 grid at 0.8 mm pitch; every ball has a net shared with a
+        // second pad (R1) except D4, which is alone on its net.
+        let mut pads = Vec::new();
+        let mut mates = Vec::new();
+        for (r, row) in ["A", "B", "C", "D"].iter().enumerate() {
+            for c in 1..=4 {
+                let pin = format!("{row}{c}");
+                let net = if pin == "D4" {
+                    "NC_D4".to_string()
+                } else {
+                    format!("N_{pin}")
+                };
+                pads.push(ball(&pin, c as f64 * 8.0, r as f64 * 8.0, Some(&net)));
+                if pin != "D4" {
+                    let mut mate = ball("1", 100.0, 100.0, Some(&net));
+                    mate.component_id = "r1".into();
+                    mates.push(mate);
+                }
+            }
+        }
+        pads.extend(mates);
+        let mut project = Project::default();
+        // A1 escapes by a top trace, B2 by a via in its pad, C1 by a via
+        // beside it whose land overlaps the ball; C3's trace is on the wrong
+        // layer and C2's via starts below the top, so neither counts.
+        project.board.traces.push(serde_json::from_value(json!({"id":"t1","layer":"front_copper","width":1.0,"net_name":"N_A1","x1":8.0,"y1":0.0,"x2":12.0,"y2":4.0})).unwrap());
+        project.board.traces.push(serde_json::from_value(json!({"id":"t2","layer":"back_copper","width":1.0,"net_name":"N_C3","x1":24.0,"y1":16.0,"x2":28.0,"y2":20.0})).unwrap());
+        project.board.vias.push(
+            serde_json::from_value(
+                json!({"id":"v1","x":16.0,"y":8.0,"diameter":3.0,"drill":1.5,"net_name":"N_B2"}),
+            )
+            .unwrap(),
+        );
+        project.board.vias.push(
+            serde_json::from_value(
+                json!({"id":"v2","x":11.0,"y":16.0,"diameter":2.5,"drill":1.0,"net_name":"N_C1"}),
+            )
+            .unwrap(),
+        );
+        project.board.vias.push(
+            serde_json::from_value(
+                json!({"id":"v3","x":16.0,"y":16.0,"diameter":2.5,"drill":1.0,"net_name":"N_C2",
+            "stack":{"kind":"micro","start_layer":"in1_copper","end_layer":"in2_copper"}}),
+            )
+            .unwrap(),
+        );
+        let bgas = bga_fanout(&project, &pads);
+        assert_eq!(bgas.len(), 1, "R1's pads are not a BGA");
+        let u1 = &bgas[0];
+        assert_eq!(
+            (
+                u1.balls,
+                u1.connected_balls,
+                u1.escaped_balls,
+                u1.via_in_pad
+            ),
+            (16, 15, 3, 1)
+        );
+        assert_eq!(u1.pitch_mm, 0.8);
+        assert_eq!(u1.unescaped_count, 12);
+        assert!(u1.unescaped.contains(&"C3".to_string()));
+        assert!(u1.unescaped.contains(&"C2".to_string()));
+        assert!(!u1.unescaped.contains(&"C1".to_string()));
+        assert!(!u1.unescaped.contains(&"D4".to_string()));
+    }
+}

@@ -230,3 +230,79 @@ impl ProjectDb {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_rs::{Component, HierarchicalNet, NetEndpoint, Project, IMPLICIT_TOP_MODULE_ID};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn upsert_persists_only_hierarchy_and_restores_compatibility_projection() {
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("air-eda-project-db-{suffix}.sqlite"));
+        let db = ProjectDb::open(&path).unwrap();
+        let mut project = Project {
+            id: "project-persist".to_string(),
+            name: "Persist".to_string(),
+            ..Project::default()
+        };
+        project.schematic.components.push(Component {
+            id: "cmp-r1".to_string(),
+            refdes: "R1".to_string(),
+            value: "10k".to_string(),
+            footprint_ref: Some("R_0603".to_string()),
+            symbol_ref: Some("R".to_string()),
+        });
+        project
+            .schematic
+            .modules
+            .get_mut(IMPLICIT_TOP_MODULE_ID)
+            .unwrap()
+            .nets
+            .push(HierarchicalNet {
+                name: "STATUS".to_string(),
+                endpoints: vec![NetEndpoint::ModulePort {
+                    port_id: "port-status".to_string(),
+                    selection: Default::default(),
+                }],
+            });
+
+        db.upsert(&project).unwrap();
+        let raw: String = db
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT data FROM projects WHERE id = 'project-persist'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let stored: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let schematic = stored["schematic"].as_object().unwrap();
+        assert!(!schematic.contains_key("components"));
+        assert!(!schematic.contains_key("nets"));
+        // `layout` stays, but only for the editor-layer preferences that have no
+        // home in the modules. The placements derived from the modules are not
+        // persisted a second time.
+        let layout = schematic["layout"].as_object().unwrap();
+        assert!(!layout.contains_key("components"));
+        assert!(!layout.contains_key("instances"));
+
+        let restored = db.get("project-persist").unwrap().unwrap();
+        assert_eq!(restored.schematic.components[0].id, "cmp-r1");
+        assert_eq!(
+            restored.schematic.modules[IMPLICIT_TOP_MODULE_ID].components[0].id,
+            "cmp-r1"
+        );
+        assert!(matches!(
+            restored.schematic.modules[IMPLICIT_TOP_MODULE_ID].nets[0].endpoints[0],
+            NetEndpoint::ModulePort { .. }
+        ));
+        drop(db);
+        std::fs::remove_file(path).unwrap();
+    }
+}

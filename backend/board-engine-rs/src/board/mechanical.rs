@@ -1529,5 +1529,707 @@ pub fn fingerprint(json: &MechanicalJson) -> String {
     ))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
 
+    fn part(rotation: f64, flipped: bool) -> core_rs::BoardPart {
+        serde_json::from_value(serde_json::json!({
+            "id": "p1", "component_id": "c1", "refdes": "U1", "footprint_ref": "X",
+            "x": 100.0, "y": 200.0, "rotation": rotation, "flipped": flipped,
+            "layer": if flipped { "back" } else { "front" },
+        }))
+        .unwrap()
+    }
 
+    /// The frame must send every footprint point where the pad transform
+    /// sends it (canvas → frame), on both sides, all rotations, and for a
+    /// back-side part whose footprint is not mirrored.
+    #[test]
+    fn placement_agrees_with_the_pad_transform() {
+        let (w, h) = (40.0, 20.0);
+        let origin = [12.0, 7.0];
+        let frame_origin = [50.0, 400.0];
+        for (layer_back, flipped) in [(false, false), (true, true), (true, false)] {
+            for rotation in [0.0, 90.0, 180.0, 270.0, 30.0] {
+                let mut p = part(rotation, flipped);
+                p.layer = if layer_back {
+                    "back".into()
+                } else {
+                    "front".into()
+                };
+                let (placement, mirror_v) = part_frame(&p, w, h, origin, frame_origin, 1.6);
+                assert_eq!(mirror_v, layer_back && !flipped);
+                for local in [[0.0, 0.0], [40.0, 0.0], [13.0, 17.0], [40.0, 20.0]] {
+                    let (lx, ly) =
+                        transform_footprint_point(w, h, rotation, flipped, local[0], local[1]);
+                    let expected = [
+                        (p.x + lx - frame_origin[0]) / UNITS,
+                        (frame_origin[1] - (p.y + ly)) / UNITS,
+                    ];
+                    let u = (local[0] - origin[0]) / UNITS;
+                    let mut v = -(local[1] - origin[1]) / UNITS;
+                    if mirror_v {
+                        v = -v;
+                    }
+                    let got = apply(&placement, [u, v, 0.0]);
+                    assert!(
+                        (got[0] - expected[0]).abs() < 1e-9 && (got[1] - expected[1]).abs() < 1e-9,
+                        "back={layer_back} flipped={flipped} rot={rotation} local={local:?}: {got:?} vs {expected:?}"
+                    );
+                    let up = apply(&placement, [u, v, 1.0]);
+                    assert_eq!(
+                        up[2] > got[2],
+                        !layer_back,
+                        "bodies grow away from the board"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Model placements are rigid and land on the part's side; KiCad's
+    /// back-side flip keeps X and mirrors Y.
+    #[test]
+    fn model_transforms_are_rotations_on_the_right_face() {
+        let model = ModelRef {
+            id: "m".into(),
+            offset: [0.5, 0.0, 0.0],
+            scale: [1.0; 3],
+            rotate: [0.0, 0.0, 90.0],
+        };
+        for (flipped, source_rotation, source_back) in
+            [(false, 0.0, false), (true, 0.0, false), (false, 30.0, true)]
+        {
+            let p = part(90.0, flipped);
+            let m = model_transform([10.0, 20.0], &p, source_rotation, source_back, &model, 1.6);
+            let r = |i: usize, j: usize| m[i][j];
+            let det = r(0, 0) * (r(1, 1) * r(2, 2) - r(1, 2) * r(2, 1))
+                - r(0, 1) * (r(1, 0) * r(2, 2) - r(1, 2) * r(2, 0))
+                + r(0, 2) * (r(1, 0) * r(2, 1) - r(1, 1) * r(2, 0));
+            assert!((det - 1.0).abs() < 1e-9);
+            let back = flipped || source_back;
+            assert_eq!(m[2][2] < 0.0, back);
+            assert_eq!(m[2][3], if back { 0.0 } else { 1.6 });
+        }
+        // An imported back part at 0°: the model's +X stays +X, +Y turns to -Y.
+        let p = part(0.0, false);
+        let plain = ModelRef {
+            id: "m".into(),
+            offset: [0.0; 3],
+            scale: [1.0; 3],
+            rotate: [0.0; 3],
+        };
+        let m = model_transform([0.0, 0.0], &p, 0.0, true, &plain, 1.6);
+        assert_eq!([m[0][0], m[1][1], m[2][2]], [1.0, -1.0, -1.0]);
+    }
+
+    /// A 6 x 4 mm footprint, origin off-centre, with a Ø1 mm NPTH at its
+    /// left and a 1.6 x 0.6 mm plated slot at its right.
+    fn footprint() -> serde_json::Value {
+        serde_json::json!({
+            "ref": "T:MH", "units": "canvas", "width": 60.0, "height": 40.0, "origin": [20.0, 20.0],
+            "body": {"x": 0.0, "y": 0.0, "width": 60.0, "height": 40.0},
+            "pads": [
+                {"pin": "1", "x": 0.0, "y": 10.0, "width": 20.0, "height": 20.0, "shape": "circle",
+                 "hole_width": 10.0, "hole_height": 10.0},
+                {"pin": "2", "x": 37.0, "y": 14.0, "width": 20.0, "height": 12.0, "shape": "oval",
+                 "plated_through": true, "hole_width": 16.0, "hole_height": 6.0}
+            ]
+        })
+    }
+
+    fn project() -> (Project, HashMap<String, ComponentFootprint>) {
+        let mut p = Project::new("mech");
+        p.board.outline = Some(serde_json::from_value(serde_json::json!({
+            "kind": "polygon",
+            "vertices": [
+                {"point": [100.0, 100.0]}, {"point": [500.0, 100.0], "corner": {"kind": "fillet", "size": 30.0}},
+                {"point": [500.0, 400.0]}, {"point": [100.0, 400.0]}
+            ]
+        })).unwrap());
+        let mut top = part(0.0, false);
+        top.footprint_ref = "T:MH".into();
+        let mut bottom = part(90.0, true);
+        bottom.id = "p2".into();
+        bottom.refdes = "U2".into();
+        bottom.footprint_ref = "T:MH".into();
+        bottom.x = 300.0;
+        p.board.parts = vec![top, bottom];
+        p.library.footprints.insert("T:MH".into(), footprint());
+        let library = HashMap::from([(
+            "T:MH".to_string(),
+            ComponentFootprint::from_record("T:MH", &footprint()).unwrap(),
+        )]);
+        (p, library)
+    }
+
+    fn run(p: &Project, library: &HashMap<String, ComponentFootprint>) -> MechanicalExport {
+        export(p, library, None, Options::default()).unwrap()
+    }
+
+    #[test]
+    fn exports_the_true_profile_holes_and_both_sides() {
+        let (p, library) = project();
+        let out = run(&p, &library);
+        let j = &out.json;
+        assert_eq!(j.board.size_mm, [40.0, 30.0]);
+        assert_eq!(j.frame.origin_canvas, [100.0, 400.0]);
+        assert_eq!(j.board.thickness_source, "default");
+        assert!(
+            j.board
+                .outline
+                .iter()
+                .any(|e| matches!(e, EdgeJson::Arc { .. })),
+            "fillet stays an arc"
+        );
+        // Two parts x (NPTH + slot), none skipped.
+        assert_eq!((j.holes.len(), j.skipped_holes.len()), (4, 0));
+        let npth = j
+            .holes
+            .iter()
+            .find(|h| h.kind == "npth" && h.refdes.as_deref() == Some("U1"))
+            .unwrap();
+        // U1 at canvas (100, 200); its pad 1 centre is (10, 20) in the footprint.
+        assert_eq!(npth.center, [1.0, 18.0]);
+        assert_eq!(npth.diameter_mm, 1.0);
+        let slot = j
+            .holes
+            .iter()
+            .find(|h| h.kind == "pth" && h.refdes.as_deref() == Some("U1"))
+            .unwrap();
+        assert_eq!(
+            (slot.slot_length_mm, slot.slot_angle_deg),
+            (Some(1.6), Some(0.0))
+        );
+        // The bottom part's slot turns with it.
+        let turned = j
+            .holes
+            .iter()
+            .find(|h| h.kind == "pth" && h.refdes.as_deref() == Some("U2"))
+            .unwrap();
+        assert_eq!(turned.slot_angle_deg, Some(90.0));
+        let (u1, u2) = (&j.parts[0], &j.parts[1]);
+        assert_eq!((u1.side, u2.side), ("top", "bottom"));
+        assert_eq!(u1.height_source, "unknown");
+        let b1 = u1.body_bounds.unwrap();
+        assert_eq!((b1[0][2], b1[1][2]), (1.6, 1.6 + PLACEHOLDER_HEIGHT_MM));
+        let b2 = u2.body_bounds.unwrap();
+        assert_eq!((b2[0][2], b2[1][2]), (-PLACEHOLDER_HEIGHT_MM, 0.0));
+        // Footprint origin (2 mm from the left) is where the part frame sits.
+        assert_eq!(u1.origin, [2.0, 18.0]);
+        assert_eq!(u2.z_axis, [0.0, 0.0, -1.0]);
+        assert!(out.step.contains("CYLINDRICAL_SURFACE"));
+        assert!(out
+            .step
+            .contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE('U2','U2'"));
+    }
+
+    #[test]
+    fn output_is_deterministic_and_the_fingerprint_tracks_mechanics_only() {
+        let (mut p, library) = project();
+        let first = run(&p, &library);
+        assert_eq!(first.step, run(&p, &library).step);
+        assert_eq!(first.json.step_sha256.len(), 64);
+        // Copper does not change the mechanical fingerprint …
+        p.board.traces.push(serde_json::from_value(serde_json::json!({
+            "id": "t1", "layer": "front_copper", "x1": 150.0, "y1": 150.0, "x2": 200.0, "y2": 150.0, "width": 2.0
+        })).unwrap());
+        assert_eq!(
+            run(&p, &library).json.mechanical_fingerprint,
+            first.json.mechanical_fingerprint
+        );
+        // … moving a part does.
+        p.board.parts[0].x += 10.0;
+        assert_ne!(
+            run(&p, &library).json.mechanical_fingerprint,
+            first.json.mechanical_fingerprint
+        );
+    }
+
+    #[test]
+    fn holes_that_cannot_be_cut_are_reported_not_dropped() {
+        let (mut p, library) = project();
+        // U1's NPTH now straddles the left edge; U2 overlaps U1.
+        p.board.parts[0].x = 95.0;
+        p.board.parts[1].x = 95.0;
+        p.board.parts[1].flipped = false;
+        p.board.parts[1].rotation = 0.0;
+        let j = run(&p, &library).json;
+        assert_eq!(j.holes.len() + j.skipped_holes.len(), 4);
+        assert!(j
+            .skipped_holes
+            .iter()
+            .any(|s| s.reason == "hole reaches the board edge"));
+        assert!(j
+            .skipped_holes
+            .iter()
+            .any(|s| s.reason.starts_with("duplicate of")));
+    }
+
+    #[test]
+    fn a_board_without_outline_is_refused() {
+        let (mut p, library) = project();
+        p.board.outline = None;
+        assert!(export(&p, &library, None, Options::default())
+            .unwrap_err()
+            .contains("no outline"));
+    }
+
+    #[test]
+    fn legacy_segments_with_a_cutout_become_two_loops() {
+        let (mut p, library) = project();
+        p.board.outline = None;
+        p.board.parts.clear();
+        let seg = |id: &str, a: [f64; 2], b: [f64; 2]| -> core_rs::BoardTrace {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "layer": "board_outline", "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1], "width": 1.0
+            })).unwrap()
+        };
+        let square = |n: &str, lo: f64, hi: f64| {
+            vec![
+                seg(&format!("{n}1"), [lo, lo], [hi, lo]),
+                seg(&format!("{n}2"), [hi, hi], [hi, lo]),
+                seg(&format!("{n}3"), [hi, hi], [lo, hi]),
+                seg(&format!("{n}4"), [lo, hi], [lo, lo]),
+            ]
+        };
+        p.board.traces = square("o", 0.0, 400.0);
+        p.board.traces.extend(square("i", 100.0, 200.0));
+        let j = run(&p, &library).json;
+        assert_eq!(j.board.outline_source, "legacy_segments");
+        assert_eq!((j.board.outline.len(), j.board.cutouts.len()), (4, 1));
+        p.board.traces.pop();
+        assert!(export(&p, &library, None, Options::default())
+            .unwrap_err()
+            .contains("not closed"));
+    }
+
+    #[test]
+    fn capsules_measure_gaps() {
+        let round = |x: f64| Capsule {
+            a: [x, 0.0],
+            b: [x, 0.0],
+            r: 0.5,
+        };
+        assert!((round(0.0).gap(&round(2.0)) - 1.0).abs() < 1e-12);
+        let slot = Capsule {
+            a: [0.0, 0.0],
+            b: [2.0, 0.0],
+            r: 0.5,
+        };
+        assert!((slot.gap(&round(3.5)) - 0.5).abs() < 1e-12);
+        assert!(slot.gap(&round(1.0)) < 0.0);
+    }
+}
+
+#[cfg(test)]
+mod height_check_tests {
+    use super::*;
+
+    /// A 2 x 1 x 2 mm block standing on its origin, as a model file.
+    fn block() -> Vec<u8> {
+        let mut w = StepWriter::new();
+        let solid = w.prism(
+            "block",
+            &Loop2::rect([-1.0, -0.5], [1.0, 0.5]),
+            &[],
+            0.0,
+            2.0,
+        );
+        let p = w.solid_product("block", "block", &[solid]);
+        let identity = Placement {
+            origin: [0.0; 3],
+            z: [0.0, 0.0, 1.0],
+            x: [1.0, 0.0, 0.0],
+        };
+        w.assembly("block-asm", "block-asm", &[(p, identity, "block".into())]);
+        w.finish("block.step", "test").into_bytes()
+    }
+
+    struct Fake;
+    impl ModelLibrary for Fake {
+        fn footprint_model(&self, footprint_ref: &str) -> Option<ModelRef> {
+            (footprint_ref == "T:TALL").then(|| ModelRef {
+                id: "block".into(),
+                offset: [0.0; 3],
+                scale: [1.0; 3],
+                rotate: [0.0; 3],
+            })
+        }
+        fn source_model(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn read(&self, id: &str) -> Option<Vec<u8>> {
+            (id == "block").then(block)
+        }
+        fn contribution(&self, name: &str, _: &str) -> Option<Contribution> {
+            (name == "T:DECL").then(|| Contribution {
+                id: "decl".into(),
+                revision: 1,
+                review_status: "unreviewed".into(),
+                pads: Vec::new(),
+                model: None,
+                declared_height_mm: Some(1.8),
+            })
+        }
+    }
+
+    #[test]
+    fn height_limits_flag_tall_parts_and_unknown_heights() {
+        set_shared_model_library(Box::new(Fake));
+        let record = |r: &str| {
+            serde_json::json!({
+                "ref": r, "units": "canvas", "width": 20.0, "height": 10.0,
+                "body": {"x": 0.0, "y": 0.0, "width": 20.0, "height": 10.0},
+                "pads": [{"pin": "1", "x": 0.0, "y": 0.0, "width": 5.0, "height": 10.0}]
+            })
+        };
+        let library: HashMap<String, ComponentFootprint> = ["T:TALL", "T:PLAIN", "T:DECL"]
+            .into_iter()
+            .map(|r| {
+                (
+                    r.to_string(),
+                    ComponentFootprint::from_record(r, &record(r)).unwrap(),
+                )
+            })
+            .collect();
+        let mut p = Project::new("height");
+        for (id, fp, x) in [
+            ("a", "T:TALL", 100.0),
+            ("b", "T:PLAIN", 200.0),
+            ("c", "T:TALL", 400.0),
+            ("d", "T:DECL", 250.0),
+        ] {
+            p.board.parts.push(
+                serde_json::from_value(serde_json::json!({
+                    "id": id, "component_id": id, "refdes": id.to_uppercase(), "footprint_ref": fp,
+                    "x": x, "y": 100.0, "layer": "front"
+                }))
+                .unwrap(),
+            );
+        }
+        // Covers A and B, not C.
+        let zone = |max: f64| core_rs::BoardKeepout {
+            id: "lid".into(),
+            outline: vec![[50.0, 50.0], [300.0, 50.0], [300.0, 200.0], [50.0, 200.0]],
+            layers: vec!["front_copper".into()],
+            forbid_parts: false,
+            forbid_traces: false,
+            forbid_vias: false,
+            forbid_pours: false,
+            max_component_height_mm: Some(max),
+            reason: Some("lid".into()),
+        };
+        let codes = |p: &Project| {
+            crate::common::drc::design_intent_drc(p, &library)
+                .into_iter()
+                .map(|i| (i.code, i.location.and_then(|l| l.part_id)))
+                .collect::<Vec<_>>()
+        };
+        assert!(codes(&p).is_empty(), "no height limit, no height check");
+        p.board.keepouts = vec![zone(1.5)];
+        assert_eq!(
+            codes(&p),
+            vec![
+                ("BOARD_COMPONENT_HEIGHT".to_string(), Some("a".to_string())),
+                (
+                    "BOARD_COMPONENT_HEIGHT_UNVERIFIED".to_string(),
+                    Some("b".to_string())
+                ),
+                // A shared datasheet height counts as known.
+                ("BOARD_COMPONENT_HEIGHT".to_string(), Some("d".to_string())),
+            ]
+        );
+        p.board.keepouts = vec![zone(2.0)];
+        assert_eq!(
+            codes(&p),
+            vec![(
+                "BOARD_COMPONENT_HEIGHT_UNVERIFIED".to_string(),
+                Some("b".to_string())
+            )]
+        );
+    }
+}
+
+#[cfg(test)]
+mod contribution_tests {
+    use super::*;
+    use crate::board::land_pattern::{fingerprint, CanonicalPad};
+
+    /// A 2 x 1 x 2 mm block (long along X) standing on its origin.
+    fn block() -> Vec<u8> {
+        let mut w = StepWriter::new();
+        let solid = w.prism(
+            "block",
+            &Loop2::rect([-1.0, -0.5], [1.0, 0.5]),
+            &[],
+            0.0,
+            2.0,
+        );
+        let p = w.solid_product("block", "block", &[solid]);
+        let identity = Placement {
+            origin: [0.0; 3],
+            z: [0.0, 0.0, 1.0],
+            x: [1.0, 0.0, 0.0],
+        };
+        w.assembly("asm", "asm", &[(p, identity, "block".into())]);
+        w.finish("block.step", "test").into_bytes()
+    }
+
+    fn sot() -> Vec<CanonicalPad> {
+        [("1", -0.95, -1.1), ("2", 0.95, -1.1), ("3", 0.0, 1.1)]
+            .into_iter()
+            .map(|(pin, x, y)| CanonicalPad {
+                pin: pin.into(),
+                x,
+                y,
+                w: 0.6,
+                h: 0.7,
+                hole: None,
+            })
+            .collect()
+    }
+
+    struct Shared;
+    impl ModelLibrary for Shared {
+        fn footprint_model(&self, _: &str) -> Option<ModelRef> {
+            None
+        }
+        fn source_model(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn read(&self, id: &str) -> Option<Vec<u8>> {
+            (id == "block").then(block)
+        }
+        fn contribution(&self, name: &str, fp: &str) -> Option<Contribution> {
+            let model = ModelRef {
+                id: "block".into(),
+                offset: [0.0; 3],
+                scale: [1.0; 3],
+                rotate: [0.0; 3],
+            };
+            match name {
+                "Lib:SOT" if fp == fingerprint(&sot()) => Some(Contribution {
+                    id: "sot".into(),
+                    revision: 2,
+                    review_status: "unreviewed".into(),
+                    pads: sot(),
+                    model: Some(model),
+                    declared_height_mm: None,
+                }),
+                "Lib:SOT_TALL" if fp == fingerprint(&sot()) => Some(Contribution {
+                    id: "tall".into(),
+                    revision: 1,
+                    review_status: "unreviewed".into(),
+                    pads: sot(),
+                    model: Some(model),
+                    declared_height_mm: Some(2.5),
+                }),
+                _ => None,
+            }
+        }
+    }
+
+    /// A stored footprint whose pads are `sot()` turned by `degrees` (CCW,
+    /// Y up) after mirroring Y when `mirror`, as an import bakes them.
+    fn record(
+        r: &str,
+        name: Option<&str>,
+        degrees: f64,
+        mirror: bool,
+        nudge: f64,
+    ) -> serde_json::Value {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let quarter = (degrees / 90.0).round() as i64 % 2 != 0;
+        let pads: Vec<_> = sot()
+            .iter()
+            .map(|p| {
+                let y = if mirror { -p.y } else { p.y } + nudge;
+                let (x, y) = (p.x * cos - y * sin, p.x * sin + y * cos);
+                let (w, h) = if quarter { (p.h * 10.0, p.w * 10.0) } else { (p.w * 10.0, p.h * 10.0) };
+                // Canvas: Y down, about the origin at (50, 50).
+                serde_json::json!({"pin": p.pin, "x": 50.0 + x * 10.0 - w / 2.0, "y": 50.0 - y * 10.0 - h / 2.0, "width": w, "height": h})
+            })
+            .collect();
+        let mut v = serde_json::json!({
+            "ref": r, "units": "canvas", "width": 100.0, "height": 100.0, "origin": [50.0, 50.0],
+            "body": {"x": 40.0, "y": 40.0, "width": 20.0, "height": 20.0}, "pads": pads
+        });
+        if let Some(n) = name {
+            v["source_footprint"] = serde_json::json!(n);
+        }
+        v
+    }
+
+    fn board(
+        parts: &[(&str, &str, &str)],
+        records: &[serde_json::Value],
+    ) -> (Project, HashMap<String, ComponentFootprint>) {
+        let library = records
+            .iter()
+            .map(|r| {
+                let key = r["ref"].as_str().unwrap().to_string();
+                let entry = ComponentFootprint::from_record(&key, r).unwrap();
+                (key, entry)
+            })
+            .collect();
+        let mut p = Project::new("shared");
+        p.board.outline = Some(core_rs::BoardOutline::rectangle(
+            0.0,
+            0.0,
+            1000.0,
+            1000.0,
+            Default::default(),
+        ));
+        for (i, (id, fp, layer)) in parts.iter().enumerate() {
+            p.board.parts.push(
+                serde_json::from_value(serde_json::json!({
+                    "id": id, "component_id": id, "refdes": id.to_uppercase(), "footprint_ref": fp,
+                    "x": 100.0 + 200.0 * i as f64, "y": 400.0, "layer": layer
+                }))
+                .unwrap(),
+            );
+        }
+        (p, library)
+    }
+
+    fn extent(part: &PartJson) -> [f64; 3] {
+        let b = part.body_bounds.unwrap();
+        [0, 1, 2].map(|k| ((b[1][k] - b[0][k]) * 1000.0).round() / 1000.0)
+    }
+
+    #[test]
+    fn a_shared_model_lands_on_library_turned_and_mirrored_footprints() {
+        let (p, library) = board(
+            &[
+                ("a", "Lib:SOT", "front"),
+                ("b", "KiCad:ki-2", "front"),
+                ("c", "KiCad:ki-3", "back"),
+                ("d", "KiCad:ki-4", "front"),
+                ("e", "KiCad:ki-5", "front"),
+            ],
+            &[
+                record("Lib:SOT", None, 0.0, false, 0.0),
+                record("KiCad:ki-2", Some("Lib:SOT"), 90.0, false, 0.0),
+                record("KiCad:ki-3", Some("Lib:SOT"), 0.0, true, 0.0),
+                // Same name, different land pattern: not this model.
+                record("KiCad:ki-4", Some("Lib:SOT"), 0.0, false, 0.3),
+                // Same pattern, name never recorded: not matched.
+                record("KiCad:ki-5", None, 0.0, false, 0.0),
+            ],
+        );
+        let out = export(&p, &library, Some(&Shared), Options::default())
+            .unwrap()
+            .json;
+        let by = |id: &str| out.parts.iter().find(|q| q.part_id == id).unwrap();
+        let a = by("a");
+        assert_eq!(
+            (a.geometry, a.model_source, a.height_source),
+            ("model", Some("contributed"), "model")
+        );
+        assert_eq!(a.contribution.as_ref().unwrap().revision, 2);
+        assert_eq!(extent(a), [2.0, 1.0, 2.0]);
+        assert_eq!(a.height_mm, Some(2.0));
+        // The import was baked a quarter turn: the model turns with it.
+        assert_eq!(extent(by("b")), [1.0, 2.0, 2.0]);
+        // The back import is mirrored: the model hangs below the board.
+        let c = by("c");
+        assert_eq!(c.side, "bottom");
+        assert_eq!(c.height_mm, Some(2.0));
+        assert!(c.body_bounds.unwrap()[1][2] <= 1e-9, "{:?}", c.body_bounds);
+        for id in ["d", "e"] {
+            let q = by(id);
+            assert_eq!(
+                (q.geometry, q.model_source, q.height_source),
+                ("box", None, "unknown"),
+                "{id}"
+            );
+            assert!(q.contribution.is_none());
+        }
+    }
+
+    #[test]
+    fn a_named_import_gets_its_library_footprints_bundled_model() {
+        struct Pack;
+        impl ModelLibrary for Pack {
+            fn footprint_model(&self, r: &str) -> Option<ModelRef> {
+                (r == "Pkg:SOT").then(|| ModelRef {
+                    id: "block".into(),
+                    offset: [0.0; 3],
+                    scale: [1.0; 3],
+                    rotate: [0.0; 3],
+                })
+            }
+            fn source_model(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn read(&self, id: &str) -> Option<Vec<u8>> {
+                (id == "block").then(block)
+            }
+        }
+        let (p, library) = board(
+            &[
+                ("a", "KiCad:ki-1", "back"),
+                ("b", "KiCad:ki-2", "front"),
+                ("c", "KiCad:ki-3", "front"),
+            ],
+            &[
+                record("Pkg:SOT", None, 0.0, false, 0.0),
+                record("KiCad:ki-1", Some("Pkg:SOT"), 270.0, true, 0.0),
+                // Named after it, but the pads differ: no model.
+                record("KiCad:ki-2", Some("Pkg:SOT"), 0.0, false, 0.2),
+                record("KiCad:ki-3", None, 0.0, false, 0.0),
+            ],
+        );
+        let out = export(&p, &library, Some(&Pack), Options::default())
+            .unwrap()
+            .json;
+        let a = &out.parts[0];
+        assert_eq!(
+            (a.geometry, a.model_source, a.side),
+            ("model", None, "bottom")
+        );
+        assert!(a.model_id.is_some());
+        assert_eq!(extent(a), [1.0, 2.0, 2.0]);
+        assert!(a.body_bounds.unwrap()[1][2] <= 1e-9);
+        for q in &out.parts[1..] {
+            assert_eq!(q.geometry, "box", "{}", q.refdes);
+        }
+    }
+
+    #[test]
+    fn a_declared_height_above_the_model_wins() {
+        let (p, library) = board(
+            &[("a", "Lib:SOT_TALL", "front")],
+            &[record("Lib:SOT_TALL", None, 0.0, false, 0.0)],
+        );
+        let out = export(&p, &library, Some(&Shared), Options::default())
+            .unwrap()
+            .json;
+        let a = &out.parts[0];
+        assert_eq!(
+            (a.geometry, a.height_source, a.height_mm),
+            ("model", "declared", Some(2.5))
+        );
+        assert!(a.notes.iter().any(|n| n.contains("declared height 2.5")));
+    }
+
+    #[test]
+    fn exports_without_contributions_keep_their_bytes() {
+        // No contribution fields are written when nothing was contributed
+        // (bundled models included), so existing fingerprints do not move.
+        let (p, library) = board(
+            &[("a", "Lib:NONE", "front")],
+            &[record("Lib:NONE", None, 0.0, false, 0.0)],
+        );
+        let out = export(&p, &library, Some(&Shared), Options::default())
+            .unwrap()
+            .json;
+        let text = serde_json::to_string(&out.parts).unwrap();
+        assert!(
+            !text.contains("model_source") && !text.contains("contribution"),
+            "{text}"
+        );
+    }
+}

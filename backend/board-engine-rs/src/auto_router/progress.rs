@@ -126,6 +126,21 @@ impl ProgressReporter {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reporter_sees_the_cancel_flag_only_when_wired() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let reporter = ProgressReporter::new(None, "p".into()).with_cancel(flag.clone());
+        assert!(!reporter.is_cancelled());
+        flag.store(true, Ordering::SeqCst);
+        assert!(reporter.is_cancelled());
+        assert!(reporter.clone().is_cancelled());
+        assert!(!ProgressReporter::new(None, "p".into()).is_cancelled());
+    }
+}
 
 #[cfg(target_arch = "wasm32")]
 fn emit_browser_progress(progress: &AutorouteProgress) {

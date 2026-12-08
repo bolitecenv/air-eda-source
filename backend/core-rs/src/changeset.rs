@@ -11,3 +11,5 @@ pub use apply::{apply_changeset, apply_changeset_with_previous};
 pub use inverse::invert_change_set;
 pub use operations::{ChangeSet, ChangeSetError, ChangeSetOperation, NetStyle, ReplacePartPayload};
 
+#[cfg(test)]
+mod tests;

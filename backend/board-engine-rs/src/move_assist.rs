@@ -478,3 +478,148 @@ pub fn plan_part_move(
     Ok(json!({"parts":impacts,"move_only":move_only,"repair":repair}))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_rs::{BoardPart, BoardTrace, BoardVia};
+
+    fn part(id: &str, refdes: &str, x: f64, layer: &str) -> BoardPart {
+        BoardPart {
+            lock: None,
+            id: id.into(),
+            component_id: id.into(),
+            component_path: None,
+            source_key: None,
+            refdes: refdes.into(),
+            footprint_ref: "TEST_PAD".into(),
+            x,
+            y: 0.0,
+            layer: layer.into(),
+            rotation: 0.0,
+            flipped: false,
+        }
+    }
+
+    fn library() -> HashMap<String, ComponentFootprint> {
+        use crate::{FootprintBody, FootprintModel, FootprintPad};
+        HashMap::from([(
+            "TEST_PAD".to_string(),
+            ComponentFootprint {
+                id: "TEST_PAD".to_string(),
+                footprint_ref: Some("TEST_PAD".into()),
+                footprint_model: Some(FootprintModel {
+                    width: 40.0,
+                    height: 40.0,
+                    body: FootprintBody {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 40.0,
+                        height: 40.0,
+                        round: None,
+                    },
+                    pads: vec![FootprintPad {
+                        pin: "1".to_string(),
+                        x: 15.0,
+                        y: 15.0,
+                        width: 10.0,
+                        height: 10.0,
+                        round: None,
+                        shape: None,
+                        angle: None,
+                        roundrect_rratio: None,
+                        plated_through: None,
+                        hole_diameter: None,
+                        hole_shape: None,
+                        hole_width: None,
+                        hole_height: None,
+                        opposite_side: None,
+                    }],
+                    silk: vec![],
+                }),
+                ..Default::default()
+            },
+        )])
+    }
+
+    #[test]
+    fn occupants_cover_the_opposite_side_and_inner_layers() {
+        let library = library();
+        let mut project = Project::default();
+        project.board.layer_count = 4;
+        let moved = part("q1", "Q1", 0.0, "front");
+        project.board.parts.push(moved.clone());
+        project.board.parts.push(part("c1", "C1", 30.0, "back"));
+        project.board.parts.push(part("far", "R9", 500.0, "front"));
+        project.board.traces.push(BoardTrace {
+            id: "gh-a".into(),
+            layer: "in1_copper".into(),
+            width: 2.0,
+            net_name: Some("GH_A".into()),
+            x1: -50.0,
+            y1: 30.0,
+            x2: 90.0,
+            y2: 30.0,
+        });
+        project.board.vias.push(BoardVia {
+            id: "v-far".into(),
+            x: 300.0,
+            y: 300.0,
+            diameter: 6.0,
+            drill: 3.0,
+            net_name: Some("X".into()),
+            stack: None,
+        });
+        let bbox = part_world_bbox(&moved, &library).unwrap();
+        let found = region_occupants(&project, &library, &moved, bbox, 10.0, &BTreeSet::new());
+        let ids: Vec<_> = found.iter().map(|o| (o.id.as_str(), o.relation)).collect();
+        assert!(ids.contains(&("c1", "opposite_side")), "{ids:?}");
+        assert!(ids.contains(&("gh-a", "inner_layer")), "{ids:?}");
+        assert!(!ids.iter().any(|(id, _)| *id == "far" || *id == "v-far"));
+    }
+
+    #[test]
+    fn attached_copper_is_what_reached_the_old_pad() {
+        let pad = BoardPad {
+            angle: 0.0,
+            shape: String::new(),
+            roundrect_rratio: 0.25,
+            refdes: "Q1".into(),
+            component_id: "q1".into(),
+            component_path: None,
+            pin: "1".into(),
+            net: Some("SW".into()),
+            cx: 20.0,
+            cy: 20.0,
+            w: 10.0,
+            h: 10.0,
+            part_cx: 20.0,
+            part_cy: 20.0,
+            side: "front".into(),
+            plated: false,
+            round: false,
+        };
+        let mut project = Project::default();
+        for (id, net, layer, x1) in [
+            ("stub", "SW", "front_copper", 24.0),
+            ("foreign", "GND", "front_copper", 24.0),
+            ("back", "SW", "back_copper", 24.0),
+            ("away", "SW", "front_copper", 60.0),
+        ] {
+            project.board.traces.push(BoardTrace {
+                id: id.into(),
+                layer: layer.into(),
+                width: 2.0,
+                net_name: Some(net.into()),
+                x1,
+                y1: 20.0,
+                x2: 100.0,
+                y2: 20.0,
+            });
+        }
+        let ids: Vec<_> = attached_copper(&project, &[&pad])
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(ids, vec!["stub"]);
+    }
+}

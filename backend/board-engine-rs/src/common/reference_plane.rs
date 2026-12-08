@@ -10,7 +10,7 @@ pub fn reference_plane_issues(
     project: &Project,
     library: &HashMap<String, ComponentFootprint>,
 ) -> Vec<ValidationIssue> {
-    check(project, &resolve_board_pads(project, library))
+    reference_plane_issues_with_pads(project, &resolve_board_pads(project, library))
 }
 
 fn error(pair: &str, code: &str, detail: String) -> ValidationIssue {
@@ -30,7 +30,8 @@ fn covered(t: &BoardTrace, polygon: &[[f64; 2]], margin: f64) -> bool {
             >= t.width / 2.0 + margin
 }
 
-fn check(project: &Project, pads: &[BoardPad]) -> Vec<ValidationIssue> {
+/// Evaluate pair coverage using the already resolved board pads.
+pub fn reference_plane_issues_with_pads(project: &Project, pads: &[BoardPad]) -> Vec<ValidationIssue> {
     let board = &project.board;
     let outline = board_outline_polygon(board);
     let mut issues = Vec::new();
@@ -181,4 +182,3 @@ fn cutout(
     }
     nearest
 }
-

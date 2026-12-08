@@ -560,3 +560,198 @@ pub fn clip_library_silk_segment(
         .collect()
 }
 
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    /// A small deterministic generator, so the property check needs no crate.
+    fn lcg(seed: &mut u64) -> f64 {
+        *seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (*seed >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    #[test]
+    fn bounded_silk_gaps_are_exact_wherever_they_matter() {
+        let mut seed = 7;
+        let mut r = |scale: f64| lcg(&mut seed) * scale;
+        let mut openings = Vec::new();
+        for i in 0..60 {
+            let (x, y) = (r(400.), r(400.));
+            openings.push(match i % 3 {
+                0 => MaskOpening::Rect {
+                    x,
+                    y,
+                    w: r(20.),
+                    h: r(20.),
+                },
+                1 => MaskOpening::Disc { x, y, r: r(10.) },
+                _ => MaskOpening::Polygon {
+                    points: vec![[x, y], [x + r(25.), y + r(5.)], [x + r(10.), y + r(25.)]],
+                },
+            });
+        }
+        let mask = vec![RenderMask {
+            side: "front".into(),
+            openings,
+            regions: vec![],
+        }];
+        let mut board = core_rs::Board::default();
+        for i in 0..60 {
+            board.vias.push(core_rs::BoardVia {
+                id: format!("v{i}"),
+                x: r(400.),
+                y: r(400.),
+                diameter: 6.,
+                drill: 3.,
+                net_name: None,
+                stack: None,
+            });
+        }
+        for _ in 0..400 {
+            let a = [r(400.), r(400.)];
+            let b = [a[0] + r(40.) - 20., a[1] + r(40.) - 20.];
+            let width = r(3.);
+            for limit in [0.5, 1.0, 1.5, 4.0] {
+                let exact = mask_gap(&mask, "front", a, b, width);
+                let bounded = mask_gap_within(&mask, "front", a, b, width, limit);
+                if exact <= limit {
+                    assert_eq!(bounded.to_bits(), exact.to_bits());
+                } else {
+                    assert!(bounded > limit);
+                }
+                let exact = via_hole_gap(&board, a, b, width);
+                let bounded = via_hole_gap_within(&board, a, b, width, limit);
+                if exact <= limit {
+                    assert_eq!(bounded.to_bits(), exact.to_bits());
+                } else {
+                    assert!(bounded > limit);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn optional_silk_retains_both_clear_sides_of_a_local_obstacle() {
+        let mut project = Project::new("silk-clipping");
+        project.board.vias.push(core_rs::BoardVia {
+            id: "hole".into(),
+            x: 70.0,
+            y: 50.0,
+            diameter: 6.0,
+            drill: 3.0,
+            net_name: None,
+            stack: None,
+        });
+        let mask = vec![RenderMask {
+            side: "front".into(),
+            regions: Vec::new(),
+            openings: vec![MaskOpening::Rect {
+                x: 40.0,
+                y: 45.0,
+                w: 10.0,
+                h: 10.0,
+            }],
+        }];
+        let outline = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
+        let pieces = clip_library_silk_segment(
+            &project.board,
+            &mask,
+            "front",
+            &outline,
+            [[10.0, 50.0], [90.0, 50.0]],
+            1.5,
+            crate::common::board_graphics::SilkClearances {
+                mask: 1.5,
+                edge: 2.0,
+            },
+        );
+        assert_eq!(
+            pieces.len(),
+            3,
+            "retain both ends plus the clear pad-to-hole interval"
+        );
+        assert_eq!(pieces.first().unwrap()[0], [10.0, 50.0]);
+        assert_eq!(pieces.last().unwrap()[1], [90.0, 50.0]);
+        for ab in &pieces {
+            // Check after the same coordinate rounding used by fabrication.
+            let quantize = |p: [f64; 2]| p.map(|x| (x * 1000.0).round() / 1000.0);
+            let (a, b) = (quantize(ab[0]), quantize(ab[1]));
+            assert!(mask_gap(&mask, "front", a, b, 1.5) >= 1.5);
+            assert!(via_hole_gap(&project.board, a, b, 1.5) >= 1.5);
+        }
+        let back = clip_library_silk_segment(
+            &project.board,
+            &mask,
+            "back",
+            &outline,
+            [[10.0, 50.0], [90.0, 50.0]],
+            1.5,
+            crate::common::board_graphics::SilkClearances {
+                mask: 1.5,
+                edge: 2.0,
+            },
+        );
+        assert_eq!(
+            back.len(),
+            2,
+            "front SMD window must not block back silk; drill blocks both"
+        );
+    }
+    #[test]
+    fn optional_silk_clips_concave_board_crossings_and_drops_tiny_fragments() {
+        let project = Project::new("silk-concave");
+        let outline = [
+            [0.0, 0.0],
+            [100.0, 0.0],
+            [100.0, 100.0],
+            [60.0, 100.0],
+            [60.0, 40.0],
+            [40.0, 40.0],
+            [40.0, 100.0],
+            [0.0, 100.0],
+        ];
+        let pieces = clip_library_silk_segment(
+            &project.board,
+            &[],
+            "front",
+            &outline,
+            [[-10.0, 60.0], [110.0, 60.0]],
+            1.5,
+            crate::common::board_graphics::SilkClearances {
+                mask: 1.5,
+                edge: 2.0,
+            },
+        );
+        assert_eq!(pieces.len(), 2);
+        for ab in pieces {
+            assert!(
+                segment_polygon_boundary_distance(
+                    (ab[0][0], ab[0][1]),
+                    (ab[1][0], ab[1][1]),
+                    &outline
+                ) - 0.75
+                    >= 2.0
+            );
+            assert!(point_in_polygon(ab[0][0], ab[0][1], &outline));
+            assert!(point_in_polygon(ab[1][0], ab[1][1], &outline));
+        }
+        assert!(clip_library_silk_segment(
+            &project.board,
+            &[],
+            "front",
+            &outline,
+            [[3.0, 60.0], [4.0, 60.0]],
+            1.5,
+            crate::common::board_graphics::SilkClearances {
+                mask: 1.5,
+                edge: 2.0
+            }
+        )
+        .is_empty());
+    }
+
+
+}

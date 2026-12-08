@@ -179,3 +179,105 @@ pub fn issues(
     }).collect()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_rs::{BoardTrace, BoardVia};
+    fn trace(id: &str, layer: &str, a: [f64; 2], b: [f64; 2]) -> BoardTrace {
+        BoardTrace {
+            id: id.into(),
+            layer: layer.into(),
+            net_name: Some("N".into()),
+            width: 2.,
+            x1: a[0],
+            y1: a[1],
+            x2: b[0],
+            y2: b[1],
+        }
+    }
+    fn pad() -> (GerberFlash, bool) {
+        (
+            GerberFlash {
+                angle: 0.,
+                refdes: "J1".into(),
+                component_path: Some("/top/c/j1".into()),
+                pin: "1".into(),
+                net: Some("N".into()),
+                mechanical: false,
+                cx: 10.,
+                cy: 10.,
+                w: 4.,
+                h: 4.,
+                shape: "circle".into(),
+                roundrect_rratio: 0.,
+                plated: false,
+                npth: false,
+                hole_width: 0.,
+                hole_height: 0.,
+                hole_angle: 0.,
+            },
+            false,
+        )
+    }
+    fn check(p: &Project, pads: &[(GerberFlash, bool)]) -> Vec<ValidationIssue> {
+        let pours = super::super::pour_geometry::resolved_copper_regions(p, &Default::default());
+        let copper = super::super::pour_geometry::with_board_copper(p, pads, &pours);
+        issues(p, pads, &copper)
+    }
+    #[test]
+    fn short_mutually_touching_caps_are_still_an_orphan_beside_an_anchored_route() {
+        let mut p = Project::new("orphan");
+        p.board.traces = vec![
+            trace("main", "front_copper", [10., 10.], [20., 10.]),
+            trace("old-a", "back_copper", [50., 50.], [51., 51.]),
+            trace("old-b", "back_copper", [51., 51.], [52., 51.]),
+        ];
+        let found = check(&p, &[pad()]);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].detail.as_ref().unwrap().requirements[0]
+            .actual_value
+            .as_ref()
+            .unwrap()
+            .contains("old-a"));
+        p.board.traces.retain(|t| t.id == "main");
+        assert!(check(&p, &[pad()]).is_empty());
+    }
+    #[test]
+    fn a_real_via_joins_an_otherwise_orphan_back_route_to_a_front_pad() {
+        let mut p = Project::new("via");
+        p.board.traces = vec![
+            trace("front", "front_copper", [10., 10.], [20., 10.]),
+            trace("back", "back_copper", [20., 10.], [30., 10.]),
+        ];
+        assert_eq!(check(&p, &[pad()]).len(), 1);
+        p.board.vias.push(BoardVia {
+            id: "v".into(),
+            net_name: Some("N".into()),
+            x: 20.,
+            y: 10.,
+            diameter: 4.5,
+            drill: 2.5,
+            stack: None,
+        });
+        assert!(check(&p, &[pad()]).is_empty());
+        p.board.vias[0].net_name = Some("FOREIGN".into());
+        assert!(!check(&p, &[pad()]).is_empty());
+    }
+    #[test]
+    fn a_pour_ending_route_is_valid_only_when_the_pour_reaches_a_pad() {
+        let mut p = Project::new("pour");
+        p.board.traces = vec![trace("route", "front_copper", [20., 20.], [30., 20.])];
+        p.board.zones.push(core_rs::BoardZone {
+            id: "z".into(),
+            layer: "front_copper".into(),
+            net_name: "N".into(),
+            outline: vec![[5., 5.], [35., 5.], [35., 25.], [5., 25.]],
+            clearance: 2.5,
+            edge_clearance: 2.5,
+            thermal_relief: false,
+            spoke_width: 2.5,
+        });
+        assert!(check(&p, &[pad()]).is_empty());
+        assert_eq!(check(&p, &[]).len(), 1);
+    }
+}

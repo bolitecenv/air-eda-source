@@ -758,4 +758,8 @@ pub(crate) struct ProjectPersistResponse {
     pub(crate) file_path: String,
 }
 
+#[cfg(test)]
+mod tests;
 
+#[cfg(test)]
+mod project_preview_tests;

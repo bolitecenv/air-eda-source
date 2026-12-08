@@ -357,3 +357,108 @@ pub async fn delete_part_evidence(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn evidence(kind: &str) -> PartEvidence {
+        PartEvidence {
+            id: format!("ev-{kind}"),
+            kind: kind.into(),
+            url: "https://example.com/datasheet.pdf".into(),
+            document_revision: "Rev.1.50".into(),
+            page: Some("30".into()),
+            retrieved_at: "2026-10-05".into(),
+            sha256: None,
+            reviewer: Some("reviewer".into()),
+            scope: "pins 1-48".into(),
+            extraction: "manual".into(),
+            land_source: (kind == "land_pattern")
+                .then(|| "derived_from_manufacturer_formula".into()),
+            derivation: (kind == "land_pattern").then(|| LandDerivation {
+                inputs: BTreeMap::from([("Lp".into(), "0.60 mm".into())]),
+                formula: "Zmax = Lmin + 2 JT + sqrt(CL^2 + F^2 + P^2)".into(),
+                units: "mm".into(),
+                tolerance_evaluated: false,
+                unevaluated_conditions: vec!["lead length at LMC".into()],
+            }),
+            footprint_fingerprint: None,
+        }
+    }
+
+    fn record() -> Value {
+        json!({ "footprint": { "pads": [{ "pin": "1", "x": 0.0 }] }, "provenance": {} })
+    }
+
+    fn pinned(mut item: PartEvidence, record: &Value) -> PartEvidence {
+        if pinned_to_footprint(&item.kind) {
+            item.footprint_fingerprint = Some(footprint_fingerprint(record));
+        }
+        item
+    }
+
+    #[test]
+    fn a_package_identity_alone_never_verifies_the_lands() {
+        let record = record();
+        let only_identity = vec![
+            pinned(evidence("package_identity"), &record),
+            pinned(evidence("package_drawing"), &record),
+        ];
+        let unmet = requirements(&only_identity, false, true, &record).unwrap();
+        assert_eq!(
+            unmet.iter().map(|r| r.field.as_str()).collect::<Vec<_>>(),
+            vec!["land_pattern_evidence"]
+        );
+    }
+
+    #[test]
+    fn changing_the_footprint_retires_land_evidence() {
+        let mut record = record();
+        let all: Vec<_> = ["pin_table", "package_drawing", "land_pattern"]
+            .into_iter()
+            .map(|kind| pinned(evidence(kind), &record))
+            .collect();
+        assert!(requirements(&all, true, true, &record).unwrap().is_empty());
+        record["footprint"]["pads"][0]["x"] = json!(0.05);
+        let unmet = requirements(&all, true, true, &record).unwrap();
+        let fields: Vec<_> = unmet.iter().map(|r| r.field.as_str()).collect();
+        assert_eq!(
+            fields,
+            vec!["package_drawing_evidence", "land_pattern_evidence"]
+        );
+        assert!(unmet[1]
+            .actual_value
+            .as_deref()
+            .unwrap()
+            .contains("another footprint"));
+        // The pin table is not tied to the footprint geometry.
+        assert!(!fields.contains(&"pin_table_evidence"));
+    }
+
+    #[test]
+    fn automatic_extraction_is_shown_but_does_not_count() {
+        let record = record();
+        let mut pin = evidence("pin_table");
+        pin.extraction = "automatic".into();
+        pin.reviewer = None;
+        assert!(validate(&pin).is_ok());
+        let unmet = requirements(&[pin], true, false, &record).unwrap();
+        assert_eq!(unmet[0].field, "pin_table_evidence");
+    }
+
+    #[test]
+    fn a_derived_land_needs_its_derivation_and_keeps_tolerance_separate() {
+        let mut land = evidence("land_pattern");
+        assert!(validate(&land).is_ok());
+        let state = state_of(
+            &pinned(land.clone(), &record()),
+            &footprint_fingerprint(&record()),
+        );
+        assert_eq!(state.tolerance.unwrap()["tolerance_evaluated"], false);
+        land.derivation = None;
+        assert!(validate(&land).unwrap_err().contains("derivation"));
+        let mut drawing = evidence("package_drawing");
+        drawing.land_source = Some("manufacturer_recommended".into());
+        assert!(validate(&drawing).is_err());
+    }
+}

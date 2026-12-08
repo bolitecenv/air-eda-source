@@ -13,3 +13,14 @@ pub(super) fn group_rss(text: &str, group: u32) -> Result<u64, String> {
     }
     Ok(total)
 }
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn counts_the_solver_group_but_not_other_processes() {
+        assert_eq!(
+            super::group_rss(" 42 200\n 7 9000000\n42 2100000\n", 42).unwrap(),
+            2100200
+        );
+        assert!(super::group_rss("42 bad", 42).is_err());
+    }
+}

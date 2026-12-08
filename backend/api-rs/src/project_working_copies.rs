@@ -533,3 +533,480 @@ pub async fn apply(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        body::{to_bytes, Body},
+        http::Request,
+    };
+    use tower::ServiceExt;
+    fn state() -> AppState {
+        let root = std::env::temp_dir().join(format!("air-eda-working-copies-{}", nonce()));
+        let paths = crate::LibraryPaths::new(root.join("library"));
+        paths.ensure_dirs().unwrap();
+        AppState::new(
+            paths,
+            String::new(),
+            std::sync::Arc::new(crate::db::ProjectDb::open(&root.join("projects.db")).unwrap()),
+        )
+    }
+    async fn request(
+        state: &AppState,
+        method: &str,
+        path: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let response = crate::build_router()
+            .with_state(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&body).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), archive::MAX_BYTES)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+    async fn setup() -> AppState {
+        let state = state();
+        let fixture = crate::project_archive::tests::fixture();
+        state
+            .projects
+            .write()
+            .await
+            .insert(fixture.id.clone(), fixture);
+        let (_, h) = request(
+            &state,
+            "GET",
+            "/api/v1/projects/portable-test/versions",
+            Value::Null,
+        )
+        .await;
+        let (status, _) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/portable-test/versions",
+            json!({"message":"base","expected_hash":h["current_hash"]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        state
+    }
+    async fn create_copy(state: &AppState) -> Value {
+        let (status, c) = request(
+            state,
+            "POST",
+            "/api/v1/projects/portable-test/versions/1/working-copies",
+            json!({"project_id":"agent-copy"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{c}");
+        c
+    }
+    async fn review_copy(state: &AppState) -> Value {
+        let (status, r) = request(
+            state,
+            "POST",
+            "/api/v1/projects/agent-copy/working-copy/review",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{r}");
+        r
+    }
+    async fn apply_copy(state: &AppState, r: &Value, ack: bool) -> (StatusCode, Value) {
+        request(
+            state,
+            "POST",
+            "/api/v1/projects/agent-copy/working-copy/apply",
+            json!({"review_token":r["review_token"],"acknowledge_issues":ack}),
+        )
+        .await
+    }
+    async fn edit(state: &AppState, id: &str) {
+        state
+            .projects
+            .write()
+            .await
+            .get_mut(id)
+            .unwrap()
+            .design_rules
+            .min_clearance += 0.2;
+    }
+    #[tokio::test]
+    async fn working_copy_is_isolated_normalized_and_durable() {
+        let state = setup().await;
+        let before = archive::project_files(&state.projects.read().await["portable-test"]).unwrap();
+        let c = create_copy(&state).await;
+        let r = review_copy(&state).await;
+        assert_eq!(r["files"], json!([]));
+        assert_eq!(r["can_apply"], true);
+        assert_eq!(r["source_hash"], c["base_hash"]);
+        assert_eq!(r["copy_hash"], c["base_hash"]);
+        edit(&state, "agent-copy").await;
+        assert_eq!(
+            archive::project_files(&state.projects.read().await["portable-test"]).unwrap(),
+            before
+        );
+        let db =
+            crate::db::ProjectDb::open(&state.paths.root.parent().unwrap().join("projects.db"))
+                .unwrap();
+        assert!(db
+            .get("agent-copy")
+            .unwrap()
+            .unwrap()
+            .library
+            .components
+            .contains_key("test_r"));
+        let loaded = AppState::new(state.paths.clone(), String::new(), std::sync::Arc::new(db));
+        assert_eq!(
+            metadata(&loaded, "agent-copy").unwrap().unwrap().identity,
+            c["identity"]
+        );
+        assert_eq!(
+            read_versions(&loaded.project_db, "agent-copy")
+                .unwrap()
+                .len(),
+            1
+        );
+        let (status, _) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/portable-test/versions/1/working-copies",
+            json!({"project_id":"agent-copy"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+    }
+    #[tokio::test]
+    async fn working_copy_promotion_preserves_both_histories_evidence_and_issue_ack() {
+        let state = setup().await;
+        create_copy(&state).await;
+        edit(&state, "agent-copy").await;
+        let r = review_copy(&state).await;
+        assert!(r["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["path"] == "design-rules.json"));
+        assert_eq!(r["requires_issue_acknowledgement"], true);
+        assert_eq!(
+            apply_copy(&state, &r, false).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let (status, response) = apply_copy(&state, &r, true).await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        let projects = state.projects.read().await;
+        assert_eq!(
+            normalized(&projects["agent-copy"], "portable-test").unwrap(),
+            archive::project_files(&projects["portable-test"]).unwrap()
+        );
+        drop(projects);
+        assert_eq!(
+            read_versions(&state.project_db, "portable-test")
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            read_versions(&state.project_db, "agent-copy")
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(apply_copy(&state, &r, true).await.0, StatusCode::CONFLICT);
+        assert_eq!(
+            request(
+                &state,
+                "POST",
+                "/api/v1/projects/agent-copy/working-copy/review",
+                Value::Null
+            )
+            .await
+            .0,
+            StatusCode::CONFLICT
+        );
+        let db =
+            crate::db::ProjectDb::open(&state.paths.root.parent().unwrap().join("projects.db"))
+                .unwrap();
+        assert_eq!(
+            archive::project_files(&db.get("portable-test").unwrap().unwrap()).unwrap(),
+            archive::project_files(&state.projects.read().await["portable-test"]).unwrap()
+        );
+        let loaded = AppState::new(state.paths.clone(), String::new(), std::sync::Arc::new(db));
+        let c = metadata(&loaded, "agent-copy").unwrap().unwrap();
+        assert_eq!(c.applied_version, Some(2));
+        let e = c.applied_review.unwrap();
+        assert_eq!(e["validation"], r["validation"]);
+        assert_eq!(e["review_token"], r["review_token"]);
+        assert_eq!(e["acknowledge_issues"], true);
+        assert_eq!(e["source_version"], response["source_version"]);
+        assert_eq!(e["copy_version"], response["copy_version"]);
+        let (_, list) = request(
+            &state,
+            "GET",
+            "/api/v1/projects/portable-test/working-copies",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(list["copies"][0]["applied_review"], e);
+        state.project_db.delete("agent-copy").unwrap();
+        state.projects.write().await.remove("agent-copy");
+        let (_, list) = request(
+            &state,
+            "GET",
+            "/api/v1/projects/portable-test/working-copies",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(list["copies"], json!([]));
+        assert_eq!(list["applications"][0], e);
+        assert_eq!(
+            read_versions(&state.project_db, "portable-test")
+                .unwrap()
+                .len(),
+            2
+        );
+        state.project_db.delete("portable-test").unwrap();
+        let count: i64 = state
+            .project_db
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM project_copy_applications",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+    #[tokio::test]
+    async fn working_copy_stale_reviews_conflicts_and_latest_token_are_enforced() {
+        let state = setup().await;
+        create_copy(&state).await;
+        let old = review_copy(&state).await;
+        let current = review_copy(&state).await;
+        assert_eq!(apply_copy(&state, &old, true).await.0, StatusCode::CONFLICT);
+        edit(&state, "agent-copy").await;
+        assert_eq!(
+            apply_copy(&state, &current, true).await.0,
+            StatusCode::CONFLICT
+        );
+        let current = review_copy(&state).await;
+        edit(&state, "portable-test").await;
+        assert_eq!(
+            apply_copy(&state, &current, true).await.0,
+            StatusCode::CONFLICT
+        );
+        let conflicted = review_copy(&state).await;
+        assert_eq!(conflicted["can_apply"], false);
+        assert!(conflicted["conflict"].is_string());
+        assert_eq!(
+            apply_copy(&state, &conflicted, true).await.0,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            read_versions(&state.project_db, "portable-test")
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+    #[tokio::test]
+    async fn working_copy_source_and_copy_recreation_invalidate_old_reviews() {
+        let state = setup().await;
+        create_copy(&state).await;
+        let r = review_copy(&state).await;
+        state.project_db.delete("portable-test").unwrap();
+        state.projects.write().await.remove("portable-test");
+        let recreated = crate::project_archive::tests::fixture();
+        state.project_db.upsert(&recreated).unwrap();
+        state
+            .projects
+            .write()
+            .await
+            .insert(recreated.id.clone(), recreated);
+        assert_eq!(apply_copy(&state, &r, true).await.0, StatusCode::CONFLICT);
+        let state = setup().await;
+        create_copy(&state).await;
+        let r = review_copy(&state).await;
+        state.project_db.delete("agent-copy").unwrap();
+        state.projects.write().await.remove("agent-copy");
+        create_copy(&state).await;
+        assert_eq!(apply_copy(&state, &r, true).await.0, StatusCode::CONFLICT);
+    }
+    #[tokio::test]
+    async fn working_copy_database_failure_rolls_back_all_promotion_state() {
+        let state = setup().await;
+        create_copy(&state).await;
+        edit(&state, "agent-copy").await;
+        let r = review_copy(&state).await;
+        let before = archive::project_files(&state.projects.read().await["portable-test"]).unwrap();
+        state.project_db.conn.lock().unwrap().execute_batch("CREATE TRIGGER fail_copy_checkpoint BEFORE INSERT ON project_versions WHEN NEW.project_id='agent-copy' AND NEW.version=2 BEGIN SELECT RAISE(FAIL,'injected checkpoint failure'); END;").unwrap();
+        let (status, e) = apply_copy(&state, &r, true).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{e}");
+        assert_eq!(
+            archive::project_files(&state.projects.read().await["portable-test"]).unwrap(),
+            before
+        );
+        assert_eq!(
+            archive::project_files(&state.project_db.get("portable-test").unwrap().unwrap())
+                .unwrap(),
+            before
+        );
+        assert_eq!(
+            read_versions(&state.project_db, "portable-test")
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            read_versions(&state.project_db, "agent-copy")
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            metadata(&state, "agent-copy")
+                .unwrap()
+                .unwrap()
+                .applied_version,
+            None
+        );
+        state
+            .project_db
+            .conn
+            .lock()
+            .unwrap()
+            .execute_batch("DROP TRIGGER fail_copy_checkpoint")
+            .unwrap();
+        assert_eq!(apply_copy(&state, &r, true).await.0, StatusCode::OK);
+    }
+    #[tokio::test]
+    async fn working_copy_token_invalidated_during_checks_cannot_be_applied() {
+        use std::{future::Future, task::Poll};
+        let state = setup().await;
+        create_copy(&state).await;
+        let r = review_copy(&state).await;
+        let footprints = state.footprints.write().await;
+        let mut pending = Box::pin(apply_copy(&state, &r, true));
+        // The first poll reads the token and clones the designs, then waits on
+        // footprint access during validation. Invalidate it at that exact point.
+        std::future::poll_fn(|cx| {
+            assert!(pending.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        state
+            .project_db
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "DELETE FROM project_copy_reviews WHERE project_id='agent-copy'",
+                [],
+            )
+            .unwrap();
+        drop(footprints);
+        let (status, error) = pending.await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(
+            read_versions(&state.project_db, "portable-test")
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            metadata(&state, "agent-copy")
+                .unwrap()
+                .unwrap()
+                .applied_version,
+            None
+        );
+    }
+    #[tokio::test]
+    async fn working_copy_create_failure_leaves_no_project_metadata_or_identity() {
+        let state = setup().await;
+        state.project_db.conn.lock().unwrap().execute_batch("CREATE TRIGGER fail_new_copy BEFORE INSERT ON project_versions WHEN NEW.project_id='agent-copy' BEGIN SELECT RAISE(FAIL,'injected create failure'); END;").unwrap();
+        let (status, _) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/portable-test/versions/1/working-copies",
+            json!({"project_id":"agent-copy"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!state.projects.read().await.contains_key("agent-copy"));
+        assert!(!state.project_db.contains("agent-copy"));
+        assert!(metadata(&state, "agent-copy").unwrap().is_none());
+        assert!(identity(&state, "agent-copy").unwrap().is_none());
+        assert!(identity(&state, "portable-test").unwrap().is_none());
+    }
+    #[tokio::test]
+    async fn working_copy_review_reports_incomplete_saved_differential_connectivity() {
+        let state = setup().await;
+        create_copy(&state).await;
+        state
+            .projects
+            .write()
+            .await
+            .get_mut("agent-copy")
+            .unwrap()
+            .board
+            .diff_pair_constraints
+            .push(
+                serde_json::from_value(
+                    json!({"id":"pair","plus_net":"DP","minus_net":"DM","spacing":2.0}),
+                )
+                .unwrap(),
+            );
+        {
+            let mut projects = state.projects.write().await;
+            let p = projects.get_mut("agent-copy").unwrap();
+            let template =
+                p.schematic.modules[core_rs::IMPLICIT_TOP_MODULE_ID].components[0].clone();
+            let module = p
+                .schematic
+                .modules
+                .get_mut(core_rs::IMPLICIT_TOP_MODULE_ID)
+                .unwrap();
+            module.components.clear();
+            for (index, id) in ["r1", "r2", "r3", "r4"].iter().enumerate() {
+                let mut component = template.clone();
+                component.id = id.to_string();
+                component.refdes = format!("R{}", index + 1);
+                module.components.push(component);
+                p.board.parts.push(serde_json::from_value(json!({"id":format!("part-{id}"),"component_id":id,"refdes":format!("R{}",index+1),"footprint_ref":"Test:R","x":30.0+index as f64*40.0,"y":30.0})).unwrap());
+            }
+            module.nets = [("DP", ["r1", "r2"]), ("DM", ["r3", "r4"])]
+                .into_iter()
+                .map(|(name, ids)| core_rs::HierarchicalNet {
+                    name: name.into(),
+                    endpoints: ids
+                        .into_iter()
+                        .map(|id| core_rs::NetEndpoint::ComponentPin {
+                            component_id: id.into(),
+                            pin: "1".into(),
+                        })
+                        .collect(),
+                })
+                .collect();
+            p.schematic.synchronize_legacy_view_from_top();
+        }
+        let r = review_copy(&state).await;
+        assert!(r["validation"]["candidate"]["signal_integrity"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["code"] == "SIGPAIR_INCOMPLETE_CONNECTIVITY"));
+    }
+}

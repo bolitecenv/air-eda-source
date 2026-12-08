@@ -1285,3 +1285,278 @@ pub fn kicad_mod_path(footprint_ref: &str, kicad_root: &str) -> Option<PathBuf> 
     )
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn circle_pad_shape_is_authoritative_without_legacy_round_flag() {
+        let mut library = two_pad_library();
+        let model = library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap();
+        model.pads[0].shape = Some("circle".into());
+        model.pads[0].round = None;
+        model.pads[1].shape = Some("rect".into());
+        model.pads[1].round = Some(true);
+        let resolved = footprint_model_to_resolved(model);
+        assert!(resolved.pads[0].round);
+        assert!(!resolved.pads[1].round);
+    }
+
+    #[test]
+    fn parser_keeps_non_plated_holes_with_their_drill() {
+        let geometry = parse_kicad_mod_geometry(
+            r#"(footprint "Test"
+                (pad "1" smd rect (at 0 0) (size 1.0 1.0) (layers "F.Cu"))
+                (pad "" np_thru_hole circle (at 3 0) (size 1.0 1.0) (drill 1.0) (layers "*.Cu" "*.Mask"))
+                (pad "" np_thru_hole circle (at 9 0) (size 0.8 0.8) (drill 0.8) (layers "*.Mask")))"#,
+            "Test",
+        )
+        .unwrap();
+        assert_eq!(geometry.pads.len(), 3);
+        for pad in &geometry.pads[1..] {
+            assert!(!pad.plated_through);
+            assert!(pad.hole_width > 0.0 && pad.hole_width == pad.hole_height);
+        }
+        // The mask-only hole was never imported before; it must not move the
+        // origin of a footprint that is already placed on boards.
+        // Box: x -0.5..3.5 mm (40 canvas units) plus a 5-unit margin each side.
+        assert_eq!(geometry.width, 50.0);
+    }
+
+    #[test]
+    fn parser_ignores_paste_only_pad_apertures() {
+        let geometry = parse_kicad_mod_geometry(
+            r#"(footprint "Test"
+                (pad "" smd rect (at 0 0) (size 0.4 0.3) (layers "F.Paste"))
+                (pad "1" smd rect (at 0 0) (size 1.0 0.5) (layers "F.Cu" "F.Paste")))"#,
+            "Test",
+        )
+        .unwrap();
+
+        assert_eq!(geometry.pads.len(), 1);
+        assert_eq!(geometry.pads[0].pin, "1");
+    }
+
+    // ── Pad world coordinates ────────────────────────────────────────────
+    //
+    // `resolve_board_pads` is what `GET /board/pads` answers with, and it is the
+    // single source of truth for where a pad is: the router, the board DRC, the
+    // Gerber export and the editor's ratsnest all read these numbers. If they
+    // were ever recomputed somewhere else, the check and the drawing would
+    // disagree about the same pad — so the transform is pinned here.
+
+    use crate::{FootprintBody, FootprintPad};
+    use core_rs::{BoardPart, Component, Net};
+
+    fn two_pad_library() -> HashMap<String, ComponentFootprint> {
+        // 40 x 20 body; pad 1 on the left, pad 2 on the right, both 10 x 10.
+        let model = FootprintModel {
+            width: 40.0,
+            height: 20.0,
+            body: FootprintBody {
+                x: 0.0,
+                y: 0.0,
+                width: 40.0,
+                height: 20.0,
+                round: None,
+            },
+            pads: vec![
+                FootprintPad {
+                    pin: "1".to_string(),
+                    x: 0.0,
+                    y: 5.0,
+                    width: 10.0,
+                    height: 10.0,
+                    round: None,
+                    shape: None,
+                    angle: None,
+                    roundrect_rratio: None,
+                    plated_through: None,
+                    hole_diameter: None,
+                    hole_shape: None,
+                    hole_width: None,
+                    hole_height: None,
+                    opposite_side: None,
+                },
+                FootprintPad {
+                    pin: "2".to_string(),
+                    x: 30.0,
+                    y: 5.0,
+                    width: 10.0,
+                    height: 10.0,
+                    round: None,
+                    shape: None,
+                    angle: None,
+                    roundrect_rratio: None,
+                    plated_through: None,
+                    hole_diameter: None,
+                    hole_shape: None,
+                    hole_width: None,
+                    hole_height: None,
+                    opposite_side: None,
+                },
+            ],
+            silk: vec![],
+        };
+        let part = ComponentFootprint {
+            footprint_ref: Some("TEST_2PAD".to_string()),
+            footprint_model: Some(model),
+            ..Default::default()
+        };
+        HashMap::from([("test".to_string(), part)])
+    }
+
+    fn project_with_placed_part(rotation: f64, flipped: bool) -> Project {
+        let mut project = Project::new("pads");
+        project.schematic.components.push(Component {
+            id: "cmp-r1".to_string(),
+            refdes: "R1".to_string(),
+            value: "10k".to_string(),
+            footprint_ref: Some("TEST_2PAD".to_string()),
+            symbol_ref: None,
+        });
+        project.schematic.nets.push(Net {
+            name: "VCC".to_string(),
+            pins: vec!["cmp-r1:1".to_string()],
+        });
+        project.schematic.synchronize_top_module_from_legacy_view();
+        project.board.parts.push(BoardPart {
+            lock: None,
+            id: "part-1".to_string(),
+            component_id: "cmp-r1".to_string(),
+            component_path: None,
+            source_key: Some("cmp-r1@0".to_string()),
+            refdes: "R1".to_string(),
+            footprint_ref: "TEST_2PAD".to_string(),
+            x: 100.0,
+            y: 200.0,
+            layer: "front".to_string(),
+            rotation,
+            flipped,
+        });
+        project
+    }
+
+    #[test]
+    fn an_unrotated_pad_sits_at_the_part_origin_plus_its_own_centre() {
+        let project = project_with_placed_part(0.0, false);
+        let pads = resolve_board_pads(&project, &two_pad_library());
+
+        assert_eq!(pads.len(), 2);
+        let pad1 = pads.iter().find(|pad| pad.pin == "1").unwrap();
+        let pad2 = pads.iter().find(|pad| pad.pin == "2").unwrap();
+
+        // Pad centre in footprint space is (x + w/2, y + h/2) = (5, 10) / (35, 10).
+        assert_eq!((pad1.cx, pad1.cy), (105.0, 210.0));
+        assert_eq!((pad2.cx, pad2.cy), (135.0, 210.0));
+        assert_eq!((pad1.w, pad1.h), (10.0, 10.0));
+        // Part centre is the courtyard centre, not the origin.
+        assert_eq!((pad1.part_cx, pad1.part_cy), (120.0, 210.0));
+        assert_eq!(pad1.side, "front");
+    }
+
+    #[test]
+    fn rotating_a_part_by_90_turns_the_pads_about_the_body_centre_and_swaps_pad_size() {
+        let project = project_with_placed_part(90.0, false);
+        let pads = resolve_board_pads(&project, &two_pad_library());
+
+        let pad1 = pads.iter().find(|pad| pad.pin == "1").unwrap();
+        let pad2 = pads.iter().find(|pad| pad.pin == "2").unwrap();
+
+        // Body centre (20, 10); pad 1 is 15 to its left, so 90° puts it 15 below.
+        assert_eq!((pad1.cx, pad1.cy), (120.0, 195.0));
+        assert_eq!((pad2.cx, pad2.cy), (120.0, 225.0));
+        // A 90° part is measured across its other axis, so w/h swap with it.
+        assert_eq!((pad1.w, pad1.h), (10.0, 10.0));
+        assert_eq!((pad1.part_cx, pad1.part_cy), (120.0, 210.0));
+        assert_eq!(
+            part_world_bbox(&project.board.parts[0], &two_pad_library()),
+            Some((110.0, 190.0, 130.0, 230.0))
+        );
+    }
+
+    #[test]
+    fn flipping_a_part_mirrors_its_pads_across_the_body() {
+        let project = project_with_placed_part(0.0, true);
+        let pads = resolve_board_pads(&project, &two_pad_library());
+
+        let pad1 = pads.iter().find(|pad| pad.pin == "1").unwrap();
+        let pad2 = pads.iter().find(|pad| pad.pin == "2").unwrap();
+
+        // Mirrored in x about the 40-wide body: pad 1 lands where pad 2 was.
+        assert_eq!((pad1.cx, pad1.cy), (135.0, 210.0));
+        assert_eq!((pad2.cx, pad2.cy), (105.0, 210.0));
+        assert_eq!(pad1.side, "back", "a flipped part is on the back copper");
+    }
+
+    #[test]
+    fn a_pad_carries_the_net_its_schematic_pin_is_on() {
+        let project = project_with_placed_part(0.0, false);
+        let pads = resolve_board_pads(&project, &two_pad_library());
+
+        let pad1 = pads.iter().find(|pad| pad.pin == "1").unwrap();
+        let pad2 = pads.iter().find(|pad| pad.pin == "2").unwrap();
+        assert_eq!(pad1.net.as_deref(), Some("VCC"));
+        assert_eq!(pad2.net, None, "pin 2 is on no net");
+    }
+
+    #[test]
+    fn a_part_whose_footprint_has_no_geometry_contributes_no_pads() {
+        let mut project = project_with_placed_part(0.0, false);
+        project.board.parts[0].footprint_ref = "UNKNOWN_FOOTPRINT".to_string();
+
+        assert!(resolve_board_pads(&project, &two_pad_library()).is_empty());
+    }
+
+    #[test]
+    fn parser_expands_courtyard_and_body_from_crtyd_fab_and_silk() {
+        let geometry = parse_kicad_mod_geometry(
+            r#"(footprint "C_Disc_D6.0mm_W4.4mm_P5.00mm"
+                (fp_line (start -0.62 -2.32) (end 5.62 -2.32) (stroke (width 0.12)) (layer "F.SilkS"))
+                (fp_line (start 5.62 2.32) (end -0.62 2.32) (stroke (width 0.12)) (layer "F.SilkS"))
+                (fp_rect (start -1.05 -2.45) (end 6.05 2.45) (stroke (width 0.05)) (layer "F.CrtYd"))
+                (fp_rect (start -0.5 -2.2) (end 5.5 2.2) (stroke (width 0.1)) (layer "F.Fab"))
+                (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers "*.Cu" "*.Mask"))
+                (pad "2" thru_hole circle (at 5 0) (size 1.6 1.6) (drill 0.8) (layers "*.Cu" "*.Mask")))"#,
+            "C_Disc_D6.0mm_W4.4mm_P5.00mm",
+        )
+        .unwrap();
+
+        assert!((geometry.width - 76.0).abs() < 1e-6);
+        assert!((geometry.height - 49.0).abs() < 1e-6);
+        assert!(geometry.body.height >= 47.6 - 1e-6);
+        for stroke in &geometry.silk {
+            for pt in &stroke.points {
+                assert!(pt[0] >= 0.0 && pt[0] <= geometry.width);
+                assert!(pt[1] >= 0.0 && pt[1] <= geometry.height);
+            }
+        }
+    }
+
+    #[test]
+    fn part_world_bbox_includes_overhanging_silk_when_rotated() {
+        let mut library = two_pad_library();
+        let model = library
+            .get_mut("test")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap();
+        model.silk.push(KicadSilkDto {
+            side: "front".to_string(),
+            width: 1.2,
+            points: vec![[6.8, -10.2], [33.2, 30.2]],
+        });
+        let project = project_with_placed_part(90.0, false);
+        let bbox = part_world_bbox(&project.board.parts[0], &library).unwrap();
+        // Rotated 90° about (20, 10) at part origin (100, 200):
+        // y = -10.8..30.8 in local space maps to world x = 120 + (10 - 30.8) .. 120 + (10 - (-10.8)) = 99.2..140.8
+        assert!((bbox.0 - 99.2).abs() < 1e-6);
+        assert!((bbox.2 - 140.8).abs() < 1e-6);
+    }
+}

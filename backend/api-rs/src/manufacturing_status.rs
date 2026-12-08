@@ -66,6 +66,10 @@ fn is_warning(issue: &ValidationIssue) -> bool {
     matches!(issue.severity, ValidationSeverity::Warning)
 }
 
+/// Critical-part evidence has its own stage; keep it out of the design checks
+/// so one missing datasheet revision is not reported twice as two failures.
+#[cfg(test)]
+const CRITICAL_PART_CODE: &str = "MFG_CRITICAL_PART_UNVERIFIED";
 const CRITICAL_PART_PREFIX: &str = "MFG_CRITICAL_PART_";
 
 fn design_stage(validation: &[ValidationIssue], board: &[ValidationIssue]) -> Stage {
@@ -478,3 +482,126 @@ pub(crate) async fn get_manufacturing_status(
     Json(manufacturing_status(&state, &project).await).into_response()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_rs::{IssueDetail, IssueRequirement};
+
+    fn issue(code: &str, severity: ValidationSeverity) -> ValidationIssue {
+        ValidationIssue {
+            code: code.to_string(),
+            severity,
+            message: code.to_string(),
+            hint: None,
+            location: None,
+            detail: None,
+        }
+    }
+
+    #[test]
+    fn warnings_alone_are_unverified_not_pass() {
+        let stage = design_stage(
+            &[],
+            &[issue("BOARD_COPPER_CLEARANCE", ValidationSeverity::Warning)],
+        );
+        assert_eq!(stage.status, StageStatus::Unverified);
+    }
+
+    #[test]
+    fn critical_part_evidence_does_not_fail_the_design_stage_twice() {
+        let critical = issue(CRITICAL_PART_CODE, ValidationSeverity::Error);
+        let stage = design_stage(
+            std::slice::from_ref(&critical),
+            std::slice::from_ref(&critical),
+        );
+        assert_eq!(stage.status, StageStatus::Pass);
+    }
+
+    #[test]
+    fn a_passing_gerber_gate_leaves_stock_and_rotation_unverified() {
+        let fabrication = fabrication_stage(Ok(()), &[]);
+        assert_eq!(fabrication.status, StageStatus::Pass);
+        let [bom, inventory, orientation] = sourcing_stages(Ok(json!({
+            "summary": { "selected": 105, "pending": 0, "stale": 0, "orphaned": 0, "hand": 9,
+                         "front_assembly": 80, "back_assembly": 25, "unplaced": 0 },
+            "inventory_status": "not_verified",
+        })));
+        assert_eq!(bom.status, StageStatus::Pass);
+        assert_eq!(inventory.status, StageStatus::Unverified);
+        assert_eq!(orientation.status, StageStatus::Unverified);
+    }
+
+    #[test]
+    fn designer_release_keeps_manufacturer_confirmation_explicitly_pending() {
+        let mut accepted = issue("DFM_VIA_IN_PAD_PROCESS", ValidationSeverity::Info);
+        accepted.detail = Some(IssueDetail {
+            collision: None,
+            requirements: vec![
+                IssueRequirement {
+                    field: "dfm_process_approval".into(),
+                    actual_value: None,
+                    required_value: "via-in-pad-v1:test".into(),
+                },
+                IssueRequirement {
+                    field: "dfm_owner_process_acceptance".into(),
+                    actual_value: Some("test owner acceptance".into()),
+                    required_value: "via-in-pad-v1:test".into(),
+                },
+            ],
+        });
+        let stage = fabrication_stage(Ok(()), &[accepted.clone()]);
+        assert_eq!(stage.status, StageStatus::Pass);
+        assert!(stage
+            .reason
+            .contains("manufacturer confirmation remains unverified"));
+        assert_eq!(
+            stage.evidence["via_process_acceptance"]["manufacturer_qualified"],
+            0
+        );
+        assert_eq!(
+            stage.evidence["via_process_acceptance"]["designer_accepted"],
+            1
+        );
+        assert_eq!(
+            stage.evidence["via_process_acceptance"]["manufacturer_confirmation_pending"],
+            1
+        );
+        let blocked = fabrication_stage(
+            Ok(()),
+            &[
+                accepted,
+                issue("BOARD_COPPER_SHORT", ValidationSeverity::Error),
+            ],
+        );
+        assert_eq!(blocked.status, StageStatus::Fail);
+    }
+
+    #[test]
+    fn a_failed_review_is_fail_and_a_missing_one_is_unverified() {
+        let with = |actual: Option<&str>| {
+            let mut issue = issue(CRITICAL_PART_CODE, ValidationSeverity::Error);
+            issue.detail = Some(IssueDetail {
+                collision: None,
+                requirements: vec![IssueRequirement {
+                    field: "footprint_verification".into(),
+                    actual_value: actual.map(str::to_string),
+                    required_value: "verified".into(),
+                }],
+            });
+            issue
+        };
+        assert_eq!(
+            critical_parts_stage(1, &[with(Some("failed"))]).status,
+            StageStatus::Fail
+        );
+        assert_eq!(
+            critical_parts_stage(1, &[with(Some("pending"))]).status,
+            StageStatus::Unverified
+        );
+        assert_eq!(
+            critical_parts_stage(0, &[]).status,
+            StageStatus::NotApplicable
+        );
+        assert_eq!(critical_parts_stage(2, &[]).status, StageStatus::Pass);
+    }
+}

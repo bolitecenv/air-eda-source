@@ -653,3 +653,46 @@ pub(crate) fn report_split(stats: &SplitStats, dry_run: bool) {
     );
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The offline index carries what the API's index writer carries: a
+    /// hosted contribution's `sharing`, and `hidden` for a marked part.
+    #[test]
+    fn the_index_keeps_sharing_and_marks_hidden_parts() {
+        let dir = std::env::temp_dir().join(format!(
+            "air-eda-build-index-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let part = |id: &str, extra: Value| {
+            let mut c = json!({"id": id, "name": id, "version": 1, "updated_at": "t",
+                "symbol": {"designator_prefix": "U", "pins": [{"number": "1"}]},
+                "footprint": {"name": "F"}});
+            for (k, v) in extra.as_object().unwrap() {
+                c[k] = v.clone();
+            }
+            fs::write(dir.join(format!("{id}.json")), c.to_string()).unwrap();
+        };
+        part("plain", json!({}));
+        part(
+            "shared",
+            json!({"sharing": {"visibility": "shared", "revision": 1}}),
+        );
+        part("hidden", json!({"hidden_from_search": {"reason": "x"}}));
+
+        assert_eq!(write_index(&dir, false), 3);
+        let index: Vec<Value> =
+            serde_json::from_str(&fs::read_to_string(dir.join("index.json")).unwrap()).unwrap();
+        let entry = |id: &str| index.iter().find(|e| e["id"] == id).unwrap().clone();
+        assert!(entry("plain").get("sharing").is_none());
+        assert!(entry("plain").get("hidden").is_none());
+        assert_eq!(entry("shared")["sharing"]["visibility"], "shared");
+        assert_eq!(entry("hidden")["hidden"], true);
+        fs::remove_dir_all(&dir).ok();
+    }
+}

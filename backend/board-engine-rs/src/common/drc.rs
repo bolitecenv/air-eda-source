@@ -1047,6 +1047,202 @@ fn polygon_gap(first: &[[f64; 2]], second: &[[f64; 2]]) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+    use core_rs::{BoardPart, BoardZone};
+
+    #[test]
+    fn submicrometre_zone_deficit_is_visible_without_relaxing_the_rule() {
+        let mut a = zone("a", "A", vec![[0., 0.], [10., 0.], [10., 10.], [0., 10.]]);
+        let mut b = zone(
+            "b",
+            "B",
+            vec![
+                [12.539991, 0.],
+                [22.539991, 0.],
+                [22.539991, 10.],
+                [12.539991, 10.],
+            ],
+        );
+        a.clearance = 2.54;
+        b.clearance = 2.54;
+        let project = project_with_zones(vec![a, b]);
+        let issues = board_copper_drc(&project, &HashMap::new());
+        let issue = issues
+            .iter()
+            .find(|i| i.code == "BOARD_ZONE_CLEARANCE")
+            .unwrap();
+        let collision = issue.detail.as_ref().unwrap().collision.as_ref().unwrap();
+        assert_eq!(collision.actual_gap_mm, 0.253999);
+        assert_eq!(collision.required_gap_mm, Some(0.254));
+        assert!(issue.message.contains("0.253999 mm"));
+        assert!(issue.hint.as_ref().unwrap().contains("0.254000 mm"));
+    }
+
+    #[test]
+    fn uncapped_copper_report_keeps_fingerprints_hidden_by_display_limit() {
+        let mut project = project_with_zones(vec![]);
+        project.board.traces = (0..13)
+            .map(|i| BoardTrace {
+                id: format!("trace-{i}"),
+                net_name: Some(format!("N{i}")),
+                layer: "front_copper".into(),
+                width: 2.0,
+                x1: 100.0,
+                y1: 100.0,
+                x2: 110.0,
+                y2: 100.0,
+            })
+            .collect();
+        let capped = board_copper_drc(&project, &HashMap::new());
+        let full = board_copper_drc_uncapped(&project, &HashMap::new());
+        assert_eq!(capped.len(), 60);
+        assert_eq!(
+            full.iter()
+                .filter(|i| i.code == "BOARD_COPPER_SHORT")
+                .count(),
+            78
+        );
+        assert_eq!(
+            serde_json::to_value(&capped).unwrap(),
+            serde_json::to_value(&full[..60]).unwrap()
+        );
+    }
+
+    #[test]
+    fn courtyard_overlap_distinguishes_board_faces() {
+        let library = HashMap::from([(
+            "cap".into(),
+            ComponentFootprint {
+                footprint_ref: Some("Test:Cap".into()),
+                footprint_model: Some(crate::FootprintModel {
+                    width: 25.0,
+                    height: 16.0,
+                    body: crate::FootprintBody {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 25.0,
+                        height: 16.0,
+                        round: None,
+                    },
+                    pads: vec![],
+                    silk: vec![],
+                }),
+                ..Default::default()
+            },
+        )]);
+        let mut p = project_with_zones(vec![]);
+        p.board.parts[0].footprint_ref = "Test:Cap".into();
+        let mut other = p.board.parts[0].clone();
+        other.id = "back-cap".into();
+        other.refdes = "C2".into();
+        other.layer = "back".into();
+        other.flipped = true;
+        p.board.parts.push(other);
+        assert!(!board_copper_drc(&p, &library)
+            .iter()
+            .any(|i| i.code == "BOARD_PART_OVERLAP"));
+        p.board.parts[1].layer = "front".into();
+        assert!(board_copper_drc(&p, &library)
+            .iter()
+            .any(|i| i.code == "BOARD_PART_OVERLAP"));
+
+        // Two parallel, tilted packages can have overlapping world bounds
+        // while their long sides touch or have a gap.
+        let (sin, cos) = 35_f64.to_radians().sin_cos();
+        let (x, y) = (p.board.parts[0].x, p.board.parts[0].y);
+        for part in &mut p.board.parts {
+            part.rotation = 35.;
+        }
+        for (spacing, overlap) in [(16.5, false), (16., false), (15.5, true)] {
+            p.board.parts[1].x = x - sin * spacing;
+            p.board.parts[1].y = y + cos * spacing;
+            let issues = board_copper_drc(&p, &library);
+            let issue = issues.iter().find(|i| i.code == "BOARD_PART_OVERLAP");
+            assert_eq!(issue.is_some(), overlap);
+            if let Some(issue) = issue {
+                let collision = issue.detail.as_ref().unwrap().collision.as_ref().unwrap();
+                assert_eq!(collision.actual_gap_mm, -0.05);
+            }
+        }
+    }
+
+    fn zone(id: &str, net: &str, outline: Vec<[f64; 2]>) -> BoardZone {
+        BoardZone {
+            id: id.to_string(),
+            layer: "front_copper".to_string(),
+            net_name: net.to_string(),
+            outline,
+            clearance: 2.0,
+            edge_clearance: 2.0,
+            thermal_relief: true,
+            spoke_width: 2.5,
+        }
+    }
+
+    fn project_with_zones(zones: Vec<BoardZone>) -> Project {
+        let mut project = Project::default();
+        project.board.parts.push(BoardPart {
+            lock: None,
+            id: "part".to_string(),
+            component_id: "component".to_string(),
+            component_path: None,
+            source_key: None,
+            refdes: "U1".to_string(),
+            footprint_ref: "UNKNOWN".to_string(),
+            x: 0.0,
+            y: 0.0,
+            layer: "front".to_string(),
+            rotation: 0.0,
+            flipped: false,
+        });
+        project.board.zones = zones;
+        project
+    }
+
+    #[test]
+    fn separate_different_net_zones_are_clean() {
+        let project = project_with_zones(vec![
+            zone(
+                "a",
+                "GND",
+                vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]],
+            ),
+            zone(
+                "b",
+                "VCC",
+                vec![[20.0, 0.0], [30.0, 0.0], [30.0, 10.0], [20.0, 10.0]],
+            ),
+        ]);
+        assert!(!board_copper_drc(&project, &HashMap::new())
+            .iter()
+            .any(|issue| issue.code == "BOARD_ZONE_CLEARANCE"));
+    }
+
+    #[test]
+    fn overlapping_or_near_different_net_zones_are_errors() {
+        for outline in [
+            vec![[8.0, 0.0], [18.0, 0.0], [18.0, 10.0], [8.0, 10.0]],
+            vec![[11.0, 0.0], [21.0, 0.0], [21.0, 10.0], [11.0, 10.0]],
+        ] {
+            let project = project_with_zones(vec![
+                zone(
+                    "a",
+                    "GND",
+                    vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]],
+                ),
+                zone("b", "VCC", outline),
+            ]);
+            assert!(board_copper_drc(&project, &HashMap::new())
+                .iter()
+                .any(|issue| {
+                    issue.code == "BOARD_ZONE_CLEARANCE"
+                        && matches!(issue.severity, ValidationSeverity::Error)
+                }));
+        }
+    }
+}
 
 /// Checks the electrical intent stored with explicit differential pairs.
 pub fn diff_pair_constraint_drc(project: &Project) -> Vec<ValidationIssue> {
@@ -1369,8 +1565,780 @@ fn board_manufacturing_drc_impl(
 
 // ─── P6: resolved board pads endpoint ───
 
+#[cfg(test)]
+mod via_land_spacing_tests {
+    use super::*;
 
+    fn pair(net: Option<&str>, gap: f64) -> Project {
+        let mut p = Project::default();
+        p.board.vias = vec![
+            BoardVia {
+                id: "a".into(),
+                x: 0.,
+                y: 0.,
+                diameter: 6.,
+                drill: 3.,
+                net_name: net.map(str::to_string),
+                stack: None,
+            },
+            BoardVia {
+                id: "b".into(),
+                x: 6. + gap,
+                y: 0.,
+                diameter: 6.,
+                drill: 3.,
+                net_name: net.map(str::to_string),
+                stack: None,
+            },
+        ];
+        p
+    }
 
+    #[test]
+    fn same_net_copper_is_checked_even_when_hole_spacing_passes() {
+        for net in ["+5V_BOARD", "GND", "FPGA_INITN"] {
+            let p = pair(Some(net), -1.);
+            assert!(board_manufacturing_drc(&p, &HashMap::new()).is_empty());
+            for issues in [
+                board_copper_drc(&p, &HashMap::new()),
+                board_copper_drc_uncapped(&p, &HashMap::new()),
+            ] {
+                assert_eq!(issues.len(), 1);
+                assert_eq!(issues[0].code, "BOARD_VIA_VIA_OVERLAP");
+                assert!(matches!(issues[0].severity, ValidationSeverity::Error));
+                let c = issues[0]
+                    .detail
+                    .as_ref()
+                    .unwrap()
+                    .collision
+                    .as_ref()
+                    .unwrap();
+                assert_eq!(c.subject.id.as_deref(), Some("a"));
+                assert_eq!(c.other.id.as_deref(), Some("b"));
+                assert_eq!(c.actual_gap_mm, -0.1);
+                assert_eq!(c.required_gap_mm, Some(0.2));
+            }
+        }
+    }
+
+    #[test]
+    fn configured_land_clearance_and_its_exact_boundary_apply_to_same_net() {
+        let mut p = pair(Some("VCC"), 1.);
+        let issues = board_copper_drc(&p, &HashMap::new());
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].code, "BOARD_VIA_VIA_CLEARANCE");
+        p.board.vias[1].x = 8.;
+        assert!(board_copper_drc(&p, &HashMap::new()).is_empty());
+        p.design_rules.min_via_clearance = 2.5;
+        assert_eq!(
+            board_copper_drc(&p, &HashMap::new())[0].code,
+            "BOARD_VIA_VIA_CLEARANCE"
+        );
+    }
+
+    #[test]
+    fn foreign_net_and_unassigned_overlaps_remain_shorts() {
+        let mut p = pair(Some("VCC"), -1.);
+        p.board.vias[1].net_name = Some("GND".into());
+        assert_eq!(
+            board_copper_drc(&p, &HashMap::new())[0].code,
+            "BOARD_VIA_VIA_SHORT"
+        );
+        let p = pair(None, -1.);
+        assert_eq!(
+            board_copper_drc(&p, &HashMap::new())[0].code,
+            "BOARD_VIA_VIA_SHORT"
+        );
+    }
+
+    #[test]
+    fn selected_three_via_pitch_reports_both_overlapping_pairs() {
+        let mut p = pair(Some("+5V_BOARD"), -1.);
+        p.board.vias.push(BoardVia {
+            id: "c".into(),
+            x: 10.,
+            y: 0.,
+            diameter: 6.,
+            drill: 3.,
+            net_name: Some("+5V_BOARD".into()),
+            stack: None,
+        });
+        let issues = board_copper_drc(&p, &HashMap::new());
+        assert_eq!(issues.len(), 2);
+        assert!(issues.iter().all(|i| i.code == "BOARD_VIA_VIA_OVERLAP"));
+    }
+}
+
+#[cfg(test)]
+mod drill_spacing_tests {
+    use super::*;
+
+    fn pair(gap: f64, same_net: bool) -> Project {
+        let mut p = Project::default();
+        p.board.vias = vec![
+            BoardVia {
+                id: "a".into(),
+                x: 0.0,
+                y: 0.0,
+                diameter: 4.5,
+                drill: 2.5,
+                net_name: Some("GND".into()),
+                stack: None,
+            },
+            BoardVia {
+                id: "b".into(),
+                x: 2.5 + gap,
+                y: 0.0,
+                diameter: 4.5,
+                drill: 2.5,
+                net_name: Some(if same_net { "GND" } else { "VCC" }.into()),
+                stack: None,
+            },
+        ];
+        p
+    }
+
+    #[test]
+    fn same_net_and_different_net_drills_have_manufacturing_spacing() {
+        for same_net in [true, false] {
+            for gap in [-1.0, 0.5, 1.999] {
+                let issues = board_manufacturing_drc(&pair(gap, same_net), &HashMap::new());
+                assert_eq!(issues.len(), 1);
+                assert_eq!(issues[0].code, "MFG_VIA_HOLE_CLEARANCE");
+                assert!(matches!(issues[0].severity, ValidationSeverity::Error));
+                assert!(issues[0].detail.is_some());
+            }
+            assert!(board_manufacturing_drc(&pair(2.0, same_net), &HashMap::new()).is_empty());
+        }
+    }
+
+    #[test]
+    fn configured_hole_clearance_and_legacy_default_are_honored() {
+        let mut p = pair(2.1, true);
+        p.design_rules.min_via_hole_clearance = 2.5;
+        assert_eq!(board_manufacturing_drc(&p, &HashMap::new()).len(), 1);
+        let mut old = serde_json::to_value(&p).unwrap();
+        old["design_rules"]
+            .as_object_mut()
+            .unwrap()
+            .remove("min_via_hole_clearance");
+        let restored: Project = serde_json::from_value(old).unwrap();
+        assert_eq!(restored.design_rules.min_via_hole_clearance, 2.0);
+        assert!(board_manufacturing_drc(&restored, &HashMap::new()).is_empty());
+        p.design_rules.min_via_hole_clearance = -1.0;
+        assert!(p.design_rules.validate().is_err());
+    }
+}
+
+#[cfg(test)]
+mod diff_pair_tests {
+    use super::*;
+    use crate::{FootprintBody, FootprintModel, FootprintPad};
+    use core_rs::{
+        BoardDiffPairConstraint, BoardPart, BoardTrace, Component, HierarchicalNet, Net, Project,
+    };
+
+    fn pair() -> BoardDiffPairConstraint {
+        BoardDiffPairConstraint {
+            id: "usb".into(),
+            plus_net: "USB_P".into(),
+            minus_net: "USB_N".into(),
+            target_impedance_ohms: 90.0,
+            spacing: 2.0,
+            max_skew: 5.0,
+            length_tolerance: 0.0,
+            reference_layer: None,
+        }
+    }
+    #[test]
+    fn hierarchical_pair_nets_are_recognized_and_skew_is_reported() {
+        let mut project = Project::default();
+        let top = project.schematic.top_module_id.clone();
+        project.schematic.modules.get_mut(&top).unwrap().nets = vec![
+            HierarchicalNet {
+                name: "USB_P".into(),
+                endpoints: vec![],
+            },
+            HierarchicalNet {
+                name: "USB_N".into(),
+                endpoints: vec![],
+            },
+        ];
+        project.board.diff_pair_constraints.push(pair());
+        assert!(diff_pair_constraint_drc(&project).is_empty());
+        project.board.traces = vec![
+            BoardTrace {
+                id: "p".into(),
+                layer: "front_copper".into(),
+                width: 2.0,
+                net_name: Some("USB_P".into()),
+                x1: 0.0,
+                y1: 0.0,
+                x2: 100.0,
+                y2: 0.0,
+            },
+            BoardTrace {
+                id: "n".into(),
+                layer: "front_copper".into(),
+                width: 2.0,
+                net_name: Some("USB_N".into()),
+                x1: 0.0,
+                y1: 0.0,
+                x2: 20.0,
+                y2: 0.0,
+            },
+        ];
+        assert!(diff_pair_constraint_drc(&project)
+            .iter()
+            .any(|issue| issue.code == "BOARD_DIFF_PAIR_SKEW"));
+    }
+    #[test]
+    fn instance_qualified_module_local_pair_nets_are_recognized() {
+        use core_rs::{ModuleInstance, NetEndpoint, SchematicModule};
+        let mut project = Project::default();
+        let top_id = project.schematic.top_module_id.clone();
+        let local = |name: &str, pin: &str| HierarchicalNet {
+            name: name.into(),
+            endpoints: vec![NetEndpoint::ComponentPin {
+                component_id: "c1".into(),
+                pin: pin.into(),
+            }],
+        };
+        project.schematic.modules.insert(
+            "ports".into(),
+            SchematicModule {
+                id: "ports".into(),
+                name: "Ports".into(),
+                interface_version: 1,
+                description: None,
+                ports: vec![],
+                components: vec![Component {
+                    id: "c1".into(),
+                    refdes: "C1".into(),
+                    value: "100n".into(),
+                    footprint_ref: None,
+                    symbol_ref: None,
+                }],
+                instances: vec![],
+                nets: vec![local("TXP_C", "1"), local("TXN_C", "2")],
+                layout: Default::default(),
+            },
+        );
+        project
+            .schematic
+            .modules
+            .get_mut(&top_id)
+            .unwrap()
+            .instances = ["inst-a", "inst-b"]
+            .into_iter()
+            .map(|id| ModuleInstance {
+                id: id.into(),
+                refdes: id.into(),
+                module_id: "ports".into(),
+                expected_interface_version: 1,
+                parameters: Default::default(),
+            })
+            .collect();
+        let resolved = crate::common::footprint::resolve_schematic_pin_nets(&project);
+        assert!(resolved.values().any(|net| net == "inst-a/TXP_C"));
+        let mut constraint = pair();
+        constraint.plus_net = "inst-a/TXP_C".into();
+        constraint.minus_net = "inst-a/TXN_C".into();
+        project.board.diff_pair_constraints.push(constraint);
+        assert!(!diff_pair_constraint_drc(&project)
+            .iter()
+            .any(|issue| issue.code == "BOARD_DIFF_PAIR_NET_MISSING"));
+        // A name that resolves nowhere is still reported.
+        project.board.diff_pair_constraints[0].minus_net = "inst-c/TXN_C".into();
+        assert!(diff_pair_constraint_drc(&project)
+            .iter()
+            .any(|issue| issue.code == "BOARD_DIFF_PAIR_NET_MISSING"));
+    }
+    #[test]
+    fn missing_pair_net_is_reported() {
+        let mut project = Project::default();
+        project.board.diff_pair_constraints.push(pair());
+        assert!(diff_pair_constraint_drc(&project)
+            .iter()
+            .any(|issue| issue.code == "BOARD_DIFF_PAIR_NET_MISSING"));
+    }
+
+    fn board_part() -> BoardPart {
+        BoardPart {
+            lock: None,
+            id: "part".into(),
+            component_id: "component".into(),
+            component_path: None,
+            source_key: None,
+            refdes: "U1".into(),
+            footprint_ref: "UNKNOWN".into(),
+            x: 0.0,
+            y: 0.0,
+            layer: "front".into(),
+            rotation: 0.0,
+            flipped: false,
+        }
+    }
+
+    fn pad_library(plated_through: Option<bool>) -> HashMap<String, ComponentFootprint> {
+        HashMap::from([(
+            "test-pad".to_string(),
+            ComponentFootprint {
+                id: "test-pad".to_string(),
+                footprint_ref: Some("TEST_PAD".to_string()),
+                footprint_model: Some(FootprintModel {
+                    width: 1_000.0,
+                    height: 100.0,
+                    body: FootprintBody {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 1_000.0,
+                        height: 100.0,
+                        round: None,
+                    },
+                    // World centre at (836,35) when the part is at the origin.
+                    pads: vec![FootprintPad {
+                        pin: "1".to_string(),
+                        x: 833.0,
+                        y: 33.8,
+                        width: 6.0,
+                        height: 2.4,
+                        round: None,
+                        shape: None,
+                        angle: None,
+                        roundrect_rratio: None,
+                        plated_through,
+                        hole_diameter: None,
+                        hole_shape: None,
+                        hole_width: None,
+                        hole_height: None,
+                        opposite_side: None,
+                    }],
+                    silk: vec![],
+                }),
+                ..Default::default()
+            },
+        )])
+    }
+
+    fn pad_project(pad_net: &str, trace_net: &str, layer: &str) -> Project {
+        let mut project = Project::default();
+        project.schematic.components.push(Component {
+            id: "cmp-pad".to_string(),
+            refdes: "J1".to_string(),
+            value: "pad".to_string(),
+            footprint_ref: Some("TEST_PAD".to_string()),
+            symbol_ref: None,
+        });
+        project.schematic.nets.push(Net {
+            name: pad_net.to_string(),
+            pins: vec!["cmp-pad:1".to_string()],
+        });
+        project.schematic.synchronize_top_module_from_legacy_view();
+        project.board.parts.push(BoardPart {
+            lock: None,
+            id: "part-pad".to_string(),
+            component_id: "cmp-pad".to_string(),
+            component_path: None,
+            source_key: None,
+            refdes: "J1".to_string(),
+            footprint_ref: "TEST_PAD".to_string(),
+            x: 0.0,
+            y: 0.0,
+            layer: "front".to_string(),
+            rotation: 0.0,
+            flipped: false,
+        });
+        project.board.traces.push(BoardTrace {
+            id: "near-pad".to_string(),
+            layer: layer.to_string(),
+            width: 2.0,
+            net_name: Some(trace_net.to_string()),
+            x1: 836.0,
+            y1: 40.0,
+            x2: 850.0,
+            y2: 30.0,
+        });
+        project
+    }
+
+    #[test]
+    fn circle_pad_drc_preserves_bga_gap_and_rejects_real_violation() {
+        let mut library = pad_library(None);
+        let pad = &mut library
+            .get_mut("test-pad")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads[0];
+        pad.x = -1.3;
+        pad.y = -1.3;
+        pad.width = 2.6;
+        pad.height = 2.6;
+        pad.shape = Some("circle".into());
+        pad.round = None;
+        let mut project = pad_project("PAD", "OTHER", "front_copper");
+        project.board.traces.clear();
+        project.design_rules.min_via_pad_clearance = 2.0;
+        project.board.vias.push(BoardVia {
+            id: "dogbone".into(),
+            net_name: Some("OTHER".into()),
+            x: 4.0,
+            y: 4.0,
+            diameter: 4.5,
+            drill: 2.5,
+            stack: None,
+        });
+        let pad_issues = |p: &Project, lib: &HashMap<String, ComponentFootprint>| {
+            board_copper_drc(p, lib)
+                .into_iter()
+                .filter(|i| i.code.contains("VIA_PAD"))
+                .collect::<Vec<_>>()
+        };
+        assert!(pad_issues(&project, &library).is_empty());
+        project.board.vias[0].x = 3.5;
+        assert!(!pad_issues(&project, &library).is_empty());
+        project.board.vias[0].x = 4.0;
+        library
+            .get_mut("test-pad")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads[0]
+            .shape = Some("rect".into());
+        assert!(!pad_issues(&project, &library).is_empty());
+    }
+
+    #[test]
+    fn circle_pad_trace_drc_uses_radial_edge_and_reports_matching_witness() {
+        let mut library = pad_library(None);
+        let pad = &mut library
+            .get_mut("test-pad")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads[0];
+        pad.x = -1.3;
+        pad.y = -1.3;
+        pad.width = 2.6;
+        pad.height = 2.6;
+        pad.shape = Some("circle".into());
+        let mut project = pad_project("PAD", "OTHER", "front_copper");
+        project.design_rules.min_pad_track_clearance = Some(2.0);
+        let t = &mut project.board.traces[0];
+        t.width = 1.5;
+        t.x1 = 3.0;
+        t.y1 = 3.0;
+        t.x2 = 7.0;
+        t.y2 = 7.0;
+        assert!(!board_copper_drc(&project, &library)
+            .iter()
+            .any(|i| i.code == "BOARD_TRACE_PAD_CLEARANCE"));
+        project.board.traces[0].x1 = 2.8;
+        project.board.traces[0].y1 = 2.8;
+        let issues = board_copper_drc(&project, &library);
+        let collision = issues
+            .iter()
+            .find(|i| i.code == "BOARD_TRACE_PAD_CLEARANCE")
+            .unwrap()
+            .detail
+            .as_ref()
+            .unwrap()
+            .collision
+            .as_ref()
+            .unwrap();
+        let expected = ((2.8_f64).hypot(2.8) - 1.3 - 0.75) / 10.0;
+        assert_eq!(
+            collision.actual_gap_mm,
+            (expected * 1_000_000.0).round() / 1_000_000.0
+        );
+        let nearest = collision.nearest_points.unwrap();
+        assert_eq!(nearest[0], [2.8, 2.8]);
+        assert_eq!(nearest[1], [0.919, 0.919]);
+    }
+
+    #[test]
+    fn foreign_trace_near_pad_reports_clearance_not_short() {
+        let project = pad_project("PAD_NET", "TRACE_NET", "front_copper");
+        let issues = board_copper_drc(&project, &pad_library(None));
+        let issue = issues
+            .iter()
+            .find(|issue| issue.code == "BOARD_TRACE_PAD_CLEARANCE")
+            .unwrap();
+        assert!(matches!(issue.severity, ValidationSeverity::Warning));
+        assert!(issue.message.contains("only"));
+        assert!(issue.message.contains("TRACE_NET"));
+        assert!(issue.message.contains("J1.1 (net PAD_NET) on front_copper"));
+        assert!(issue.hint.as_deref().unwrap().contains("0.15 mm"));
+        assert!(!issues
+            .iter()
+            .any(|issue| issue.code == "BOARD_COPPER_SHORT"));
+    }
+
+    #[test]
+    fn clearance_issues_name_the_counterpart_and_both_gaps() {
+        let mut project = pad_project("PAD_NET", "TRACE_NET", "front_copper");
+        let pad_issue = board_copper_drc(&project, &pad_library(None))
+            .into_iter()
+            .find(|issue| issue.code == "BOARD_TRACE_PAD_CLEARANCE")
+            .unwrap();
+        let collision = pad_issue.detail.unwrap().collision.unwrap();
+        assert_eq!(collision.kind, "track_pad");
+        assert_eq!(collision.subject.id.as_deref(), Some("near-pad"));
+        assert_eq!(collision.other.pad.as_deref(), Some("J1.1"));
+        assert_eq!(collision.other.part_id.as_deref(), Some("part-pad"));
+        assert_eq!(collision.required_gap_mm, Some(0.15));
+        assert!(collision.actual_gap_mm < 0.15);
+
+        // A via on an inner-layer trace: the report names the trace, not just its net.
+        project.board.traces.push(BoardTrace {
+            id: "inner-gh".to_string(),
+            layer: "in1_copper".to_string(),
+            width: 2.0,
+            net_name: Some("GH_A".to_string()),
+            x1: 900.0,
+            y1: 0.0,
+            x2: 1000.0,
+            y2: 0.0,
+        });
+        project.board.vias.push(BoardVia {
+            id: "v-pwr".to_string(),
+            x: 950.0,
+            y: 5.0,
+            diameter: 6.0,
+            drill: 3.0,
+            net_name: Some("VBUS".to_string()),
+            stack: None,
+        });
+        let via_issue = board_copper_drc(&project, &pad_library(None))
+            .into_iter()
+            .find(|issue| issue.code == "BOARD_VIA_TRACK_CLEARANCE")
+            .unwrap();
+        let collision = via_issue.detail.unwrap().collision.unwrap();
+        assert_eq!(collision.subject.id.as_deref(), Some("v-pwr"));
+        assert_eq!(collision.other.id.as_deref(), Some("inner-gh"));
+        assert_eq!(collision.layer.as_deref(), Some("in1_copper"));
+        assert_eq!(collision.actual_gap_mm, 0.1);
+        assert_eq!(collision.nearest_points, Some([[950.0, 5.0], [950.0, 0.0]]));
+    }
+
+    #[test]
+    fn a_keepout_refuses_only_the_kinds_it_names() {
+        let mut project = pad_project("PAD_NET", "TRACE_NET", "front_copper");
+        let library = pad_library(None);
+        let keepout =
+            |forbid_parts: bool, forbid_traces: bool, layer: &str| core_rs::BoardKeepout {
+                id: "ko".into(),
+                outline: vec![[800.0, 0.0], [900.0, 0.0], [900.0, 80.0], [800.0, 80.0]],
+                layers: vec![layer.into()],
+                forbid_parts,
+                forbid_traces,
+                forbid_vias: false,
+                forbid_pours: false,
+                max_component_height_mm: None,
+                reason: Some("sensor".into()),
+            };
+        let codes = |project: &Project| {
+            design_intent_drc(project, &library)
+                .into_iter()
+                .map(|issue| issue.detail.unwrap().collision.unwrap().subject.kind)
+                .collect::<Vec<_>>()
+        };
+        // Parts only: the footprint enters, the track through it is allowed.
+        project.board.keepouts = vec![keepout(true, false, "front_copper")];
+        assert_eq!(codes(&project), vec!["part"]);
+        // Tracks only, on the front: now the track is the violation.
+        project.board.keepouts = vec![keepout(false, true, "front_copper")];
+        assert_eq!(codes(&project), vec!["trace"]);
+        // The same keep-out on an inner layer leaves the front track alone.
+        project.board.keepouts = vec![keepout(false, true, "in1_copper")];
+        assert!(codes(&project).is_empty());
+        // A back-side part keep-out ignores this front SMD part.
+        project.board.keepouts = vec![keepout(true, false, "back_copper")];
+        assert!(codes(&project).is_empty());
+    }
+
+    #[test]
+    fn a_placement_group_that_spreads_too_far_is_reported() {
+        let mut project = pad_project("PAD_NET", "TRACE_NET", "front_copper");
+        let library = pad_library(None);
+        let mut far = project.board.parts[0].clone();
+        far.id = "part-far".into();
+        far.refdes = "J2".into();
+        far.y = 300.0; // 30 mm below
+        project.board.parts.push(far);
+        project.board.placement_groups = vec![core_rs::PlacementGroup {
+            id: "g".into(),
+            name: "connector pair".into(),
+            part_ids: vec!["part-pad".into(), "part-far".into()],
+            max_span_mm: Some(10.0),
+        }];
+        let issues = design_intent_drc(&project, &library);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].code, "BOARD_PLACEMENT_GROUP_SPREAD");
+        assert_eq!(
+            issues[0]
+                .detail
+                .as_ref()
+                .unwrap()
+                .collision
+                .as_ref()
+                .unwrap()
+                .actual_gap_mm,
+            30.0
+        );
+        project.board.placement_groups[0].max_span_mm = Some(40.0);
+        assert!(design_intent_drc(&project, &library).is_empty());
+    }
+
+    #[test]
+    fn trace_pad_clearance_boundary_is_tolerated() {
+        let mut project = pad_project("PAD_NET", "TRACE_NET", "front_copper");
+        // Pad top is 36.2 and trace radius is 1.0; this is exactly the rule gap.
+        let boundary_y = 36.2 + 1.0 + project.design_rules.min_clearance;
+        project.board.traces[0].y1 = boundary_y;
+        project.board.traces[0].y2 = boundary_y;
+        assert!(!board_copper_drc(&project, &pad_library(None))
+            .iter()
+            .any(|issue| issue.code == "BOARD_TRACE_PAD_CLEARANCE"));
+    }
+
+    #[test]
+    fn pad_rules_judge_smd_and_plated_through_pads_separately() {
+        // JLCPCB 4-layer: 0.1 mm to an SMD pad, 0.28 mm to a plated hole.
+        let track_at = |gap: f64, plated: Option<bool>| {
+            let mut project = pad_project("PAD_NET", "TRACE_NET", "front_copper");
+            project.design_rules = core_rs::DesignRulesConfig::jlcpcb_four_layer();
+            // Pad top is 36.2 and the track radius 1.0.
+            let y = 36.2 + 1.0 + gap;
+            project.board.traces[0].y1 = y;
+            project.board.traces[0].y2 = y;
+            board_copper_drc(&project, &pad_library(plated))
+                .iter()
+                .any(|issue| issue.code == "BOARD_TRACE_PAD_CLEARANCE")
+        };
+        // 0.12 mm clears an SMD pad under the fab's 0.1 mm rule...
+        assert!(!track_at(1.2, None));
+        assert!(track_at(0.8, None));
+        // ...but not a plated through-hole pad, which needs 0.28 mm.
+        assert!(track_at(1.2, Some(true)));
+        assert!(!track_at(2.8, Some(true)));
+    }
+
+    #[test]
+    fn same_net_trace_near_pad_is_allowed() {
+        let project = pad_project("SHARED", "SHARED", "front_copper");
+        assert!(!board_copper_drc(&project, &pad_library(None))
+            .iter()
+            .any(|issue| issue.code == "BOARD_TRACE_PAD_CLEARANCE"));
+    }
+
+    #[test]
+    fn back_trace_ignores_front_only_smd_pad() {
+        let project = pad_project("PAD_NET", "TRACE_NET", "back_copper");
+        assert!(!board_copper_drc(&project, &pad_library(None))
+            .iter()
+            .any(|issue| issue.code == "BOARD_TRACE_PAD_CLEARANCE"));
+    }
+
+    #[test]
+    fn saved_pair_uses_its_own_spacing_not_generic_clearance() {
+        let mut project = Project::default();
+        project.board.parts.push(board_part());
+        project.board.diff_pair_constraints.push(pair()); // 2 canvas units
+        project.board.traces = vec![
+            BoardTrace {
+                id: "p".into(),
+                layer: "front_copper".into(),
+                width: 1.0,
+                net_name: Some("USB_P".into()),
+                x1: 0.0,
+                y1: 0.0,
+                x2: 100.0,
+                y2: 0.0,
+            },
+            // centre spacing 3 => edge gap 2; below normal 2.5 clearance, but valid pair spacing
+            BoardTrace {
+                id: "n".into(),
+                layer: "front_copper".into(),
+                width: 1.0,
+                net_name: Some("USB_N".into()),
+                x1: 0.0,
+                y1: 3.0,
+                x2: 100.0,
+                y2: 3.0,
+            },
+        ];
+        let issues = board_copper_drc(&project, &HashMap::new());
+        assert!(!issues
+            .iter()
+            .any(|issue| issue.code == "BOARD_COPPER_CLEARANCE"));
+        assert!(!issues
+            .iter()
+            .any(|issue| issue.code == "BOARD_DIFF_PAIR_SPACING"));
+    }
+
+    #[test]
+    fn pair_spacing_boundary_tolerates_route_offset_rounding() {
+        let mut project = Project::default();
+        project.board.parts.push(board_part());
+        project.board.diff_pair_constraints.push(pair());
+        project.board.traces = vec![
+            BoardTrace {
+                id: "p".into(),
+                layer: "front_copper".into(),
+                width: 1.0,
+                net_name: Some("USB_P".into()),
+                x1: 0.0,
+                y1: 0.0,
+                x2: 100.0,
+                y2: 0.0,
+            },
+            // Route offsets can yield 1.9999999999 instead of the requested 2.0 canvas gap.
+            BoardTrace {
+                id: "n".into(),
+                layer: "front_copper".into(),
+                width: 1.0,
+                net_name: Some("USB_N".into()),
+                x1: 0.0,
+                y1: 2.999_999_999_9,
+                x2: 100.0,
+                y2: 2.999_999_999_9,
+            },
+        ];
+        assert!(!board_copper_drc(&project, &HashMap::new())
+            .iter()
+            .any(|issue| issue.code == "BOARD_DIFF_PAIR_SPACING"));
+    }
+
+    #[test]
+    fn saved_pair_spacing_is_a_dedicated_error_but_touch_is_still_short() {
+        let mut project = Project::default();
+        project.board.parts.push(board_part());
+        project.board.diff_pair_constraints.push(pair());
+        let trace = |id: &str, net: &str, y: f64| BoardTrace {
+            id: id.into(),
+            layer: "front_copper".into(),
+            width: 1.0,
+            net_name: Some(net.into()),
+            x1: 0.0,
+            y1: y,
+            x2: 100.0,
+            y2: y,
+        };
+        project.board.traces = vec![trace("p", "USB_P", 0.0), trace("n", "USB_N", 2.5)];
+        assert!(board_copper_drc(&project, &HashMap::new())
+            .iter()
+            .any(|i| i.code == "BOARD_DIFF_PAIR_SPACING"));
+        project.board.traces[1] = trace("n", "USB_N", 1.0);
+        assert!(board_copper_drc(&project, &HashMap::new())
+            .iter()
+            .any(|i| i.code == "BOARD_COPPER_SHORT"));
+    }
+}
 
 /// Design-intent checks: keep-outs (each refusing only the kinds it names) and
 /// placement groups that have spread wider than allowed. Errors, because a

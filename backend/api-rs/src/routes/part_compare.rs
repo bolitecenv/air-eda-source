@@ -197,3 +197,57 @@ pub async fn compare_parts(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mcu(id: &str, mpn: &str, flash: &str, pin5: &str, footprint: &str) -> Value {
+        json!({
+            "id": id, "mpn": mpn,
+            "description": format!("RA6T2 240MHz Cortex-M33, {flash} flash, 64KB RAM, CAN-FD"),
+            "tags": ["ra6t2"],
+            "footprint": { "name": footprint },
+            "symbol": { "pins": [
+                { "number": "1", "name": "VCC" },
+                { "number": "5", "name": pin5 },
+            ] },
+        })
+    }
+
+    #[test]
+    fn a_flash_size_variant_is_pin_compatible_with_a_memory_follow_up() {
+        let bb = mcu("bb", "R7FA6T2BB3CFL", "256KB", "P400", "LQFP48");
+        let bd = mcu("bd", "R7FA6T2BD3CFL", "512KB", "P400", "LQFP48");
+        let result = compare(&bb, &bd);
+        assert_eq!(result["class"], "pin_compatible_spec_differs");
+        assert_eq!(result["specification"]["only_from"], json!(["256kb"]));
+        assert_eq!(result["specification"]["only_to"], json!(["512kb"]));
+        assert!(result["follow_up"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f.as_str().unwrap().contains("linker")));
+    }
+
+    #[test]
+    fn pin_map_and_footprint_changes_are_classified_first() {
+        let a = mcu("a", "X", "256KB", "P400", "LQFP48");
+        assert_eq!(
+            compare(&a, &mcu("b", "X", "256KB", "P401", "LQFP48"))["class"],
+            "pin_map_differs"
+        );
+        assert_eq!(
+            compare(&a, &mcu("c", "X", "256KB", "P400", "QFN48"))["class"],
+            "footprint_change"
+        );
+        assert_eq!(compare(&a, &a.clone())["class"], "identical");
+    }
+
+    #[test]
+    fn quantities_are_read_with_their_units() {
+        let found = quantities("3.3 V supply, 240MHz, 512KB flash, ±1% 62.5mW, 100nF");
+        for expected in ["3.3v", "240mhz", "512kb", "1%", "62.5mw"] {
+            assert!(found.contains(expected), "{expected} in {found:?}");
+        }
+    }
+}

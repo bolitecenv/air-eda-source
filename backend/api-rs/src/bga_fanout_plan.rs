@@ -1023,3 +1023,102 @@ pub(crate) async fn post_bga_fanout_plan(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagonals_start_outward_and_cover_all_four() {
+        let order = diagonal_order(-1.0, 1.0);
+        assert_eq!(order[0], (-1.0, 1.0));
+        let set: HashSet<_> = order.iter().map(|(a, b)| (*a as i32, *b as i32)).collect();
+        assert_eq!(set.len(), 4);
+    }
+
+    #[test]
+    fn ids_are_suffixed_until_unique() {
+        let mut taken: HashSet<String> = ["bga-U1-A1-via".to_string()].into();
+        assert_eq!(
+            unique_id("bga-U1-A1-via".into(), &mut taken),
+            "bga-U1-A1-via-2"
+        );
+        assert_eq!(
+            unique_id("bga-U1-A1-via".into(), &mut taken),
+            "bga-U1-A1-via-3"
+        );
+        assert_eq!(id_part("U1.2/A"), "U1_2_A");
+    }
+
+    fn escape(pin: &str, x: f64, y: f64) -> Escape {
+        Escape {
+            pin: pin.into(),
+            via: BoardVia {
+                id: format!("bga-U1-{pin}-via"),
+                x,
+                y,
+                diameter: 4.0,
+                drill: 2.0,
+                net_name: Some(format!("N{pin}")),
+                stack: None,
+            },
+            trace: None,
+        }
+    }
+
+    #[test]
+    fn an_issue_naming_no_object_blames_only_the_nearest_close_escape() {
+        let planned = [escape("A1", 0.0, 0.0), escape("A2", 8.0, 0.0)];
+        let mut issue = ValidationIssue {
+            code: "BOARD_SILK_HOLE_CLEARANCE".into(),
+            severity: core_rs::ValidationSeverity::Error,
+            message: "legend is 0.11 mm from a via drill".into(),
+            hint: None,
+            location: Some(core_rs::IssueLocation {
+                x: Some(6.5),
+                y: Some(0.5),
+                ..Default::default()
+            }),
+            detail: None,
+        };
+        assert_eq!(
+            nearest_escape(&issue, &planned),
+            BTreeSet::from(["A2".to_string()])
+        );
+        issue.location.as_mut().unwrap().x = Some(40.0);
+        assert!(
+            nearest_escape(&issue, &planned).is_empty(),
+            "far issues blame nobody"
+        );
+        issue.location = None;
+        assert!(nearest_escape(&issue, &planned).is_empty());
+        issue.location = Some(core_rs::IssueLocation {
+            net_name: Some("NA2".into()),
+            x: Some(400.0),
+            y: Some(0.0),
+            ..Default::default()
+        });
+        assert!(nearest_escape(&issue, &planned).is_empty());
+        assert_eq!(
+            same_net_escapes(&issue, &planned),
+            BTreeSet::from(["A2".to_string()])
+        );
+    }
+
+    #[test]
+    fn blame_does_not_confuse_a1_with_a10() {
+        let ids: HashMap<String, String> = [
+            ("bga-U1-A1-via".to_string(), "A1".to_string()),
+            ("bga-U1-A10-via".to_string(), "A10".to_string()),
+        ]
+        .into();
+        let issue = ValidationIssue {
+            code: "BOARD_VIA_PAD_CLEARANCE".into(),
+            severity: core_rs::ValidationSeverity::Error,
+            message: "via bga-U1-A10-via too close".into(),
+            hint: None,
+            location: None,
+            detail: None,
+        };
+        assert_eq!(blamed(&issue, &ids), BTreeSet::from(["A10".to_string()]));
+    }
+}

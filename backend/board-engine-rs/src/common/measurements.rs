@@ -171,3 +171,54 @@ pub fn round_drill_silk_gap(
     )
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copper_and_drill_edges_are_distinct_on_the_same_via() {
+        let copper = round_copper_spacing([0., 0.], 3.5, [5., 0.], 3.5);
+        let drill = round_drill_spacing([0., 0.], 2., [5., 0.], 2.);
+        assert_eq!(copper.canvas(), 1.5);
+        assert_eq!(drill.canvas(), 3.);
+        assert_eq!(via_annular_width(3.5, 2.).canvas(), 0.75);
+    }
+
+    #[test]
+    fn signed_penetration_external_distance_and_containment_stay_separate() {
+        let pad = Land::new(0., 0., 10., 10., "rect", 0., 0.);
+        let hole = land_round::<Copper, Drill>(pad, [0., 0.], 2.);
+        assert_eq!(hole.signed_gap().canvas(), -6.);
+        assert_eq!(hole.external_center_gap().canvas(), -1.);
+        assert!(hole.contained(0.));
+        let touching = land_round::<Copper, Drill>(pad, [6., 0.], 2.);
+        assert_eq!(touching.signed_gap().canvas(), 0.);
+        assert!(!touching.contained(0.));
+    }
+
+    #[test]
+    fn exported_opening_and_rotated_land_measurements_keep_their_inputs() {
+        let pad = Land::new(0., 0., 6., 2., "rect", 0., 90.);
+        let opening = Land::new(0., 0., 6.4, 2.4, "rect", 0., 90.);
+        let copper = land_round::<Copper, Drill>(pad, [3., 0.], 2.)
+            .signed_gap()
+            .canvas();
+        let mask = land_round::<MaskOpening, Drill>(opening, [3., 0.], 2.)
+            .signed_gap()
+            .canvas();
+        assert!((copper - 1.).abs() < 1e-12);
+        assert!((mask - 0.8).abs() < 1e-12);
+        let gap = land_stroke_gap::<Copper, Copper>(pad, [3., -4.], [3., 4.], 1.).canvas();
+        assert!((gap - 1.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn crossings_and_parallel_copper_have_signed_edge_gaps() {
+        for kernel in [StrokeKernel::ScalarClearance, StrokeKernel::ClosestWitness] {
+            let crossing = stroke_pair([-5., 0.], [5., 0.], 1., [0., -5.], [0., 5.], 3., kernel);
+            assert_eq!(crossing.gap.canvas(), -2.);
+            let parallel = stroke_pair([-5., 0.], [5., 0.], 1., [-5., 4.], [5., 4.], 3., kernel);
+            assert_eq!(parallel.gap.canvas(), 2.);
+        }
+    }
+}

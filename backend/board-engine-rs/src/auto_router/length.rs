@@ -1058,3 +1058,449 @@ pub fn match_lengths(
     results
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serpentine_h_waves_above_and_below_the_centreline() {
+        // Horizontal run 0..200 at y=0, amplitude 20, pitch 40, 3 teeth.
+        let pts = serpentine_h(0.0, 0.0, 200.0, 3, 20.0, 40.0);
+        // It must wave above AND below the centreline (the "うねうね" meander).
+        let ys: Vec<f64> = pts.iter().map(|&(_, y)| y).collect();
+        assert!(
+            ys.iter().any(|&y| y > 19.0) && ys.iter().any(|&y| y < -19.0),
+            "meander must wave above and below: {:?}",
+            ys
+        );
+        // It must be strictly longer than the straight run it replaces.
+        let len = polyline_len(&pts);
+        assert!(len > 200.0, "meander not longer than straight: {len}");
+    }
+
+    #[test]
+    fn serpentine_v_mirrors_horizontal() {
+        let pts = serpentine_v(10.0, 0.0, 200.0, 2, 12.0, 24.0);
+        let xs: Vec<f64> = pts.iter().map(|&(x, _)| x).collect();
+        assert!(
+            xs.iter().any(|&x| x >= 22.0) && xs.iter().any(|&x| x <= -2.0),
+            "vertical meander must wave left and right: {:?}",
+            xs
+        );
+        let len = polyline_len(&pts);
+        assert!(len > 200.0, "meander not longer than straight: {len}");
+    }
+
+    #[test]
+    fn curved_serpentine_is_smooth_and_longer() {
+        // A single Ω loop on a 100-unit run at amplitude 10: the polyline must be
+        // densely tessellated, peak above +a, dip below the centreline (A_min),
+        // and be strictly longer than the run.
+        let pts = curved_serpentine_h(0.0, 0.0, 100.0, 2, 10.0);
+        let len = polyline_len(&pts);
+        assert!(
+            len > 100.0,
+            "curved meander not longer than straight: {len}"
+        );
+        let ys: Vec<f64> = pts.iter().map(|&(_, y)| y).collect();
+        assert!(
+            ys.iter().any(|&y| y > 9.5) && ys.iter().any(|&y| y < -4.5),
+            "Ω meander must peak above +a and dip below the centreline: max={:?} min={:?}",
+            ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+            ys.iter().cloned().fold(f64::INFINITY, f64::min),
+        );
+        // Tessellation: the S-curves imply many points per tooth.
+        assert!(
+            pts.len() > 20,
+            "expected a dense tessellated polyline, got {}",
+            pts.len()
+        );
+    }
+
+    #[test]
+    fn curved_serpentine_v_stays_inside_the_run() {
+        // Vertical run (0,0)->(0,100): the meander must wave left/right but
+        // stay within the run's own y-span [0, 100].
+        let pts = curved_serpentine_v(0.0, 0.0, 100.0, 2, 10.0);
+        let len = polyline_len(&pts);
+        assert!(
+            len > 100.0,
+            "vertical meander not longer than straight: {len}"
+        );
+        let xs: Vec<f64> = pts.iter().map(|&(x, _)| x).collect();
+        assert!(
+            xs.iter().any(|&x| x > 9.5) && xs.iter().any(|&x| x < -4.5),
+            "vertical meander must wave left of the run and dip right of it"
+        );
+        let ys: Vec<f64> = pts.iter().map(|&(_, y)| y).collect();
+        let max_y = ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let min_y = ys.iter().cloned().fold(f64::INFINITY, f64::min);
+        assert!(
+            max_y <= 100.0 + 1e-6,
+            "vertical meander overshoots the run end: {max_y}"
+        );
+        assert!(
+            min_y >= -1e-6,
+            "vertical meander overshoots the run start: {min_y}"
+        );
+    }
+
+    #[test]
+    fn curved_serpentine_stays_within_amplitude() {
+        // The Ω meander must never exceed the peak line +a (A_max): with
+        // centreline y0=0 and amplitude 20 the polyline must stay in
+        // [-a_min, +20] (a 270->0 arc overshoot bug used to reach y0+a+r).
+        let pts = curved_serpentine_h(0.0, 0.0, 300.0, 3, 20.0);
+        let ys: Vec<f64> = pts.iter().map(|&(_, y)| y).collect();
+        let max_y = ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let min_y = ys.iter().cloned().fold(f64::INFINITY, f64::min);
+        assert!(
+            max_y <= 20.0 + 1e-6,
+            "meander overshoots +amplitude: {max_y}"
+        );
+        assert!(
+            min_y >= -20.0 - 1e-6,
+            "meander overshoots -amplitude: {min_y}"
+        );
+    }
+
+    #[test]
+    fn curved_serpentine_is_an_omega_loop() {
+        // KiCad Ω-loop shape: every wave peaks at EXACTLY +a (A_max) and the
+        // inter-wave dips go a little below the centreline (A_min), never as
+        // deep as -a. With a=20 the polyline must reach +20, dip below 0, and
+        // stay above -dip; it must also stay inside the run's own x-span.
+        let pts = curved_serpentine_h(0.0, 0.0, 300.0, 3, 20.0);
+        let ys: Vec<f64> = pts.iter().map(|&(_, y)| y).collect();
+        let max_y = ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let min_y = ys.iter().cloned().fold(f64::INFINITY, f64::min);
+        assert!(
+            (max_y - 20.0).abs() < 1e-6,
+            "peaks must reach exactly +a: {max_y}"
+        );
+        assert!(min_y < -0.5, "dips must go below the centreline: {min_y}");
+        assert!(min_y >= -10.0 - 1e-6, "dips must not exceed -dip: {min_y}");
+        let xs: Vec<f64> = pts.iter().map(|&(x, _)| x).collect();
+        assert!(
+            xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) <= 300.0 + 1e-6,
+            "Ω meander overshoots the run end"
+        );
+    }
+
+    #[test]
+    fn curved_meander_geometry_lands_near_target() {
+        // A 10.4mm (104-unit) net with a 21.9-unit run, target 260 units.
+        let mut project = Project {
+            id: "t".into(),
+            name: "t".into(),
+            ..Project::default()
+        };
+        project.board.traces.push(BoardTrace {
+            id: "a".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("SD_D1".into()),
+            x1: 0.0,
+            y1: 0.0,
+            x2: 50.0,
+            y2: 0.0,
+        });
+        project.board.traces.push(BoardTrace {
+            id: "b".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("SD_D1".into()),
+            x1: 50.0,
+            y1: 0.0,
+            x2: 100.0,
+            y2: 0.0,
+        });
+        project.board.traces.push(BoardTrace {
+            id: "c".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("SD_D1".into()),
+            x1: 100.0,
+            y1: 0.0,
+            x2: 104.0,
+            y2: 0.0,
+        });
+        let run = MeanderRun {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 21.9,
+            y1: 0.0,
+        };
+        // Large requested amplitude gets clamped to the LARGEST that fits (not
+        // the smallest): for a 21.9-unit run the S-curve span (3.5a+2) makes 5
+        // the largest amplitude that still hosts >=1 wave.
+        let geo = meander_geometry(&project, "SD_D1", 260.0, 40.0, &run);
+        assert!(geo.teeth >= 1, "expected at least one tooth");
+        assert!(
+            geo.amplitude >= 4.0,
+            "amplitude should clamp to the largest fitting value, got {}",
+            geo.amplitude
+        );
+        // The net grows by the meander delta (no shrinkage) and delta shrinks.
+        assert!(
+            geo.net_len >= 104.0,
+            "net length must not shrink: {}",
+            geo.net_len
+        );
+        assert!(
+            geo.delta < 260.0 - 104.0,
+            "delta should be smaller than without tuning"
+        );
+        // Horizontal run must stay inside the run's own span (no overshoot).
+        let xs: Vec<f64> = geo.points.iter().map(|&(x, _)| x).collect();
+        assert!(
+            xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) <= 21.9 + 1e-6,
+            "meander must not overshoot the run end"
+        );
+    }
+
+    #[test]
+    fn net_total_length_sums_segments() {
+        let mut project = Project {
+            id: "t".into(),
+            name: "t".into(),
+            ..Project::default()
+        };
+        project.board.traces.push(BoardTrace {
+            id: "a".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("N1".into()),
+            x1: 0.0,
+            y1: 0.0,
+            x2: 30.0,
+            y2: 40.0, // 50 long
+        });
+        project.board.traces.push(BoardTrace {
+            id: "b".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("N1".into()),
+            x1: 30.0,
+            y1: 40.0,
+            x2: 30.0,
+            y2: 60.0, // 20 long
+        });
+        project.board.traces.push(BoardTrace {
+            id: "c".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("OTHER".into()),
+            x1: 0.0,
+            y1: 0.0,
+            x2: 100.0,
+            y2: 0.0,
+        });
+        assert_eq!(net_total_length(&project, "N1"), 70.0);
+        assert_eq!(
+            net_group_target(&project, &["N1".into(), "OTHER".into()]),
+            100.0
+        );
+    }
+
+    #[test]
+    fn length_match_honors_the_configured_edge_gap_for_the_emitted_width() {
+        let mut project = Project::default();
+        project.board.outline = Some(core_rs::BoardOutline::rectangle(
+            0.0,
+            0.0,
+            160.0,
+            30.0,
+            Default::default(),
+        ));
+        project.board.traces.push(BoardTrace {
+            id: "short".into(),
+            layer: "front_copper".into(),
+            width: 1.6,
+            net_name: Some("N".into()),
+            x1: 20.0,
+            y1: 15.0,
+            x2: 140.0,
+            y2: 15.0,
+        });
+        // The smallest accordion displaces 6 canvas units and emits 2-wide
+        // copper. Its edge gap is exactly 15 - 6 - 1 = 8.
+        for (gap, fits) in [(8.01, false), (8.0, true)] {
+            let mut board = project.clone();
+            board.design_rules.min_edge_clearance = gap;
+            let result = match_lengths(
+                &mut board,
+                &HashMap::new(),
+                &["N".into()],
+                Some(132.0),
+                0.5,
+                2,
+            );
+            assert_eq!(result[0].traces_added > 0, fits);
+        }
+    }
+
+    #[test]
+    fn match_lengths_adds_a_wavy_meander_to_a_short_net() {
+        // A single net with one long horizontal run in open space (no parts,
+        // no outline, so the clearance grid is only the trace itself).
+        let mut project = Project {
+            id: "t".into(),
+            name: "t".into(),
+            ..Project::default()
+        };
+        project.board.traces.push(BoardTrace {
+            id: "ar-N1-0".into(),
+            layer: "front_copper".into(),
+            width: 2.0,
+            net_name: Some("N1".into()),
+            x1: 100.0,
+            y1: 100.0,
+            x2: 300.0,
+            y2: 100.0, // 200 long straight run
+        });
+        let library = HashMap::new();
+        let results = match_lengths(
+            &mut project,
+            &library,
+            &["N1".into()],
+            Some(400.0), // need +200
+            10.0,
+            2,
+        );
+        let r = results.iter().find(|r| r.net == "N1").unwrap();
+        // The meander must substantially lengthen the net.
+        assert!(
+            r.after > 380.0,
+            "meander did not lengthen enough: before={} after={}",
+            r.before,
+            r.after
+        );
+        assert!(r.traces_added > 0, "no meander segments added");
+        // The run is replaced by a woven accordion: check the resulting trace
+        // alternates above/below the centerline y=100 (the "うねうね" wave).
+        let segs: Vec<&BoardTrace> = project
+            .board
+            .traces
+            .iter()
+            .filter(|t| t.net_name.as_deref() == Some("N1"))
+            .collect();
+        let ys: Vec<f64> = segs.iter().flat_map(|t| [t.y1, t.y2]).collect();
+        // The meander must wave above AND below the centreline (y=100) by more
+        // than the trace's own thickness.
+        assert!(
+            ys.iter().any(|&y| y > 103.0) && ys.iter().any(|&y| y < 97.0),
+            "meander does not wave above and below the run (ys {:?})",
+            ys
+        );
+    }
+
+    #[test]
+    fn interactive_tune_resolves_persisted_trace_and_replaces_it_with_server_ids() {
+        let mut project = Project {
+            id: "tune".into(),
+            name: "tune".into(),
+            ..Project::default()
+        };
+        project.board.traces.push(BoardTrace {
+            id: "stored-run".into(),
+            layer: "front_copper".into(),
+            width: 2.4,
+            net_name: Some("SIG_P".into()),
+            x1: 0.0,
+            y1: 0.0,
+            x2: 120.0,
+            y2: 0.0,
+        });
+        let (run, preview) = preview_length_tune(
+            &project,
+            (50.0, 5.0),
+            None,
+            Some(&["front_copper".to_string()]),
+            300.0,
+            5.0,
+        )
+        .expect("server should select its stored run");
+        assert_eq!(run.trace_id, "stored-run");
+        assert_eq!(run.net, "SIG_P");
+        assert!(preview.teeth > 0);
+
+        let (_run, committed) =
+            commit_length_tune(&mut project, (50.0, 30.0), "stored-run", 300.0, 5.0)
+                .expect("server should replace the stored run");
+        assert!(committed.teeth > 0);
+        assert!(project
+            .board
+            .traces
+            .iter()
+            .all(|trace| trace.id != "stored-run"));
+        assert!(project
+            .board
+            .traces
+            .iter()
+            .all(|trace| trace.id.starts_with("lt-SIG_P-")));
+        assert!(net_total_length(&project, "SIG_P") > 120.0);
+    }
+
+    #[test]
+    fn interactive_tune_rejects_a_net_that_already_reaches_its_target() {
+        let mut project = Project {
+            id: "tune-target".into(),
+            name: "tune-target".into(),
+            ..Project::default()
+        };
+        project.board.traces.push(BoardTrace {
+            id: "stored-run".into(),
+            layer: "front_copper".into(),
+            width: 2.4,
+            net_name: Some("SIG".into()),
+            x1: 0.0,
+            y1: 0.0,
+            x2: 120.0,
+            y2: 0.0,
+        });
+        let error = preview_length_tune(&project, (50.0, 5.0), None, None, 120.0, 1.0)
+            .expect_err("already-reached net must not be tunable");
+        assert!(error.contains("already reaches the target"));
+    }
+
+    #[test]
+    fn interactive_tune_rejects_non_copper_or_rule_violating_source_traces() {
+        let mut project = Project {
+            id: "tune-invalid-source".into(),
+            name: "tune-invalid-source".into(),
+            ..Project::default()
+        };
+        project.design_rules.min_track_width = 2.0;
+        project.board.traces.extend([
+            BoardTrace {
+                id: "silk".into(),
+                layer: "silkscreen".into(),
+                width: 2.0,
+                net_name: Some("SIG".into()),
+                x1: 0.0,
+                y1: 0.0,
+                x2: 120.0,
+                y2: 0.0,
+            },
+            BoardTrace {
+                id: "too-thin".into(),
+                layer: "front_copper".into(),
+                width: 1.5,
+                net_name: Some("SIG".into()),
+                x1: 0.0,
+                y1: 20.0,
+                x2: 120.0,
+                y2: 20.0,
+            },
+        ]);
+
+        assert!(
+            preview_length_tune(&project, (50.0, 10.0), Some("silk"), None, 300.0, 5.0).is_err()
+        );
+        assert!(
+            preview_length_tune(&project, (50.0, 30.0), Some("too-thin"), None, 300.0, 5.0)
+                .is_err()
+        );
+    }
+}

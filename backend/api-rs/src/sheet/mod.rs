@@ -13,6 +13,8 @@ pub mod layout;
 pub mod migrate;
 pub mod router;
 pub mod symbol_units;
+#[cfg(test)]
+mod tests;
 
 pub use hierarchy::build_module_hierarchy_sheet;
 
