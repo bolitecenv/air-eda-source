@@ -326,7 +326,9 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                             strokeWidth={item.width}
                             strokeLinecap="round"
                             opacity={traceOpacity(item)}
-                            className={isItemSelected('trace', item.id) ? 'pcb-segment-selected' : undefined}
+                            data-trace-id={item.id}
+                            data-selected={isItemSelected('trace', item.id) || undefined}
+                            className={isItemSelected('trace', item.id) ? 'pcb-segment-selected pcb-trace-selected' : undefined}
                           />
                         ))}
                     </g>
@@ -720,7 +722,9 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                     return (
                       <g
                         key={via.id}
-                        className={viaSelected ? 'pcb-segment-selected' : undefined}
+                        data-via-id={via.id}
+                        data-selected={viaSelected || undefined}
+                        className={viaSelected ? 'pcb-segment-selected pcb-via-selected' : undefined}
                         opacity={opacity < 1 ? opacity : undefined}
                       >
                         <title>{`${viaKindLabel(kind)}${layerLabel(startLayer)}–${layerLabel(endLayer)}${viaNet ? ` · ${viaNet}` : ''}`}</title>

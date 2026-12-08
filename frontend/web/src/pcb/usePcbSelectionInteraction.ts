@@ -27,6 +27,8 @@ const ON_ITEM_PX = 2;
 type DragState = {
   mode: 'move' | 'select' | 'endpoint';
   selected?: SelectedItem;
+  /// Snapshot of all items carried by this drag gesture (footprints, tracks, vias, drawings, texts).
+  movingItems?: SelectedItem[];
   endpointTarget?: { kind: 'trace' | 'drawing'; id: string; endpoint: SegmentEndpoint };
   lastX?: number;
   lastY?: number;
@@ -75,7 +77,7 @@ export function usePcbSelectionInteraction({
   isPartShown: (part: PcbPart) => boolean;
   markDirty: (gestureToken?: string) => void;
   finishBoardGesture: () => void;
-  translateSelectedItem: (selected: SelectedItem, selectedPartIds: readonly string[], dx: number, dy: number) => void;
+  translateSelectedItem: (selected: SelectedItem, selectedItems: readonly SelectedItem[], dx: number, dy: number) => void;
   moveSegmentEndpoint: (target: { kind: 'trace' | 'drawing'; id: string; endpoint: SegmentEndpoint }, point: Point) => void;
 }) {
   const [selected, setSelected] = useState<PcbSelected>(null);
@@ -208,22 +210,19 @@ export function usePcbSelectionInteraction({
       // An added item can be dragged straight away, carrying the group with it;
       // a removed one is simply left where it is.
       if (!wasSelected) {
-        setDragState({ mode: 'move', selected: hit, lastX: point.x, lastY: point.y, historyToken: crypto.randomUUID() });
+        setDragState({ mode: 'move', selected: hit, movingItems: items, lastX: point.x, lastY: point.y, historyToken: crypto.randomUUID() });
       }
       return;
     }
     if (hit) {
-      if (hit.kind === 'part') {
-        if (!selectedPartIds.includes(hit.id)) {
-          setSelectedPartIds([hit.id]);
-          setSelectedItems([hit]);
-        }
-      } else {
-        setSelectedPartIds([]);
+      const alreadyInGroup = selectedItems.some((item) => sameItem(item, hit));
+      const movingItems = alreadyInGroup ? selectedItems : [hit];
+      if (!alreadyInGroup) {
+        setSelectedPartIds(hit.kind === 'part' ? [hit.id] : []);
         setSelectedItems([hit]);
       }
       setSelected(hit);
-      setDragState({ mode: 'move', selected: hit, lastX: point.x, lastY: point.y, historyToken: crypto.randomUUID() });
+      setDragState({ mode: 'move', selected: hit, movingItems, lastX: point.x, lastY: point.y, historyToken: crypto.randomUUID() });
       return;
     }
     if (!additive) {
@@ -260,7 +259,7 @@ export function usePcbSelectionInteraction({
     const dy = point.y - (dragState.lastY ?? point.y);
     if (dx === 0 && dy === 0) return true;
     markDirty(dragState.historyToken);
-    translateSelectedItem(dragState.selected, selectedPartIds, dx, dy);
+    translateSelectedItem(dragState.selected, dragState.movingItems ?? selectedItems, dx, dy);
     setDragState((previous) => previous ? { ...previous, lastX: point.x, lastY: point.y, changed: true } : null);
     return true;
   };

@@ -137,43 +137,50 @@ export function usePcbBoardState({
     autosaveTimerRef.current = null;
   };
 
-  /** Translate one selected board object; footprint groups move together. */
+  /** Translate one selected board object, or the whole marquee selection together. */
   const translateSelectedItem = (
     selected: Exclude<PcbSelected, null>,
-    selectedPartIds: readonly string[],
+    selectedItems: readonly Exclude<PcbSelected, null>[],
     dx: number,
     dy: number,
   ) => {
-    if (selected.kind === 'part') {
-      const movingIds = selectedPartIds.includes(selected.id) ? selectedPartIds : [selected.id];
+    const inGroup = selectedItems.some((item) => item.kind === selected.kind && item.id === selected.id);
+    const targets = inGroup ? selectedItems : [selected];
+    const partIds = new Set(targets.filter((item) => item.kind === 'part').map((item) => item.id));
+    const traceIds = new Set(targets.filter((item) => item.kind === 'trace').map((item) => item.id));
+    const drawingIds = new Set(targets.filter((item) => item.kind === 'drawing').map((item) => item.id));
+    const viaIds = new Set(targets.filter((item) => item.kind === 'via').map((item) => item.id));
+    const textIds = new Set(targets.filter((item) => item.kind === 'text').map((item) => item.id));
+
+    if (partIds.size > 0) {
       setParts((previous) => previous.map((part) => (
-        movingIds.includes(part.id) && !part.locked ? { ...part, x: part.x + dx, y: part.y + dy } : part
+        partIds.has(part.id) && !part.locked ? { ...part, x: part.x + dx, y: part.y + dy } : part
       )));
-      return;
     }
-    if (selected.kind === 'text') {
-      setTexts((previous) => previous.map((text) => text.id === selected.id ? translateText(text, dx, dy) : text));
-      return;
+    if (textIds.size > 0) {
+      setTexts((previous) => previous.map((text) => (
+        textIds.has(text.id) ? translateText(text, dx, dy) : text
+      )));
     }
-    if (selected.kind === 'trace') {
+    if (traceIds.size > 0) {
       setTraces((previous) => previous.map((trace) => (
-        trace.id === selected.id
+        traceIds.has(trace.id)
           ? { ...trace, x1: trace.x1 + dx, y1: trace.y1 + dy, x2: trace.x2 + dx, y2: trace.y2 + dy }
           : trace
       )));
-      return;
     }
-    if (selected.kind === 'drawing') {
+    if (drawingIds.size > 0) {
       setDrawings((previous) => previous.map((drawing) => (
-        drawing.id === selected.id
+        drawingIds.has(drawing.id)
           ? { ...drawing, x1: drawing.x1 + dx, y1: drawing.y1 + dy, x2: drawing.x2 + dx, y2: drawing.y2 + dy }
           : drawing
       )));
-      return;
     }
-    setVias((previous) => previous.map((via) => (
-      via.id === selected.id ? { ...via, x: via.x + dx, y: via.y + dy } : via
-    )));
+    if (viaIds.size > 0) {
+      setVias((previous) => previous.map((via) => (
+        viaIds.has(via.id) ? { ...via, x: via.x + dx, y: via.y + dy } : via
+      )));
+    }
   };
 
   /** Move one editable segment endpoint and invalidate any completed route edge. */

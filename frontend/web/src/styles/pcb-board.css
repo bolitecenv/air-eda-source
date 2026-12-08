@@ -242,7 +242,18 @@
 }
 
 .pcb-segment-selected {
-  filter: drop-shadow(0 0 2px rgba(56, 189, 248, 0.9));
+  filter: drop-shadow(0 0 2.5px rgba(56, 189, 248, 0.95));
+}
+
+.pcb-trace-selected {
+  stroke: #7dd3fc;
+  opacity: 1;
+}
+
+.pcb-via-selected .pcb-via-ring,
+.pcb-via-selected .pcb-via-land {
+  stroke: #7dd3fc;
+  stroke-width: 1.4;
 }
 
 /* White silk must change hue as well as brightness when selected. Apply this
