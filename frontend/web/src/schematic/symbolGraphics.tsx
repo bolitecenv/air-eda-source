@@ -409,7 +409,7 @@ export function renderSymbolGhost(
   );
 }
 
-export function renderMultiPinSymbol(graphic: SymbolGraphic, layout: SheetSymbol): JSX.Element | null {
+export function renderMultiPinSymbol(graphic: SymbolGraphic, layout: SheetSymbol, symbolRotation = 0): JSX.Element | null {
   if (!graphic || graphic.pins.length < 1) {
     return null;
   }
@@ -480,13 +480,18 @@ export function renderMultiPinSymbol(graphic: SymbolGraphic, layout: SheetSymbol
         const dx = pin.x - pin.innerX;
         const dy = pin.y - pin.innerY;
         const mostlyVertical = Math.abs(dy) > Math.abs(dx);
+        const flipped = ((symbolRotation % 360) + 360) % 360 === 180;
         if (!mostlyVertical) {
+          const px = pin.innerX + dx * 0.25;
+          const py = pin.innerY + dy * 0.25 - 2;
           return (
             <text
               key={`pinlabel-${pin.number}`}
-              x={(pin.innerX + dx * 0.25).toFixed(2)}
-              y={(pin.innerY + dy * 0.25 - 2).toFixed(2)}
+              x={px.toFixed(2)}
+              y={py.toFixed(2)}
+              transform={flipped ? `rotate(180 ${px.toFixed(2)} ${py.toFixed(2)})` : undefined}
               textAnchor="middle"
+              dominantBaseline={flipped ? 'hanging' : undefined}
               className="comp-pin-number"
             >
               {pin.number}
@@ -496,7 +501,8 @@ export function renderMultiPinSymbol(graphic: SymbolGraphic, layout: SheetSymbol
         // Turned along the pin, like its name. Left flat, a number on a top or
         // bottom pin runs into the names of the pins down the sides, which
         // occupy the same band of the sheet.
-        const rotation = dy < 0 ? 90 : -90;
+        const baseRot = dy < 0 ? 90 : -90;
+        const textRot = flipped ? baseRot + 180 : baseRot;
         const anchorX = (pin.x + pin.innerX) / 2 - 4;
         const anchorY = (pin.y + pin.innerY) / 2;
         return (
@@ -504,7 +510,7 @@ export function renderMultiPinSymbol(graphic: SymbolGraphic, layout: SheetSymbol
             key={`pinlabel-${pin.number}`}
             x={anchorX.toFixed(2)}
             y={anchorY.toFixed(2)}
-            transform={`rotate(${rotation} ${anchorX.toFixed(2)} ${anchorY.toFixed(2)})`}
+            transform={`rotate(${textRot} ${anchorX.toFixed(2)} ${anchorY.toFixed(2)})`}
             textAnchor="middle"
             dominantBaseline="middle"
             className="comp-pin-number"
@@ -530,15 +536,18 @@ export function renderMultiPinSymbol(graphic: SymbolGraphic, layout: SheetSymbol
         const labelX = pin.innerX + nx * 8;
         const labelY = pin.innerY + ny * 8;
         const mostlyHorizontal = Math.abs(nx) >= Math.abs(ny);
+        const flipped = ((symbolRotation % 360) + 360) % 360 === 180;
         if (mostlyHorizontal) {
           // Centred on the pin line rather than floating above it, so it stays
           // clear of whatever the pins on the adjacent edge put in that band.
+          const anchor = flipped ? (nx > 0 ? 'end' : 'start') : (nx > 0 ? 'start' : 'end');
           return (
             <text
               key={`pinname-${pin.number}`}
               x={labelX.toFixed(2)}
               y={labelY.toFixed(2)}
-              textAnchor={nx > 0 ? 'start' : 'end'}
+              transform={flipped ? `rotate(180 ${labelX.toFixed(2)} ${labelY.toFixed(2)})` : undefined}
+              textAnchor={anchor}
               dominantBaseline="middle"
               className="comp-pin-name"
             >
@@ -549,14 +558,15 @@ export function renderMultiPinSymbol(graphic: SymbolGraphic, layout: SheetSymbol
         // A pin on the top or bottom edge gets its name set along the pin, the
         // way KiCad does. Laid out horizontally it would run straight through
         // its neighbours' names, which are only one 20px grid step away.
-        const rotation = ny > 0 ? 90 : -90;
+        const baseRot = ny > 0 ? 90 : -90;
+        const textRot = flipped ? baseRot + 180 : baseRot;
         return (
           <text
             key={`pinname-${pin.number}`}
             x={labelX.toFixed(2)}
             y={labelY.toFixed(2)}
-            transform={`rotate(${rotation} ${labelX.toFixed(2)} ${labelY.toFixed(2)})`}
-            textAnchor="start"
+            transform={`rotate(${textRot} ${labelX.toFixed(2)} ${labelY.toFixed(2)})`}
+            textAnchor={flipped ? 'end' : 'start'}
             dominantBaseline="middle"
             className="comp-pin-name"
           >

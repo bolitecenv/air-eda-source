@@ -32,7 +32,10 @@ export function SchematicToolPalette({
   onOpenExtraction,
 }: Props) {
   const t = useText();
-  const moveKey = useKeyBinding('schematic.move');
+  const moveKey = useKeyBinding('schematic.move').toUpperCase();
+  const wireKey = useKeyBinding('schematic.wire').toUpperCase();
+  const labelKey = useKeyBinding('schematic.label').toUpperCase();
+  const addPartKey = useKeyBinding('schematic.addPart').toUpperCase();
   const noConnectKey = useKeyBinding('schematic.noConnectTool').toUpperCase();
   return (
     <aside className="schematic-side-nav" aria-label={t('回路図ツール', 'Schematic tools')}>
@@ -42,7 +45,7 @@ export function SchematicToolPalette({
           className={`schematic-tool-button schematic-tool-button-icon tool-rail-button-captioned ${toolMode === 'select' ? 'schematic-tool-button-active' : ''}`}
           aria-pressed={toolMode === 'select'}
           aria-label={t('選択ツール', 'Select tool')}
-          title={t('選択', 'Select')}
+          title={`${t('選択', 'Select')} (Esc)`}
           onClick={() => onActivateTool('select')}
         >
           <svg viewBox="0 0 24 24" className="schematic-tool-svg" role="img" aria-hidden="true">
@@ -55,7 +58,7 @@ export function SchematicToolPalette({
           className={`schematic-tool-button schematic-tool-button-icon tool-rail-button-captioned ${toolMode === 'move' ? 'schematic-tool-button-active' : ''}`}
           aria-pressed={toolMode === 'move'}
           aria-label={t('移動ツール', 'Move tool')}
-          title={`${t('移動', 'Move')} (${moveKey.toUpperCase()})`}
+          title={`${t('移動', 'Move')} (${moveKey})`}
           onClick={() => onActivateTool('move')}
           disabled={!canEditCircuit}
         >
@@ -69,7 +72,7 @@ export function SchematicToolPalette({
           className={`schematic-tool-button schematic-tool-button-icon tool-rail-button-captioned ${toolMode === 'wire' ? 'schematic-tool-button-active' : ''}`}
           aria-pressed={toolMode === 'wire'}
           aria-label={t('配線ツール', 'Wire tool')}
-          title={t('配線', 'Wire')}
+          title={`${t('配線', 'Wire')} (${wireKey})`}
           onClick={() => onActivateTool('wire')}
           disabled={!canEditCircuit}
         >
@@ -85,7 +88,7 @@ export function SchematicToolPalette({
           className={`schematic-tool-button schematic-tool-button-icon tool-rail-button-captioned ${toolMode === 'label' ? 'schematic-tool-button-active' : ''}`}
           aria-pressed={toolMode === 'label'}
           aria-label={t('ネットラベルツール', 'Net label tool')}
-          title={t('ピンをクリックしてネット名を付ける', 'Click a pin to name its net')}
+          title={`${t('ピンをクリックしてネット名を付ける', 'Click a pin to name its net')} (${labelKey})`}
           onClick={() => onActivateTool('label')}
           disabled={!canEditCircuit}
         >
@@ -174,7 +177,7 @@ export function SchematicToolPalette({
           type="button"
           className="schematic-tool-button schematic-tool-button-icon tool-rail-button-captioned"
           aria-label={t('部品を追加', 'Add parts')}
-          title={t('部品を追加', 'Add parts')}
+          title={`${t('部品を追加', 'Add parts')} (${addPartKey})`}
           onClick={onOpenAddParts}
           disabled={busy || !canEditCircuit}
         >

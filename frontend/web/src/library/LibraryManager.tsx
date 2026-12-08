@@ -98,6 +98,22 @@ export function LibraryManager({
               <Icon name={tab==='team'?'team':'globe'} size={16}/>{tab==='team'?'チームライブラリー':'公開共有ライブラリー'}
             </button>)}
         </div>
+        {!shared && (
+          <div className="lm-tabs lm-kinds" role="group" aria-label="ライブラリーの種類">
+            {(['symbol', 'footprint', 'model'] as const).map((k) => (
+              <button
+                key={k}
+                aria-pressed={kind === k}
+                onClick={() => {
+                  setKind(k);
+                  setOpenedFamily('');
+                }}
+              >
+                {k === 'model' ? '3Dモデル' : kindName[k]}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {shared && (hosted || connected) ? <SharedParts key={shared} pc={!hosted} publicCatalog={shared==='public'}/> : <>
       {place === 'pc' && (
@@ -128,20 +144,6 @@ export function LibraryManager({
         </button>
       )}
       {error && <p role="alert">{error}</p>}
-      <div className="lm-tabs lm-kinds" role="group" aria-label="ライブラリーの種類">
-        {(['symbol', 'footprint', 'model'] as const).map((k) => (
-          <button
-            key={k}
-            aria-pressed={kind === k}
-            onClick={() => {
-              setKind(k);
-              setOpenedFamily('');
-            }}
-          >
-            {k === 'model' ? '3Dモデル' : kindName[k]}
-          </button>
-        ))}
-      </div>
       {kind === 'model' ? (
         <ModelBrowser key={[place, project, connected, catalogRevision].join('/')} source={source} />
       ) : (
@@ -346,7 +348,17 @@ function PartDetail({ row, source, data, canShare }: { canShare: boolean; row: R
         {row.family} / {kindName[row.kind]}
       </small>
       <h2>{row.name}</h2>
-      <code>{row.id}</code>
+      <div className="lm-copy-row">
+        <code title={row.id}>{row.id}</code>
+        <button
+          type="button"
+          className="lm-copy-btn"
+          onClick={() => { void navigator.clipboard?.writeText(row.id); }}
+          title="ID をコピー"
+        >
+          コピー
+        </button>
+      </div>
       <LibraryGeometry symbol={row.kind === 'symbol' ? record : undefined} fp={fp} hosted={source.hosted} />
       {missing && <p role="alert">対応フットプリントの読み込みに失敗しました。{missing}</p>}
       <dl>
@@ -366,7 +378,21 @@ function PartDetail({ row, source, data, canShare }: { canShare: boolean; row: R
         {row.kind === 'symbol' && (
           <>
             <dt>フットプリント</dt>
-            <dd>{record.footprint?.name || '未割り当て'}</dd>
+            <dd className="lm-fp-value">
+              {record.footprint?.name ? (
+                <span className="lm-copy-row">
+                  <code title={record.footprint.name}>{record.footprint.name}</code>
+                  <button
+                    type="button"
+                    className="lm-copy-btn"
+                    onClick={() => { void navigator.clipboard?.writeText(record.footprint!.name); }}
+                    title="フットプリント名をコピー"
+                  >
+                    コピー
+                  </button>
+                </span>
+              ) : '未割り当て'}
+            </dd>
           </>
         )}
       </dl>

@@ -5,11 +5,17 @@ import { useSyncExternalStore } from 'react';
 /// rebinding them would only make the app disagree with the rest of the OS.
 export const KEY_BINDING_ACTIONS = [
   { id: 'schematic.move', scope: 'Schematic', label: '移動ツール', englishLabel: 'Move tool', defaultKey: 'm' },
+  { id: 'schematic.wire', scope: 'Schematic', label: '配線ツール', englishLabel: 'Wire tool', defaultKey: 'w' },
+  { id: 'schematic.label', scope: 'Schematic', label: 'ネットラベルツール', englishLabel: 'Net label tool', defaultKey: 'l' },
+  { id: 'schematic.addPart', scope: 'Schematic', label: '部品を追加', englishLabel: 'Add parts', defaultKey: 'a' },
+  { id: 'schematic.fit', scope: 'Schematic', label: '全体表示', englishLabel: 'Fit to sheet', defaultKey: 'f' },
   { id: 'schematic.rotate', scope: 'Schematic', label: '選択部品を90°回転', englishLabel: 'Rotate selected component 90°', defaultKey: 'r' },
   { id: 'schematic.properties', scope: 'Schematic', label: '選択した部品/ラベルのプロパティ', englishLabel: 'Properties of the selected component or label', defaultKey: 'p' },
   { id: 'schematic.mirrorLabel', scope: 'Schematic', label: '選択ラベルを左右反転', englishLabel: 'Mirror selected label', defaultKey: 'x' },
   { id: 'schematic.showInPcb', scope: 'Schematic', label: '選択部品を PCB で表示', englishLabel: 'Show selected part on PCB', defaultKey: 's' },
   { id: 'schematic.noConnectTool', scope: 'Schematic', label: 'No Connect ツール', englishLabel: 'No-connect tool', defaultKey: 'q' },
+  { id: 'pcb.route', scope: 'PCB', label: '配線ツール', englishLabel: 'Route tool', defaultKey: 'x' },
+  { id: 'pcb.fit', scope: 'PCB', label: '基板全体を表示', englishLabel: 'Fit board to view', defaultKey: 'z' },
   { id: 'pcb.rotate', scope: 'PCB', label: '選択フットプリントを90°回転', englishLabel: 'Rotate selected footprint 90°', defaultKey: 'r' },
   { id: 'pcb.flip', scope: 'PCB', label: '選択フットプリントを裏返す', englishLabel: 'Flip selected footprint', defaultKey: 'f' },
   { id: 'pcb.toggleRouteLayer', scope: 'PCB', label: '配線中のレイヤ切替', englishLabel: 'Switch layer while routing', defaultKey: 'v' },

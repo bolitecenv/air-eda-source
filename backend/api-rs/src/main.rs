@@ -315,18 +315,35 @@ async fn main() {
     let app = router::workspace_router(state);
 
     // A second checkout (a git worktree) can serve beside the main one.
-    let port = std::env::var("AIR_EDA_API_PORT")
+    let explicit_port = std::env::var("AIR_EDA_API_PORT")
         .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(DEFAULT_API_PORT);
+        .and_then(|p| p.parse::<u16>().ok());
     let host = std::env::var("AIR_EDA_API_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let ip = host
         .parse()
         .expect("AIR_EDA_API_HOST must be an IP address");
-    let addr = SocketAddr::new(ip, port);
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .expect("failed to bind TCP listener");
+    let listener = match explicit_port {
+        Some(port) => tokio::net::TcpListener::bind(SocketAddr::new(ip, port))
+            .await
+            .expect("failed to bind TCP listener"),
+        None => {
+            let preferred = SocketAddr::new(ip, DEFAULT_API_PORT);
+            match tokio::net::TcpListener::bind(preferred).await {
+                Ok(listener) => listener,
+                #[cfg(feature = "local-web")]
+                Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => {
+                    tracing::info!(
+                        "port {} is already in use; binding an ephemeral local port instead",
+                        DEFAULT_API_PORT
+                    );
+                    tokio::net::TcpListener::bind(SocketAddr::new(ip, 0))
+                        .await
+                        .expect("failed to bind ephemeral TCP listener")
+                }
+                Err(err) => panic!("failed to bind TCP listener on {preferred}: {err}"),
+            }
+        }
+    };
 
     let bound_addr = listener.local_addr().expect("failed to read listening address");
     tracing::info!("api-rs listening on {}", bound_addr);

@@ -89,6 +89,29 @@
   color: rgba(27, 18, 9, 0.7);
 }
 
+@media (max-height: 780px) {
+  .tool-rail {
+    top: 8px;
+    gap: 4px;
+  }
+
+  .tool-rail-group {
+    gap: 4px;
+    padding-bottom: 5px;
+  }
+
+  .tool-rail-button-captioned {
+    width: 44px;
+    height: 38px;
+    gap: 1px;
+  }
+
+  .tool-rail-icon {
+    width: 16px;
+    height: 16px;
+  }
+}
+
 /* ── Grid settings ──────────────────────────────────────────────────
    Show / pitch / snap, shared by the PCB and library editors' side panels. */
 

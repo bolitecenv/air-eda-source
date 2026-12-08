@@ -7,9 +7,13 @@ type Action = 'part-list'|'part-detail'|'part-save'|'part-publish'|'teams'|'team
 declare global {
   interface Window { airDesktop?: {
     homeTheme?: (theme?: HomeTheme) => Promise<HomeTheme>;
+    onHomeThemeChange?: (callback: (theme: HomeTheme) => void) => () => void;
     update: (action: UpdateAction) => Promise<UpdateState>;
     onUpdate: (callback: (state: UpdateState) => void) => () => void;
     onUpdateOpen: (callback: () => void) => () => void;
+    onMenuAction?: (callback: (action: 'new-project' | 'zoom-in' | 'zoom-out' | 'zoom-fit') => void) => () => void;
+    onOpenZip?: (callback: (payload: { name: string; bytes: Uint8Array }) => void) => () => void;
+    onToast?: (callback: (message: string) => void) => () => void;
     workspace: (action: Action, id?: string | number | Record<string, unknown>, teamId?: string) => Promise<unknown> } }
 }
 export function cloudCall<T>(action: Action, id?: string | number | Record<string, unknown>, teamId?: string): Promise<T> {

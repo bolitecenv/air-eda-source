@@ -11,11 +11,28 @@ function projectIdFromUrl(): string | null {
 export function ProjectApp({ Dashboard, accountAction }: { Dashboard: ComponentType<{ onOpen: (id: string) => void }>; accountAction?: ReactNode }) {
   const [openProjectId, setOpenProjectId] = useState<string | null>(() => projectIdFromUrl());
 
-  // Keep the view in step with browser navigation (back/forward).
+  // Keep the view in step with browser navigation (back/forward) and desktop menu actions.
   useEffect(() => {
     const onPopState = () => setOpenProjectId(projectIdFromUrl());
+    const onOpenProjectEvent = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (id) {
+        window.history.pushState({}, '', `${window.location.pathname}?project=${encodeURIComponent(id)}`);
+        setOpenProjectId(id);
+      }
+    };
+    const onExitProjectEvent = () => {
+      window.history.pushState({}, '', window.location.pathname);
+      setOpenProjectId(null);
+    };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    window.addEventListener('air-desktop:open-project', onOpenProjectEvent);
+    window.addEventListener('air-desktop:exit-project', onExitProjectEvent);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('air-desktop:open-project', onOpenProjectEvent);
+      window.removeEventListener('air-desktop:exit-project', onExitProjectEvent);
+    };
   }, []);
 
   function openProject(id: string) {

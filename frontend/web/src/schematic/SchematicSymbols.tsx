@@ -50,13 +50,20 @@ export function SchematicSymbols(props: Props) {
       // than it is tall keeps its text above and below.
       // ICs and connectors have pins along their sides. Keep their identity
       // above that pin bank rather than using the middle-of-body passive label.
+      // Labels always stay upright on screen regardless of component rotation.
       const multiPin = entry.layout.pins.length > 2;
-      const upright = !multiPin && entry.layout.height > entry.layout.width;
+      const quarterTurn = rotation === 90 || rotation === 270;
+      const effW = quarterTurn ? entry.layout.height : entry.layout.width;
+      const effH = quarterTurn ? entry.layout.width : entry.layout.height;
+      const minY = entry.layout.cy - effH / 2;
+      const maxX = entry.layout.cx + effW / 2;
+      const maxY = entry.layout.cy + effH / 2;
+      const upright = !multiPin && effH > effW;
       const textAnchor = upright || multiPin ? 'start' : 'middle';
-      const textX = multiPin ? entry.layout.width + 12 : upright ? entry.layout.width - 4 : entry.layout.cx;
-      const refY = multiPin ? 12 : upright ? entry.layout.cy - 8 : 12;
-      const valueY = multiPin ? 30 : upright ? entry.layout.cy + 8 : entry.layout.height - 6;
-      const nameY = multiPin ? 48 : upright ? entry.layout.cy + 24 : entry.layout.height + 12;
+      const textX = multiPin ? maxX + 12 : upright ? maxX - 4 : entry.layout.cx;
+      const refY = multiPin ? minY + 12 : upright ? entry.layout.cy - 8 : quarterTurn ? minY + 3 : minY + 12;
+      const valueY = multiPin ? minY + 30 : upright ? entry.layout.cy + 8 : quarterTurn ? maxY + 6 : maxY - 6;
+      const nameY = multiPin ? minY + 48 : upright ? entry.layout.cy + 24 : quarterTurn ? maxY + 20 : maxY + 12;
       const typeLabel = componentTypeLabel(entry.component);
       return (
         <g
@@ -89,10 +96,10 @@ export function SchematicSymbols(props: Props) {
           {entry.graphic && isPowerGraphic(entry.graphic)
             ? renderPowerSymbol(entry.graphic, entry.layout)
             : entry.graphic
-              ? renderMultiPinSymbol(entry.graphic, entry.layout)
+              ? renderMultiPinSymbol(entry.graphic, entry.layout, rotation)
               : renderUnresolvedSymbol()}
           {entry.graphic && isPowerGraphic(entry.graphic) ? null : (
-            <>
+            <g transform={rotation ? `rotate(${-rotation} ${entry.layout.cx} ${entry.layout.cy})` : undefined}>
               <text x={textX} y={refY} textAnchor={textAnchor} className="comp-ref">
                 {entry.component.refdes}{entry.unitName ? ` · ${entry.unitName}` : ""}
               </text>
@@ -104,7 +111,7 @@ export function SchematicSymbols(props: Props) {
                   {typeLabel}
                 </text>
               ) : null}
-            </>
+            </g>
           )}
           {entry.layout.pins.map((pin) => {
             const pinId = `${entry.component.id}:${pin.number}`;

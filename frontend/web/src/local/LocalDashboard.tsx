@@ -41,8 +41,15 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const [sharedUrl, setSharedUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  const [dragOverZip, setDragOverZip] = useState(false);
   const desktop = !!window.airDesktop;
   const remote = section === 'mine' || section === 'public' || section === 'team';
+
+  useEffect(() => {
+    const onNewProject = () => { setSection('local'); setName(''); setDialog({ kind: 'create' }); };
+    window.addEventListener('air-desktop:new-project', onNewProject);
+    return () => window.removeEventListener('air-desktop:new-project', onNewProject);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -138,7 +145,33 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     </label>
   </>;
   if (!theme) return null;
-  return <main className="project-dashboard desktop-home project-light" data-home-theme={theme}>
+  return <main
+    className={`project-dashboard desktop-home project-light${dragOverZip ? ' is-zip-drop-active' : ''}`}
+    data-home-theme={theme}
+    onDragOver={e => {
+      if (e.dataTransfer.types.includes('Files')) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        if (!dragOverZip) setDragOverZip(true);
+      }
+    }}
+    onDragLeave={e => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOverZip(false);
+    }}
+    onDrop={e => {
+      e.preventDefault();
+      setDragOverZip(false);
+      const file = [...e.dataTransfer.files].find(f => f.name.toLowerCase().endsWith('.zip'));
+      if (file) {
+        void run(async () => onOpen(await importProject(file, crypto.randomUUID())));
+      } else if (e.dataTransfer.files.length > 0) {
+        setError(t('インポートできるのは .zip ファイルのみです。', 'Only .zip project archives can be imported.'));
+      }
+    }}
+  >
+    {dragOverZip && <div className="home-drop-overlay" aria-hidden="true">
+      <div className="home-drop-card"><Icon name="upload" size={28} /><strong>{t('ZIP ファイルをドロップしてプロジェクトを開く', 'Drop a project ZIP to import')}</strong></div>
+    </div>}
     <aside className="ws-sidebar">
       <a className="desktop-brand" href="/" aria-label="AIR-eda ホーム"><img src={appMark} alt="" />AIR<span>eda</span></a>
       <nav aria-label="プロジェクトの場所">

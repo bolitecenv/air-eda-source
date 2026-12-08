@@ -41,7 +41,11 @@
   flex-wrap: wrap;
 }
 .lm-nav {
-  margin: 16px 0;
+  margin: 12px 0;
+  gap: 10px;
+}
+.lm-kinds {
+  margin: 0;
 }
 .lm-tabs {
   flex-wrap: wrap;
@@ -143,7 +147,7 @@
   font: inherit;
 }
 .lm-detail {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .lm-detail h2 {
   margin: 6px 0;
@@ -151,6 +155,24 @@
 .lm-detail code {
   color: var(--lm-muted, #526758);
   font-size: 12px;
+  word-break: break-word;
+}
+.lm-copy-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.lm-copy-btn {
+  padding: 2px 7px !important;
+  font-size: 11px !important;
+  color: var(--lm-muted, #526758) !important;
+  flex-shrink: 0;
+}
+.lm-copy-btn:hover {
+  color: var(--lm-ink, #24362e) !important;
+  border-color: var(--lm-blue, #254a3c) !important;
 }
 .lm-drawings {
   display: flex;

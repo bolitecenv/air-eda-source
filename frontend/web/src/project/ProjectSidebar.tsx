@@ -25,7 +25,7 @@ export function ProjectSidebar({ name, projectId, summary, sharedSelection, busy
     <button className="project-sidebar-collapse" type="button" onClick={onToggleCompact} aria-label={compact ? uiText('サイドバーを展開', 'Expand sidebar') : uiText('サイドバーを折りたたむ', 'Collapse sidebar')} title={compact ? uiText('サイドバーを展開', 'Expand sidebar') : uiText('サイドバーを折りたたむ', 'Collapse sidebar')} aria-expanded={!compact}><WorkspaceIcon name="chevron" size={16} /></button>
     </div>
     <div className="project-document-title"><h1 title={name}>{name}</h1>{name !== projectId ? <span className="project-document-id" title={projectId}>{projectId}</span> : null}</div>
-    {summary?.visibility ? <span className="project-access-badge"><WorkspaceIcon name={summary.visibility === 'public' ? 'globe' : 'lock'} size={14} />{summary.visibility === 'public' ? 'Public' : 'Private'}</span> : null}
+    {summary?.visibility ? <span className="project-access-badge"><WorkspaceIcon name={summary.visibility === 'public' ? 'globe' : 'lock'} size={14} />{summary.visibility === 'public' ? uiText('公開', 'Public') : uiText('非公開', 'Private')}</span> : null}
     </header>
     {children}
     <div className="project-header-actions">

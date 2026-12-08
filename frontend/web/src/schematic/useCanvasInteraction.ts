@@ -373,6 +373,13 @@ export function useCanvasInteraction(params: Params) {
       || authoredSegmentDragState !== null,
     key: 'Escape',
     onTrigger: () => {
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const hadActiveGesture =
+        wireRun.startPin !== null
+        || wireRun.startPoint !== null
+        || rectDraft !== null
+        || routeDragState !== null
+        || authoredSegmentDragState !== null;
       params.onAbandonHeldConnection();
       wireRun.end();
       setRouteDragState(null);
@@ -382,6 +389,9 @@ export function useCanvasInteraction(params: Params) {
       rectDraftRef.current = null;
       setRectDraft(null);
       params.onClearSelectedPins();
+      if (toolMode === 'wire' && !hadActiveGesture) {
+        setToolMode('select');
+      }
     },
   });
 
