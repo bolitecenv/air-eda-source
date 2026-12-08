@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { connectedTraceDrag, connectedTraceGroupDrag, hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace } from './dragConnectedTrace';
+import type { PcbSegment } from './types';
+
+const trace: PcbSegment = {id:'t',layer:'front_copper',netName:'N',width:2,x1:0,y1:0,x2:100,y2:0};
+describe('connected trace dragging', () => {
+  it('picks short traces and endpoints and prefers the closest visible track', () => {
+    const short:PcbSegment={...trace,id:'short',x1:0,x2:2};
+    const other:PcbSegment={...short,id:'other',layer:'back_copper',y1:4,y2:4};
+    expect(pickRouteDragTrace([short,other],new Set(['front_copper','back_copper']),'front_copper',1,0,0.25)?.id).toBe('short');
+    expect(pickRouteDragTrace([short,other],new Set(['front_copper','back_copper']),'front_copper',1,4,0.25)?.id).toBe('other');
+    expect(pickRouteDragTrace([short,other],new Set(['front_copper']),'front_copper',1,4,0.25)).toBeUndefined();
+  });
+  it('uses a screen-sized endpoint target while keeping the centre draggable', () => {
+    expect(pickDragEndpoint(trace,7,0,1)).toBe('start');
+    expect(pickDragEndpoint(trace,93,0,1)).toBe('end');
+    expect(pickDragEndpoint(trace,11,0,1)).toBeUndefined();
+    expect(pickDragEndpoint(trace,4,0,0.5)).toBe('start');
+    expect(pickRouteDragTrace([trace],new Set(['front_copper']),'front_copper',-7,0,1)?.id).toBe('t');
+    const short:PcbSegment={...trace,x2:10};
+    expect(pickDragEndpoint(short,3,0,1)).toBe('start');
+    expect(pickDragEndpoint(short,5,0,1)).toBeUndefined();
+    expect(pickDragEndpoint(short,7,0,1)).toBe('end');
+  });
+  it('moves sideways while retaining both original endpoints', () => {
+    const [a,b,c] = connectedTraceDrag(trace, {x:20,y:10});
+    expect([a.x1,a.y1,a.x2,a.y2]).toEqual([0,0,0,10]);
+    expect([b.x1,b.y1,b.x2,b.y2]).toEqual([0,10,100,10]);
+    expect([c.x1,c.y1,c.x2,c.y2]).toEqual([100,10,100,0]);
+    expect(connectedTraceDrag(trace,{x:5,y:0})).toEqual([]);
+  });
+  it('rejects interior branches and vias but permits a joint at an endpoint', () => {
+    const branch: PcbSegment = {...trace,id:'branch',x1:50,y1:0,x2:50,y2:30};
+    const joint: PcbSegment = {...branch,x1:100,x2:100};
+    expect(hasInteriorContacts(trace,[trace,branch],[],[])).toBe(true);
+    expect(hasInteriorContacts(trace,[trace,joint],[],[])).toBe(false);
+    expect(hasInteriorContacts(trace,[trace],[{id:'v',x:50,y:0,diameter:6,netName:'N'}],[])).toBe(true);
+  });
+  it('allows the short overlapping escape segments present at a track endpoint', () => {
+    const vertical: PcbSegment={...trace,id:'trace-25',netName:'+5V',x1:522.65,y1:412.5,x2:522.65,y2:475};
+    const stub: PcbSegment={...vertical,id:'trace-26',x1:522.65,y1:475,x2:522.5,y2:474.75};
+    const next: PcbSegment={...vertical,id:'trace-27',x1:522.5,y1:474.75,x2:541.5,y2:493.75};
+    expect(hasInteriorContacts(vertical,[vertical,stub,next],[],[])).toBe(false);
+    const realBranch: PcbSegment={...vertical,id:'branch',x1:522.65,y1:450,x2:550,y2:450};
+    expect(hasInteriorContacts(vertical,[vertical,stub,next,realBranch],[],[])).toBe(true);
+  });
+  it('moves parallel nets together without changing their pitch', () => {
+    const second: PcbSegment = {...trace,id:'t2',netName:'M',y1:20,y2:20};
+    const pieces=connectedTraceGroupDrag(trace,[trace,second],{x:0,y:10},[trace,second],[],[]);
+    expect(pieces).toHaveLength(6);
+    expect(pieces[0].y1).toBe(10);
+    expect(pieces[1].y1).toBe(30);
+    expect(pieces.filter(p=>p.netName==='N')).toHaveLength(3);
+    expect(pieces.filter(p=>p.netName==='M')).toHaveLength(3);
+  });
+  it('moves a shared bend once and only reconnects the outer endpoints', () => {
+    const bend: PcbSegment = {...trace,id:'t2',x1:100,y1:0,x2:100,y2:50};
+    const pieces=connectedTraceGroupDrag(trace,[trace,bend],{x:0,y:10},[trace,bend],[],[]);
+    expect(pieces).toHaveLength(4);
+    expect([pieces[0].x2,pieces[0].y2]).toEqual([pieces[1].x1,pieces[1].y1]);
+  });
+});
