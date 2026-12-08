@@ -20,20 +20,11 @@ import { updateSegmentEndpoint, type RoutingSegment, type SegmentEndpoint } from
 
 type Point = { x: number; y: number };
 
-// `component_path` is resolved by the server after older boards are loaded.
-// The occurrence/source key survives that enrichment, so it is the stable
-// identity for merging a schematic projection into the editable board mirror.
-function partMergeKey(part: PcbPart): string {
-  return part.sourceKey || part.componentPath || part.componentId;
-}
-
 function partPositionMap(parts: readonly PcbPart[]): Map<string, Point> {
   const positions = new Map<string, Point>();
   for (const part of parts) {
     const position = { x: part.x, y: part.y };
-    positions.set(partMergeKey(part), position);
-    positions.set(part.componentId, position);
-    if (part.componentPath) positions.set(part.componentPath, position);
+    positions.set(part.id, position);
   }
   return positions;
 }
@@ -254,23 +245,25 @@ export function usePcbBoardState({
    */
   const adoptServerParts = (mapped: PcbEditorState): number => {
     rememberSavedParts(mapped.parts);
-    const serverByKey = new Map(mapped.parts.map((part) => [partMergeKey(part), part]));
+    // A schematic sync can enrich the occurrence key on imported footprints.
+    // The board ID survives that enrichment, including for repeated instances.
+    const serverIds = new Set(mapped.parts.map(part => part.id));
     const inFlightKeys = new Set<string>();
     for (const part of parts) {
-      const key = partMergeKey(part);
+      const key = part.id;
       const saved = lastSavedPartsRef.current.get(key);
       if (saved && (saved.x !== part.x || saved.y !== part.y)) inFlightKeys.add(key);
     }
 
     setParts((previous) => {
-      const previousByKey = new Map(previous.map((part) => [partMergeKey(part), part]));
+      const previousByKey = new Map(previous.map((part) => [part.id, part]));
       const merged = mapped.parts.map((serverPart) => {
-        const key = partMergeKey(serverPart);
+        const key = serverPart.id;
         return inFlightKeys.has(key) ? previousByKey.get(key) ?? serverPart : serverPart;
       });
       for (const local of previous) {
-        const key = partMergeKey(local);
-        if (!serverByKey.has(key) && !merged.some((part) => partMergeKey(part) === key)) {
+        const key = local.id;
+        if (!serverIds.has(key)) {
           merged.push(local);
         }
       }

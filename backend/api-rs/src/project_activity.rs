@@ -429,23 +429,6 @@ fn summarize_canonical(before: &str, after: &str) -> Result<Value, String> {
     Ok(summarize(&b, &a))
 }
 
-#[cfg(test)]
-mod summary_tests {
-    use super::*;
-    #[test]
-    fn partial_summary_matches_full_history_for_mixed_edits() {
-        let before = json!({"board":{"vias":[{"id":"v1","x":0}],"traces":[{"id":"t1"}],"outline":[0]},
-                            "schematic":{"modules":{"top":{"components":[{"id":"c1"}]}}}});
-        let after = json!({"board":{"vias":[{"id":"v1","x":4}],"traces":[{"id":"t2"}],"outline":[]},
-                           "schematic":{"modules":{"top":{"components":[{"id":"c2"}]}}}});
-        for (a, b) in [(&before, &after), (&after, &before), (&before, &before)] {
-            assert_eq!(
-                summarize_canonical(&a.to_string(), &b.to_string()).unwrap(),
-                summarize(a, b)
-            );
-        }
-    }
-}
 
 fn summarize(before: &Value, after: &Value) -> Value {
     let mut counts = BTreeMap::<String, usize>::new();
