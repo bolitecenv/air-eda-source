@@ -732,3 +732,33 @@ fn custom_rules(
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conditions_expand_to_or_of_and_terms() {
+        let dnf =
+            condition("A.Type == 'Via' && (A.Via_Type == 'Through' || A.Via_Type == 'Buried')")
+                .unwrap();
+        assert_eq!(dnf.len(), 2);
+        assert_eq!(
+            via_selection(&dnf),
+            Some(vec![ViaKind::Through, ViaKind::Buried])
+        );
+        assert_eq!(
+            via_selection(&condition("A.Type == 'Via'").unwrap()),
+            Some(vec![])
+        );
+        assert!(is_via_to_track(
+            &condition("A.Type == 'Via' && (B.Type == 'Track' || B.Type == 'Arc')").unwrap()
+        ));
+        assert!(!is_via_to_track(
+            &condition("A.Type == 'Via' && A.Via_Type == 'Micro' && B.Type == 'Track'").unwrap()
+        ));
+        assert!(condition("A.NetClass == 'USB' && A.isPlated()").is_none());
+        assert!(condition("A.Type != 'Via'").is_none());
+        assert_eq!(length("0.1524mm"), Some(1.524));
+        assert!((length("6mil").unwrap() - 1.524).abs() < 1e-9);
+    }
+}

@@ -224,3 +224,57 @@ impl Land {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn triangular_land_preserves_the_empty_corner_for_routes_pours_and_clearance() {
+        for angle in [0., 90., 170., -35.] {
+            let land = Land::new(8., 16., 6., 8., "right_triangle", 0., angle);
+            let tip = land.world((3., 4.));
+            let inside = land.world((-1., -1.));
+            assert!((land.point_sdf(tip.0, tip.1) - 4.8).abs() < 1e-9);
+            assert!(land.point_sdf(inside.0, inside.1) < 0.);
+            let obstacle = route_preview_rs::CopperShape::pad(land.routing_land(), 6., 8.);
+            assert!((obstacle.distance_to_point(tip) - 4.8).abs() < 1e-9);
+            assert!((obstacle.distance_to_segment(tip, tip) - 4.8).abs() < 1e-9);
+            assert!(obstacle.distance_to_segment(tip, inside).abs() < 1e-9);
+            let via = Land::new(tip.0, tip.1, 2., 2., "circle", 0., 0.);
+            assert!((land.gap(via) - 3.8).abs() < 1e-9);
+            assert!((land.line_gap(tip.into(), tip.into(), 2.) - 3.8).abs() < 1e-9);
+            let a = land.world((0., -8.));
+            let b = land.world((0., 8.));
+            assert!(land.line_gap(a.into(), b.into(), 0.).abs() < 1e-9);
+            assert_eq!(land.contour(0.).len(), 3);
+            for [x, y] in land.contour(0.5) {
+                assert!((land.point_sdf(x, y) - 0.5).abs() < 1e-9);
+            }
+        }
+    }
+    #[test]
+    fn rotated_rectangle_has_true_point_segment_and_land_clearance() {
+        let p = Land::new(0., 0., 20., 4., "rect", 0., 45.);
+        assert!(p.point_sdf(7., 7.) < 0.);
+        assert!(p.point_sdf(8., 0.) > 2.);
+        assert!(p.line_gap([7., 6.], [7., 8.], 0.) <= 0.);
+        let (a, b) = p.line_pair((10., 0.), (10., 2.));
+        assert!(((a.0 - b.0).hypot(a.1 - b.1) - p.line_gap([10., 0.], [10., 2.], 0.)).abs() < 1e-9);
+        let q = Land::new(12., 0., 2., 2., "rect", 0., 0.);
+        assert!(p.gap(q) > 3.);
+        let inner = Land::new(0., 0., 1., 1., "rect", 0., 15.);
+        assert!(p.gap(inner) <= 0.);
+        let points = p.contour(0.5);
+        assert_eq!(points.len(), 4);
+        assert!(points.iter().all(|p| p[0].is_finite()));
+    }
+    #[test]
+    fn roundrect_and_oval_rotate_signed_distance_without_bounding_box_contacts() {
+        for shape in ["oval", "roundrect"] {
+            let p = Land::new(0., 0., 20., 6., shape, 0.2, 30.);
+            let a = p.world((10., 3.));
+            assert!(p.point_sdf(a.0, a.1) > 0.);
+            let c = p.world((9., 0.));
+            assert!(p.point_sdf(c.0, c.1) < 0.);
+        }
+    }
+}

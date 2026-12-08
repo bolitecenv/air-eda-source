@@ -354,3 +354,173 @@ pub(super) fn footprint_geometry(
     Ok((format!("({})", fields.join(" ")), originals))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::super::read;
+
+    fn board(primitive: &str) -> String {
+        format!(
+            r#"(kicad_pcb (version 20251028)
+          (footprint "Example" (layer B.Cu) (at 10 20 90) (property "Reference" "U1")
+            (pad "1" smd custom (at 2 0 180) (size 2 1) (layers B.Cu B.Mask)
+              (net GND) (options (anchor rect)) (primitives {primitive}))))"#
+        )
+    }
+
+    #[test]
+    fn retains_rotated_back_side_lands_and_one_electrical_pin_through_archive() {
+        let input = board("(gr_poly (pts (xy 1 -0.5) (xy 3 -0.5) (xy 3 0.5) (xy 1 0.5) (xy 1 -0.5)) (width 0) (fill yes))
+            (gr_circle (center -1 0) (end -1 0.5) (width 0.2) (fill yes))");
+        let p = read(&input).unwrap();
+        let files = crate::project_archive::project_files(&p).unwrap();
+        let p = crate::project_archive::files_project(&files).unwrap();
+        let part = &p.board.parts[0];
+        let fp = &p.library.footprints[&part.footprint_ref];
+        assert_eq!(p.schematic.nets[0].pins.len(), 1);
+        assert_eq!(fp["source_custom_pads"].as_array().unwrap().len(), 1);
+        let pads = fp["pads"].as_array().unwrap();
+        assert_eq!(pads.len(), 3);
+        for (pad, (x, y, w, h, shape)) in pads.iter().zip([
+            (100., 180., 20., 10., "rect"),
+            (80., 180., 20., 10., "rect"),
+            (110., 180., 12., 12., "circle"),
+        ]) {
+            assert_eq!(pad["pin"], "1");
+            assert_eq!(pad["shape"], shape);
+            assert!(!pad["opposite_side"].as_bool().unwrap_or(false));
+            let num = |key: &str| pad[key].as_f64().unwrap();
+            assert!((part.x + num("x") + w / 2. - x).abs() < 1e-6);
+            assert!((part.y + num("y") + h / 2. - y).abs() < 1e-6);
+            assert!((num("width") - w).abs() < 1e-6 && (num("height") - h).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn stroked_polygon_preserves_the_notch_and_outline_in_both_windings() {
+        use board_engine_rs::common::pad_geometry::Land as Copper;
+        let coords = [
+            [0., 0.],
+            [3., 0.],
+            [3., 1.],
+            [2., 1.],
+            [2., 2.],
+            [0.5, 2.],
+            [0., 1.5],
+        ];
+        let area = |pts: Vec<[f64; 2]>| {
+            let text = pts
+                .iter()
+                .map(|p| format!("(xy {} {})", p[0], p[1]))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let node = board_engine_rs::kicad_symbol::parse_sexpr(&format!(
+                "(gr_poly (pts {text}) (width 0.1) (fill yes))"
+            ))
+            .unwrap();
+            super::primitive(node.as_list().unwrap())
+                .unwrap()
+                .into_iter()
+                .map(|v| {
+                    Copper::new(
+                        v.center[0],
+                        v.center[1],
+                        v.size[0],
+                        v.size[1],
+                        v.shape,
+                        v.corner_radius / v.size[0].min(v.size[1]),
+                        -v.angle,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        for lands in [
+            area(coords.to_vec()),
+            area(coords.into_iter().rev().collect()),
+        ] {
+            let touches = |x, y| lands.iter().any(|l| l.point_sdf(x, y) <= 1e-10);
+            assert!(touches(0.25, 1.81)); // Within the diagonal 0.05 mm stroke.
+            assert!(!touches(0.25, 1.84));
+            assert!(touches(2.5, 1.04));
+            assert!(!touches(2.5, 1.06)); // Open notch.
+            assert!(touches(0.25, 1.72)); // Interior between the diagonal and the anchor.
+        }
+    }
+
+    #[test]
+    fn concave_zero_stroke_pad_keeps_tip_and_notch_in_both_windings() {
+        let pts = [
+            "0.5 -0.75",
+            "-0.65 -0.75",
+            "-0.15 0",
+            "-0.65 0.75",
+            "0.5 0.75",
+        ];
+        for reversed in [false, true] {
+            let mut vertices = pts.to_vec();
+            if reversed {
+                vertices.reverse();
+            }
+            let pts = vertices
+                .iter()
+                .map(|p| format!("(xy {p})"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let node = board_engine_rs::kicad_symbol::parse_sexpr(&format!(
+                "(gr_poly (pts {pts}) (width 0) (fill yes))"
+            ))
+            .unwrap();
+            let pieces = super::primitive(node.as_list().unwrap()).unwrap();
+            let contains = |x, y| {
+                pieces.iter().any(|p| {
+                    crate::common::pad_geometry::Land::new(
+                        p.center[0],
+                        p.center[1],
+                        p.size[0],
+                        p.size[1],
+                        p.shape,
+                        0.,
+                        -p.angle,
+                    )
+                    .point_sdf(x, y)
+                        <= 1e-10
+                })
+            };
+            assert!(contains(-0.63, 0.74));
+            assert!(!contains(-0.60, 0.65));
+            assert!(!contains(-0.40, 0.));
+            assert!(contains(-0.10, 0.));
+        }
+    }
+
+    #[test]
+    fn zero_width_mask_rectangle_uses_its_explicit_fill() {
+        let input = board("").replace("(pad \"1\"", "(fp_rect (start -1 -2) (end 1 2) (stroke (width 0)) (fill yes) (layer B.Mask)) (pad \"1\"");
+        let p = read(&input).unwrap();
+        let g = &p.board.mask_graphics[0];
+        assert!(g.filled && g.width == 0. && g.points.len() >= 4);
+        assert!(read(&input.replace("(fill yes)", "(fill no)")).is_err());
+    }
+
+    #[test]
+    fn process_only_custom_pad_produces_no_copper() {
+        let input = board("(gr_poly (pts (xy 0 0) (xy 1 0) (xy 0 1)) (width 0) (fill yes))")
+            .replace("(layers B.Cu B.Mask)", "(layers B.Paste)");
+        let p = read(&input).unwrap();
+        let fp = &p.library.footprints[&p.board.parts[0].footprint_ref];
+        assert!(fp["pads"].as_array().unwrap().is_empty());
+        assert_eq!(fp["source_custom_pads"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn never_turns_nonrectangular_or_unfilled_copper_into_a_solid_box() {
+        for primitive in [
+            "(gr_poly (pts (xy 0 0) (xy 2 1) (xy 2 0) (xy 0 1)) (width 0) (fill yes))",
+            "(gr_rect (start 0 0) (end 2 1) (width 0) (fill no))",
+            "(gr_poly (pts (xy 0 0) (xy 4 0) (xy 4 2) (xy 2 2) (xy 2 -1) (xy 0 -1)) (width 0.01) (fill yes))",
+        ] {
+            assert!(read(&board(primitive))
+                .unwrap_err()
+                .contains("custom pad in U1.1"));
+        }
+    }
+}

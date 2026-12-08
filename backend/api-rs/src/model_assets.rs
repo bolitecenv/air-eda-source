@@ -206,3 +206,115 @@ pub(crate) fn build(source: &Path, output: &Path, revision: &str) -> Result<(), 
     run().map_err(|e| e.to_string())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn portable_pack_serves_step_without_source_and_rejects_unknown_paths() {
+        use axum::{
+            body::{to_bytes, Body},
+            http::{Request, StatusCode},
+        };
+        use std::sync::Arc;
+        use tower::ServiceExt;
+        let root = std::env::temp_dir().join(format!(
+            "air-models-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let source = root.join("source");
+        fs::create_dir_all(source.join("footprints/Test.pretty")).unwrap();
+        fs::create_dir_all(source.join("3dmodels/Test.3dshapes")).unwrap();
+        fs::write(
+            source.join("3dmodels/Test.3dshapes/Part.step"),
+            b"ISO-10303-21; test",
+        )
+        .unwrap();
+        fs::write(
+            source.join("3dmodels/Test.3dshapes/Part.wrl"),
+            b"WRL must not win",
+        )
+        .unwrap();
+        let footprint = "(footprint Part (model ${KICAD10_3DMODEL_DIR}/Test.3dshapes/Part.wrl (offset (xyz 1 2 3)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 90))))";
+        fs::write(
+            source.join("footprints/Test.pretty/Part.kicad_mod"),
+            footprint,
+        )
+        .unwrap();
+        let pack = root.join("pack");
+        build(&source, &pack, "test-revision").unwrap();
+        fs::remove_dir_all(&source).unwrap();
+        let assets = ModelAssets::load(&pack).unwrap();
+        let m = assets.footprint("Test:Part").unwrap().clone();
+        assert_eq!(m.offset, [1., 2., 3.]);
+        assert_eq!(m.rotate, [0., 0., 90.]);
+        assert_eq!(
+            assets.source_model("${KICAD10_3DMODEL_DIR}/Test.3dshapes/Part.wrl"),
+            Some(m.model_id.as_str())
+        );
+        assert!(assets.read("../../etc/passwd").is_none());
+        let mut state = crate::AppState::new(
+            crate::LibraryPaths::new(root.join("library")),
+            "/nonexistent/Mac/KiCad".into(),
+            Arc::new(crate::ProjectDb::open(&root.join("db")).unwrap()),
+        );
+        state.model_assets = Some(Arc::new(assets));
+        let router = crate::build_router().with_state(state);
+        for url in [
+            "/api/v1/library/footprint-model?ref=Test:Part",
+            "/api/v1/kicad/footprint-model?ref=Test:Part&root_path=/missing",
+        ] {
+            let response = router
+                .clone()
+                .oneshot(Request::get(url).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let meta: serde_json::Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 10000).await.unwrap())
+                    .unwrap();
+            assert_eq!(meta["model_id"], m.model_id);
+            assert!(meta.get("path").is_none());
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/v1/models3d/{}", m.model_id))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.headers()["cache-control"]
+            .to_str()
+            .unwrap()
+            .contains("immutable"));
+        assert_eq!(
+            &to_bytes(response.into_body(), 10000).await.unwrap()[..],
+            b"ISO-10303-21; test"
+        );
+        let response = router
+            .oneshot(
+                Request::get("/api/v1/models3d/not-an-asset")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        fs::write(
+            pack.join("models").join(format!("{}.step", m.model_id)),
+            b"corrupt",
+        )
+        .unwrap();
+        assert!(ModelAssets::load(&pack)
+            .unwrap()
+            .read(&m.model_id)
+            .is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+}

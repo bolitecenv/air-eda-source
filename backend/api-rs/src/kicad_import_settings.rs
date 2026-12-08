@@ -117,3 +117,31 @@ pub(super) fn enrich(
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn explicit_legacy_settings_map_without_inventing_external_stackup_or_rules() {
+        let board = r#"(kicad_pcb (version 20171130) (general (thickness 1.6)) (layers (0 F.Cu signal) (1 In1.Cu signal) (2 In2.Cu signal) (31 B.Cu signal))
+  (setup (last_trace_width 0.127) (trace_clearance 0.10668) (trace_min 0.1066) (via_size 0.327) (via_drill 0.2) (via_min_size 0.327) (via_min_drill 0.2) (zone_clearance 0.254) (pad_to_mask_clearance 0.0508))
+  (net_class Default "original" (clearance 0.10668))
+  (module T:R (layer F.Cu) (at 10 10) (fp_text reference R1) (fp_text value 1k) (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu))))"#;
+        let p = super::super::read(board).unwrap();
+        assert_eq!(p.design_rules.min_track_width, 1.066);
+        assert!((p.design_rules.min_clearance - 1.0668).abs() < 1e-9);
+        assert_eq!(p.board.soldermask_expansion, Some(0.508));
+        assert!(p.design_rules.validate().is_ok());
+        let r = p.import_report.unwrap();
+        assert!(r
+            .findings
+            .iter()
+            .any(|f| f.code == "PROJECT_RULES_PARTIAL" && f.blocks_fabrication));
+        let s = r.source_settings.unwrap();
+        assert_eq!(s["board_thickness_mm"], 1.6);
+        assert!(s["stackup_definition"].is_null());
+        assert_eq!(s["copper_layers"].as_array().unwrap().len(), 4);
+        assert!(s["net_classes"][0]["definition"]
+            .as_str()
+            .unwrap()
+            .contains("original"));
+    }
+}

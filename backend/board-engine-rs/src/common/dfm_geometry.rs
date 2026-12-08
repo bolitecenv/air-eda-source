@@ -957,3 +957,706 @@ pub fn geometry_issues(
     out
 }
 
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    fn trace(id: &str, layer: &str, a: [f64; 2], b: [f64; 2]) -> BoardTrace {
+        BoardTrace {
+            id: id.into(),
+            net_name: Some("N".into()),
+            layer: layer.into(),
+            width: 1.5,
+            x1: a[0],
+            y1: a[1],
+            x2: b[0],
+            y2: b[1],
+        }
+    }
+
+    fn issues(p: &Project) -> Vec<ValidationIssue> {
+        geometry_issues(p, &HashMap::new(), &[])
+    }
+    #[test]
+    fn pad_and_pth_clearances_are_not_a_generic_green_band() {
+        let mut p = Project::new("pad-minima");
+        p.design_rules = core_rs::DesignRulesConfig::jlcpcb_four_layer();
+        p.board.traces = vec![trace("a", "front_copper", [0., 0.], [20., 0.])];
+        let mut land = pad();
+        land.net = Some("other".into());
+        let spacing = |p: &Project, land: &GerberFlash| {
+            geometry_issues(p, &HashMap::new(), &[(land.clone(), false)])
+                .into_iter()
+                .find(|i| i.code == "DFM_TRACE_PAD_SPACING")
+        };
+        assert!(
+            spacing(&p, &land).is_none(),
+            "0.125 mm exceeds the saved SMD 0.10 mm minimum"
+        );
+        land.cy = 3.7;
+        assert!(
+            spacing(&p, &land).is_some(),
+            "0.095 mm is below the SMD minimum"
+        );
+        land.cy = 4.;
+        land.plated = true;
+        let finding = spacing(&p, &land).unwrap();
+        assert!(
+            (finding
+                .detail
+                .unwrap()
+                .collision
+                .unwrap()
+                .required_gap_mm
+                .unwrap()
+                - 0.28)
+                .abs()
+                < 1e-12
+        );
+    }
+    #[test]
+    fn same_net_spacing_and_connected_junction_are_distinct() {
+        let mut p = Project::new("spacing");
+        p.board.traces = vec![
+            trace("a", "front_copper", [0., 0.], [20., 0.]),
+            trace("b", "front_copper", [0., 1.6617], [20., 1.6617]),
+        ];
+        assert!(issues(&p).iter().any(|i| i.code == "DFM_TRACE_SPACING"));
+        p.board.traces[1] = trace("b", "front_copper", [20., 0.], [20., 20.]);
+        assert!(!issues(&p)
+            .iter()
+            .any(|i| i.code == "DFM_TRACE_SPACING" || i.code == "DFM_ACUTE_CORNER"));
+    }
+    #[test]
+    fn retained_acute_corner_is_detected_and_convex_repair_clears_it() {
+        let mut p = Project::new("corner");
+        p.board.traces = vec![
+            trace("neck", "back_copper", [149., 188.25], [152., 191.25]),
+            trace("retained", "back_copper", [152., 191.25], [135., 191.25]),
+        ];
+        assert!(issues(&p).iter().any(|i| i.code == "DFM_ACUTE_CORNER"));
+        p.board.traces[0].x2 = 146.;
+        p.board.traces[1].x1 = 146.;
+        assert!(!issues(&p).iter().any(|i| i.code == "DFM_ACUTE_CORNER"));
+    }
+    #[test]
+    fn via_needs_two_functional_layers_and_removal_exposes_stub() {
+        let mut p = Project::new("via");
+        p.board.vias = vec![BoardVia {
+            id: "v".into(),
+            x: 10.,
+            y: 0.,
+            diameter: 4.5,
+            drill: 2.5,
+            net_name: Some("N".into()),
+            stack: None,
+        }];
+        p.board.traces = vec![trace("a", "front_copper", [0., 0.], [10., 0.])];
+        assert!(issues(&p).iter().any(|i| i.code == "DFM_SINGLE_LAYER_VIA"));
+        p.board
+            .traces
+            .push(trace("tiny", "back_copper", [10., 0.], [10.1, 0.]));
+        assert!(issues(&p).iter().any(|i| i.code == "DFM_SINGLE_LAYER_VIA"));
+        p.board.traces[1].x2 = 20.;
+        assert!(!issues(&p).iter().any(|i| i.code == "DFM_SINGLE_LAYER_VIA"));
+        p.board.vias.clear();
+        assert!(
+            issues(&p)
+                .iter()
+                .any(|i| i.code == "DFM_DANGLING_TRACE"
+                    && i.location.as_ref().unwrap().x == Some(10.))
+        );
+    }
+    #[test]
+    fn via_in_pad_terminal_counts_without_waiving_two_functional_layers() {
+        let mut p = Project::new("vip-terminal");
+        p.board.layer_count = 8;
+        p.board.vias.push(BoardVia {
+            id: "vip".into(),
+            x: 10.,
+            y: 4.,
+            diameter: 3.5,
+            drill: 2.,
+            net_name: Some("N".into()),
+            stack: None,
+        });
+        p.board
+            .traces
+            .push(trace("escape", "in2_copper", [10., 4.], [30., 4.]));
+        let mut land = pad();
+        land.w = 3.5;
+        land.h = 3.5;
+        let single = |p: &Project, pads: &[(GerberFlash, bool)]| {
+            geometry_issues(p, &HashMap::new(), pads)
+                .iter()
+                .any(|i| i.code == "DFM_SINGLE_LAYER_VIA")
+        };
+        assert!(single(&p, &[]), "a bare annulus is not a terminal");
+        assert!(
+            !single(&p, &[(land.clone(), false)]),
+            "front BGA land plus inner escape is functional"
+        );
+        let mut unrelated = land.clone();
+        unrelated.net = Some("OTHER".into());
+        assert!(single(&p, &[(unrelated, false)]));
+        let mut mechanical = land.clone();
+        mechanical.mechanical = true;
+        assert!(single(&p, &[(mechanical, false)]));
+        let mut anonymous = land.clone();
+        anonymous.component_path = None;
+        assert!(single(&p, &[(anonymous, false)]));
+        let mut too_small = land.clone();
+        too_small.w = 1.5;
+        too_small.h = 1.5;
+        assert!(
+            single(&p, &[(too_small, false)]),
+            "drill must fit within the actual land"
+        );
+        p.board.traces[0].layer = "front_copper".into();
+        assert!(
+            single(&p, &[(land, false)]),
+            "terminal and trace on the same layer are still one layer"
+        );
+    }
+    #[test]
+    fn trace_interior_contact_is_not_dangling() {
+        let mut p = Project::new("junction");
+        p.board.traces = vec![
+            trace("a", "front_copper", [0., 0.], [20., 0.]),
+            trace("b", "front_copper", [10., 10.], [10., 0.]),
+        ];
+        assert!(!issues(&p).iter().any(|i| i.code == "DFM_DANGLING_TRACE"
+            && i.location.as_ref().unwrap().x == Some(10.)
+            && i.location.as_ref().unwrap().y == Some(0.)));
+    }
+
+    fn codes(found: &[ValidationIssue], code: &str) -> Vec<ValidationIssue> {
+        found.iter().filter(|i| i.code == code).cloned().collect()
+    }
+    #[test]
+    fn short_fragment_fires_but_pad_and_via_entry_stubs_do_not() {
+        let mut p = Project::new("short");
+        p.board.traces = vec![
+            trace("a", "front_copper", [0., 0.], [20., 0.]),
+            trace("frag", "front_copper", [20., 0.], [22., 0.]),
+            trace("b", "front_copper", [22., 0.], [40., 0.]),
+        ];
+        let short = codes(&issues(&p), "DFM_SHORT_SEGMENT");
+        assert_eq!(short.len(), 1);
+        assert_eq!(
+            short[0].location.as_ref().unwrap().trace_id.as_deref(),
+            Some("frag")
+        );
+        assert_eq!(short[0].location.as_ref().unwrap().x, Some(21.));
+        p.board.traces[1].x2 = 23.;
+        p.board.traces[2].x1 = 23.;
+        assert!(
+            codes(&issues(&p), "DFM_SHORT_SEGMENT").is_empty(),
+            "exactly 0.3 mm passes"
+        );
+        // Pad-entry stub: 0.15 mm inside a 0.4 mm same-net land.
+        p.board.traces = vec![trace("entry", "front_copper", [10., 4.], [11.5, 4.])];
+        let pads = vec![(pad(), false)];
+        let check = |p: &Project, pads: &[(GerberFlash, bool)]| {
+            codes(
+                &geometry_issues(p, &HashMap::new(), pads),
+                "DFM_SHORT_SEGMENT",
+            )
+        };
+        assert!(check(&p, &pads).is_empty(), "pad-entry stub is exempt");
+        let mut foreign = pad();
+        foreign.net = Some("OTHER".into());
+        assert_eq!(
+            check(&p, &[(foreign, false)]).len(),
+            1,
+            "foreign pad does not exempt"
+        );
+        p.board.traces[0].x2 = 12.5; // 0.25 mm, leaves the 0.2 mm-radius land
+        assert_eq!(
+            check(&p, &pads).len(),
+            1,
+            "a stub crossing the pad edge is a fragment"
+        );
+        // Via-entry stub on another layer.
+        p.board.traces = vec![trace("via-entry", "back_copper", [30., 0.], [31., 0.])];
+        p.board.vias.push(BoardVia {
+            id: "v".into(),
+            x: 30.,
+            y: 0.,
+            diameter: 4.5,
+            drill: 2.5,
+            net_name: Some("N".into()),
+            stack: None,
+        });
+        assert!(check(&p, &[]).is_empty(), "via-entry stub is exempt");
+    }
+    #[test]
+    fn off_axis_segment_fires_and_45_degree_routes_do_not() {
+        let mut p = Project::new("angles");
+        p.board.traces = vec![
+            trace("h", "front_copper", [0., 0.], [20., 0.]),
+            trace("d", "front_copper", [20., 0.], [30., 10.]),
+            trace("v", "front_copper", [30., 10.], [30., 30.]),
+            trace("nearly", "front_copper", [30., 30.], [50., 30.1]), // 0.29 degrees
+            trace("d2", "front_copper", [50., 30.1], [40., 40.1]),
+        ];
+        assert!(codes(&issues(&p), "DFM_NON_45_SEGMENT").is_empty());
+        p.board
+            .traces
+            .push(trace("skew", "front_copper", [40., 40.1], [60., 50.]));
+        let bad = codes(&issues(&p), "DFM_NON_45_SEGMENT");
+        assert_eq!(bad.len(), 1);
+        assert_eq!(
+            bad[0].location.as_ref().unwrap().trace_id.as_deref(),
+            Some("skew")
+        );
+        assert!(bad[0].message.contains("degrees"));
+    }
+    #[test]
+    fn collinear_same_net_duplicate_fires_but_end_to_end_and_other_nets_do_not() {
+        let mut p = Project::new("overlap");
+        p.board.traces = vec![
+            trace("a", "back_copper", [0., 0.], [20., 0.]),
+            trace("b", "back_copper", [20., 0.], [40., 0.]),
+            trace("c", "back_copper", [39.5, 0.], [60., 0.]), // 0.05 mm overlap
+        ];
+        assert!(codes(&issues(&p), "DFM_OVERLAPPING_TRACE").is_empty());
+        p.board
+            .traces
+            .push(trace("dup", "back_copper", [30., 0.], [5., 0.]));
+        let dup = codes(&issues(&p), "DFM_OVERLAPPING_TRACE");
+        assert_eq!(dup.len(), 2, "dup overlaps a (1.5 mm) and b (1.0 mm)");
+        let ids: BTreeSet<_> = dup
+            .iter()
+            .map(|i| {
+                let c = i
+                    .detail
+                    .as_ref()
+                    .unwrap()
+                    .requirements
+                    .iter()
+                    .find(|r| r.field == "other_trace_id")
+                    .unwrap();
+                (
+                    i.location.as_ref().unwrap().trace_id.clone().unwrap(),
+                    c.actual_value.clone().unwrap(),
+                )
+            })
+            .collect();
+        assert!(ids.contains(&("a".into(), "dup".into())));
+        assert!(ids.contains(&("b".into(), "dup".into())));
+        p.board.traces[3].net_name = Some("OTHER".into());
+        assert!(
+            codes(&issues(&p), "DFM_OVERLAPPING_TRACE").is_empty(),
+            "foreign overlap is a short, not a duplicate"
+        );
+        p.board.traces[3].net_name = Some("N".into());
+        p.board.traces[3].layer = "front_copper".into();
+        assert!(
+            codes(&issues(&p), "DFM_OVERLAPPING_TRACE").is_empty(),
+            "other layer"
+        );
+        p.board.traces[3].layer = "back_copper".into();
+        p.board.traces[3].y1 = 2.;
+        p.board.traces[3].y2 = 2.;
+        assert!(
+            codes(&issues(&p), "DFM_OVERLAPPING_TRACE").is_empty(),
+            "offset beyond half width is parallel, not duplicate"
+        );
+        p.board.traces[3].y1 = 0.3;
+        p.board.traces[3].y2 = 0.3;
+        assert_eq!(
+            codes(&issues(&p), "DFM_OVERLAPPING_TRACE").len(),
+            2,
+            "a 30 um shifted retrace is still duplicate copper"
+        );
+    }
+    fn pad() -> GerberFlash {
+        GerberFlash {
+            angle: 0.0,
+            refdes: "P1".into(),
+            component_path: Some("p1".into()),
+            pin: "1".into(),
+            net: Some("N".into()),
+            mechanical: false,
+            cx: 10.,
+            cy: 4.,
+            w: 4.,
+            h: 4.,
+            shape: "circle".into(),
+            roundrect_rratio: 0.,
+            plated: false,
+            npth: false,
+            hole_width: 0.,
+            hole_height: 0.,
+            hole_angle: 0.,
+        }
+    }
+    #[test]
+    fn same_island_does_not_hide_empty_trace_pad_gap_but_filled_gap_clears() {
+        let mut p = Project::new("gap");
+        p.board.traces = vec![
+            trace("a", "front_copper", [0., 0.], [20., 0.]),
+            trace("remote", "front_copper", [20., 0.], [20., 4.]),
+            trace("pad-link", "front_copper", [20., 4.], [10., 4.]),
+        ];
+        let pads = vec![(pad(), false)];
+        let check = |p: &Project| {
+            geometry_issues(p, &HashMap::new(), &pads).iter().any(|i| {
+                i.code == "DFM_TRACE_PAD_SPACING"
+                    && i.location.as_ref().unwrap().trace_id.as_deref() == Some("a")
+            })
+        };
+        assert!(
+            check(&p),
+            "a remote same-net connection must not hide the physical gap"
+        );
+        p.board
+            .traces
+            .push(trace("fill", "front_copper", [10., 0.], [10., 4.]));
+        assert!(!check(&p));
+    }
+    #[test]
+    fn acute_interior_junction_is_order_independent_on_inner_layers() {
+        let mut p = Project::new("interior");
+        p.board.layer_count = 6;
+        p.board.traces = vec![
+            trace("trunk", "in3_copper", [0., 0.], [20., 0.]),
+            trace("branch", "in3_copper", [10., 0.], [15., 5.]),
+        ];
+        assert_eq!(
+            issues(&p)
+                .iter()
+                .filter(|i| i.code == "DFM_ACUTE_CORNER")
+                .count(),
+            1
+        );
+        p.board.traces.reverse();
+        assert_eq!(
+            issues(&p)
+                .iter()
+                .filter(|i| i.code == "DFM_ACUTE_CORNER")
+                .count(),
+            1
+        );
+    }
+    #[test]
+    fn via_and_component_hole_annular_targets_are_distinct() {
+        let mut p = Project::new("annular");
+        p.board.layer_count = 4;
+        p.board.vias.push(BoardVia {
+            id: "via".into(),
+            x: 50.,
+            y: 50.,
+            diameter: 4.5,
+            drill: 2.5,
+            net_name: Some("N".into()),
+            stack: None,
+        });
+        let mut land = pad();
+        land.plated = true;
+        land.w = 4.5;
+        land.h = 4.5;
+        land.hole_width = 2.5;
+        land.hole_height = 2.5;
+        let mut pads = vec![(land, false)];
+        let check =
+            |p: &Project, pads: &[(GerberFlash, bool)]| geometry_issues(p, &HashMap::new(), pads);
+        let findings = check(&p, &pads);
+        assert!(!findings.iter().any(|i| i.code == "DFM_VIA_ANNULAR_RING"));
+        assert!(findings.iter().any(|i| i.code == "DFM_PTH_ANNULAR_RING"));
+        p.board.vias[0].diameter = 3.9;
+        assert!(check(&p, &pads)
+            .iter()
+            .any(|i| i.code == "DFM_VIA_ANNULAR_RING"));
+        pads[0].0.w = 6.5;
+        pads[0].0.h = 6.5;
+        assert!(!check(&p, &pads)
+            .iter()
+            .any(|i| i.code == "DFM_PTH_ANNULAR_RING"));
+    }
+    #[test]
+    fn pour_filled_gap_and_pour_connected_ends_are_not_defects() {
+        let mut p = Project::new("pour");
+        p.board.traces = vec![
+            trace("a", "front_copper", [0., 0.], [20., 0.]),
+            trace("b", "front_copper", [0., 2.], [20., 2.]),
+        ];
+        p.board.zones.push(core_rs::BoardZone {
+            id: "z".into(),
+            layer: "front_copper".into(),
+            net_name: "N".into(),
+            outline: vec![[-10., -10.], [30., -10.], [30., 10.], [-10., 10.]],
+            clearance: 0.,
+            edge_clearance: 0.,
+            thermal_relief: false,
+            spoke_width: 0.,
+        });
+        assert!(!issues(&p)
+            .iter()
+            .any(|i| i.code == "DFM_TRACE_SPACING" || i.code == "DFM_DANGLING_TRACE"));
+    }
+    #[test]
+    fn pour_entry_is_an_end_whose_only_same_net_copper_is_the_pour() {
+        let mut p = Project::new("pour-entry");
+        p.board.traces = vec![
+            // Enters the pour at (5, 0); the far end is open board.
+            trace("entry", "front_copper", [-30., 0.], [5., 0.]),
+            // Both ends inside the pour, but one meets a via and one a pad.
+            trace("via-end", "front_copper", [0., 5.], [10., 5.]),
+            // Interior junction: the end lands on another trace, not the pour.
+            trace("tee", "front_copper", [3., -5.], [3., 0.]),
+            // Same place, different net: the pour is no destination for it,
+            // and its clearance knock-out cuts the pour around it.
+            BoardTrace {
+                net_name: Some("OTHER".into()),
+                ..trace("foreign", "front_copper", [-30., 8.], [15., 8.])
+            },
+            // Ends inside that knock-out: over the pour outline, but on no copper.
+            trace("cut", "front_copper", [15., 30.], [15., 8.5]),
+            // A pour on the other side does not take a front-copper end.
+            trace("wrong-layer", "front_copper", [40., 0.], [60., 0.]),
+        ];
+        p.board.vias.push(BoardVia {
+            id: "v".into(),
+            x: 0.,
+            y: 5.,
+            diameter: 4.,
+            drill: 2.,
+            net_name: Some("N".into()),
+            stack: None,
+        });
+        let mut land = pad();
+        land.cx = 10.;
+        land.cy = 5.;
+        let pads = vec![(land, false)];
+        let zone = |id: &str, layer: &str, x0: f64, x1: f64| core_rs::BoardZone {
+            id: id.into(),
+            layer: layer.into(),
+            net_name: "N".into(),
+            outline: vec![[x0, -10.], [x1, -10.], [x1, 10.], [x0, 10.]],
+            clearance: 2.,
+            edge_clearance: 0.,
+            thermal_relief: false,
+            spoke_width: 0.,
+        };
+        p.board.zones = vec![
+            zone("z", "front_copper", -10., 20.),
+            zone("zb", "back_copper", 30., 70.),
+        ];
+        let regions = resolved_copper_regions(&p, &HashMap::new());
+        let pours = crate::board::build_board_render_model(&p, &HashMap::new()).pours;
+        // The editor's local fill and DRC's resolved regions are one answer.
+        for t in &p.board.traces {
+            for end in ends(t) {
+                let local = pours.iter().any(|z| {
+                    Some(&z.net) == t.net_name.as_ref()
+                        && z.layer == t.layer
+                        && pour_contacts_trace(z, &probe(t, end))
+                });
+                assert_eq!(
+                    local,
+                    in_pour(&regions, t, end).is_some(),
+                    "{} at {:?}",
+                    t.id,
+                    end
+                );
+            }
+        }
+        let traces: Vec<_> = p.board.traces.iter().collect();
+        let kind = |id: &str, end: usize| {
+            let t = p.board.traces.iter().find(|t| t.id == id).unwrap();
+            match endpoint_contact(&p, &pads, &traces, t, ends(t)[end], |t, p| {
+                in_pour(&regions, t, p)
+            }) {
+                EndpointContact::Pad => "pad",
+                EndpointContact::Via => "via",
+                EndpointContact::Trace => "trace",
+                EndpointContact::Pour(_) => "pour",
+                EndpointContact::None => "none",
+            }
+        };
+        assert_eq!(kind("entry", 1), "pour");
+        assert_eq!(kind("via-end", 0), "via");
+        assert_eq!(kind("via-end", 1), "pad");
+        assert_eq!(kind("tee", 1), "trace");
+        assert_eq!(kind("tee", 0), "pour");
+        assert_eq!(kind("foreign", 1), "none");
+        assert_eq!(kind("wrong-layer", 0), "none");
+        assert_eq!(kind("cut", 1), "none");
+        let entries = pour_entries(&p, &pads, &pours);
+        assert_eq!(
+            entries
+                .iter()
+                .map(|e| (e.trace_id.as_str(), e.x, e.y))
+                .collect::<Vec<_>>(),
+            vec![("entry", 5., 0.), ("tee", 3., -5.)],
+        );
+        assert_eq!(
+            (entries[0].net.as_str(), entries[0].layer.as_str()),
+            ("N", "front_copper")
+        );
+        assert_eq!(entries[0].zone_ids, vec!["z".to_string()]);
+        // The marker and the DRC finding are one rule: a pour entry is never dangling,
+        // and the open far end of the same trace is.
+        let dangling: Vec<_> = geometry_issues(&p, &HashMap::new(), &pads)
+            .into_iter()
+            .filter(|i| i.code == "DFM_DANGLING_TRACE")
+            .map(|i| {
+                let l = i.location.unwrap();
+                (l.trace_id.unwrap(), l.x.unwrap(), l.y.unwrap())
+            })
+            .collect();
+        for e in &entries {
+            assert!(!dangling
+                .iter()
+                .any(|(id, x, y)| id == &e.trace_id && *x == e.x && *y == e.y));
+        }
+        assert!(dangling
+            .iter()
+            .any(|(id, x, _)| id == "entry" && *x == -30.));
+        // Each editor marker is exactly one DFM_POUR_ONLY_STUB finding.
+        let mut stubs: Vec<_> = geometry_issues(&p, &HashMap::new(), &pads)
+            .into_iter()
+            .filter(|i| i.code == "DFM_POUR_ONLY_STUB")
+            .map(|i| {
+                let l = i.location.unwrap();
+                (l.trace_id.unwrap(), l.x.unwrap(), l.y.unwrap())
+            })
+            .collect();
+        stubs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let mut marked: Vec<_> = entries
+            .iter()
+            .map(|e| (e.trace_id.clone(), e.x, e.y))
+            .collect();
+        marked.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(stubs, marked);
+    }
+    #[test]
+    fn via_land_covering_the_notch_prevents_false_acute_corner() {
+        let mut p = Project::new("covered-corner");
+        p.board.traces = vec![
+            trace("a", "front_copper", [0., 0.], [20., 0.]),
+            trace("b", "front_copper", [0., 0.], [20., 20.]),
+        ];
+        assert!(issues(&p).iter().any(|i| i.code == "DFM_ACUTE_CORNER"));
+        p.board.vias.push(BoardVia {
+            id: "v".into(),
+            x: 0.,
+            y: 0.,
+            diameter: 4.5,
+            drill: 2.5,
+            net_name: Some("N".into()),
+            stack: None,
+        });
+        assert!(!issues(&p).iter().any(|i| i.code == "DFM_ACUTE_CORNER"));
+        // A small land touching only the centreline vertex must not hide the notch.
+        p.board.vias[0].diameter = 2.;
+        p.board.vias[0].drill = 1.;
+        assert!(issues(&p).iter().any(|i| i.code == "DFM_ACUTE_CORNER"));
+    }
+
+    /// The index answers exactly as the linear scan, including touching
+    /// within EPS, long and degenerate tracks, rotated lands, unnamed nets
+    /// and coordinates far outside the board.
+    #[test]
+    fn the_contact_index_answers_as_the_linear_scan() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let nets = [Some("A"), Some("B"), Some("GND"), None];
+        let layers = ["front_copper", "back_copper", "in1_copper"];
+        let mut seen = [0; 5];
+        for round in 0..40 {
+            let mut p = Project::new("index");
+            p.board.layer_count = 4;
+            let pick = |n: usize, r: f64| ((r * n as f64) as usize).min(n - 1);
+            let span = if round % 5 == 0 { 2000.0 } else { 200.0 };
+            let point = |next: &mut dyn FnMut() -> f64| {
+                // Snap some coordinates so ends meet exactly.
+                let v = [next() * span, next() * span];
+                if next() < 0.3 {
+                    [(v[0] / 5.0).round() * 5.0, (v[1] / 5.0).round() * 5.0]
+                } else {
+                    v
+                }
+            };
+            for i in 0..120 {
+                let a = point(&mut next);
+                let b = match next() {
+                    r if r < 0.1 => a,
+                    r if r < 0.2 => [a[0] + 3000.0 * next(), a[1]],
+                    _ => [a[0] + 30.0 * (next() - 0.5), a[1] + 30.0 * (next() - 0.5)],
+                };
+                p.board.traces.push(BoardTrace {
+                    id: format!("t{i}"),
+                    net_name: nets[pick(4, next())].map(Into::into),
+                    layer: layers[pick(3, next())].into(),
+                    width: 0.5 + 3.0 * next(),
+                    x1: a[0],
+                    y1: a[1],
+                    x2: b[0],
+                    y2: b[1],
+                });
+            }
+            if round == 1 {
+                p.board.traces[0].x2 = 1e12;
+            }
+            for i in 0..30 {
+                let c = point(&mut next);
+                p.board.vias.push(BoardVia {
+                    id: format!("v{i}"),
+                    x: c[0],
+                    y: c[1],
+                    diameter: 2.0 + 4.0 * next(),
+                    drill: 1.0,
+                    net_name: nets[pick(4, next())].map(Into::into),
+                    stack: None,
+                });
+            }
+            let shapes = ["circle", "oval", "roundrect", "rect"];
+            let pads: Vec<(GerberFlash, bool)> = (0..40)
+                .map(|_| {
+                    let c = point(&mut next);
+                    let mut f = pad();
+                    f.cx = c[0];
+                    f.cy = c[1];
+                    f.w = 1.0 + 20.0 * next();
+                    f.h = 1.0 + 20.0 * next();
+                    f.angle = 360.0 * next();
+                    f.shape = shapes[pick(4, next())].into();
+                    f.roundrect_rratio = next();
+                    f.plated = next() < 0.3;
+                    f.net = nets[pick(4, next())].map(Into::into);
+                    (f, next() < 0.5)
+                })
+                .collect();
+            let traces: Vec<_> = p.board.traces.iter().collect();
+            let index = ContactIndex::new(&p, &pads, &traces);
+            let kind = |c: EndpointContact<()>| match c {
+                EndpointContact::Pad => 0,
+                EndpointContact::Via => 1,
+                EndpointContact::Trace => 2,
+                EndpointContact::Pour(()) => 3,
+                EndpointContact::None => 4,
+            };
+            for t in &traces {
+                for end in ends(t) {
+                    let linear = kind(endpoint_contact(&p, &pads, &traces, t, end, |_, _| None));
+                    let indexed = kind(index.contact(t, end, |_, _| None));
+                    assert_eq!(linear, indexed, "round {round} trace {} end {end:?}", t.id);
+                    seen[linear] += 1;
+                }
+            }
+        }
+        assert!(
+            seen[0] > 0 && seen[1] > 0 && seen[2] > 0 && seen[4] > 0,
+            "{seen:?}"
+        );
+    }
+}

@@ -463,3 +463,215 @@ fn resolve_schematic_item(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use crate::db::ProjectDb;
+    use crate::{build_router, project_revision, AppState, LibraryPaths};
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use core_rs::{Component, Net, Project};
+    use serde_json::{json, Value};
+    use std::sync::Arc;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use tower::ServiceExt;
+
+    fn state_with_project() -> AppState {
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("air-eda-selection-{suffix}"));
+        let paths = LibraryPaths::new(root.join("library"));
+        paths.ensure_dirs().unwrap();
+        let state = AppState::new(
+            paths,
+            String::new(),
+            Arc::new(ProjectDb::open(&root.join("projects.sqlite")).unwrap()),
+        );
+        let mut project = Project::new("sel");
+        for (id, refdes) in [("c1", "R1"), ("c2", "R2")] {
+            project.schematic.components.push(Component {
+                id: id.into(),
+                refdes: refdes.into(),
+                value: "10k".into(),
+                footprint_ref: Some("R_0603".into()),
+                symbol_ref: Some("Device:R".into()),
+            });
+        }
+        project.schematic.nets.push(Net {
+            name: "N1".into(),
+            pins: vec!["c1:2".into(), "c2:1".into()],
+        });
+        project.board.parts.push(
+            serde_json::from_value(json!({
+                "id": "bp1", "component_id": "c1", "refdes": "R1",
+                "footprint_ref": "R_0603", "x": 10.0, "y": 20.0, "rotation": 90.0
+            }))
+            .unwrap(),
+        );
+        project.board.traces.push(
+            serde_json::from_value(json!({
+                "id": "t1", "layer": "front_copper", "width": 2.0, "net_name": "N1",
+                "x1": 0.0, "y1": 0.0, "x2": 30.0, "y2": 40.0
+            }))
+            .unwrap(),
+        );
+        state
+            .projects
+            .try_write()
+            .unwrap()
+            .insert("sel".into(), project);
+        state
+    }
+
+    async fn get_selection(app: &axum::Router) -> Value {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/projects/sel/selection")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    async fn put_selection(app: &axum::Router, body: Value) -> StatusCode {
+        app.clone()
+            .oneshot(
+                Request::put("/api/v1/projects/sel/selection")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .status()
+    }
+
+    #[tokio::test]
+    async fn a_pcb_selection_is_read_back_resolved_without_touching_the_revision() {
+        let state = state_with_project();
+        let app = build_router().with_state(state.clone());
+        let before = project_revision(&state.projects.read().await["sel"]);
+
+        assert_eq!(get_selection(&app).await, json!({ "selection": null }));
+
+        let status = put_selection(
+            &app,
+            json!({
+                "client_id": "tab-1",
+                "view": "pcb",
+                "items": [
+                    { "kind": "part", "id": "bp1" },
+                    { "kind": "trace", "id": "t1" },
+                    { "kind": "part", "id": "bp1" },
+                    { "kind": "via", "id": "gone" }
+                ]
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let selection = get_selection(&app).await["selection"].clone();
+        assert_eq!(selection["view"], "pcb");
+        assert_eq!(selection["client_id"], "tab-1");
+        assert_eq!(selection["count"], 2, "the duplicate part is listed once");
+        assert_eq!(selection["items"][0]["refdes"], "R1");
+        assert_eq!(selection["items"][0]["value"], "10k");
+        assert_eq!(selection["items"][0]["rotation"], 90.0);
+        assert_eq!(selection["items"][1]["net"], "N1");
+        assert_eq!(selection["items"][1]["length"], 50.0);
+        assert_eq!(
+            selection["missing"],
+            json!([{ "kind": "via", "id": "gone" }])
+        );
+
+        assert_eq!(
+            project_revision(&state.projects.read().await["sel"]),
+            before
+        );
+    }
+
+    #[tokio::test]
+    async fn a_schematic_component_carries_its_nets_and_board_placements() {
+        let state = state_with_project();
+        let app = build_router().with_state(state);
+        let status = put_selection(
+            &app,
+            json!({ "view": "schematic", "items": [{ "kind": "component", "id": "c1" }] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let item = get_selection(&app).await["selection"]["items"][0].clone();
+        assert_eq!(item["refdes"], "R1");
+        assert_eq!(item["pins"], json!([{ "pin": "2", "net": "N1" }]));
+        assert_eq!(item["board_parts"][0]["id"], "bp1");
+    }
+
+    #[tokio::test]
+    async fn an_empty_selection_is_kept_and_an_unknown_project_is_refused() {
+        let state = state_with_project();
+        let app = build_router().with_state(state);
+        assert_eq!(
+            put_selection(&app, json!({ "view": "pcb", "items": [] })).await,
+            StatusCode::NO_CONTENT
+        );
+        let selection = get_selection(&app).await["selection"].clone();
+        assert_eq!(selection["count"], 0);
+
+        let response = app
+            .oneshot(
+                Request::put("/api/v1/projects/nope/selection")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({ "view": "pcb" }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_changed_selection_is_refused_and_a_trace_explains_its_net() {
+        let state = state_with_project();
+        let app = build_router().with_state(state);
+        let body = json!({ "view": "pcb", "active_side": "back", "items": [{ "kind": "trace", "id": "t1" }] });
+        assert_eq!(
+            put_selection(&app, body.clone()).await,
+            StatusCode::NO_CONTENT
+        );
+        let first = get_selection(&app).await;
+        let seq = first["selection"]["seq"].as_u64().unwrap();
+        assert_eq!(first["selection"]["active_side"], "back");
+        let connection = &first["selection"]["items"][0]["connection"];
+        assert_eq!(connection["net"], "N1");
+        assert_eq!(connection["schematic_pins"], json!(["R1.2", "R2.1"]));
+        // No footprint geometry here, so the copper reaches no pad: both listed,
+        // and R2 is not on the board at all.
+        assert_eq!(
+            connection["schematic_pins_not_reached"],
+            json!(["R1.2", "R2.1"])
+        );
+        assert_eq!(connection["schematic_pins_unplaced"], json!(["R2.1"]));
+
+        // The person selects something else; the old instruction must not apply.
+        assert_eq!(put_selection(&app, body).await, StatusCode::NO_CONTENT);
+        let stale = app
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/v1/projects/sel/selection?expect_seq={seq}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+    }
+}

@@ -838,4 +838,143 @@ pub struct ModelCache {
     pub parsed: BTreeMap<String, Result<StepModel, String>>,
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
 
+    const MODEL: &str = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n\
+#1=APPLICATION_CONTEXT('core');\n\
+#2=PRODUCT_CONTEXT('',#1,'mechanical');\n\
+#3=PRODUCT('R','R;0603 /* not a comment */','',(#2));\n\
+#4=PRODUCT_DEFINITION_FORMATION('','',#3);\n\
+#5=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');\n\
+#6=PRODUCT_DEFINITION('design','',#4,#5);\n\
+#7=PRODUCT_DEFINITION_SHAPE('','',#6);\n\
+#8=SHAPE_DEFINITION_REPRESENTATION(#7,#9);\n\
+#9=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#20,#10),#30);\n\
+#10=AXIS2_PLACEMENT_3D('',#11,#12,#13);\n\
+#11=CARTESIAN_POINT('',(0.,0.,0.));\n\
+#12=DIRECTION('',(0.,0.,1.));\n\
+#13=DIRECTION('',(1.,0.,0.));\n\
+#14=CARTESIAN_POINT('',(-0.8,-0.4,0.));\n\
+#15=VERTEX_POINT('',#14);\n\
+#16=CARTESIAN_POINT('',(0.8,0.4,0.45));\n\
+#17=VERTEX_POINT('',#16);\n\
+/* a comment; with a semicolon */\n\
+#18=CARTESIAN_POINT('',(0.,0.,0.45));\n\
+#19=AXIS2_PLACEMENT_3D('',#18,#12,#13);\n\
+#21=CIRCLE('',#19,1.);\n\
+#20=MANIFOLD_SOLID_BREP('it''s',#22);\n\
+#22=CLOSED_SHELL('',(#15,#17,#21));\n\
+#30=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#31)) REPRESENTATION_CONTEXT('',''));\n\
+#31=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n\
+ENDSEC;\nEND-ISO-10303-21;\n";
+
+    #[test]
+    fn finds_the_root_units_and_safe_bounds() {
+        let m = StepModel::parse(MODEL).unwrap();
+        assert_eq!(
+            (m.root_definition, m.root_representation, m.root_axis),
+            (6, 9, Some(10))
+        );
+        assert_eq!(m.unit_mm, Some(1.0));
+        // The horizontal circle reaches ±1 in x and y but adds no height.
+        assert_eq!(m.bounds, Some([[-1.0, -1.0, 0.0], [1.0, 1.0, 0.45]]));
+    }
+
+    #[test]
+    fn renumbering_leaves_strings_alone() {
+        let m = StepModel::parse(MODEL).unwrap();
+        let (out, map) = m.renumbered(100);
+        assert_eq!(map[&1], 100);
+        let product = &out.iter().find(|(id, _)| *id == map[&3]).unwrap().1;
+        assert_eq!(
+            product,
+            &format!(
+                "PRODUCT('R','R;0603 /* not a comment */','',(#{}))",
+                map[&2]
+            )
+        );
+        let solid = &out.iter().find(|(id, _)| *id == map[&20]).unwrap().1;
+        assert_eq!(
+            solid,
+            &format!("MANIFOLD_SOLID_BREP('it''s',#{})", map[&22])
+        );
+    }
+
+    #[test]
+    fn inch_models_scale_and_placed_children_are_followed() {
+        let inch = MODEL.replace(
+            "SI_UNIT(.MILLI.,.METRE.)",
+            "CONVERSION_BASED_UNIT('INCH',#32)",
+        );
+        let m = StepModel::parse(&inch).unwrap();
+        assert_eq!(m.unit_mm, Some(25.4));
+        assert_eq!(m.bounds.unwrap()[1][2], 0.45 * 25.4);
+        // The root holds nothing itself; a child representation holding the
+        // geometry is placed 2 mm up and turned 90° about Z.
+        let assembly = MODEL
+            .replace("#9=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#20,#10),#30);",
+                "#9=SHAPE_REPRESENTATION('',(#10),#30);\n#50=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#20,#10),#30);\n\
+#51=CARTESIAN_POINT('',(0.,0.,2.));\n#52=DIRECTION('',(0.,1.,0.));\n#53=AXIS2_PLACEMENT_3D('',#51,#12,#52);\n\
+#54=ITEM_DEFINED_TRANSFORMATION('','',#10,#53);\n\
+#55=(REPRESENTATION_RELATIONSHIP('','',#50,#9) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#54) SHAPE_REPRESENTATION_RELATIONSHIP());");
+        let m = StepModel::parse(&assembly).unwrap();
+        assert_eq!(m.bounds_note, None);
+        let b = m.bounds.unwrap();
+        // x and y swap under the quarter turn; z rises by 2.
+        let near = |a: [f64; 3], e: [f64; 3]| a.iter().zip(e).all(|(x, y)| (x - y).abs() < 1e-9);
+        assert!(
+            near(b[0], [-1.0, -1.0, 2.0]) && near(b[1], [1.0, 1.0, 2.45]),
+            "{b:?}"
+        );
+    }
+
+    #[test]
+    fn a_revolved_profile_is_bounded_by_its_full_turn() {
+        // A dome profile: a spline from (0,0,5) to (4,0,0) revolved about Z.
+        let dome = MODEL.replace(
+            "#22=CLOSED_SHELL('',(#15,#17,#21));",
+            "#22=CLOSED_SHELL('',(#60));\n#60=ADVANCED_FACE('',(),#61,.T.);\n\
+#61=SURFACE_OF_REVOLUTION('',#62,#65);\n#62=B_SPLINE_CURVE_WITH_KNOTS('',1,(#63,#64),.UNSPECIFIED.,.F.,.F.,(2,2),(0.,1.),.UNSPECIFIED.);\n\
+#63=CARTESIAN_POINT('',(0.,0.,5.));\n#64=CARTESIAN_POINT('',(4.,0.,0.));\n#65=AXIS1_PLACEMENT('',#11,#12);",
+        );
+        let m = StepModel::parse(&dome).unwrap();
+        let b = m.bounds.unwrap();
+        assert_eq!((b[0][0], b[1][1], b[1][2]), (-4.0, 4.0, 5.0));
+    }
+}
+
+#[cfg(test)]
+mod dump {
+    /// Explicit offline check: bounds of every model in a directory, as JSON
+    /// lines, for comparison with an external STEP reader.
+    #[test]
+    #[ignore = "set AIR_EDA_MODEL_DIR and AIR_EDA_MODEL_BOUNDS_OUT"]
+    fn model_bounds() {
+        let dir = std::env::var("AIR_EDA_MODEL_DIR").expect("models");
+        let mut lines = String::new();
+        let mut paths: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        paths.sort();
+        for path in paths {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let t = std::time::Instant::now();
+            let parsed = super::StepModel::parse(&text);
+            let value = match parsed {
+                Ok(m) => {
+                    serde_json::json!({"file": path.file_name().unwrap().to_string_lossy(), "bounds": m.bounds,
+                    "note": m.bounds_note, "unit_mm": m.unit_mm, "ms": t.elapsed().as_secs_f64() * 1e3})
+                }
+                Err(e) => {
+                    serde_json::json!({"file": path.file_name().unwrap().to_string_lossy(), "error": e})
+                }
+            };
+            lines.push_str(&value.to_string());
+            lines.push('\n');
+        }
+        std::fs::write(std::env::var("AIR_EDA_MODEL_BOUNDS_OUT").unwrap(), lines).unwrap();
+    }
+}

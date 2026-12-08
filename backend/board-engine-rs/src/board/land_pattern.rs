@@ -177,3 +177,108 @@ pub fn register(
     None
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pad(pin: &str, x: f64, y: f64, w: f64, h: f64) -> CanonicalPad {
+        CanonicalPad {
+            pin: pin.into(),
+            x,
+            y,
+            w,
+            h,
+            hole: None,
+        }
+    }
+
+    fn sot23() -> Vec<CanonicalPad> {
+        vec![
+            pad("1", -0.95, -1.1, 0.6, 0.7),
+            pad("2", 0.95, -1.1, 0.6, 0.7),
+            pad("3", 0.0, 1.1, 0.6, 0.7),
+        ]
+    }
+
+    fn turn(pads: &[CanonicalPad], degrees: f64, mirror: bool) -> Vec<CanonicalPad> {
+        let (s, c) = degrees.to_radians().sin_cos();
+        pads.iter()
+            .map(|p| {
+                let at = place(p, c, s, mirror);
+                let quarter = (degrees / 90.0).round() as i64 % 2 != 0;
+                CanonicalPad {
+                    x: at[0],
+                    y: at[1],
+                    w: if quarter { p.h } else { p.w },
+                    h: if quarter { p.w } else { p.h },
+                    ..p.clone()
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_fingerprint_ignores_turning_and_mirroring_but_not_the_pattern() {
+        let base = fingerprint(&sot23());
+        for degrees in [0.0, 90.0, 180.0, 270.0, 33.0] {
+            for mirror in [false, true] {
+                assert_eq!(fingerprint(&turn(&sot23(), degrees, mirror)), base);
+            }
+        }
+        let mut wider = sot23();
+        wider[2].w = 0.8;
+        assert_ne!(fingerprint(&wider), base);
+        let mut renamed = sot23();
+        renamed[2].pin = "4".into();
+        assert_ne!(fingerprint(&renamed), base);
+        assert!(base.starts_with("lp1:"));
+    }
+
+    #[test]
+    fn registration_recovers_the_turn_and_the_mirror() {
+        for degrees in [0.0, 90.0, 180.0, 270.0, 45.0] {
+            for mirror in [false, true] {
+                let r = register(&sot23(), &turn(&sot23(), degrees, mirror), mirror).unwrap();
+                assert!(r.rotation_determined);
+                assert_eq!(r.mirror, mirror, "{degrees} {mirror}");
+                assert!((r.rotation_deg - degrees).abs() < 1e-6, "{r:?} {degrees}");
+            }
+        }
+        // A different pattern with the same pins does not register.
+        let mut moved = sot23();
+        moved[2].y = 1.3;
+        assert!(register(&sot23(), &moved, false).is_none());
+    }
+
+    #[test]
+    fn symmetric_patterns_resolve_to_the_preferred_side() {
+        let chip = vec![
+            pad("1", -0.8, 0.0, 0.9, 0.95),
+            pad("2", 0.8, 0.0, 0.9, 0.95),
+        ];
+        let r = register(&chip, &chip, true).unwrap();
+        assert!(r.mirror);
+        assert_eq!(r.rotation_deg, 0.0);
+        let r = register(&chip, &turn(&chip, 90.0, false), false).unwrap();
+        assert!(!r.mirror);
+        assert!((r.rotation_deg - 90.0).abs() < 1e-6);
+        // One pad on the origin: any rotation fits; it is reported as unknown.
+        let one = vec![pad("1", 0.0, 0.0, 1.0, 1.0)];
+        let r = register(&one, &one, false).unwrap();
+        assert!(!r.rotation_determined);
+    }
+
+    #[test]
+    fn duplicate_pin_names_are_matched_as_a_set() {
+        let shield = vec![
+            pad("S", -4.0, 1.0, 1.0, 2.0),
+            pad("S", 4.0, 1.0, 1.0, 2.0),
+            pad("S", -4.0, -2.0, 1.0, 2.0),
+            pad("S", 4.0, -2.0, 1.0, 2.0),
+            pad("1", -1.0, 2.0, 0.3, 1.0),
+            pad("2", 1.0, 2.0, 0.3, 1.0),
+        ];
+        let r = register(&shield, &turn(&shield, 180.0, false), false).unwrap();
+        assert!((r.rotation_deg - 180.0).abs() < 1e-6);
+    }
+}

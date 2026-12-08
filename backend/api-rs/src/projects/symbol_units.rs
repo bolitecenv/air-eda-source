@@ -576,3 +576,393 @@ pub(crate) async fn apply_symbol_units(
         .into_response()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kicad_symbol::{SymbolPin, SymbolPrimitive};
+    use crate::sheet::sheet_response_dto;
+    fn fixture() -> (Project, HashMap<String, SymbolGraphic>, UnitRequest) {
+        let mut project = Project::new("unit-fixture");
+        let pins = (1..=4)
+            .map(|n| SymbolPin {
+                number: n.to_string(),
+                name: Some(format!("P{n}")),
+                pin_type: Some("bidirectional".into()),
+                x: if n < 3 { -10.16 } else { 10.16 },
+                y: (n % 2) as f64 * 2.54,
+                angle: if n < 3 { 0. } else { 180. },
+                length: 2.54,
+            })
+            .collect::<Vec<_>>();
+        let graphic = SymbolGraphic {
+            name: "test_fpga".into(),
+            symbol_name: Some("FPGA".into()),
+            reference: Some("U".into()),
+            footprint: Some("TEST:BGA".into()),
+            primitives: vec![SymbolPrimitive::Rectangle {
+                x1: -7.62,
+                y1: -2.54,
+                x2: 7.62,
+                y2: 7.62,
+            }],
+            pins,
+            units: vec![],
+        };
+        project.library.components.insert("test_fpga".into(),json!({"id":"test_fpga","name":"FPGA","version":1,"symbol":{"pins":graphic.pins,"primitives":graphic.primitives,"units":[]},"provenance":{"pin_verification":"pending"}}));
+        project.library.footprints.insert("TEST:BGA".into(),json!({"ref":"TEST:BGA","name":"BGA","units":"canvas","width":40,"height":40,"body":{"x":0,"y":0,"width":40,"height":40},"pads":[{"pin":"1","x":4,"y":4,"width":2,"height":2,"plated_through":false}]}));
+        project.schematic.components.push(Component {
+            id: "fpga".into(),
+            refdes: "U1".into(),
+            value: "FPGA".into(),
+            symbol_ref: Some("test_fpga".into()),
+            footprint_ref: Some("TEST:BGA".into()),
+        });
+        project.schematic.layout.components.insert(
+            "fpga".into(),
+            SymbolPlacement {
+                x: 200.,
+                y: 200.,
+                rotation: 0.,
+            },
+        );
+        project.schematic.synchronize_top_module_from_legacy_view();
+        let request = UnitRequest {
+            module_id: project.schematic.top_module_id.clone(),
+            component_id: "fpga".into(),
+            units: vec![
+                SymbolUnitDefinition {
+                    id: "io".into(),
+                    name: "I/O".into(),
+                    pins: vec!["1".into(), "2".into()],
+                },
+                SymbolUnitDefinition {
+                    id: "power".into(),
+                    name: "Power".into(),
+                    pins: vec!["3".into(), "4".into()],
+                },
+            ],
+            expected_revision: None,
+            expected_plan_hash: None,
+        };
+        (
+            project,
+            HashMap::from([("test_fpga".into(), graphic)]),
+            request,
+        )
+    }
+    async fn json_response(response: axum::response::Response) -> (StatusCode, Value) {
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+    #[tokio::test]
+    async fn symbol_units_api_guards_stale_preview_saves_library_and_undo_restores_exact_state() {
+        let root = std::env::temp_dir().join(format!(
+            "air-eda-unit-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let paths = crate::LibraryPaths::new(root.join("library"));
+        paths.ensure_dirs().unwrap();
+        let state = AppState::new(
+            paths,
+            String::new(),
+            std::sync::Arc::new(crate::db::ProjectDb::open(&root.join("projects.db")).unwrap()),
+        );
+        let (project, _, mut request) = fixture();
+        state
+            .projects
+            .write()
+            .await
+            .insert(project.id.clone(), project.clone());
+        let graphics = project_symbol_graphics(&state, &project);
+        let preview = plan(&project, &graphics, &request, &state.paths.root).unwrap();
+        request.expected_revision = Some("stale".into());
+        request.expected_plan_hash = preview.response["plan_hash"].as_str().map(String::from);
+        assert_eq!(
+            json_response(
+                apply_symbol_units(
+                    Path(project.id.clone()),
+                    State(state.clone()),
+                    Json(request)
+                )
+                .await
+            )
+            .await
+            .0,
+            StatusCode::CONFLICT
+        );
+        let (_, _, mut request) = fixture();
+        request.expected_revision = preview.response["base_revision"].as_str().map(String::from);
+        request.expected_plan_hash = preview.response["plan_hash"].as_str().map(String::from);
+        let (status, response) = json_response(
+            apply_symbol_units(
+                Path(project.id.clone()),
+                State(state.clone()),
+                Json(request),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        let accepted = state.projects.read().await[&project.id].clone();
+        let library_id = accepted.schematic.components[0]
+            .symbol_ref
+            .as_ref()
+            .unwrap();
+        let record = crate::project_archive::component_record(
+            &Project::default(),
+            &state.paths.root,
+            library_id,
+        )
+        .unwrap();
+        assert_eq!(record, accepted.library.components[library_id]);
+        let graphics = project_symbol_graphics(&state, &accepted);
+        let sheet =
+            build_module_sheet(&accepted, &accepted.schematic.top_module_id, &graphics).unwrap();
+        let dto = serde_json::to_value(sheet_response_dto(&sheet, None)).unwrap();
+        assert!(dto["symbols"].get("symbol-unit:fpga:unit-2").is_some());
+        assert!(sheet.pins.iter().any(
+            |p| sheet.component_for_pin(&p.token).unwrap().view_id == "symbol-unit:fpga:unit-2"
+        ));
+        let undone = super::super::undo_project(Path(project.id.clone()), State(state.clone()))
+            .await
+            .into_response();
+        assert_eq!(undone.status(), StatusCode::OK);
+        assert_eq!(
+            serde_json::to_value(&state.projects.read().await[&project.id]).unwrap(),
+            serde_json::to_value(&project).unwrap()
+        );
+        let redone = super::super::redo_project(Path(project.id.clone()), State(state.clone()))
+            .await
+            .into_response();
+        assert_eq!(redone.status(), StatusCode::OK);
+        assert_eq!(
+            serde_json::to_value(&state.projects.read().await[&project.id]).unwrap(),
+            serde_json::to_value(&accepted).unwrap()
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn symbol_units_use_saved_native_geometry_and_move_labels_with_their_unit() {
+        let (mut project, mut graphics, request) = fixture();
+        let source = graphics.get_mut("test_fpga").unwrap();
+        source.units = request
+            .units
+            .iter()
+            .enumerate()
+            .map(|(i, u)| {
+                crate::sheet::symbol_units::partition(source, i as u32 + 1, &u.name, &u.pins)
+            })
+            .collect();
+        source.units[1].pins[0].x = 60.96;
+        source.units[1].primitives = vec![SymbolPrimitive::Circle {
+            cx: 1.,
+            cy: 2.,
+            r: 3.,
+        }];
+        project.library.components.get_mut("test_fpga").unwrap()["symbol"]["units"] =
+            json!(source.units);
+        let expected = json!(source.units[1]);
+        let result = plan(
+            &project,
+            &graphics,
+            &request,
+            std::path::Path::new("/no-library"),
+        )
+        .unwrap();
+        let (id, record) = result.library_entry.unwrap();
+        assert_eq!(
+            record["symbol"]["units"][1], expected,
+            "native geometry must survive library unit placement"
+        );
+        let mut graphic = graphics["test_fpga"].clone();
+        graphic.name = id.clone();
+        graphics.insert(id, graphic);
+        let mut accepted = result.candidate;
+        let sheet = build_module_sheet(&accepted, &request.module_id, &graphics).unwrap();
+        let anchor = sheet.pin("fpga:3").unwrap();
+        accepted
+            .schematic
+            .modules
+            .get_mut(&request.module_id)
+            .unwrap()
+            .layout
+            .labels
+            .insert(
+                "netlabel:0:TEST".into(),
+                WirePoint {
+                    x: anchor.x,
+                    y: anchor.y,
+                },
+            );
+        accepted.schematic.synchronize_legacy_view_from_top();
+        let mut components = accepted.schematic.modules[&request.module_id]
+            .layout
+            .components
+            .clone();
+        components.get_mut("symbol-unit:fpga:unit-2").unwrap().x += 200.;
+        let labels = labels_following_component_placements(
+            &accepted,
+            &request.module_id,
+            &components,
+            &graphics,
+        )
+        .unwrap();
+        assert_eq!(labels["netlabel:0:TEST"].x, anchor.x + 200.);
+    }
+
+    #[test]
+    fn symbol_units_live_in_portable_library_and_keep_one_physical_component() {
+        let (project, graphics, request) = fixture();
+        let before = serde_json::to_value(&project).unwrap();
+        let result = plan(
+            &project,
+            &graphics,
+            &request,
+            std::path::Path::new("/no-library"),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&project).unwrap(),
+            before,
+            "preview is read-only"
+        );
+        assert_eq!(result.response["safe_to_apply"], true);
+        let (library_id, record) = result.library_entry.as_ref().unwrap();
+        assert_eq!(record["symbol"]["units"][0]["label"], "I/O");
+        assert_eq!(
+            record["symbol"]["units"][0]["pins"][0]["pin_type"],
+            "bidirectional"
+        );
+        assert_eq!(record["provenance"]["pin_verification"], "pending");
+        let mut accepted = project.clone();
+        apply_changeset(&mut accepted, &result.changeset).unwrap();
+        assert_eq!(accepted.schematic.components.len(), 1);
+        assert_eq!(accepted.schematic.components[0].id, "fpga");
+        assert_eq!(
+            accepted.schematic.components[0].footprint_ref.as_deref(),
+            Some("TEST:BGA")
+        );
+        assert_eq!(
+            accepted.schematic.components[0].symbol_ref.as_deref(),
+            Some(library_id.as_str())
+        );
+        assert_eq!(
+            serde_json::to_value(&accepted.board).unwrap(),
+            serde_json::to_value(&project.board).unwrap()
+        );
+        let layout = serde_json::to_value(&accepted.schematic.layout).unwrap();
+        assert_eq!(layout["symbol_units"]["fpga"], json!([1, 2]));
+        assert!(
+            !layout.to_string().contains("Power"),
+            "layout stores unit IDs and placements only"
+        );
+        let files = crate::project_archive::project_files(&accepted).unwrap();
+        let zip = crate::project_archive::zip_files(&files).unwrap();
+        let restored = crate::project_archive::files_project(
+            &crate::project_archive::unzip_files(&zip).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(restored.library.components[library_id], *record);
+        let mut new_graphics = graphics.clone();
+        let mut variant = graphics["test_fpga"].clone();
+        variant.name = library_id.clone();
+        variant.units = serde_json::from_value(record["symbol"]["units"].clone()).unwrap();
+        new_graphics.insert(library_id.clone(), variant);
+        let sheet = build_module_sheet(&restored, &request.module_id, &new_graphics).unwrap();
+        assert_eq!(sheet.components.len(), 2);
+        assert_eq!(sheet.pins.len(), 4);
+        assert!(sheet.pins.iter().all(|pin| pin.token.starts_with("fpga:")));
+        let repeated = plan(
+            &restored,
+            &new_graphics,
+            &request,
+            std::path::Path::new("/no-library"),
+        )
+        .unwrap();
+        assert_eq!(
+            repeated.library_entry.unwrap().0,
+            *library_id,
+            "identical library definitions are reused"
+        );
+        let merged = plan(
+            &restored,
+            &new_graphics,
+            &UnitRequest {
+                units: vec![],
+                ..request
+            },
+            std::path::Path::new("/no-library"),
+        )
+        .unwrap();
+        assert_eq!(merged.response["views"].as_array().unwrap().len(), 1);
+        assert_eq!(merged.response["safe_to_apply"], true);
+        assert_eq!(merged.candidate.library.components[library_id], *record);
+    }
+    #[test]
+    fn symbol_units_reject_duplicate_missing_unknown_and_empty_pin_groups() {
+        let (project, graphics, mut request) = fixture();
+        for pins in [vec!["1", "3"], vec!["1"], vec!["1", "unknown"], vec![]] {
+            request.units[0].pins = pins.into_iter().map(String::from).collect();
+            assert!(plan(
+                &project,
+                &graphics,
+                &request,
+                std::path::Path::new("/no-library")
+            )
+            .is_err());
+        }
+    }
+    #[test]
+    fn symbol_units_preserve_wired_nets_and_use_the_right_unit_anchor() {
+        let (mut project, graphics, request) = fixture();
+        let sheet = build_module_sheet(&project, &request.module_id, &graphics).unwrap();
+        let a = &sheet.pins[0];
+        let b = &sheet.pins[3];
+        project.schematic.layout.wires.push(SchematicWire {
+            id: "connected".into(),
+            points: vec![
+                WirePoint { x: a.x, y: a.y },
+                WirePoint {
+                    x: a.x - 80.,
+                    y: a.y,
+                },
+                WirePoint {
+                    x: a.x - 80.,
+                    y: b.y + 100.,
+                },
+                WirePoint {
+                    x: b.x + 80.,
+                    y: b.y + 100.,
+                },
+                WirePoint {
+                    x: b.x + 80.,
+                    y: b.y,
+                },
+                WirePoint { x: b.x, y: b.y },
+            ],
+        });
+        project.schematic.synchronize_top_module_from_legacy_view();
+        refresh_geometric_nets(&mut project, &graphics);
+        assert!(!project.schematic.modules[&request.module_id]
+            .nets
+            .is_empty());
+        let result = plan(
+            &project,
+            &graphics,
+            &request,
+            std::path::Path::new("/no-library"),
+        )
+        .unwrap();
+        assert_eq!(result.response["safe_to_apply"], true);
+        assert_eq!(result.response["removed_wire_count"], 1);
+        assert_eq!(result.response["attached_label_count"], 2);
+        assert_eq!(result.response["connectivity_preserved"], true);
+    }
+}

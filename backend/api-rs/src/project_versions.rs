@@ -1107,3 +1107,673 @@ pub async fn get_project_footprint(
         None => failure(StatusCode::NOT_FOUND, "footprint not found"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        body::{to_bytes, Body},
+        http::Request,
+    };
+    use tower::ServiceExt;
+    fn state() -> AppState {
+        let root = std::env::temp_dir().join(format!(
+            "air-eda-versions-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let paths = crate::LibraryPaths::new(root.join("library"));
+        paths.ensure_dirs().unwrap();
+        AppState::new(
+            paths,
+            String::new(),
+            std::sync::Arc::new(crate::db::ProjectDb::open(&root.join("projects.db")).unwrap()),
+        )
+    }
+    async fn request(
+        state: &AppState,
+        method: &str,
+        path: &str,
+        body: Vec<u8>,
+    ) -> (StatusCode, Vec<u8>) {
+        let app = crate::build_router().with_state(state.clone());
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(
+                "content-type",
+                if path.contains("/import") {
+                    "application/zip"
+                } else {
+                    "application/json"
+                },
+            )
+            .body(Body::from(body))
+            .unwrap();
+        let response = app.oneshot(req).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), archive::MAX_BYTES)
+            .await
+            .unwrap()
+            .to_vec();
+        (status, bytes)
+    }
+    async fn get(state: &AppState, path: &str) -> Value {
+        let (s, b) = request(state, "GET", path, vec![]).await;
+        assert_eq!(s, StatusCode::OK, "{}", String::from_utf8_lossy(&b));
+        serde_json::from_slice(&b).unwrap()
+    }
+    async fn save(state: &AppState, message: &str) -> Value {
+        let h = get(state, "/api/v1/projects/portable-test/versions").await;
+        let (s, b) = request(
+            state,
+            "POST",
+            "/api/v1/projects/portable-test/versions",
+            serde_json::to_vec(&json!({"message":message,"expected_hash":h["current_hash"]}))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED, "{}", String::from_utf8_lossy(&b));
+        serde_json::from_slice(&b).unwrap()
+    }
+    #[tokio::test]
+    async fn project_versions_survive_reopen_and_restore_preserves_unsaved_work() {
+        let state = state();
+        state.projects.write().await.insert(
+            "portable-test".into(),
+            crate::project_archive::tests::fixture(),
+        );
+        save(&state, "first").await;
+        state
+            .projects
+            .write()
+            .await
+            .get_mut("portable-test")
+            .unwrap()
+            .design_rules
+            .min_clearance += 0.25;
+        let diff = get(&state, "/api/v1/projects/portable-test/versions/1/diff").await;
+        assert!(diff["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["path"] == "design-rules.json"));
+        let (s, b) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/portable-test/versions/1/restore",
+            serde_json::to_vec(&json!({"expected_hash":diff["current_hash"]})).unwrap(),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{}", String::from_utf8_lossy(&b));
+        let versions = read_versions(&state.project_db, "portable-test").unwrap();
+        assert_eq!(versions.len(), 3);
+        assert_eq!(versions[0].meta.version, 3);
+        assert_eq!(
+            versions[1].meta.message,
+            "Before version restore (automatic checkpoint)"
+        );
+        assert_eq!(versions[0].files, versions[2].files);
+        assert_ne!(versions[1].files, versions[2].files);
+        let reopened =
+            crate::db::ProjectDb::open(&state.paths.root.parent().unwrap().join("projects.db"))
+                .unwrap();
+        assert_eq!(read_versions(&reopened, "portable-test").unwrap().len(), 3);
+        assert_eq!(
+            archive::project_files(&reopened.get("portable-test").unwrap().unwrap()).unwrap(),
+            versions[0].files
+        );
+        reopened.delete("portable-test").unwrap();
+        assert!(read_versions(&reopened, "portable-test")
+            .unwrap()
+            .is_empty());
+    }
+    #[tokio::test]
+    async fn project_versions_zip_import_uses_pinned_geometry_without_global_library() {
+        let source = state();
+        source.projects.write().await.insert(
+            "portable-test".into(),
+            crate::project_archive::tests::fixture(),
+        );
+        save(&source, "first").await;
+        source
+            .projects
+            .write()
+            .await
+            .get_mut("portable-test")
+            .unwrap()
+            .name = "second".into();
+        save(&source, "second").await;
+        let (s, zip) = request(
+            &source,
+            "GET",
+            "/api/v1/projects/portable-test/download?include_history=true",
+            vec![],
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let target = state();
+        let (s, b) = request(
+            &target,
+            "POST",
+            "/api/v1/projects/import?project_id=copy",
+            zip.clone(),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED, "{}", String::from_utf8_lossy(&b));
+        assert_eq!(read_versions(&target.project_db, "copy").unwrap().len(), 2);
+        let imported = target.project_db.get("copy").unwrap().unwrap();
+        assert_eq!(imported.name, "second");
+        let geometry = target.project_footprints(&imported).await;
+        assert_eq!(
+            geometry["Test:R"].footprint_model.as_ref().unwrap().pads[0].x,
+            2.0
+        );
+        assert_eq!(
+            get(&target, "/api/v1/projects/copy/library/components/test_r").await["provenance"]
+                ["pin_verification"],
+            "pending"
+        );
+        assert_eq!(
+            get(
+                &target,
+                "/api/v1/projects/copy/library/footprint?ref=Test%3AR"
+            )
+            .await["pads"][0]["x"],
+            2
+        );
+        let (s, _) = request(
+            &target,
+            "POST",
+            "/api/v1/projects/import?project_id=copy",
+            zip,
+        )
+        .await;
+        assert_eq!(s, StatusCode::CONFLICT);
+        assert!(std::fs::read_dir(target.paths.root.join("components"))
+            .unwrap()
+            .next()
+            .is_none());
+    }
+    #[tokio::test]
+    async fn kicad_upload_is_durable_and_never_overwrites() {
+        let state = state();
+        let board=b"(kicad_pcb (version 20171130) (layers (0 F.Cu signal) (31 B.Cu signal)) (net 1 GND) (segment (start 1 2) (end 3 4) (width 0.2) (layer F.Cu) (net 1)))".to_vec();
+        let (status, body) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/import?project_id=ki",
+            board.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "{}",
+            String::from_utf8_lossy(&body)
+        );
+        let p = state.project_db.get("ki").unwrap().unwrap();
+        assert_eq!(p.board.traces.len(), 1);
+        assert_eq!(p.board.traces[0].x1, 10.);
+        assert_eq!(read_versions(&state.project_db, "ki").unwrap().len(), 1);
+        let (status, _) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/import?project_id=ki",
+            board,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let (status, _) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/import?project_id=bad-ki",
+            b"(kicad_pcb (segment".to_vec(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(!state.project_db.contains("bad-ki"));
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file(
+            "hardware/board.kicad_pcb",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        std::io::Write::write_all(&mut zip, b"(kicad_pcb (version 20171130))").unwrap();
+        let raw = zip.finish().unwrap().into_inner();
+        let (status, body) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/import?project_id=ki-zip",
+            raw,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "{}",
+            String::from_utf8_lossy(&body)
+        );
+    }
+    fn binding_board(r2_pad2: &str) -> Vec<u8> {
+        let fp = |r: &str, x: f64, a: &str, b: &str| {
+            format!(
+                r#"(footprint "T:R" (layer "F.Cu") (at {x} 0) (property "Reference" "{r}")
+                  (pad "1" smd rect (at -1 0) (size 0.6 0.6) (layers "F.Cu") {a})
+                  (pad "2" smd rect (at 1 0) (size 0.6 0.6) (layers "F.Cu") {b}))"#
+            )
+        };
+        format!(
+            r#"(kicad_pcb (version 20260206) (generator "pcbnew") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+              {} {} {}
+              (segment (start 1 0) (end 9 0) (width 0.2) (layer "F.Cu") (net "A")))"#,
+            fp("R1", 0., "", r#"(net "A")"#),
+            fp("R2", 10., r#"(net "A")"#, &format!(r#"(net "{r2_pad2}")"#)),
+            fp("R3", 20., r#"(net "B")"#, r#"(net "unconnected-(R3-Pad2)")"#),
+        )
+        .into_bytes()
+    }
+    #[tokio::test]
+    async fn a_kicad_board_binds_to_an_existing_schematic_as_a_new_project() {
+        let state = state();
+        let (status, body) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/import?project_id=sch",
+            binding_board("B"),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "{}",
+            String::from_utf8_lossy(&body)
+        );
+        let versions = get(&state, "/api/v1/projects/sch/versions").await;
+        let working = versions["current_hash"].as_str().unwrap().to_string();
+        let v1 = versions["versions"][0]["content_hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let bind = |id: &str, extra: &str| {
+            format!("/api/v1/projects/import?project_id={id}&bind_schematic=sch{extra}")
+        };
+
+        // A dry run reports and creates nothing.
+        let (status, body) = request(
+            &state,
+            "POST",
+            &bind(
+                "dry",
+                &format!("&bind_expected_hash={working}&dry_run=true"),
+            ),
+            binding_board("B"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let report: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(report["bindable"], true, "{report}");
+        assert_eq!(report["report"]["matched_parts"], 3, "{report}");
+        assert_eq!(report["schematic_hash"], working.as_str());
+        assert!(!state.project_db.contains("dry"));
+
+        // The schematic must be exactly the state the caller reviewed.
+        let (status, _) = request(
+            &state,
+            "POST",
+            &bind("stale", "&bind_expected_hash=0000"),
+            binding_board("B"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(!state.project_db.contains("stale"));
+
+        // Bound to the working state and to a saved version.
+        for (id, extra) in [
+            ("bound", format!("&bind_expected_hash={working}")),
+            (
+                "bound-v1",
+                format!("&bind_version=1&bind_expected_hash={v1}"),
+            ),
+        ] {
+            let (status, body) =
+                request(&state, "POST", &bind(id, &extra), binding_board("B")).await;
+            assert_eq!(
+                status,
+                StatusCode::CREATED,
+                "{id}: {}",
+                String::from_utf8_lossy(&body)
+            );
+            let bound = state.project_db.get(id).unwrap().unwrap();
+            assert_eq!(bound.board.traces.len(), 1);
+            assert!(bound.board.parts.iter().all(|p| p.component_path.is_some()));
+            let history = read_versions(&state.project_db, id).unwrap();
+            assert!(
+                history[0]
+                    .meta
+                    .message
+                    .starts_with("Bound KiCad board to sch "),
+                "{}",
+                history[0].meta.message
+            );
+        }
+
+        // A pin on a different net binds nothing.
+        let (status, body) = request(
+            &state,
+            "POST",
+            &bind("mismatch", &format!("&bind_expected_hash={working}")),
+            binding_board("C"),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            String::from_utf8_lossy(&body)
+        );
+        let refused: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(refused["bindable"], false);
+        assert!(!state.project_db.contains("mismatch"));
+
+        // Binding options alone are a mistake, not a plain import.
+        let (status, _) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/import?project_id=plain&dry_run=true",
+            binding_board("B"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // The schematic project was only read.
+        let after = get(&state, "/api/v1/projects/sch/versions").await;
+        assert_eq!(after["current_hash"].as_str(), Some(working.as_str()));
+    }
+    #[tokio::test]
+    async fn kicad_refresh_keeps_history_and_user_presentation_but_refuses_board_edits() {
+        let state = state();
+        let board=b"(kicad_pcb (version 20171130) (net 1 GND) (segment (start 1 2) (end 3 4) (width 0.2) (layer F.Cu) (net 1)))".to_vec();
+        assert_eq!(
+            request(
+                &state,
+                "POST",
+                "/api/v1/projects/import?project_id=ki-refresh",
+                board.clone()
+            )
+            .await
+            .0,
+            StatusCode::CREATED
+        );
+        {
+            let mut projects = state.projects.write().await;
+            let p = projects.get_mut("ki-refresh").unwrap();
+            p.name = "Operator name".into();
+            p.schematic.layout.page = Some(core_rs::SchematicPage {
+                name: "A3".into(),
+                width_mm: 420.,
+                height_mm: 297.,
+            });
+            p.schematic.synchronize_top_module_from_legacy_view();
+        }
+        let meta = get(&state, "/api/v1/projects/ki-refresh/versions").await;
+        let url = format!(
+            "/api/v1/projects/ki-refresh/import/kicad/refresh?expected_hash={}",
+            meta["current_hash"].as_str().unwrap()
+        );
+        let (status, body) = request(&state, "POST", &url, board.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let saved = state.project_db.get("ki-refresh").unwrap().unwrap();
+        assert_eq!(saved.name, "Operator name");
+        assert!(saved.schematic.layout.page.is_some());
+        assert!(saved.import_report.is_some());
+        assert_eq!(
+            read_versions(&state.project_db, "ki-refresh")
+                .unwrap()
+                .len(),
+            3
+        );
+        // A fresh optimistic token must still refuse overwriting manually edited rules.
+        let original_rules = state.projects.read().await["ki-refresh"]
+            .design_rules
+            .clone();
+        state
+            .projects
+            .write()
+            .await
+            .get_mut("ki-refresh")
+            .unwrap()
+            .design_rules
+            .min_track_width += 0.1;
+        let edited = get(&state, "/api/v1/projects/ki-refresh/versions").await;
+        let rule_url = format!(
+            "/api/v1/projects/ki-refresh/import/kicad/refresh?expected_hash={}",
+            edited["current_hash"].as_str().unwrap()
+        );
+        assert_eq!(
+            request(&state, "POST", &rule_url, board.clone()).await.0,
+            StatusCode::CONFLICT
+        );
+        state
+            .projects
+            .write()
+            .await
+            .get_mut("ki-refresh")
+            .unwrap()
+            .design_rules = original_rules;
+        // Stale tokens cannot create another version.
+        state
+            .projects
+            .write()
+            .await
+            .get_mut("ki-refresh")
+            .unwrap()
+            .name = "Concurrent edit".into();
+        assert_eq!(
+            request(&state, "POST", &url, board.clone()).await.0,
+            StatusCode::CONFLICT
+        );
+        {
+            state
+                .projects
+                .write()
+                .await
+                .get_mut("ki-refresh")
+                .unwrap()
+                .board
+                .traces[0]
+                .x2 = 99.;
+        }
+        let meta = get(&state, "/api/v1/projects/ki-refresh/versions").await;
+        let url = format!(
+            "/api/v1/projects/ki-refresh/import/kicad/refresh?expected_hash={}",
+            meta["current_hash"].as_str().unwrap()
+        );
+        assert_eq!(
+            request(&state, "POST", &url, board).await.0,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            state.projects.read().await["ki-refresh"].board.traces[0].x2,
+            99.
+        );
+        let (status, body) = request(
+            &state,
+            "GET",
+            "/api/v1/projects/ki-refresh/export/gerber",
+            vec![],
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(String::from_utf8_lossy(&body).contains("MFG_IMPORT_INCOMPLETE"));
+    }
+    #[tokio::test]
+    async fn project_versions_reject_stale_writes_and_malformed_import_atomically() {
+        let state = state();
+        state.projects.write().await.insert(
+            "portable-test".into(),
+            crate::project_archive::tests::fixture(),
+        );
+        let saved = save(&state, "first").await;
+        let (s, _) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/portable-test/versions",
+            serde_json::to_vec(&json!({"message":"stale","expected_hash":"outdated"})).unwrap(),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CONFLICT);
+        let (s, _) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/portable-test/versions/1/restore",
+            serde_json::to_vec(&json!({"expected_hash":"outdated"})).unwrap(),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CONFLICT);
+        let (s, _) = request(
+            &state,
+            "POST",
+            "/api/v1/projects/import?project_id=bad",
+            vec![1, 2, 3],
+        )
+        .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert!(!state.project_db.contains("bad"));
+        assert_eq!(
+            read_versions(&state.project_db, "portable-test").unwrap()[0]
+                .meta
+                .content_hash,
+            saved["content_hash"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod pinned_library_tests {
+    use super::*;
+    #[tokio::test]
+    async fn project_library_keeps_geometry_and_critical_checks_when_global_definitions_change() {
+        let mut project = crate::project_archive::tests::fixture();
+        project.board.parts.push(serde_json::from_value(json!({"id":"bp-r1","component_id":"r1","refdes":"R1","footprint_ref":"Test:R","x":10,"y":10})).unwrap());
+        let root = std::env::temp_dir().join(format!(
+            "air-eda-pinned-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let paths = crate::LibraryPaths::new(root.join("library"));
+        paths.ensure_dirs().unwrap();
+        let state = AppState::new(
+            paths,
+            String::new(),
+            std::sync::Arc::new(crate::db::ProjectDb::open(&root.join("p.db")).unwrap()),
+        );
+        let mut foreign = project.library.footprints["Test:R"].clone();
+        foreign["pads"][0]["x"] = json!(99);
+        state.footprints.write().await.insert(
+            "Test:R".into(),
+            crate::ComponentFootprint {
+                footprint_ref: Some("Test:R".into()),
+                footprint_model: crate::footprint_model_from_json(&foreign),
+                ..Default::default()
+            },
+        );
+        std::fs::write(
+            state.paths.root.join("components/test_r.json"),
+            archive::pretty(&json!({"id":"test_r","provenance":{"critical":false}})).unwrap(),
+        )
+        .unwrap();
+        let library = state.project_footprints(&project).await;
+        let pads = crate::common::footprint::resolve_board_pads(&project, &library);
+        assert_eq!(pads[0].cx, 13.0);
+        let review = crate::routes::components::critical_part_review(&project, &state.paths.root);
+        assert_eq!(review.0, 1);
+        assert_eq!(review.1[0].code, "MFG_CRITICAL_PART_UNVERIFIED");
+        let reloaded = archive::files_project(&archive::project_files(&project).unwrap()).unwrap();
+        assert_eq!(
+            crate::common::footprint::resolve_board_pads(
+                &reloaded,
+                &state.project_footprints(&reloaded).await
+            )[0]
+            .cx,
+            13.0
+        );
+        assert_eq!(
+            crate::routes::components::critical_part_review(&reloaded, &state.paths.root).0,
+            1
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod refresh_text_tests {
+    use super::*;
+
+    fn text(id: &str, engine: &str, shown: &str) -> core_rs::BoardText {
+        core_rs::BoardText {
+            id: id.into(),
+            text: shown.into(),
+            shown_text: shown.into(),
+            layer: "front_silkscreen".into(),
+            owner_part_id: None,
+            position: [0., 0.],
+            rotation: 0.,
+            size: [10., 10.],
+            thickness: 1.5,
+            mirrored: false,
+            bold: false,
+            italic: false,
+            hidden: false,
+            horizontal_justify: 0,
+            vertical_justify: 0,
+            role: "user".into(),
+            geometry_engine: engine.into(),
+            strokes: vec![core_rs::ArtworkStroke {
+                points: vec![[0., 0.], [1., 1.]],
+                width: if engine.starts_with("KiCad") {
+                    1.0
+                } else {
+                    2.0
+                },
+            }],
+        }
+    }
+
+    #[test]
+    fn a_refresh_keeps_kicad_drawn_text_that_did_not_change() {
+        let current = vec![
+            text("a", "KiCad 10.0.8", "U1"),
+            text("b", "KiCad 10.0.8", "U2"),
+        ];
+        let mut refreshed = vec![
+            text("a", stroke_text_rs::ENGINE, "U1"),
+            text("b", stroke_text_rs::ENGINE, "U2-new"),
+            text("c", stroke_text_rs::ENGINE, "NEW"),
+        ];
+        let mut report = core_rs::CadImportReport {
+            source_settings: None,
+            format: "kicad_pcb".into(),
+            source_version: String::new(),
+            source_sha256: String::new(),
+            source_counts: Default::default(),
+            findings: vec![core_rs::CadImportFinding {
+                code: "TEXT_FONT_SUBSTITUTED".into(),
+                count: 3,
+                message: String::new(),
+                blocks_fabrication: false,
+            }],
+            omitted_footprint_copper: Vec::new(),
+        };
+        keep_kicad_text_geometry(&current, &mut refreshed, Some(&mut report));
+        assert_eq!(refreshed[0].geometry_engine, "KiCad 10.0.8");
+        assert_eq!(refreshed[0].strokes, current[0].strokes);
+        // Changed or new text is redrawn and counted.
+        assert_eq!(refreshed[1].geometry_engine, stroke_text_rs::ENGINE);
+        assert_eq!(report.findings[0].count, 2);
+    }
+}

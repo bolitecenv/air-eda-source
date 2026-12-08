@@ -181,3 +181,47 @@ pub(crate) async fn redo_project(
         .into_response()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn changeset(id: &str) -> ChangeSet {
+        ChangeSet {
+            id: id.to_string(),
+            author: "test".to_string(),
+            operations: Vec::new(),
+            rationale: None,
+            created_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn coalesced_history_keeps_first_before_and_latest_after_snapshot() {
+        let mut before = Project::new("history-test");
+        before.name = "before drag".to_string();
+        let mut intermediate = before.clone();
+        intermediate.name = "middle of drag".to_string();
+        let mut after = intermediate.clone();
+        after.name = "after drag".to_string();
+
+        let mut history = ProjectHistory::default();
+        history.record_with_merge_key(
+            before.clone(),
+            intermediate.clone(),
+            changeset("drag-1"),
+            Some("drag-token".to_string()),
+        );
+        history.record_with_merge_key(
+            intermediate,
+            after,
+            changeset("drag-2"),
+            Some("drag-token".to_string()),
+        );
+
+        assert_eq!(history.undo.len(), 1);
+        let entry = history.undo.last().unwrap();
+        assert_eq!(entry.before.name, "before drag");
+        assert_eq!(entry.after.name, "after drag");
+        assert_eq!(entry.changeset.id, "drag-2");
+    }
+}

@@ -561,6 +561,57 @@ fn summarize_canonical(before: &str, after: &str) -> Result<Value, String> {
     Ok(summarize(&b, &a))
 }
 
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+    #[test]
+    fn old_and_spliced_snapshots_remain_exact_after_migration_and_reopen() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE project_activity_snapshots(project_id TEXT NOT NULL,hash TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(project_id,hash))").unwrap();
+        let a = format!("{}漢字{}", "a".repeat(66000), "z".repeat(1000));
+        let b = a.replace("漢字", "漢語");
+        let c = b.replace("漢語", "漢語😊");
+        let a_hash = hash(&a);
+        conn.execute(
+            "INSERT INTO project_activity_snapshots VALUES('p',?1,?2)",
+            params![a_hash, a],
+        )
+        .unwrap();
+        migrate(&conn).unwrap();
+        let tx = conn.transaction().unwrap();
+        let b_hash = save_edited_snapshot(&tx, "p", &a_hash, &a, &b).unwrap();
+        let c_hash = save_edited_snapshot(&tx, "p", &b_hash, &b, &c).unwrap();
+        assert_eq!(save_snapshot(&tx, "p", &b).unwrap(), b_hash);
+        tx.commit().unwrap();
+        migrate(&conn).unwrap();
+        for (h, expected) in [(a_hash, &a), (b_hash, &b), (c_hash, &c)] {
+            let data: String = conn
+                .query_row(
+                    "SELECT data FROM project_activity_snapshots WHERE project_id='p' AND hash=?1",
+                    [&h],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(&data, expected);
+            assert_eq!(hash(&data), h);
+        }
+        let counts: (usize,usize) = conn.query_row("SELECT (SELECT count(*) FROM project_activity_full_snapshots),(SELECT count(*) FROM project_activity_splices)", [], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+        assert_eq!(counts, (1, 2));
+    }
+    #[test]
+    fn partial_summary_matches_full_history_for_mixed_edits() {
+        let before = json!({"board":{"vias":[{"id":"v1","x":0}],"traces":[{"id":"t1"}],"outline":[0]},
+                            "schematic":{"modules":{"top":{"components":[{"id":"c1"}]}}}});
+        let after = json!({"board":{"vias":[{"id":"v1","x":4}],"traces":[{"id":"t2"}],"outline":[]},
+                           "schematic":{"modules":{"top":{"components":[{"id":"c2"}]}}}});
+        for (a, b) in [(&before, &after), (&after, &before), (&before, &before)] {
+            assert_eq!(
+                summarize_canonical(&a.to_string(), &b.to_string()).unwrap(),
+                summarize(a, b)
+            );
+        }
+    }
+}
 
 fn summarize(before: &Value, after: &Value) -> Value {
     let mut counts = BTreeMap::<String, usize>::new();
@@ -912,5 +963,473 @@ pub(crate) async fn restore(
                 .into_response()
         }
         Err(e) => failure(StatusCode::CONFLICT, e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        body::{to_bytes, Body},
+        http::Request,
+    };
+    use tower::ServiceExt;
+
+    fn state() -> (AppState, std::path::PathBuf) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "air-eda-activity-{}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let paths = crate::LibraryPaths::new(root.join("library"));
+        paths.ensure_dirs().unwrap();
+        let db = root.join("projects.db");
+        (
+            AppState::new(
+                paths,
+                String::new(),
+                Arc::new(crate::db::ProjectDb::open(&db).unwrap()),
+            ),
+            db,
+        )
+    }
+    async fn seed(state: &AppState) {
+        let p = Project::new("live");
+        state.project_db.upsert(&p).unwrap();
+        state.projects.write().await.insert("live".into(), p);
+    }
+    async fn request(
+        state: &AppState,
+        method: &str,
+        path: &str,
+        body: Value,
+        activity: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(format!("/api/v1/projects/live{path}"))
+            .header("content-type", "application/json");
+        if let Some(id) = activity {
+            req = req
+                .header("x-air-eda-activity", id)
+                .header("x-air-eda-source", "ai");
+        }
+        let response = crate::build_router()
+            .with_state(state.clone())
+            .oneshot(
+                req.body(if method == "GET" {
+                    Body::empty()
+                } else {
+                    Body::from(body.to_string())
+                })
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), 16 * 1024 * 1024)
+            .await
+            .unwrap();
+        let value = serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| json!({"raw":String::from_utf8_lossy(&bytes)}));
+        (status, value)
+    }
+    async fn edit(state: &AppState, rule: &str, group: Option<&str>) -> (StatusCode, Value) {
+        request(state,"POST","/changesets",json!({"id":rule,"author":"test","operations":[{"op":"update_constraint","rule":rule}],"rationale":rule,"created_at":""}),group).await
+    }
+    async fn start(state: &AppState, id: &str) {
+        let (s, v) = request(
+            state,
+            "POST",
+            "/activity",
+            json!({"id":id,"title":"電源回路を作成"}),
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+    }
+    async fn ledger(state: &AppState) -> Value {
+        let (s, v) = request(state, "GET", "/activity", Value::Null, None).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v
+    }
+    async fn recovery(state: &AppState, target: Value) -> Value {
+        let (s, v) = request(state, "POST", "/activity/restore-preview", target, None).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v
+    }
+    async fn apply_recovery(state: &AppState, p: &Value) -> (StatusCode, Value) {
+        let mut req = p["target"].clone();
+        req["expected_hash"] = p["current_hash"].clone();
+        req["expected_sequence"] = p["current_sequence"].clone();
+        request(state, "POST", "/activity/restore", req, None).await
+    }
+    #[tokio::test]
+    async fn live_work_rewinds_as_a_group_and_restore_itself_is_reversible_after_reopen() {
+        let (state, db_path) = state();
+        seed(&state).await;
+        start(&state, "power").await;
+        let baseline = raw_project(&state.projects.read().await["live"]).unwrap();
+        assert_eq!(
+            edit(&state, "rule-one", Some("power")).await.0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            edit(&state, "rule-two", Some("power")).await.0,
+            StatusCode::OK
+        );
+        let current = raw_project(&state.projects.read().await["live"]).unwrap();
+        let l = ledger(&state).await;
+        assert_eq!(l["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(l["entries"][0]["activity_id"], "power");
+        let p = recovery(&state, json!({"activity_id":"power","position":"before"})).await;
+        assert_eq!(p["later_change_count"], 2);
+        assert_eq!(p["manual_change_count"], 0);
+        let (s, v) = apply_recovery(&state, &p).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(
+            raw_project(&state.projects.read().await["live"]).unwrap(),
+            baseline
+        );
+        assert_eq!(ledger(&state).await["groups"][0]["status"], "stopped");
+        let l = ledger(&state).await;
+        let restore_seq = l["entries"][0]["seq"].as_i64().unwrap();
+        let paths = state.paths.clone();
+        drop(state);
+        let reopened = AppState::new(
+            paths,
+            String::new(),
+            Arc::new(crate::db::ProjectDb::open(&db_path).unwrap()),
+        );
+        let saved = reopened.project_db.get("live").unwrap().unwrap();
+        reopened.projects.write().await.insert("live".into(), saved);
+        let p = recovery(
+            &reopened,
+            json!({"entry_id":restore_seq,"position":"before"}),
+        )
+        .await;
+        assert_eq!(apply_recovery(&reopened, &p).await.0, StatusCode::OK);
+        assert_eq!(
+            raw_project(&reopened.projects.read().await["live"]).unwrap(),
+            current
+        );
+    }
+    #[tokio::test]
+    async fn stopped_and_stale_activities_cannot_overwrite_manual_edits_or_announce_success() {
+        let (state, _) = state();
+        seed(&state).await;
+        start(&state, "power").await;
+        assert_eq!(
+            edit(&state, "ai-rule", Some("power")).await.0,
+            StatusCode::OK
+        );
+        assert_eq!(edit(&state, "manual-rule", None).await.0, StatusCode::OK);
+        let before = raw_project(&state.projects.read().await["live"]).unwrap();
+        let seq = ledger(&state).await["current_sequence"].clone();
+        let mut revisions = state.revision_broadcast.subscribe();
+        let (s, v) = edit(&state, "stale-rule", Some("power")).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{v}");
+        assert!(v["error"].as_str().unwrap().contains("stale"));
+        assert_eq!(
+            raw_project(&state.projects.read().await["live"]).unwrap(),
+            before
+        );
+        assert_eq!(ledger(&state).await["current_sequence"], seq);
+        assert!(revisions.try_recv().is_err());
+        let p = recovery(&state, json!({"activity_id":"power","position":"before"})).await;
+        assert_eq!(p["manual_change_count"], 1);
+        assert_eq!(
+            request(
+                &state,
+                "PUT",
+                "/activity/power",
+                json!({"status":"stopped"}),
+                None
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            edit(&state, "stopped-rule", Some("power")).await.0,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            raw_project(&state.projects.read().await["live"]).unwrap(),
+            before
+        );
+    }
+    #[tokio::test]
+    async fn restore_checks_hash_and_sequence_and_failed_storage_is_atomic() {
+        let (state, _) = state();
+        seed(&state).await;
+        start(&state, "power").await;
+        assert_eq!(edit(&state, "first", Some("power")).await.0, StatusCode::OK);
+        let p = recovery(&state, json!({"activity_id":"power","position":"before"})).await;
+        assert_eq!(edit(&state, "manual", None).await.0, StatusCode::OK);
+        assert_eq!(apply_recovery(&state, &p).await.0, StatusCode::CONFLICT);
+        let l = ledger(&state).await;
+        state.project_db.conn.lock().unwrap().execute_batch("CREATE TRIGGER fail_activity BEFORE INSERT ON project_activity_entries BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
+        let before = raw_project(&state.projects.read().await["live"]).unwrap();
+        let (s, v) = edit(&state, "failed", None).await;
+        assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR, "{v}");
+        assert_eq!(
+            raw_project(&state.projects.read().await["live"]).unwrap(),
+            before
+        );
+        assert_eq!(
+            raw_project(&state.project_db.get("live").unwrap().unwrap()).unwrap(),
+            before
+        );
+        assert_eq!(
+            ledger(&state).await["current_sequence"],
+            l["current_sequence"]
+        );
+    }
+    #[tokio::test]
+    async fn restart_marks_active_work_interrupted_and_progress_does_not_create_design_edits() {
+        let (state, db) = state();
+        seed(&state).await;
+        start(&state, "power").await;
+        let seq = ledger(&state).await["current_sequence"].clone();
+        assert_eq!(
+            request(
+                &state,
+                "PUT",
+                "/activity/power",
+                json!({"status":"running","detail":"配線を検証中"}),
+                None
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+        let l = ledger(&state).await;
+        assert_eq!(l["current_sequence"], seq);
+        assert_eq!(l["groups"][0]["detail"], "配線を検証中");
+        let paths = state.paths.clone();
+        drop(state);
+        let reopened = AppState::new(
+            paths,
+            String::new(),
+            Arc::new(crate::db::ProjectDb::open(&db).unwrap()),
+        );
+        let project = reopened.project_db.get("live").unwrap().unwrap();
+        reopened
+            .projects
+            .write()
+            .await
+            .insert("live".into(), project);
+        assert_eq!(
+            ledger(&reopened).await["groups"][0]["status"],
+            "interrupted"
+        );
+    }
+    #[tokio::test]
+    async fn first_edit_is_recoverable_and_ensure_is_idempotent() {
+        let (state, _) = state();
+        let (status, _) = request(&state, "POST", "/ensure", json!({}), None).await;
+        assert_eq!(status, StatusCode::OK);
+        let initial = raw_project(&state.projects.read().await["live"]).unwrap();
+        assert!(state.project_db.contains("live"));
+        assert_eq!(edit(&state, "first", None).await.0, StatusCode::OK);
+        let l = ledger(&state).await;
+        assert_eq!(l["entries"].as_array().unwrap().len(), 1);
+        let seq = l["entries"][0]["seq"].as_i64().unwrap();
+        let preview = recovery(&state, json!({"entry_id":seq,"position":"before"})).await;
+        assert_eq!(apply_recovery(&state, &preview).await.0, StatusCode::OK);
+        assert_eq!(
+            raw_project(&state.projects.read().await["live"]).unwrap(),
+            initial
+        );
+        let seq = ledger(&state).await["current_sequence"].clone();
+        request(&state, "POST", "/ensure", json!({}), None).await;
+        assert_eq!(ledger(&state).await["current_sequence"], seq);
+    }
+
+    #[tokio::test]
+    async fn a_preview_is_stale_even_when_an_intervening_edit_is_undone() {
+        let (state, _) = state();
+        seed(&state).await;
+        start(&state, "power").await;
+        assert_eq!(edit(&state, "first", Some("power")).await.0, StatusCode::OK);
+        let preview = recovery(&state, json!({"activity_id":"power","position":"before"})).await;
+        assert_eq!(edit(&state, "manual", None).await.0, StatusCode::OK);
+        assert_eq!(
+            request(&state, "POST", "/undo", json!({}), None).await.0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            ledger(&state).await["current_hash"],
+            preview["current_hash"]
+        );
+        assert_ne!(
+            ledger(&state).await["current_sequence"],
+            preview["current_sequence"]
+        );
+        assert_eq!(
+            apply_recovery(&state, &preview).await.0,
+            StatusCode::CONFLICT
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stopped_activity_rejects_an_already_running_background_commit() {
+        let (state, _) = state();
+        seed(&state).await;
+        start(&state, "power").await;
+        let mut candidate = state.projects.read().await["live"].clone();
+        candidate.name = "must not land".to_string();
+        let db = state.project_db.clone();
+        let context = WriteContext {
+            activity_id: Some("power".into()),
+            project_id: Some("live".into()),
+            source: "ai".into(),
+            ..Default::default()
+        };
+        let (go, wait) = std::sync::mpsc::channel();
+        let task = tokio::task::spawn_blocking(move || {
+            WRITE_CONTEXT.sync_scope(context, || {
+                wait.recv().unwrap();
+                db.upsert(&candidate)
+            })
+        });
+        assert_eq!(
+            request(
+                &state,
+                "PUT",
+                "/activity/power",
+                json!({"status":"stopped"}),
+                None
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+        go.send(()).unwrap();
+        assert!(task.await.unwrap().unwrap_err().contains("stopped"));
+        assert_ne!(
+            state.project_db.get("live").unwrap().unwrap().name,
+            "must not land"
+        );
+        assert_eq!(ledger(&state).await["current_sequence"], 0);
+    }
+
+    #[tokio::test]
+    async fn progress_is_pushed_on_sse_without_a_design_revision() {
+        use tokio_stream::StreamExt;
+        let (state, _) = state();
+        seed(&state).await;
+        start(&state, "power").await;
+        let response = crate::build_router()
+            .with_state(state.clone())
+            .oneshot(
+                Request::get("/api/v1/projects/live/events")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let mut stream = response.into_body().into_data_stream();
+        let first = stream.next().await.unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&first).contains("event: revision"));
+        request(
+            &state,
+            "PUT",
+            "/activity/power",
+            json!({"status":"running","detail":"検証中"}),
+            None,
+        )
+        .await;
+        let next = tokio::time::timeout(std::time::Duration::from_millis(500), stream.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&next).contains("event: activity"));
+    }
+    #[tokio::test]
+    async fn failed_edit_preserves_prior_keyboard_undo_and_redo() {
+        let (state, _) = state();
+        seed(&state).await;
+        assert_eq!(edit(&state, "one", None).await.0, StatusCode::OK);
+        let one = raw_project(&state.projects.read().await["live"]).unwrap();
+        assert_eq!(edit(&state, "two", None).await.0, StatusCode::OK);
+        let two = raw_project(&state.projects.read().await["live"]).unwrap();
+        state.project_db.conn.lock().unwrap().execute_batch("CREATE TRIGGER fail_activity BEFORE INSERT ON project_activity_entries BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
+        assert_eq!(
+            edit(&state, "three", None).await.0,
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        state
+            .project_db
+            .conn
+            .lock()
+            .unwrap()
+            .execute_batch("DROP TRIGGER fail_activity")
+            .unwrap();
+        assert_eq!(
+            request(&state, "POST", "/undo", json!({}), None).await.0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            raw_project(&state.projects.read().await["live"]).unwrap(),
+            one
+        );
+        assert_eq!(
+            request(&state, "POST", "/redo", json!({}), None).await.0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            raw_project(&state.projects.read().await["live"]).unwrap(),
+            two
+        );
+    }
+    #[tokio::test]
+    async fn editor_auto_layout_stays_in_ai_work_and_respects_stop() {
+        let (state, _) = state();
+        seed(&state).await;
+        start(&state, "power").await;
+        let body = json!({"id":"add","author":"ai","rationale":"add regulator","created_at":"","operations":[{"op":"add_component","component":{"id":"r1","refdes":"R1","value":"10k","footprint_ref":null,"symbol_ref":null}}]});
+        let (status, value) = request(&state, "POST", "/changesets", body, Some("power")).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        let app = crate::build_router().with_state(state.clone());
+        let req = || {
+            Request::post("/api/v1/projects/live/schematic/auto-layout")
+                .header("x-air-eda-source", "automatic")
+                .body(Body::empty())
+                .unwrap()
+        };
+        let response = app.clone().oneshot(req()).await.unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::OK,
+            "{}",
+            String::from_utf8_lossy(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+        );
+        let l = ledger(&state).await;
+        assert_eq!(l["entries"][0]["activity_id"], "power");
+        assert_eq!(l["entries"][0]["source"], "ai");
+        assert_eq!(
+            edit(&state, "after-layout", Some("power")).await.0,
+            StatusCode::OK
+        );
+        request(
+            &state,
+            "PUT",
+            "/activity/power",
+            json!({"status":"stopped"}),
+            None,
+        )
+        .await;
+        assert_eq!(
+            app.oneshot(req()).await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
     }
 }

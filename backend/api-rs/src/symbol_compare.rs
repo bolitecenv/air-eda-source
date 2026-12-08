@@ -570,3 +570,97 @@ pub(crate) fn report(summary: &Summary) {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hides_only_old_generic_symbols_that_cannot_be_wired() {
+        let display = json!({"status": "drawing_matches", "matches": ["Device:D"],
+            "pins_without_pad": [], "pads_without_pin": ["3", "4", "MP"]});
+        let marker = hide_marker(&display).expect("hidden");
+        assert_eq!(marker["by"], HIDDEN_BY);
+        assert_eq!(marker["pads_without_pin"], json!(["3", "4"]));
+        assert_eq!(marker["symbol_matches"], json!(["Device:D"]));
+
+        // Only mounting tabs and holes left over: wireable as drawn.
+        let connector = json!({"status": "drawing_matches",
+            "pins_without_pad": [], "pads_without_pin": ["MP", "SH", "NPTH1"]});
+        assert!(hide_marker(&connector).is_none());
+
+        // A pin with nowhere to land is hidden too.
+        let switch =
+            json!({"status": "pins_match", "pins_without_pad": ["2"], "pads_without_pin": []});
+        assert!(hide_marker(&switch).is_some());
+
+        // Hand-made symbols and imported ones are never hidden by this rule.
+        for status in ["no_match", "same", "differs"] {
+            let row =
+                json!({"status": status, "pins_without_pad": ["9"], "pads_without_pin": ["1"]});
+            assert!(hide_marker(&row).is_none(), "{status}");
+        }
+        assert!(is_mounting_pad("mp") && is_mounting_pad("NPTH2") && !is_mounting_pad("SHIELD"));
+    }
+
+    #[test]
+    fn geometry_ignores_order_and_direction() {
+        let a = json!([
+            {"kind": "polyline", "points": [[0.0, 1.0], [2.0, 1.0]]},
+            {"kind": "rectangle", "x1": 1.0, "y1": 2.0, "x2": -1.0, "y2": -2.0}
+        ]);
+        let b = json!([
+            {"kind": "rectangle", "x1": -1.0, "y1": -2.0, "x2": 1.0, "y2": 2.0},
+            {"kind": "polyline", "points": [[2.0, 1.0], [0.0, 1.0]]}
+        ]);
+        let pins = json!([
+            {"number": "1", "x": 0.0, "y": 3.81, "angle": 270.0, "length": 1.27},
+            {"number": "2", "x": 0.0, "y": -3.81, "angle": -90.0, "length": 1.27}
+        ]);
+        let pins = pins.as_array().unwrap();
+        assert_eq!(
+            geometry_key(pins, a.as_array().unwrap()),
+            geometry_key(pins, b.as_array().unwrap())
+        );
+        // -90° and 270° are the same direction, and order does not matter.
+        let mut turned = pins.clone();
+        turned.reverse();
+        turned[0]["angle"] = json!(270.0);
+        assert_eq!(pins_key(pins), pins_key(&turned));
+        // Swapping which pin is where is a different symbol.
+        let mut swapped = pins.clone();
+        swapped[0]["number"] = json!("2");
+        swapped[1]["number"] = json!("1");
+        assert_ne!(pins_key(pins), pins_key(&swapped));
+    }
+
+    #[test]
+    fn reports_what_changed_in_a_re_import() {
+        let stored = json!({
+            "designator_prefix": "R", "footprint": null,
+            "pins": [{"number": "1", "x": 0.0, "y": 2.54, "angle": 270.0, "length": 0.762, "name": null, "pin_type": "passive"}],
+            "primitives": [],
+            "units": [{"unit": 1, "pins": [{"number": "1", "x": 0.0, "y": 2.54, "angle": 270.0, "length": 0.762, "name": null, "pin_type": "passive"}], "primitives": []}]
+        });
+        assert!(symbol_differences(&stored, &stored).is_empty());
+        let mut fresh = stored.clone();
+        fresh["units"][0]["pins"][0]["name"] = json!("A");
+        fresh["designator_prefix"] = json!("RN");
+        assert_eq!(
+            symbol_differences(&stored, &fresh),
+            vec![
+                "pin names or types".to_string(),
+                "designator_prefix (\"R\" → \"RN\")".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn pin_numbers_cover_every_unit() {
+        let symbol = json!({
+            "pins": [{"number": "1"}],
+            "units": [{"pins": [{"number": "1"}, {"number": "2"}]}, {"pins": [{"number": "3"}, {"number": ""}]}]
+        });
+        let numbers: Vec<_> = pin_numbers(&symbol).into_iter().collect();
+        assert_eq!(numbers, ["1", "2", "3"]);
+    }
+}

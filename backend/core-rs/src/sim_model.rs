@@ -316,3 +316,97 @@ pub fn validate_circuit_simulation(settings: &CircuitSimulationSettings) -> Resu
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dc(id: &str, net: &str, value: f64) -> SimSource {
+        SimSource {
+            id: id.into(),
+            name: id.into(),
+            kind: SimSourceKind::Voltage,
+            positive_net: net.into(),
+            negative_net: None,
+            waveform: SourceWaveform::Dc { value },
+            ac_magnitude: None,
+        }
+    }
+
+    #[test]
+    fn default_settings_are_valid_and_round_trip() {
+        let settings = CircuitSimulationSettings::default();
+        validate_circuit_simulation(&settings).unwrap();
+        let json = serde_json::to_string(&settings).unwrap();
+        let back: CircuitSimulationSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(settings, back);
+        let empty: CircuitSimulationSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty.ground_net, "GND");
+    }
+
+    #[test]
+    fn rejects_sources_shorted_to_ground_and_duplicate_ids() {
+        let mut settings = CircuitSimulationSettings::default();
+        settings.sources.push(dc("v1", "GND", 5.0));
+        assert!(validate_circuit_simulation(&settings).is_err());
+        settings.sources[0].positive_net = "VCC".into();
+        settings.sources.push(dc("v1", "IN", 1.0));
+        assert!(validate_circuit_simulation(&settings)
+            .unwrap_err()
+            .contains("duplicate"));
+    }
+
+    #[test]
+    fn rejects_unbounded_or_inverted_analyses() {
+        let mut settings = CircuitSimulationSettings {
+            analysis: SimAnalysis::Transient {
+                step_s: 1e-12,
+                stop_s: 1.0,
+                start_s: 0.0,
+            },
+            ..Default::default()
+        };
+        assert!(validate_circuit_simulation(&settings).is_err());
+        settings.analysis = SimAnalysis::DcSweep {
+            source_id: "missing".into(),
+            start: 0.0,
+            stop: 5.0,
+            step: 0.1,
+        };
+        assert!(validate_circuit_simulation(&settings).is_err());
+        settings.sources.push(dc("v1", "VCC", 5.0));
+        settings.analysis = SimAnalysis::DcSweep {
+            source_id: "v1".into(),
+            start: 0.0,
+            stop: 5.0,
+            step: -0.1,
+        };
+        assert!(validate_circuit_simulation(&settings).is_err());
+        settings.analysis = SimAnalysis::Ac {
+            points_per_decade: 10,
+            start_hz: 10.0,
+            stop_hz: 1e6,
+        };
+        assert!(validate_circuit_simulation(&settings)
+            .unwrap_err()
+            .contains("AC magnitude"));
+    }
+
+    #[test]
+    fn pulse_must_fit_its_period() {
+        let mut settings = CircuitSimulationSettings::default();
+        let mut source = dc("v1", "IN", 0.0);
+        source.waveform = SourceWaveform::Pulse {
+            initial: 0.0,
+            pulsed: 5.0,
+            delay_s: 0.0,
+            rise_s: 1e-6,
+            fall_s: 1e-6,
+            width_s: 1e-3,
+            period_s: 1e-3,
+        };
+        settings.sources.push(source);
+        assert!(validate_circuit_simulation(&settings)
+            .unwrap_err()
+            .contains("period"));
+    }
+}

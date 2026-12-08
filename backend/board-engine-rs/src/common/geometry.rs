@@ -286,3 +286,30 @@ pub fn beyond_reach(lower_bound: f64, required: f64) -> bool {
     lower_bound > required.max(0.0) + 1.0
 }
 
+#[cfg(test)]
+mod bound_tests {
+    use super::*;
+
+    #[test]
+    fn box_gap_never_exceeds_the_segment_distance() {
+        let mut seed = 11u64;
+        let mut r = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64 * 100.0
+        };
+        for _ in 0..20_000 {
+            let (a, b, c, d) = ([r(), r()], [r(), r()], [r(), r()], [r(), r()]);
+            let exact =
+                segment_segment_distance((a[0], a[1]), (b[0], b[1]), (c[0], c[1]), (d[0], d[1]));
+            assert!(box_gap(segment_box(a, b), segment_box(c, d)) <= exact + 1e-9);
+            let exact = point_segment_distance(c[0], c[1], a[0], a[1], b[0], b[1]);
+            assert!(box_gap(segment_box(a, b), [c[0], c[1], c[0], c[1]]) <= exact + 1e-9);
+        }
+        assert!(!beyond_reach(f64::NAN, 1.0));
+        assert!(!beyond_reach(2.0, 1.0));
+        assert!(beyond_reach(2.01, 1.0));
+        assert!(beyond_reach(1.01, -3.0));
+    }
+}

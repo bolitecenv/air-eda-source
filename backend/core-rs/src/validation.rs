@@ -1259,3 +1259,614 @@ pub fn run_validation_with_context(
     ValidationReport { issues }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        BoardPart, Component, ComponentInstancePath, ModulePort, Net, PortDirection, Schematic,
+    };
+
+    fn component(id: &str, refdes: &str) -> Component {
+        Component {
+            id: id.to_string(),
+            refdes: refdes.to_string(),
+            value: "10k".to_string(),
+            footprint_ref: Some("R_0603".to_string()),
+            symbol_ref: Some("R".to_string()),
+        }
+    }
+
+    fn project(components: Vec<Component>, nets: Vec<Net>) -> Project {
+        let schematic = Schematic {
+            components,
+            nets,
+            ..Schematic::default()
+        };
+        Project {
+            id: "proj-test".to_string(),
+            name: "test".to_string(),
+            schematic,
+            ..Project::default()
+        }
+    }
+
+    fn codes(report: &ValidationReport) -> Vec<&str> {
+        report
+            .issues
+            .iter()
+            .map(|issue| issue.code.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn duplicate_refdes_is_reported_once_as_error() {
+        let p = project(
+            vec![
+                component("cmp-1", "R1"),
+                component("cmp-2", "R1"),
+                component("cmp-3", "R1"),
+            ],
+            vec![],
+        );
+        let report = run_erc(&p);
+        let duplicates: Vec<_> = report
+            .issues
+            .iter()
+            .filter(|issue| issue.code == "ERC_DUPLICATE_REFDES")
+            .collect();
+        assert_eq!(duplicates.len(), 1);
+        assert!(matches!(duplicates[0].severity, ValidationSeverity::Error));
+    }
+
+    #[test]
+    fn single_pin_net_is_reported_as_warning() {
+        let p = project(
+            vec![component("cmp-1", "R1")],
+            vec![Net {
+                name: "NET1".to_string(),
+                pins: vec!["cmp-1:1".to_string()],
+            }],
+        );
+        let report = run_erc(&p);
+        assert!(codes(&report).contains(&"ERC_SINGLE_PIN_NET"));
+    }
+
+    #[test]
+    fn unconnected_pin_is_reported_with_context() {
+        let p = project(
+            vec![component("cmp-1", "R1"), component("cmp-2", "R2")],
+            vec![Net {
+                name: "NET1".to_string(),
+                pins: vec!["cmp-1:1".to_string(), "cmp-2:1".to_string()],
+            }],
+        );
+        let mut context = ValidationContext::default();
+        context.pin_counts.insert("cmp-1".to_string(), 2);
+
+        let report = run_erc_with_context(&p, &context);
+        let unconnected: Vec<_> = report
+            .issues
+            .iter()
+            .filter(|issue| issue.code == "ERC_UNCONNECTED_PIN")
+            .collect();
+        assert_eq!(unconnected.len(), 1);
+        assert!(unconnected[0].message.contains("cmp-1:2"));
+    }
+
+    #[test]
+    fn no_connect_flag_silences_the_unused_pin_and_flags_a_connected_one() {
+        let mut p = project(
+            vec![component("cmp-1", "U1"), component("cmp-2", "R2")],
+            vec![Net {
+                name: "NET1".to_string(),
+                pins: vec!["cmp-1:1".to_string(), "cmp-2:1".to_string()],
+            }],
+        );
+        // Pin 2 is deliberately unused; pin 1 is flagged by mistake.
+        p.schematic.layout.no_connects.insert("cmp-1:2".to_string());
+        p.schematic.layout.no_connects.insert("cmp-1:1".to_string());
+        let mut context = ValidationContext::default();
+        context
+            .pin_numbers
+            .insert("cmp-1".to_string(), vec!["1".to_string(), "2".to_string(), "3".to_string()]);
+
+        let report = run_erc_with_context(&p, &context);
+        let unused: Vec<_> = report
+            .issues
+            .iter()
+            .filter(|issue| issue.code == "ERC_UNCONNECTED_PIN")
+            .map(|issue| issue.message.clone())
+            .collect();
+        assert_eq!(unused.len(), 1, "{unused:?}");
+        assert!(unused[0].contains("cmp-1:3"));
+        let flagged: Vec<_> = report
+            .issues
+            .iter()
+            .filter(|issue| issue.code == "ERC_NO_CONNECT_CONNECTED")
+            .collect();
+        assert_eq!(flagged.len(), 1);
+        assert!(flagged[0].message.contains("cmp-1:1"));
+    }
+
+    #[test]
+    fn stale_pin_connection_is_reported_when_symbol_pins_are_known() {
+        // cmp-1 is wired to pin "5", but its currently assigned symbol (as
+        // resolved into `pin_numbers`, e.g. after a `replace_part` swap to a
+        // smaller footprint) only has pins "1" and "2".
+        let p = project(
+            vec![component("cmp-1", "U1"), component("cmp-2", "R2")],
+            vec![Net {
+                name: "NET1".to_string(),
+                pins: vec!["cmp-1:5".to_string(), "cmp-2:1".to_string()],
+            }],
+        );
+        let mut context = ValidationContext::default();
+        context
+            .pin_numbers
+            .insert("cmp-1".to_string(), vec!["1".to_string(), "2".to_string()]);
+
+        let report = run_erc_with_context(&p, &context);
+        let stale: Vec<_> = report
+            .issues
+            .iter()
+            .filter(|issue| issue.code == "ERC_UNKNOWN_PIN_CONNECTION")
+            .collect();
+        assert_eq!(stale.len(), 1);
+        assert!(stale[0].message.contains("cmp-1:5"));
+    }
+
+    #[test]
+    fn guessed_pin_numbering_never_reports_a_stale_connection() {
+        // Without real symbol geometry, pin identifiers are guessed as
+        // 1..=N and can't be trusted to catch non-numeric pad names like
+        // "+"/"-", so the stale-connection check must stay off in this mode.
+        let p = project(
+            vec![component("cmp-1", "U1")],
+            vec![Net {
+                name: "NET1".to_string(),
+                pins: vec!["cmp-1:+".to_string()],
+            }],
+        );
+        let mut context = ValidationContext::default();
+        context.pin_counts.insert("cmp-1".to_string(), 2);
+
+        let report = run_erc_with_context(&p, &context);
+        assert!(!codes(&report).contains(&"ERC_UNKNOWN_PIN_CONNECTION"));
+    }
+
+    #[test]
+    fn components_without_pin_counts_are_skipped() {
+        let p = project(
+            vec![component("cmp-1", "R1"), component("cmp-2", "R2")],
+            vec![Net {
+                name: "NET1".to_string(),
+                pins: vec!["cmp-1:1".to_string(), "cmp-2:1".to_string()],
+            }],
+        );
+        let report = run_erc(&p);
+        assert!(!codes(&report).contains(&"ERC_UNCONNECTED_PIN"));
+    }
+
+    #[test]
+    fn fully_connected_project_has_no_new_erc_issues() {
+        let p = project(
+            vec![component("cmp-1", "R1"), component("cmp-2", "R2")],
+            vec![Net {
+                name: "GND".to_string(),
+                pins: vec!["cmp-1:1".to_string(), "cmp-2:1".to_string()],
+            }],
+        );
+        let mut context = ValidationContext::default();
+        context.pin_counts.insert("cmp-1".to_string(), 1);
+        context.pin_counts.insert("cmp-2".to_string(), 1);
+
+        let report = run_erc_with_context(&p, &context);
+        let new_codes: Vec<_> = codes(&report)
+            .into_iter()
+            .filter(|code| {
+                code.starts_with("ERC_DUPLICATE")
+                    || code.starts_with("ERC_SINGLE")
+                    || code.starts_with("ERC_UNCONNECTED_PIN")
+            })
+            .collect();
+        assert!(new_codes.is_empty(), "unexpected: {:?}", new_codes);
+    }
+
+    #[test]
+    fn hierarchical_power_port_suppresses_flat_power_net_info() {
+        let mut p = project(vec![], vec![]);
+        p.schematic
+            .modules
+            .get_mut(&p.schematic.top_module_id)
+            .unwrap()
+            .ports
+            .push(ModulePort {
+                id: "vdd".to_string(),
+                name: "VDD_3V3".to_string(),
+                direction: PortDirection::PowerIn,
+                signal_type: SignalType::Power,
+                width: 1,
+                required: false,
+                description: None,
+            });
+
+        assert!(!codes(&run_erc(&p)).contains(&"ERC_POWER_NET_MISSING"));
+    }
+
+    #[test]
+    fn missing_top_module_is_reported_as_hierarchy_error() {
+        let mut p = project(vec![], vec![]);
+        p.schematic.top_module_id = "missing-top".to_string();
+
+        let report = run_erc(&p);
+        let issue = report
+            .issues
+            .iter()
+            .find(|issue| issue.code == "HIER_TOP_MODULE_MISSING")
+            .unwrap();
+        assert!(matches!(issue.severity, ValidationSeverity::Error));
+    }
+
+    #[test]
+    fn missing_child_module_reference_is_reported_as_hierarchy_error() {
+        let mut p = project(vec![], vec![]);
+        p.schematic
+            .modules
+            .get_mut(&p.schematic.top_module_id)
+            .unwrap()
+            .instances
+            .push(crate::ModuleInstance {
+                id: "inst-missing".to_string(),
+                refdes: "M1".to_string(),
+                module_id: "module-missing".to_string(),
+                expected_interface_version: 1,
+                parameters: Default::default(),
+            });
+
+        let report = run_erc(&p);
+        assert!(codes(&report).contains(&"HIER_MODULE_REFERENCE_MISSING"));
+    }
+
+    fn port(
+        id: &str,
+        direction: crate::PortDirection,
+        signal_type: crate::SignalType,
+        width: u32,
+        required: bool,
+    ) -> crate::ModulePort {
+        crate::ModulePort {
+            id: id.to_string(),
+            name: id.to_string(),
+            direction,
+            signal_type,
+            width,
+            required,
+            description: None,
+        }
+    }
+
+    #[test]
+    fn hierarchy_validation_reports_interface_and_endpoint_issues() {
+        let mut p = project(vec![], vec![]);
+        p.schematic.modules.insert(
+            "child".to_string(),
+            crate::SchematicModule {
+                id: "child".to_string(),
+                name: "Child".to_string(),
+                interface_version: 1,
+                description: None,
+                ports: vec![
+                    port(
+                        "in",
+                        crate::PortDirection::Input,
+                        crate::SignalType::Digital,
+                        1,
+                        true,
+                    ),
+                    port(
+                        "out",
+                        crate::PortDirection::Output,
+                        crate::SignalType::Analog,
+                        2,
+                        false,
+                    ),
+                ],
+                components: vec![],
+                instances: vec![],
+                nets: vec![],
+                layout: Default::default(),
+            },
+        );
+        let top = p
+            .schematic
+            .modules
+            .get_mut(&p.schematic.top_module_id)
+            .unwrap();
+        top.ports = vec![
+            port(
+                "source",
+                crate::PortDirection::Output,
+                crate::SignalType::Digital,
+                1,
+                false,
+            ),
+            port(
+                "source",
+                crate::PortDirection::Output,
+                crate::SignalType::Digital,
+                1,
+                false,
+            ),
+            port(
+                "other",
+                crate::PortDirection::Output,
+                crate::SignalType::Digital,
+                1,
+                false,
+            ),
+        ];
+        top.instances = vec![
+            crate::ModuleInstance {
+                id: "child-1".to_string(),
+                refdes: "M1".to_string(),
+                module_id: "child".to_string(),
+                expected_interface_version: 1,
+                parameters: Default::default(),
+            },
+            crate::ModuleInstance {
+                id: "child-2".to_string(),
+                refdes: "M1".to_string(),
+                module_id: "child".to_string(),
+                expected_interface_version: 1,
+                parameters: Default::default(),
+            },
+        ];
+        top.nets = vec![crate::HierarchicalNet {
+            name: "BUS".to_string(),
+            endpoints: vec![
+                crate::NetEndpoint::ModulePort {
+                    port_id: "source".to_string(),
+                    selection: Default::default(),
+                },
+                crate::NetEndpoint::ModulePort {
+                    port_id: "other".to_string(),
+                    selection: Default::default(),
+                },
+                crate::NetEndpoint::InstancePort {
+                    instance_id: "child-1".to_string(),
+                    port_id: "out".to_string(),
+                    selection: Default::default(),
+                },
+                crate::NetEndpoint::InstancePort {
+                    instance_id: "missing".to_string(),
+                    port_id: "in".to_string(),
+                    selection: Default::default(),
+                },
+            ],
+        }];
+
+        let report = run_hierarchy_validation(&p.schematic);
+        for code in [
+            "HIER_DUPLICATE_PORT_ID",
+            "HIER_DUPLICATE_INSTANCE_REFDES",
+            "HIER_UNCONNECTED_REQUIRED_PORT",
+            "HIER_DIRECTION_CONFLICT",
+            "HIER_SIGNAL_TYPE_MISMATCH",
+            "HIER_BUS_WIDTH_MISMATCH",
+            "HIER_DANGLING_ENDPOINT",
+        ] {
+            assert!(codes(&report).contains(&code), "missing {code}");
+        }
+    }
+
+    #[test]
+    fn hierarchy_erc_uses_selected_bus_widths_and_rejects_invalid_bounds() {
+        let mut schematic = crate::Schematic::default();
+        schematic
+            .modules
+            .get_mut(crate::IMPLICIT_TOP_MODULE_ID)
+            .unwrap()
+            .ports = vec![
+            port(
+                "wide",
+                crate::PortDirection::Input,
+                crate::SignalType::Digital,
+                4,
+                false,
+            ),
+            port(
+                "slice",
+                crate::PortDirection::Output,
+                crate::SignalType::Digital,
+                4,
+                false,
+            ),
+        ];
+        schematic
+            .modules
+            .get_mut(crate::IMPLICIT_TOP_MODULE_ID)
+            .unwrap()
+            .nets = vec![crate::HierarchicalNet {
+            name: "BUS".to_string(),
+            endpoints: vec![
+                crate::NetEndpoint::ModulePort {
+                    port_id: "wide".to_string(),
+                    selection: crate::PortSelection::Range { start: 1, end: 2 },
+                },
+                crate::NetEndpoint::ModulePort {
+                    port_id: "slice".to_string(),
+                    selection: crate::PortSelection::Range { start: 0, end: 1 },
+                },
+            ],
+        }];
+        assert!(!codes(&run_hierarchy_validation(&schematic)).contains(&"HIER_BUS_WIDTH_MISMATCH"));
+        schematic
+            .modules
+            .get_mut(crate::IMPLICIT_TOP_MODULE_ID)
+            .unwrap()
+            .nets[0]
+            .endpoints[1] = crate::NetEndpoint::ModulePort {
+            port_id: "slice".to_string(),
+            selection: crate::PortSelection::Bit { index: 0 },
+        };
+        assert!(codes(&run_hierarchy_validation(&schematic)).contains(&"HIER_BUS_WIDTH_MISMATCH"));
+        schematic
+            .modules
+            .get_mut(crate::IMPLICIT_TOP_MODULE_ID)
+            .unwrap()
+            .nets[0]
+            .endpoints[1] = crate::NetEndpoint::ModulePort {
+            port_id: "slice".to_string(),
+            selection: crate::PortSelection::Range { start: 3, end: 1 },
+        };
+        assert!(
+            codes(&run_hierarchy_validation(&schematic)).contains(&"HIER_BUS_SELECTION_INVALID")
+        );
+    }
+
+    #[test]
+    fn recursive_module_instances_are_reported() {
+        let mut p = project(vec![], vec![]);
+        let top = p
+            .schematic
+            .modules
+            .get_mut(&p.schematic.top_module_id)
+            .unwrap();
+        top.instances.push(crate::ModuleInstance {
+            id: "loop".to_string(),
+            refdes: "M1".to_string(),
+            module_id: p.schematic.top_module_id.clone(),
+            expected_interface_version: 1,
+            parameters: Default::default(),
+        });
+
+        assert!(codes(&run_hierarchy_validation(&p.schematic)).contains(&"HIER_RECURSIVE_INSTANCE"));
+    }
+
+    #[test]
+    fn module_validation_excludes_unrelated_module_issues() {
+        let mut p = project(vec![], vec![]);
+        p.schematic.modules.insert(
+            "child".to_string(),
+            crate::SchematicModule {
+                id: "child".to_string(),
+                name: "Child".to_string(),
+                interface_version: 1,
+                description: None,
+                ports: vec![port(
+                    "required",
+                    crate::PortDirection::Input,
+                    crate::SignalType::Digital,
+                    1,
+                    true,
+                )],
+                components: vec![],
+                instances: vec![],
+                nets: vec![],
+                layout: Default::default(),
+            },
+        );
+
+        let report = run_module_hierarchy_validation(&p.schematic, &p.schematic.top_module_id)
+            .expect("top module exists");
+        assert!(!codes(&report).contains(&"HIER_UNCONNECTED_REQUIRED_PORT"));
+    }
+
+    fn placed_part(
+        id: &str,
+        component_id: &str,
+        component_path: Option<ComponentInstancePath>,
+    ) -> BoardPart {
+        BoardPart {
+            lock: None,
+            id: id.to_string(),
+            component_id: component_id.to_string(),
+            component_path,
+            source_key: None,
+            refdes: "R1".to_string(),
+            footprint_ref: "R_0603".to_string(),
+            x: 0.0,
+            y: 0.0,
+            layer: "front".to_string(),
+            rotation: 0.0,
+            flipped: false,
+        }
+    }
+
+    #[test]
+    fn legacy_board_part_component_id_resolves_to_the_top_path() {
+        let mut p = project(vec![component("cmp-r1", "R1")], vec![]);
+        p.board.parts.push(placed_part("bp-r1", "cmp-r1", None));
+
+        let report = run_board_drc(&p);
+        assert!(!codes(&report).contains(&"BOARD_PART_UNKNOWN_COMPONENT"));
+        assert!(!codes(&report).contains(&"BOARD_COMPONENT_NOT_PLACED"));
+    }
+
+    #[test]
+    fn duplicate_nested_component_path_is_a_board_drc_error() {
+        let mut p = project(vec![], vec![]);
+        p.schematic.modules.insert(
+            "child".to_string(),
+            crate::SchematicModule {
+                id: "child".to_string(),
+                name: "Child".to_string(),
+                interface_version: 1,
+                description: None,
+                ports: vec![],
+                components: vec![component("cmp-r1", "R1")],
+                instances: vec![],
+                nets: vec![],
+                layout: Default::default(),
+            },
+        );
+        p.schematic
+            .modules
+            .get_mut(&p.schematic.top_module_id)
+            .unwrap()
+            .instances
+            .push(crate::ModuleInstance {
+                id: "inst-child".to_string(),
+                refdes: "M1".to_string(),
+                module_id: "child".to_string(),
+                expected_interface_version: 1,
+                parameters: Default::default(),
+            });
+        let path = ComponentInstancePath::new(vec!["inst-child".to_string()], "cmp-r1".to_string())
+            .unwrap();
+        p.board.parts.extend([
+            placed_part("bp-1", "cmp-r1", Some(path.clone())),
+            placed_part("bp-2", "cmp-r1", Some(path)),
+        ]);
+
+        assert!(codes(&run_board_drc(&p)).contains(&"BOARD_DUPLICATE_COMPONENT_REALIZATION"));
+    }
+
+    #[test]
+    fn layer_count_disagreeing_with_the_design_rules_preset_is_reported() {
+        let mut p = project(vec![], vec![]);
+        // Default project: "JLCPCB 2-layer" preset, left on a 4-layer board.
+        p.board.layer_count = 4;
+
+        assert!(codes(&run_board_drc(&p)).contains(&"BOARD_DESIGN_RULES_LAYER_MISMATCH"));
+    }
+
+    #[test]
+    fn layer_count_matching_the_design_rules_preset_is_not_reported() {
+        let mut p = project(vec![], vec![]);
+        p.design_rules = crate::model::DesignRulesConfig::jlcpcb_default();
+        p.design_rules.preset = "JLCPCB 4-layer".to_string();
+        p.board.layer_count = 4;
+
+        assert!(!codes(&run_board_drc(&p)).contains(&"BOARD_DESIGN_RULES_LAYER_MISMATCH"));
+    }
+
+    #[test]
+    fn an_unrecognized_preset_is_not_second_guessed() {
+        let mut p = project(vec![], vec![]);
+        p.design_rules.preset = "Custom".to_string();
+        p.board.layer_count = 6;
+
+        assert!(!codes(&run_board_drc(&p)).contains(&"BOARD_DESIGN_RULES_LAYER_MISMATCH"));
+    }
+}

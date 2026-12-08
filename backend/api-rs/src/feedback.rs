@@ -107,3 +107,100 @@ pub(crate) async fn list(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, http::Request};
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    async fn request(
+        app: axum::Router,
+        method: &str,
+        path: &str,
+        body: serde_json::Value,
+    ) -> (StatusCode, serde_json::Value) {
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+    #[tokio::test]
+    async fn feedback_survives_restart_and_can_be_filtered_and_paged() {
+        let root = std::env::temp_dir().join(format!(
+            "air-feedback-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let create = || {
+            let paths = crate::LibraryPaths::new(root.join("library"));
+            paths.ensure_dirs().unwrap();
+            crate::AppState::new(
+                paths,
+                String::new(),
+                Arc::new(crate::db::ProjectDb::open(&root.join("db.sqlite")).unwrap()),
+            )
+        };
+        let app = crate::build_router().with_state(create());
+        let (status, first) = request(
+            app.clone(),
+            "POST",
+            "/api/v1/feedback",
+            json!({"category":"bug", "message":" 配線の削除 ", "project_id":"p1"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(first["message"], "配線の削除");
+        let (_, second) = request(
+            app.clone(),
+            "POST",
+            "/api/v1/feedback",
+            json!({"category":"feature", "message":"別の要望", "project_id":"p2"}),
+        )
+        .await;
+        let (status, _) = request(
+            app,
+            "POST",
+            "/api/v1/feedback",
+            json!({"category":"bug", "message":"  "}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let reopened = crate::build_router().with_state(create());
+        let (_, all) = request(
+            reopened.clone(),
+            "GET",
+            "/api/v1/feedback?limit=1",
+            json!({}),
+        )
+        .await;
+        assert_eq!(all["feedback"][0]["id"], second["id"]);
+        let (_, page) = request(
+            reopened.clone(),
+            "GET",
+            &format!("/api/v1/feedback?before_id={}", second["id"]),
+            json!({}),
+        )
+        .await;
+        assert_eq!(page["feedback"][0]["id"], first["id"]);
+        let (_, filtered) =
+            request(reopened, "GET", "/api/v1/feedback?project_id=p1", json!({})).await;
+        assert_eq!(filtered["feedback"].as_array().unwrap().len(), 1);
+        assert_eq!(filtered["feedback"][0]["id"], first["id"]);
+    }
+}

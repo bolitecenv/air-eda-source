@@ -924,3 +924,306 @@ fn merge_collinear(pts: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     out
 }
 
+#[cfg(test)]
+mod pad_escape_tests {
+    use super::*;
+    use crate::common::geometry::segment_rect_distance;
+
+    #[test]
+    fn dense_bga_escapes_diagonally_to_a_functional_via() {
+        use crate::common::geometry::segment_copper_pad_distance;
+        let mut front = RouteGrid::new(0.1, 0.0, 120.1, 120.0, 1.0);
+        let back = RouteGrid::new(0.1, 0.0, 120.1, 120.0, 1.0);
+        let mut via_grid = RouteGrid::new(0.1, 0.0, 120.1, 120.0, 1.0);
+        let mut balls = Vec::new();
+        for row in -3..=3 {
+            for col in -3..=3 {
+                let x = 40.1 + col as f64 * 8.0;
+                let y = 40.0 + row as f64 * 8.0;
+                balls.push((x, y));
+                front.block_disk_centres(x, y, 1.3 + 0.75 + 2.0 + std::f64::consts::FRAC_1_SQRT_2);
+                via_grid.block_disk_centres(x, y, 1.3 + 2.25 + 2.0);
+            }
+        }
+        let mut grid = LayerGrid::from_hard(&[front, back]);
+        grid.via_blocked = via_grid.blocked;
+        let a = RouteAnchor {
+            label: "BGA".into(),
+            x: 40.1,
+            y: 40.0,
+            ex: 53.4,
+            ey: 40.0,
+            pw: 2.6,
+            ph: 2.6,
+            layer: PadLayer::Front,
+        };
+        let b = RouteAnchor {
+            label: "header".into(),
+            x: 100.1,
+            y: 90.0,
+            ex: 100.1,
+            ey: 103.0,
+            pw: 5.0,
+            ph: 11.0,
+            layer: PadLayer::Both,
+        };
+        let via = ViaSpec {
+            diameter: 4.5,
+            drill: 2.5,
+            pad_diameter: 4.5,
+            pad_drill: 2.5,
+        };
+        let clear = |attempt: &RouteAttempt, _: &CellPath| {
+            let end = grid.center(attempt.a_cell.0, attempt.a_cell.1);
+            let mut points = pad_attach((a.x, a.y), (1.3, 1.3), end);
+            points.push(end);
+            balls
+                .iter()
+                .filter(|&&(x, y)| (x - a.x).hypot(y - a.y) > 1e-6)
+                .all(|&(x, y)| {
+                    points.windows(2).all(|w| {
+                        segment_copper_pad_distance(w[0], w[1], x, y, 1.3, 1.3, true) >= 2.75 - 1e-6
+                    })
+                })
+        };
+        let selected =
+            best_connection_attempt(&grid, &a, &b, 0, &[0], &[], None, 0, None, via, &clear)
+                .unwrap();
+        let escape = grid.center(selected.3.a_cell.0, selected.3.a_cell.1);
+        assert!(((escape.0 - a.x).abs() - 4.0).abs() < 1e-6);
+        assert!(((escape.1 - a.y).abs() - 4.0).abs() < 1e-6);
+        assert!(selected.3.via_in_pad.is_empty());
+        let changes: Vec<_> = selected.4.windows(2).filter(|w| w[0].2 != w[1].2).collect();
+        assert_eq!(changes.len(), 1);
+        assert_eq!((changes[0][0].0, changes[0][0].1), selected.3.a_cell);
+        assert_eq!(pad_attach((a.x, a.y), (1.3, 1.3), escape), vec![(a.x, a.y)]);
+    }
+
+    #[test]
+    fn invalid_cheapest_escape_does_not_hide_a_valid_alternative() {
+        let hard = vec![
+            RouteGrid::new(0.0, 0.0, 120.0, 100.0, 2.0),
+            RouteGrid::new(0.0, 0.0, 120.0, 100.0, 2.0),
+        ];
+        let grid = LayerGrid::from_hard(&hard);
+        let anchor = |x| RouteAnchor {
+            label: "test".into(),
+            x,
+            y: 50.0,
+            ex: x,
+            ey: 50.0,
+            pw: 2.0,
+            ph: 2.0,
+            layer: PadLayer::Front,
+        };
+        let a = anchor(30.0);
+        let b = anchor(90.0);
+        let normal = grid.cell_of(a.ex, a.ey);
+        let normal_b = grid.cell_of(b.ex, b.ey);
+        let via = ViaSpec::from_rules(&core_rs::Project::default().design_rules);
+        let selected = best_connection_attempt(
+            &grid,
+            &a,
+            &b,
+            0,
+            &[0],
+            &[],
+            None,
+            0,
+            None,
+            via,
+            &|attempt, _| attempt.a_cell != normal && attempt.b_cell != normal_b,
+        )
+        .unwrap();
+        assert_ne!(selected.3.a_cell, normal);
+        assert_ne!(selected.3.b_cell, normal_b);
+        assert!(best_connection_attempt(
+            &grid,
+            &a,
+            &b,
+            0,
+            &[0],
+            &[],
+            None,
+            0,
+            None,
+            via,
+            &|_, _| false
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn cancellation_stops_astar_length_and_endpoint_fallbacks_without_affecting_other_requests() {
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+        let hard = vec![
+            RouteGrid::new(0.0, 0.0, 120.0, 100.0, 2.0),
+            RouteGrid::new(0.0, 0.0, 120.0, 100.0, 2.0),
+        ];
+        let mut grid = LayerGrid::from_hard(&hard);
+        let flag = Arc::new(AtomicBool::new(true));
+        grid.cancellation = Some(flag.clone());
+        let via = ViaSpec::from_rules(&core_rs::Project::default().design_rules);
+        assert!(rrr_astar(
+            &grid,
+            &[(15, 25, 0)],
+            (45, 25),
+            &[true, false],
+            0,
+            &[0],
+            &[],
+            via
+        )
+        .is_none());
+        assert!(rrr_astar_len(
+            &grid,
+            &[(15, 25, 0)],
+            (45, 25),
+            &[true, false],
+            0,
+            &[0],
+            &[],
+            100.0,
+            via
+        )
+        .is_none());
+        let independent = LayerGrid::from_hard(&hard);
+        assert!(rrr_astar(
+            &independent,
+            &[(15, 25, 0)],
+            (45, 25),
+            &[true, false],
+            0,
+            &[0],
+            &[],
+            via
+        )
+        .is_some());
+        let anchor = |x| RouteAnchor {
+            label: "test".into(),
+            x,
+            y: 50.0,
+            ex: x,
+            ey: 50.0,
+            pw: 2.0,
+            ph: 2.0,
+            layer: PadLayer::Front,
+        };
+        flag.store(false, Ordering::Relaxed);
+        // Cancel after attempts have started, during endpoint validation. All
+        // queued searches see the same flag before allocating another A* grid.
+        let outcome = best_connection_attempt(
+            &grid,
+            &anchor(30.0),
+            &anchor(90.0),
+            0,
+            &[0],
+            &[],
+            None,
+            0,
+            None,
+            via,
+            &|_, _| {
+                flag.store(true, Ordering::Relaxed);
+                true
+            },
+        );
+        assert!(outcome.is_none());
+    }
+
+    #[test]
+    fn layer_change_avoids_a_barrel_only_obstacle() {
+        let hard = vec![
+            RouteGrid::new(0.0, 0.0, 40.0, 40.0, 2.0),
+            RouteGrid::new(0.0, 0.0, 40.0, 40.0, 2.0),
+        ];
+        let mut grid = LayerGrid::from_hard(&hard);
+        let blocked = grid.idx(10, 10);
+        grid.via_blocked[blocked] = true;
+        let path = rrr_astar(
+            &grid,
+            &[(10, 10, 0)],
+            (10, 10),
+            &[false, true],
+            0,
+            &[],
+            &[],
+            ViaSpec::default(),
+        )
+        .unwrap();
+        let changes: Vec<_> = path.windows(2).filter(|w| w[0].2 != w[1].2).collect();
+        assert!(!changes.is_empty());
+        assert!(changes.iter().all(|w| (w[0].0, w[0].1) != (10, 10)));
+        assert_eq!(path.first(), Some(&(10, 10, 0)));
+        assert_eq!(path.last(), Some(&(10, 10, 1)));
+    }
+
+    #[test]
+    fn pad_axis_snapping_keeps_both_runs_attached_to_the_via() {
+        let hard = [(); 2].map(|_| RouteGrid::new(0., 0., 80., 80., 2.));
+        let grid = LayerGrid::from_hard(&hard);
+        let via = grid.center(15, 15);
+        let (segments, vias, _, _) = rrr_path_geometry(
+            &grid,
+            &[(10, 15, 0), (15, 15, 0), (15, 15, 1), (15, 20, 1)],
+            (14., via.1 + 0.6),
+            (1., 1.),
+            (via.0 - 0.4, 46.),
+            (1., 1.),
+            &[],
+            0,
+        );
+        assert_eq!(vias, [via]);
+        assert_eq!(segments[0].0.last(), Some(&via));
+        assert_eq!(segments[1].0.first(), Some(&via));
+    }
+
+    #[test]
+    fn destination_attach_ends_at_pad_without_diagonal_retrace() {
+        let hard = vec![
+            RouteGrid::new(0.0, 0.0, 220.0, 220.0, 2.0),
+            RouteGrid::new(0.0, 0.0, 220.0, 220.0, 2.0),
+        ];
+        let grid = LayerGrid::from_hard(&hard);
+        let b = (173.375, 101.75);
+        let (segments, _, _, _) = rrr_path_geometry(
+            &grid,
+            &[(50, 50, 0), (80, 50, 0)],
+            (100.0, 100.0),
+            (1.0, 1.0),
+            b,
+            (4.375, 1.0),
+            &[],
+            0,
+        );
+        let points = &segments.last().unwrap().0;
+        assert_eq!(points.last(), Some(&b));
+        assert!(points
+            .windows(2)
+            .all(|w| segment_rect_distance(w[0], w[1], 173.375, 97.75, 4.375, 1.0) >= 2.25));
+        assert_eq!(
+            points,
+            &vec![(100.0, 100.0), (160.0, 100.0), (160.0, 101.75), b]
+        );
+    }
+
+    #[test]
+    fn fine_pitch_escape_clears_neighbor_before_grid_offset() {
+        // RP2040 left-row pad: pitch 4, pad 8.75 x 2, track 1.5,
+        // clearance 1.5. The old dogleg moved upward inside the pad row.
+        let pad = (173.375, 101.75);
+        let grid = (160.0, 100.0);
+        let mut points = pad_attach(pad, (4.375, 1.0), grid);
+        points.push(grid);
+        assert_eq!(points[1], (160.0, 101.75));
+        for pair in points.windows(2) {
+            assert!(segment_rect_distance(pair[0], pair[1], 173.375, 97.75, 4.375, 1.0) >= 2.25);
+        }
+        // Same geometry rotated 90 degrees must escape vertically first.
+        let vertical = pad_attach((101.75, 173.375), (1.0, 4.375), (100.0, 160.0));
+        assert_eq!(vertical, vec![(101.75, 173.375), (101.75, 160.0)]);
+    }
+}

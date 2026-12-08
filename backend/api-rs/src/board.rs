@@ -7,22 +7,31 @@ use crate::projects::preview_board_changeset_for_project;
 use crate::{AppState, ComponentFootprint, ErrorResponse};
 use axum::{extract::Path, http::StatusCode, response::IntoResponse, Json};
 use core_rs::*;
+#[cfg(test)]
+use route_preview_rs::bus::{bus_lane_candidates, BusRouteSource};
 use route_preview_rs::CopperShape;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 
+#[path = "board/diff_pairs.rs"]
 mod diff_pairs;
 pub(crate) use diff_pairs::*;
+#[path = "board/pours.rs"]
 mod pours;
 pub(crate) use pours::*;
+#[path = "board/placement.rs"]
 mod placement;
 pub(crate) use placement::*;
+#[path = "board/inspection.rs"]
 mod inspection;
 pub(crate) use inspection::*;
+#[path = "board/parts.rs"]
 mod parts;
 pub(crate) use self::parts::*;
+#[path = "board/render.rs"]
 mod render;
 pub(crate) use render::*;
+#[path = "board/candidate_diff.rs"]
 pub(crate) mod candidate_diff;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -800,7 +809,44 @@ fn interactive_route_segments(
     result.map(route_segments_from_engine)
 }
 
+#[cfg(test)]
+fn interactive_route_segments_on(
+    project: &Project,
+    pads: &[BoardPad],
+    resolved: &mut ResolvedInteractiveRoute,
+    avoid_own_copper: bool,
+    require_complete: bool,
+) -> Option<(Vec<InteractiveRouteSegment>, bool)> {
+    let scene = quick_route_scene(project, pads, resolved);
+    let mut leg = engine_leg(pads, resolved);
+    let result = route_preview_rs::interactive::route_on(
+        &scene,
+        &mut leg,
+        avoid_own_copper,
+        require_complete,
+    );
+    adopt_engine_leg(resolved, leg);
+    result.map(|(segments, complete)| (route_segments_from_engine(segments), complete))
+}
 
+/// Try short octilinear paths before allocating and searching the routing grid.
+/// Every candidate is checked against the same real foreign copper and board
+/// edge as the grid. Same-net copper is avoided outside the endpoint joins;
+/// anything ambiguous falls back to the existing grid search.
+#[cfg(test)]
+fn quick_interactive_leg(
+    project: &Project,
+    pads: &[BoardPad],
+    resolved: &ResolvedInteractiveRoute,
+) -> Option<Vec<InteractiveRouteSegment>> {
+    let scene = quick_route_scene(project, pads, resolved);
+    route_preview_rs::quick_leg(
+        &scene,
+        (resolved.start.x, resolved.start.y),
+        (resolved.end.x, resolved.end.y),
+    )
+    .map(route_segments_from_engine)
+}
 
 fn route_segments_from_engine(
     segments: Vec<route_preview_rs::Segment>,
@@ -894,8 +940,60 @@ impl CopperKeepouts {
         }
     }
 
+    /// Whether a track along p–q keeps its clearance from all of it.
+    #[cfg(test)]
+    fn segment_is_clear(&self, p: (f64, f64), q: (f64, f64)) -> bool {
+        self.shapes
+            .iter()
+            .all(|(shape, gap)| shape.distance_to_segment(p, q) >= gap - 1e-6)
+    }
 }
 
+#[cfg(test)]
+use route_preview_rs::interactive::nearest_free_cell;
+#[cfg(test)]
+fn build_interactive_grid(
+    project: &Project,
+    keepouts: &CopperKeepouts,
+    resolved: &ResolvedInteractiveRoute,
+) -> crate::auto_router::RouteGrid {
+    let mut scene = quick_route_scene(project, &[], resolved);
+    scene.keepouts = keepouts.shapes.clone();
+    route_preview_rs::interactive::build_interactive_grid(&scene, &engine_leg(&[], resolved))
+}
+#[cfg(test)]
+fn pad_escape(
+    grid: &crate::auto_router::RouteGrid,
+    obstacles: &CopperKeepouts,
+    pad: (f64, f64),
+    towards: (f64, f64),
+) -> Option<Vec<(f64, f64)>> {
+    let scene = route_preview_rs::Scene {
+        keepouts: obstacles.shapes.clone(),
+        outline: None,
+        edge: 0.,
+        own_copper: vec![],
+    };
+    route_preview_rs::interactive::pad_escapes(grid, &scene, pad, towards)
+        .into_iter()
+        .next()
+}
+#[cfg(test)]
+fn nearest_reachable_cell(
+    grid: &crate::auto_router::RouteGrid,
+    start: (usize, usize),
+    goal: (usize, usize),
+) -> Option<(usize, usize)> {
+    use route_preview_rs::interactive::{nearest_reached_cell, reachable_cells};
+    if grid.is_blocked(start.0, start.1) {
+        return None;
+    }
+    Some(nearest_reached_cell(
+        grid,
+        &reachable_cells(grid, start),
+        goal,
+    ))
+}
 
 fn next_board_id(board: &Board, prefix: &str) -> String {
     route_preview_rs::drag::next_copper_id(&board.traces, &board.vias, prefix)
@@ -1250,6 +1348,7 @@ pub(crate) async fn preview_bus_route(
     match result {Ok(candidate)=>Json(serde_json::json!({"preview":accepted.unwrap(),"traces":candidate.traces,"members":candidate.members})).into_response(),Err(error)=>reject(error)}
 }
 
+#[path = "board/bus_via.rs"]
 pub(crate) mod bus_via;
 pub(crate) use bus_via::BusViaRequest;
 pub(crate) async fn preview_bus_via(
@@ -1339,6 +1438,42 @@ fn drag_pads(pads: &[BoardPad]) -> Vec<route_preview_rs::drag::BoardPad> {
             land: p.land().routing_land(),
         })
         .collect()
+}
+#[cfg(test)]
+fn drag_sliding_neighbour(
+    project: &Project,
+    pads: &[BoardPad],
+    selected: &BTreeSet<String>,
+    trace: &BoardTrace,
+    join: (f64, f64),
+    delta: (f64, f64),
+) -> Option<route_preview_rs::drag::SlidingNeighbor> {
+    route_preview_rs::drag::drag_sliding_neighbour(
+        &drag_project(project),
+        &drag_pads(pads),
+        selected,
+        trace,
+        join,
+        delta,
+    )
+}
+#[cfg(test)]
+fn drag_sliding_chain(
+    project: &Project,
+    pads: &[BoardPad],
+    selected: &BTreeSet<String>,
+    trace: &BoardTrace,
+    join: (f64, f64),
+    delta: (f64, f64),
+) -> Option<route_preview_rs::drag::SlidingChain> {
+    route_preview_rs::drag::drag_sliding_chain(
+        &drag_project(project),
+        &drag_pads(pads),
+        selected,
+        trace,
+        join,
+        delta,
+    )
 }
 /// Read-only gesture context: no candidate registration or DRC on pointer moves.
 pub(crate) async fn drag_route_context(
@@ -2110,3 +2245,6 @@ pub(crate) async fn place_board_via(
         .into_response()
 }
 
+#[cfg(test)]
+#[path = "board/tests.rs"]
+mod tests;

@@ -97,3 +97,66 @@ pub(super) fn pad_conflicts(
     issues
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_pad_clearance_uses_net_class_layer_owner_and_drill_type() {
+        let mut rules = DesignRulesConfig {
+            min_clearance: 2.0,
+            ..Default::default()
+        };
+        let a = GerberFlash {
+            angle: 0.0,
+            refdes: "C2".into(),
+            component_path: Some("c2".into()),
+            pin: "1".into(),
+            net: Some("3V3".into()),
+            mechanical: false,
+            cx: 0.0,
+            cy: 0.0,
+            w: 2.0,
+            h: 2.0,
+            shape: "rect".into(),
+            roundrect_rratio: 0.0,
+            plated: false,
+            npth: false,
+            hole_width: 0.0,
+            hole_height: 0.0,
+            hole_angle: 0.0,
+        };
+        let mut b = a.clone();
+        b.refdes = "D1".into();
+        b.component_path = Some("d1".into());
+        b.net = Some("VBUS".into());
+        b.cx = 4.0;
+        let check = |rules: &DesignRulesConfig, b: &GerberFlash, back| {
+            pad_conflicts(rules, &[(a.clone(), false), (b.clone(), back)])
+        };
+        assert!(check(&rules, &b, false).is_empty());
+        rules.net_classes.push(core_rs::NetClass {
+            name: "Default".into(),
+            clearance: Some(3.0),
+            ..Default::default()
+        });
+        let finding = check(&rules, &b, false).pop().unwrap();
+        let collision = finding.detail.unwrap().collision.unwrap();
+        assert_eq!(collision.actual_gap_mm, 0.2);
+        assert_eq!(collision.required_gap_mm, Some(0.3));
+        assert!(check(&rules, &b, true).is_empty());
+        b.plated = true;
+        assert_eq!(check(&rules, &b, true).len(), 1);
+        b.npth = true;
+        assert!(check(&rules, &b, true).is_empty());
+        b.npth = false;
+        b.net = a.net.clone();
+        assert!(check(&rules, &b, true).is_empty());
+        b.net = None;
+        b.cx = 1.0;
+        assert_eq!(check(&rules, &b, false).len(), 1);
+        b.refdes = a.refdes.clone();
+        b.component_path = a.component_path.clone();
+        assert!(check(&rules, &b, false).is_empty());
+    }
+}

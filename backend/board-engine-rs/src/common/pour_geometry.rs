@@ -987,6 +987,54 @@ impl CopperRegion {
         (if inside { -edge } else { edge }) - diameter / 2.0
     }
 
+    /// `round_gap` by a scan of every edge: the reference the indexed
+    /// answer is tested against.
+    #[cfg(test)]
+    fn round_gap_full_scan(&self, center: [f64; 2], diameter: f64, search: f64) -> Option<f64> {
+        let reach = diameter / 2.0 + search;
+        let b = [
+            output_coord((center[0] - reach) / 10.0),
+            output_coord((center[1] - reach) / 10.0),
+            output_coord((center[0] + reach) / 10.0),
+            output_coord((center[1] + reach) / 10.0),
+        ];
+        if !overlaps(self.bounds, b) {
+            return None;
+        }
+        let inside = {
+            let (x, y) = (center[0] * 1000.0, center[1] * 1000.0);
+            // Even-odd over every contour: outer boundaries and their holes.
+            self.shape.iter().fold(false, |inside, c| {
+                c.iter().zip(c.iter().cycle().skip(1)).take(c.len()).fold(
+                    inside,
+                    |inside, (a, b)| {
+                        let (ax, ay, bx, by) = (a.x as f64, a.y as f64, b.x as f64, b.y as f64);
+                        if (ay > y) != (by > y) && x < ax + (y - ay) * (bx - ax) / (by - ay) {
+                            !inside
+                        } else {
+                            inside
+                        }
+                    },
+                )
+            })
+        };
+        let edge = self
+            .shape
+            .iter()
+            .flat_map(|c| c.iter().zip(c.iter().cycle().skip(1)).take(c.len()))
+            .map(|(a, b)| {
+                super::geometry::point_segment_distance(
+                    center[0],
+                    center[1],
+                    a.x as f64 / 1000.0,
+                    a.y as f64 / 1000.0,
+                    b.x as f64 / 1000.0,
+                    b.y as f64 / 1000.0,
+                )
+            })
+            .fold(f64::INFINITY, f64::min);
+        Some(if inside { -edge } else { edge } - diameter / 2.0)
+    }
 
     /// Cheap necessary condition for any `contacts_*` answer: a body whose
     /// canvas-unit bounds miss this region's bounds cannot touch it. Rounding
@@ -1226,5 +1274,313 @@ fn trace_contour(trace: &BoardTrace) -> Vec<IntPoint<i64>> {
     body_contour(points)
 }
 
+#[cfg(test)]
+mod contact_fast_path_tests {
+    use super::*;
 
+    fn square(x0: i64, y0: i64, x1: i64, y1: i64) -> Vec<IntPoint<i64>> {
+        vec![
+            IntPoint::new(x0, y0),
+            IntPoint::new(x1, y0),
+            IntPoint::new(x1, y1),
+            IntPoint::new(x0, y1),
+        ]
+    }
 
+    /// The overlay-free answers must agree with the overlay on every body,
+    /// including ones grazing edges, crossing holes and sitting in them.
+    #[test]
+    fn decided_contacts_match_the_overlay() {
+        // A 20 x 20 mm pour (canvas 0..200) with a 6 x 6 mm hole and a notch.
+        let mut hole = square(70_000, 70_000, 130_000, 130_000);
+        hole.reverse();
+        let outer = vec![
+            IntPoint::new(0, 0),
+            IntPoint::new(200_000, 0),
+            IntPoint::new(200_000, 200_000),
+            IntPoint::new(110_000, 200_000),
+            IntPoint::new(100_000, 160_000),
+            IntPoint::new(90_000, 200_000),
+            IntPoint::new(0, 200_000),
+        ];
+        let mut overlay = Overlay::from_subj(&vec![vec![outer, hole]]);
+        overlay.options.ogc = true;
+        let shape = overlay
+            .overlay(OverlayRule::Subject, FillRule::NonZero)
+            .remove(0);
+        let region = CopperRegion {
+            index: Default::default(),
+            bounds: bounds(&shape),
+            shape,
+            net_name: "GND".into(),
+            layer: "front_copper".into(),
+            zone_ids: vec![],
+        };
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % 2_400) as f64 / 10.0 - 20.0
+        };
+        let mut decided = 0;
+        for i in 0..4_000 {
+            let (x1, y1) = (next(), next());
+            let (x2, y2) = if i % 3 == 0 {
+                (x1, y1)
+            } else {
+                (x1 + next() / 8.0, y1 + next() / 8.0)
+            };
+            let trace = BoardTrace {
+                id: format!("t{i}"),
+                net_name: Some("GND".into()),
+                layer: "front_copper".into(),
+                width: 0.5 + (i % 5) as f64,
+                x1,
+                y1,
+                x2,
+                y2,
+            };
+            let body = trace_contour(&trace);
+            let expected = area_intersection(&region.shape, std::slice::from_ref(&body));
+            if let Some(answer) = region.decided_contact(&body, bounds(std::slice::from_ref(&body)))
+            {
+                decided += 1;
+                assert_eq!(answer, expected, "trace {trace:?}");
+            }
+            assert_eq!(region.contacts_trace(&trace), expected, "trace {trace:?}");
+        }
+        assert!(
+            decided > 3_000,
+            "fast paths should decide most bodies, decided {decided}"
+        );
+        // Covering, as asked by pour-neck anchors and land/track coverage.
+        let mut decided = 0;
+        for i in 0..4_000 {
+            let (x, y) = (next(), next());
+            let body = if i % 2 == 0 {
+                let (x, y) = (output_coord(x / 10.0), output_coord(y / 10.0));
+                square(x - 1, y - 1, x + 1, y + 1)
+            } else {
+                trace_contour(&BoardTrace {
+                    id: format!("c{i}"),
+                    net_name: Some("GND".into()),
+                    layer: "front_copper".into(),
+                    width: 0.5 + (i % 7) as f64,
+                    x1: x,
+                    y1: y,
+                    x2: x + next() / 10.0,
+                    y2: y + next() / 10.0,
+                })
+            };
+            let expected = region.covers_by_overlay(body.clone());
+            if let Some(answer) = region.decided_cover(&body) {
+                decided += 1;
+                assert_eq!(answer, expected, "body {body:?}");
+            }
+            assert_eq!(region.covers(body.clone()), expected, "body {body:?}");
+        }
+        assert!(decided > 3_000, "cover fast path decided only {decided}");
+        // Indexed round gaps equal the full scan, inside, outside and in the hole.
+        assert!(region.edge_count() < CopperRegion::INDEXED_EDGES);
+        for i in 0..4_000 {
+            let center = [next() * 1.1, next() * 1.1];
+            let diameter = (i % 9) as f64;
+            let full = region.round_gap_full_scan(center, diameter, 3.0);
+            let banded = region.round_gap(center, diameter, 3.0);
+            assert_eq!(
+                full.map(f64::to_bits),
+                banded.map(f64::to_bits),
+                "{center:?}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod edge_index_tests {
+    use super::*;
+
+    /// A large region, so every query goes through the edge index: a
+    /// 720-gon with a 240-gon hole and a deep notch.
+    fn large_region() -> CopperRegion {
+        let ring = |cx: f64, cy: f64, r: f64, n: usize| -> Vec<[f64; 2]> {
+            (0..n)
+                .map(|i| {
+                    let a = std::f64::consts::TAU * i as f64 / n as f64;
+                    [cx + r * a.cos(), cy + r * a.sin()]
+                })
+                .collect()
+        };
+        let mut outer = ring(100.0, 100.0, 90.0, 720);
+        outer.splice(0..2, [[190.0, 100.0], [120.0, 101.0], [190.0, 102.0]]);
+        let mut hole = body_contour(ring(80.0, 90.0, 25.0, 240));
+        hole.reverse();
+        let mut overlay = Overlay::from_subj(&vec![vec![body_contour(outer), hole]]);
+        overlay.options.ogc = true;
+        let shape = overlay
+            .overlay(OverlayRule::Subject, FillRule::NonZero)
+            .remove(0);
+        CopperRegion {
+            index: Default::default(),
+            bounds: bounds(&shape),
+            shape,
+            net_name: "GND".into(),
+            layer: "front_copper".into(),
+            zone_ids: vec![],
+        }
+    }
+
+    #[test]
+    fn indexed_queries_match_the_full_scan_and_the_overlay() {
+        let region = large_region();
+        assert!(region.edge_count() >= CopperRegion::INDEXED_EDGES);
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % 2_200) as f64 / 10.0 - 10.0
+        };
+        for i in 0..3_000 {
+            let (x, y) = (next(), next());
+            let p = IntPoint::new(output_coord(x / 10.0), output_coord(y / 10.0));
+            assert_eq!(
+                region.parity(p),
+                inside_by_parity(&region.shape, p),
+                "{p:?}"
+            );
+            let diameter = (i % 7) as f64;
+            assert_eq!(
+                region.round_gap([x, y], diameter, 3.0).map(f64::to_bits),
+                region
+                    .round_gap_full_scan([x, y], diameter, 3.0)
+                    .map(f64::to_bits),
+                "{x} {y}"
+            );
+            let trace = BoardTrace {
+                id: format!("t{i}"),
+                net_name: Some("GND".into()),
+                layer: "front_copper".into(),
+                width: 0.5 + (i % 5) as f64,
+                x1: x,
+                y1: y,
+                x2: x + next() / 20.0,
+                y2: y + next() / 20.0,
+            };
+            let body = trace_contour(&trace);
+            assert_eq!(
+                region.contacts_trace(&trace),
+                area_intersection(&region.shape, std::slice::from_ref(&body)),
+                "{trace:?}"
+            );
+            assert_eq!(
+                region.covers(body.clone()),
+                region.covers_by_overlay(body),
+                "{trace:?}"
+            );
+            assert_eq!(
+                region.contains_anchor(x, y),
+                region.covers_by_overlay(vec![
+                    IntPoint::new(p.x - 1, p.y - 1),
+                    IntPoint::new(p.x + 1, p.y - 1),
+                    IntPoint::new(p.x + 1, p.y + 1),
+                    IntPoint::new(p.x - 1, p.y + 1),
+                ]) && p.x > region.bounds[0]
+                    && p.y > region.bounds[1]
+                    && p.x < region.bounds[2]
+                    && p.y < region.bounds[3],
+                "{x} {y}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod neck_tests {
+    use super::*;
+    fn shape(points: &[[f64; 2]]) -> CopperRegion {
+        let shape = vec![body_contour(points.iter().copied())];
+        CopperRegion {
+            index: Default::default(),
+            bounds: bounds(&shape),
+            shape,
+            net_name: "GND".into(),
+            layer: "front_copper".into(),
+            zone_ids: vec!["zone".into()],
+        }
+    }
+    fn dumbbell(width: f64) -> CopperRegion {
+        shape(&[
+            [0., 0.],
+            [20., 0.],
+            [20., 10. - width / 2.],
+            [40., 10. - width / 2.],
+            [40., 0.],
+            [60., 0.],
+            [60., 20.],
+            [40., 20.],
+            [40., 10. + width / 2.],
+            [20., 10. + width / 2.],
+            [20., 20.],
+            [0., 20.],
+        ])
+    }
+    fn joined(regions: &[CopperRegion]) -> bool {
+        regions
+            .iter()
+            .any(|r| r.contains_anchor(10., 10.) && r.contains_anchor(50., 10.))
+    }
+    #[test]
+    fn pour_neck_threshold_rotation_and_same_net_reinforcement() {
+        for width in [1.0, 1.5, 2.0] {
+            let region = dumbbell(width);
+            assert_eq!(joined(&region.eroded(0.0748).unwrap()), width >= 1.5);
+        }
+        let mut region = dumbbell(1.0);
+        // Same-net trace restores sufficient *actual* width before erosion.
+        let mut p = Project::default();
+        p.board.traces.push(BoardTrace {
+            id: "reinforcement".into(),
+            net_name: Some("GND".into()),
+            layer: "front_copper".into(),
+            x1: 10.,
+            y1: 10.,
+            x2: 50.,
+            y2: 10.,
+            width: 2.0,
+        });
+        let merged = with_board_copper(&p, &[], &[region]);
+        assert!(merged.iter().any(|r| joined(&r.eroded(0.0748).unwrap())));
+        region = dumbbell(1.0);
+        for c in &mut region.shape {
+            for pt in c {
+                let x = pt.x;
+                pt.x = -pt.y;
+                pt.y = x;
+            }
+        }
+        region.bounds = bounds(&region.shape);
+        assert!(!region
+            .eroded(0.0748)
+            .unwrap()
+            .iter()
+            .any(|r| r.contains_anchor(-10., 10.) && r.contains_anchor(-10., 50.)));
+    }
+    #[test]
+    fn pour_neck_hole_winding_preserves_alternate_wide_path() {
+        let mut region = shape(&[[0., 0.], [60., 0.], [60., 20.], [0., 20.]]);
+        let mut hole = body_contour([[20., 5.], [40., 5.], [40., 15.], [20., 15.]]);
+        hole.reverse();
+        region.shape.push(hole);
+        let eroded = region.eroded(0.0748).unwrap();
+        assert!(
+            joined(&eroded),
+            "wide routes above and below hole remain connected"
+        );
+        assert!(
+            !eroded.iter().any(|r| r.contains_anchor(30., 10.)),
+            "hole must not fill"
+        );
+    }
+}
