@@ -390,6 +390,14 @@ export function usePcbBoardState({
     while (dirtyRef.current) await persistCurrentBoard();
   };
 
+  /** Discard local edits that were never accepted by the server and restore the last synced board. */
+  const revertUnsavedBoard = (status: string): boolean => {
+    if (!dirtyRef.current || !baseRef.current) return false;
+    applyServerBoard(baseRef.current.raw, status, false);
+    scheduleMissedSync();
+    return true;
+  };
+
   const finishBoardGesture = () => {
     if (!dirtyRef.current) return;
     void persistCurrentBoard().catch((error) => {
@@ -490,6 +498,7 @@ export function usePcbBoardState({
     loadFromProjectBoard,
     persistCurrentBoard,
     flushPendingWrite,
+    revertUnsavedBoard,
     saveToProjectBoard,
     markBoardPersisted,
     boardRevision,

@@ -158,6 +158,18 @@ pub(crate) fn board_sync_operations(current: &Board, incoming: &Board) -> Vec<Ch
     let new_vias: std::collections::HashSet<_> =
         incoming.vias.iter().map(|v| v.id.as_str()).collect();
 
+    let changed_existing_traces: std::collections::HashSet<&str> = incoming
+        .traces
+        .iter()
+        .filter(|trace| {
+            old_traces
+                .get(trace.id.as_str())
+                .is_some_and(|existing| trace_differs(existing, trace))
+        })
+        .map(|trace| trace.id.as_str())
+        .collect();
+    let remove_changed_traces_first = changed_existing_traces.len() > 1;
+
     for part in &current.parts {
         if !incoming.parts.iter().any(|other| other.id == part.id) {
             operations.push(ChangeSetOperation::RemoveBoardPart {
@@ -166,7 +178,9 @@ pub(crate) fn board_sync_operations(current: &Board, incoming: &Board) -> Vec<Ch
         }
     }
     for trace in &current.traces {
-        if !new_traces.contains(trace.id.as_str()) {
+        if !new_traces.contains(trace.id.as_str())
+            || (remove_changed_traces_first && changed_existing_traces.contains(trace.id.as_str()))
+        {
             operations.push(ChangeSetOperation::RemoveTrace {
                 trace_id: trace.id.clone(),
             });
@@ -464,5 +478,44 @@ mod tests {
             operation,
             ChangeSetOperation::SetBoardLayerCount { layer_count: 4 }
         )));
+    }
+
+    #[test]
+    fn simultaneous_multi_net_trace_shift_does_not_self_collide() {
+        let mut t1 = trace("t1", 2.0);
+        t1.net_name = Some("VIN".to_string());
+        t1.y1 = 10.0;
+        t1.y2 = 10.0;
+        let mut t2 = trace("t2", 2.0);
+        t2.net_name = Some("VOUT".to_string());
+        t2.y1 = 20.0;
+        t2.y2 = 20.0;
+
+        let mut project = core_rs::Project::new("multi-trace-move");
+        project.board.traces = vec![t1.clone(), t2.clone()];
+
+        // Shift both traces down by +10: t1 lands where t2 used to be.
+        let mut t1_moved = t1;
+        t1_moved.y1 = 20.0;
+        t1_moved.y2 = 20.0;
+        let mut t2_moved = t2;
+        t2_moved.y1 = 30.0;
+        t2_moved.y2 = 30.0;
+        let mut incoming = project.board.clone();
+        incoming.traces = vec![t1_moved, t2_moved];
+
+        let operations = board_sync_operations(&project.board, &incoming);
+        let changeset = core_rs::ChangeSet {
+            id: "multi-move".to_string(),
+            author: "pcb-editor".to_string(),
+            rationale: None,
+            created_at: String::new(),
+            operations,
+        };
+        core_rs::apply_changeset(&mut project, &changeset)
+            .expect("shifting multiple traces together must not fail with false overlap");
+        assert_eq!(project.board.traces.len(), 2);
+        assert_eq!(project.board.traces[0].y1, 20.0);
+        assert_eq!(project.board.traces[1].y1, 30.0);
     }
 }

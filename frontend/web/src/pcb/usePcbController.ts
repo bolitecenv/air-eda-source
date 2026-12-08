@@ -215,7 +215,13 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   /// and the editor has diverged from what the server holds until the debounced
   /// board push lands.
   const { pushHistory, undo, redo } = usePcbHistory({
-    projectId, setProject, markDirty: boardState.markDirty, flushPendingWrite, applyServerBoard, setStatus,
+    projectId,
+    setProject,
+    markDirty: boardState.markDirty,
+    flushPendingWrite,
+    revertUnsavedBoard: boardState.revertUnsavedBoard,
+    applyServerBoard,
+    setStatus,
   });
 
   const effectiveGridSize = snapGridOverride ?? gridSize;

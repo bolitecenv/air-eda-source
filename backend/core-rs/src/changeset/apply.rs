@@ -873,7 +873,7 @@ fn apply_changeset_in_place(
                 // clips an autorouted track.
                 if let Some(ref net) = trace.net_name {
                     for existing in &project.board.traces {
-                        if existing.layer != trace.layer {
+                        if existing.id == trace.id || existing.layer != trace.layer {
                             continue;
                         }
                         if existing.net_name.as_deref() == Some(net.as_str()) {
