@@ -281,10 +281,17 @@ async function openEditor(origin) {
         new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
     return require('./kicad-models.cjs').localStep(file, digest, size);
   });
-  ipcMain.handle('air-workspace', (event, action, id, teamId) => {
+  ipcMain.handle('air-workspace', async (event, action, id, teamId) => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
         new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
-    return workspace(action, id, teamId);
+    const result = await workspace(action, id, teamId);
+    if (action === 'login' && !window.isDestroyed()) {
+      if (window.isMinimized()) window.restore();
+      window.show();
+      window.focus();
+      if (process.platform === 'darwin') app.focus({ steal: true });
+    }
+    return result;
   });
   // The loopback port can change between launches. Store appearance in the app profile.
   const themePath = path.join(app.getPath('userData'), 'project-home-theme');
