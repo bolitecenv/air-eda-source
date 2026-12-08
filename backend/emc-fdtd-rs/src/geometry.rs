@@ -266,3 +266,55 @@ pub fn inside(intervals: &[(f64, f64)], x: f64) -> bool {
     k < intervals.len() && intervals[k].0 <= x
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn square(x: f64, y: f64, s: f64) -> Ring {
+        vec![[x, y], [x + s, y], [x + s, y + s], [x, y + s]]
+    }
+    #[test]
+    fn union_keeps_holes_and_islands() {
+        // A frame of four rectangles and a separate island.
+        let rings = vec![
+            vec![[0., 0.], [3., 0.], [3., 1.], [0., 1.]],
+            vec![[0., 2.], [3., 2.], [3., 3.], [0., 3.]],
+            vec![[0., 0.], [1., 0.], [1., 3.], [0., 3.]],
+            vec![[2., 0.], [3., 0.], [3., 3.], [2., 3.]],
+            square(5., 5., 1.),
+        ];
+        let u = union(&rings);
+        assert_eq!(u.len(), 2);
+        let frame = u.iter().find(|p| p.len() == 2).unwrap();
+        assert!((area(frame) - 8.).abs() < 1e-9);
+        assert!(!contains(frame, [1.5, 1.5]));
+        assert!(contains(frame, [0.5, 1.5]));
+        assert!(covers(frame, [1., 1.5]));
+    }
+    #[test]
+    fn scan_includes_boundaries() {
+        let s = Scan::new(&union(&[square(0., 0., 1.)]));
+        assert!(inside(&s.intervals(1.), 0.5), "top edge");
+        assert!(inside(&s.intervals(0.), 1.), "corner");
+        assert!(inside(&s.intervals(0.5), 0.), "left edge");
+        assert!(!inside(&s.intervals(0.5), 1.01));
+        assert!(s.intervals(1.01).is_empty());
+    }
+    #[test]
+    fn distances_and_offsets() {
+        let a = union(&[square(0., 0., 1.)]).remove(0);
+        let b = union(&[square(1.5, 0., 1.)]).remove(0);
+        assert!((distance(&a, &b) - 0.5).abs() < 1e-12);
+        let near = intersection(&offset(&a, 0.5), &offset(&b, 0.5));
+        let bb = bounds_all(&near).unwrap();
+        assert!(
+            (bb[0] - 1.).abs() < 1e-6 && (bb[2] - 1.5).abs() < 1e-6,
+            "{bb:?}"
+        );
+        // The rounded corners meet at y = −√(0.5² − 0.25²) below the squares.
+        let y = (0.25f64 - 0.0625).sqrt();
+        assert!(
+            (bb[1] + y).abs() < 2e-3 && (bb[3] - 1. - y).abs() < 2e-3,
+            "{bb:?}"
+        );
+    }
+}

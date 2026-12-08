@@ -921,3 +921,100 @@ fn run_in_pool(
     })
 }
 
+#[cfg(test)]
+mod pml_tests {
+    use super::*;
+
+    /// Uniform 1 mm over ±12 mm, then `outer` (spacing, count) per side.
+    fn axis(outer: &[f64]) -> Vec<f64> {
+        let mut pos: Vec<f64> = (0..=12).map(|i| i as f64 * 1e-3).collect();
+        for &step in outer {
+            pos.push(pos.last().unwrap() + step);
+        }
+        let mut out: Vec<f64> = pos.iter().skip(1).rev().map(|v| -v).collect();
+        out.extend(pos);
+        out
+    }
+
+    /// Ez at each probe (offset in nodes from the source) after every step.
+    fn probe(lines: Vec<f64>, probes: &[[i64; 3]], steps: usize) -> Vec<Vec<f32>> {
+        let grid = Grid::new(lines.clone(), lines.clone(), lines).unwrap();
+        let c = grid.nearest(0, 0.);
+        let setup = Setup {
+            materials: vec![VACUUM],
+            cell_material: vec![0; grid.cells()],
+            pec: [
+                vec![false; grid.len()],
+                vec![false; grid.len()],
+                vec![false; grid.len()],
+            ],
+            load: None,
+            field_nodes: vec![],
+            port: Port {
+                x: [c, c],
+                y: [c, c],
+                reference: c,
+                signal: c + 1,
+                resistance: 50.,
+                current_planes: vec![(c, 1.)],
+            },
+            excitation: Gauss { f0: 10e9, fc: 10e9 },
+            pml: 8,
+            max_steps: steps,
+            end_criteria: 0.,
+            frequencies: vec![],
+            nf2ff: None,
+            threads: 1,
+            grid: grid.clone(),
+        };
+        let mut solver = Solver::new(&setup).unwrap();
+        let at = |p: &[i64; 3]| {
+            let o = |d: i64| (c as i64 + d) as usize;
+            grid.index(o(p[0]), o(p[1]), o(p[2]))
+        };
+        let idx: Vec<usize> = probes.iter().map(at).collect();
+        let mut out = vec![Vec::with_capacity(steps); probes.len()];
+        for step in 0..steps {
+            solver.update_h();
+            solver.update_e((step as f64 + 0.5) * solver.dt, &setup.excitation, 1., 1.);
+            for (o, &g) in out.iter_mut().zip(&idx) {
+                o.push(solver.fields.e[2][g]);
+            }
+        }
+        out
+    }
+
+    /// The CPML's reflection, measured alone: a small source radiates in a
+    /// box whose PML starts 3 mm past the probes, and in a large box whose
+    /// walls are too far for any reflection to return within the window.
+    /// Both share the same 1 mm cells near the source, so the difference at
+    /// a probe is what the near PML sends back (normal, edge and corner
+    /// incidence). The pulse spans 0–20 GHz (15 cells per wavelength).
+    /// Measured 2026-11-25: −72, −72, −75 and −67 dB at the four probes.
+    #[test]
+    fn the_pml_reflects_little() {
+        let small = axis(&[1e-3; 9]);
+        // Uniform too: a graded reference reflects about −37 dB by itself
+        // (1 → 2 mm), which would hide the PML's −67 to −75 dB.
+        let large = axis(&[1e-3; 69]);
+        // The pulse (286 ps), then 100 ps for what the near walls return.
+        let probes = [[9, 0, 0], [0, 0, 9], [8, 8, 0], [7, 7, 7]];
+        let grid = Grid::new(small.clone(), small.clone(), small.clone()).unwrap();
+        let dt = timestep(&grid);
+        let steps = ((Gauss { f0: 10e9, fc: 10e9 }.length() + 100e-12) / dt) as usize;
+        // A wall at R returns to a probe ≥ (2R − 9 mm)/c later: not in time.
+        let reach = *large.last().unwrap() - 9e-3;
+        assert!(2. * reach - 9e-3 > C0 * steps as f64 * dt);
+        let near = probe(small, &probes, steps);
+        let far = probe(large, &probes, steps);
+        let mut worst = f64::NEG_INFINITY;
+        for (p, (a, b)) in probes.iter().zip(near.iter().zip(&far)) {
+            let peak = b.iter().fold(0f32, |m, v| m.max(v.abs())) as f64;
+            let diff = a.iter().zip(b).fold(0f32, |m, (x, y)| m.max((x - y).abs())) as f64;
+            let db = 20. * (diff / peak).log10();
+            eprintln!("probe {p:?}: peak {peak:.3e} V/m, reflection {db:.1} dB");
+            worst = worst.max(db);
+        }
+        assert!(worst < -55., "PML reflection {worst:.1} dB");
+    }
+}
