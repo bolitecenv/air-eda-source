@@ -40,6 +40,7 @@ import { SchematicToolPalette } from './SchematicToolPalette';
 import { SchematicWireHandles } from './SchematicWireHandles';
 import { SchematicWires } from './SchematicWires';
 import { physicalComponentId } from './symbolUnits';
+import { liveSheetJunctions } from './schematicInteractionHelpers';
 import { ToolSettingsPanel } from './ToolSettingsPanel';
 import { SchematicPoint, type SchematicGroupMove, type DesignCheckIssueDto } from './types';
 import { useCanvasInteraction } from './useCanvasInteraction';
@@ -254,6 +255,11 @@ export function SchematicWorkspace(props: Props) {
     [props.sheetPinAnchors],
   );
 
+  const liveLabelPositions = useMemo(
+    () => (groupPreview ? { ...labelPositions, ...groupPreview.labels } : labelPositions),
+    [labelPositions, groupPreview],
+  );
+
   const hierarchyCanvas = useMemo<HierarchyCanvasModel>(() => {
     // The server is the only hierarchy layout authority. Until its sheet has
     // arrived, show no hierarchy geometry rather than inventing a fallback
@@ -262,13 +268,12 @@ export function SchematicWorkspace(props: Props) {
       return { instances: [], terminals: [], labels: [], netLabels: [], boxes: [] };
     }
     const placed = applyLiveInstancePositions(props.hierarchySheet, props.instancePositions);
-    const placements = groupPreview ? { ...labelPositions, ...groupPreview.labels } : labelPositions;
-    const ported = applyLiveInstancePortPlacements(placed, placements);
-    const terminalled = applyLiveTerminalPlacements(ported, placements);
-    const pinLabelled = applyLivePinLabelPlacements(terminalled, placements);
-    const base = applyLiveNetLabelPlacements(pinLabelled, placements);
+    const ported = applyLiveInstancePortPlacements(placed, liveLabelPositions);
+    const terminalled = applyLiveTerminalPlacements(ported, liveLabelPositions);
+    const pinLabelled = applyLivePinLabelPlacements(terminalled, liveLabelPositions);
+    const base = applyLiveNetLabelPlacements(pinLabelled, liveLabelPositions);
     return { ...base, labels: base.pin_labels ?? [], netLabels: base.net_labels ?? [] };
-  }, [props.instancePositions, labelPositions, props.hierarchySheet, groupPreview]);
+  }, [props.instancePositions, liveLabelPositions, props.hierarchySheet]);
 
   // Wire paths are the saved geometry. A local drag draft is the only
   // short-lived exception, and it becomes one polyline update on release.
@@ -586,9 +591,18 @@ export function SchematicWorkspace(props: Props) {
 
 
   // Junctions are connectivity results from the same resolved sheet as the
-  // wires. Rendering a marker must never turn an SVG crossing into a local
-  // electrical decision.
-  const netJunctions = props.sheetJunctions;
+  // wires. During an in-flight drag, translate junctions whose touching wires
+  // all move together and hide split junctions until the server resolves them.
+  const netJunctions = useMemo(
+    () => liveSheetJunctions({
+      junctions: props.sheetJunctions,
+      sheetWires: props.sheetWires,
+      groupPreview,
+      sheetPinAnchors: props.sheetPinAnchors,
+      componentPositions,
+    }),
+    [props.sheetJunctions, props.sheetWires, groupPreview, props.sheetPinAnchors, componentPositions],
+  );
 
   const designCheck = useDesignCheck(projectId);
   const { run: runDesignCheck } = designCheck;
@@ -1117,7 +1131,7 @@ export function SchematicWorkspace(props: Props) {
               <SchematicWires
                 selectedWireKeys={selectionFilter.wires ? selectedWireKeys : []}
                 netRoutes={netRoutes}
-                labelPositions={labelPositions}
+                labelPositions={liveLabelPositions}
                 toolMode={toolMode}
                 selectionFilter={selectionFilter}
                 sheetSelection={sheetSelection}
@@ -1200,7 +1214,7 @@ export function SchematicWorkspace(props: Props) {
                 beginPortConnection={beginPortConnection}
                 beginNetLabelConnection={beginNetLabelConnection}
                 removeNetLabel={removeNetLabel}
-                labelPositions={labelPositions}
+                labelPositions={liveLabelPositions}
                 onSelectComponent={props.onSelectComponent}
                 onSelectComponents={props.onSelectComponents}
                 onSelectNetLine={props.onSelectNetLine}

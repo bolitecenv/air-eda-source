@@ -3,7 +3,7 @@ import type { RouteMode } from './netRouting';
 import { normalizeRotation } from './pinGeometry';
 import { physicalComponentId } from './symbolUnits';
 import type { SchematicGroupMove, SchematicNetLine, SchematicPoint } from './types';
-import type { SheetSymbol } from './useSchematicSheet';
+import type { SheetJunction, SheetPinAnchor, SheetSymbol, SheetWire } from './useSchematicSheet';
 
 export type RoutePoint = { x: number; y: number };
 export type WireEditIntent =
@@ -105,4 +105,114 @@ export function pointInSelectionBounds(args: {
     && args.point.x <= maxX + margin
     && args.point.y >= minY - margin
     && args.point.y <= maxY + margin;
+}
+
+const JUNCTION_EPS = 1e-2;
+
+function pointOnWirePolyline(x: number, y: number, points: Array<[number, number]>): boolean {
+  for (let i = 0; i + 1 < points.length; i += 1) {
+    const [ax, ay] = points[i];
+    const [bx, by] = points[i + 1];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq <= JUNCTION_EPS * JUNCTION_EPS) {
+      if (Math.hypot(x - ax, y - ay) <= JUNCTION_EPS) return true;
+      continue;
+    }
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / lenSq));
+    const px = ax + t * dx;
+    const py = ay + t * dy;
+    if (Math.hypot(x - px, y - py) <= JUNCTION_EPS) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Adjust server-derived junction markers during an in-flight drag or M-move so
+/// junctions never stay stranded at pre-drag coordinates:
+/// - If every wire (and any pin) meeting at a junction moves by the same delta,
+///   translate the junction dot right along with them.
+/// - If a junction is split (some touching wires/pins move while others stay),
+///   hide the stale marker until the server resolves the updated sheet on commit.
+/// - Untouched junctions elsewhere on the sheet stay unchanged.
+export function liveSheetJunctions(args: {
+  junctions: SheetJunction[];
+  sheetWires: SheetWire[];
+  groupPreview: SchematicGroupMove | null;
+  sheetPinAnchors: SheetPinAnchor[];
+  componentPositions: Record<string, SchematicPoint>;
+}): SheetJunction[] {
+  const { junctions, sheetWires, groupPreview, sheetPinAnchors, componentPositions } = args;
+  if (junctions.length === 0) return junctions;
+
+  const movedWireDeltas = new Map<string, { dx: number; dy: number }>();
+  if (groupPreview) {
+    for (const wire of sheetWires) {
+      if (wire.points.length < 2) continue;
+      const origin = groupPreview.wire_origins[wire.key];
+      if (!origin) continue;
+      const dx = origin.x - wire.points[0][0];
+      const dy = origin.y - wire.points[0][1];
+      if (Math.abs(dx) > JUNCTION_EPS || Math.abs(dy) > JUNCTION_EPS) {
+        movedWireDeltas.set(wire.key, { dx, dy });
+      }
+    }
+  }
+
+  const movedPinDeltas: Array<{ x: number; y: number; dx: number; dy: number }> = [];
+  for (const anchor of sheetPinAnchors) {
+    const live = componentPositions[anchor.view_id ?? anchor.component_id]
+      ?? componentPositions[anchor.component_id];
+    if (!live) continue;
+    const dx = live.x - anchor.placement_x;
+    const dy = live.y - anchor.placement_y;
+    if (Math.abs(dx) > JUNCTION_EPS || Math.abs(dy) > JUNCTION_EPS) {
+      movedPinDeltas.push({ x: anchor.x, y: anchor.y, dx, dy });
+    }
+  }
+
+  if (movedWireDeltas.size === 0 && movedPinDeltas.length === 0) {
+    return junctions;
+  }
+
+  const out: SheetJunction[] = [];
+  for (const junction of junctions) {
+    const deltas: Array<{ dx: number; dy: number }> = [];
+    for (const wire of sheetWires) {
+      if (wire.net !== junction.net || wire.points.length < 2) continue;
+      if (pointOnWirePolyline(junction.x, junction.y, wire.points)) {
+        deltas.push(movedWireDeltas.get(wire.key) ?? { dx: 0, dy: 0 });
+      }
+    }
+    for (const pin of movedPinDeltas) {
+      if (Math.hypot(pin.x - junction.x, pin.y - junction.y) <= JUNCTION_EPS) {
+        deltas.push({ dx: pin.dx, dy: pin.dy });
+      }
+    }
+    if (deltas.length === 0) {
+      out.push(junction);
+      continue;
+    }
+    const first = deltas[0];
+    const allMatch = deltas.every(
+      (d) => Math.abs(d.dx - first.dx) <= JUNCTION_EPS && Math.abs(d.dy - first.dy) <= JUNCTION_EPS,
+    );
+    if (!allMatch) {
+      // Junction is temporarily pulled apart during the in-flight drag; hide it
+      // until commit instead of leaving a stray dot behind.
+      continue;
+    }
+    if (Math.abs(first.dx) <= JUNCTION_EPS && Math.abs(first.dy) <= JUNCTION_EPS) {
+      out.push(junction);
+    } else {
+      out.push({
+        ...junction,
+        x: junction.x + first.dx,
+        y: junction.y + first.dy,
+      });
+    }
+  }
+  return out;
 }
