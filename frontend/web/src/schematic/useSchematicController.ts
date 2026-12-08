@@ -18,6 +18,7 @@ export { defaultComponentValue } from './componentValues';
 export type { SchematicWireEditIntent } from './schematicWireCommands';
 
 type Params = {
+  sheetVisible?: boolean;
   projectId: string;
   stateScopeKey?: string;
   canEditLayout?: boolean;
@@ -38,6 +39,7 @@ type Params = {
 };
 
 export function useSchematicController({
+  sheetVisible = true,
   projectId,
   stateScopeKey = projectId,
   canEditLayout = true,
@@ -64,7 +66,7 @@ export function useSchematicController({
     availableSymbols, symbolGraphics, symbolGraphicsVersion, symbolIndex,
     loadingLibrary, indexState, searchSymbols,
     reloadSymbolData, searchKicadFootprints, loadLibraryParts, ensureSymbolGraphic,
-  } = useSchematicLibrary({ projectId, project, setStatus, browsing: showAddPartsOverlay });
+  } = useSchematicLibrary({ projectId, project, setStatus, browsing: showAddPartsOverlay, sheetVisible });
   const activeScope = useRef({ projectId, stateScopeKey });
   activeScope.current = { projectId, stateScopeKey };
   const groupWrite = useRef<Promise<void> | null>(null);
@@ -132,7 +134,7 @@ export function useSchematicController({
     onSheetChanged: () => setSheetRevision((previous) => previous + 1),
   });
 
-  const sheet = useSchematicSheet(projectId, circuitModuleId, `${stateScopeKey}:${sheetRevision}`);
+  const sheet = useSchematicSheet(sheetVisible ? projectId : null, circuitModuleId, `${stateScopeKey}:${sheetRevision}`);
 
   /// Something wrote to the project's layout, so the drawing the backend
   /// resolves from it has changed and must be fetched again.
@@ -158,7 +160,7 @@ export function useSchematicController({
   // drawing did too.
   useEffect(() => {
     setSheetRevision((previous) => previous + 1);
-  }, [project, canonicalModule]);
+  }, [project?.schematic, project?.library, canonicalModule]);
 
   // Current world position of a server-resolved pin. A live placement can only
   // translate that exact anchor while its drag is in flight; an absent server

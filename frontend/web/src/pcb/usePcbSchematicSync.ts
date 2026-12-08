@@ -43,7 +43,9 @@ export function usePcbSchematicSync({ projectId, project, hydrated, applyServerB
         // Nothing was written, so only the parts are adopted — and not one that
         // is being dragged right now, which would jump back to where the server
         // still has it. The copper on screen is left alone.
-        mergeServerBoardParts(result.board, status);
+        if (result.added > 0 || result.removed > 0 || JSON.stringify(result.board.parts) !== JSON.stringify(project.board?.parts)) {
+          mergeServerBoardParts(result.board, status);
+        }
       }
       retainSelectedPart((partId) => (result.board.parts ?? []).some((part) => part.id === partId));
     } catch (error) {

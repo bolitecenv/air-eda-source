@@ -78,8 +78,9 @@ pub(crate) fn write_project(tx: &Transaction<'_>, project: &Project) -> Result<(
             l.remove("instances");
         }
     }
-    crate::project_activity::record_write(tx, project, &value)?;
-    tx.execute("INSERT INTO projects(id,data,updated_at) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at",params![project.id,archive::pretty(&value)?,crate::db::now_secs()]).map_err(|e|e.to_string())?;
+    let raw = serde_json::to_string(&value).map_err(|e| e.to_string())?;
+    crate::project_activity::record_write(tx, project, &value, &raw)?;
+    tx.execute("INSERT INTO projects(id,data,updated_at) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at",params![project.id,raw,crate::db::now_secs()]).map_err(|e|e.to_string())?;
     Ok(())
 }
 pub(crate) fn write_snapshot(tx: &Transaction<'_>, id: &str, s: &Snapshot) -> Result<(), String> {

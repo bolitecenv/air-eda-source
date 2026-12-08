@@ -74,7 +74,13 @@ export function PcbWorkspace(props: Props) {
   const analysisPan = useRef<{ x: number; y: number; moved: boolean; part: string | null } | null>(null);
   const controller = usePcbController({ ...props, autoSyncEnabled: !viewOnly });
   const rendered3dTraces = useMemo(() => [...controller.traces, ...controller.copperGraphicsLive], [controller.traces, controller.copperGraphicsLive]);
-  const dcDesignKey = useMemo(() => JSON.stringify([props.project, props.libraryParts, controller.parts, controller.traces, controller.vias, controller.zones]), [props.project, props.libraryParts, controller.parts, controller.traces, controller.vias, controller.zones]);
+  const lastAnalysisKey = useRef('');
+  const dcDesignKey = useMemo(() => {
+    if (analysis) {
+      lastAnalysisKey.current = JSON.stringify([props.project, props.libraryParts, controller.parts, controller.traces, controller.vias, controller.zones]);
+    }
+    return lastAnalysisKey.current;
+  }, [analysis, props.project, props.libraryParts, controller.parts, controller.traces, controller.vias, controller.zones]);
   const dc = usePcbDcAnalysis(controller.projectId, dcDesignKey, controller.flushPendingWrite);
   const thermal = usePcbThermalAnalysis(controller.projectId, dcDesignKey, controller.flushPendingWrite);
   const emc = usePcbEmcAnalysis({ projectId: controller.projectId, designKey: dcDesignKey, flushPendingWrite: controller.flushPendingWrite });

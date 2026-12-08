@@ -27,6 +27,10 @@ impl ProjectDb {
     pub fn open(path: &Path) -> Result<Self, String> {
         let conn = Connection::open(path).map_err(|error| error.to_string())?;
         crate::edition::check_database(&conn)?;
+        // Large board + history writes share one transaction. Keep dirty pages
+        // in cache until commit instead of spilling and syncing mid-transaction.
+        conn.pragma_update(None, "cache_size", -32768)
+            .map_err(|e| e.to_string())?;
         conn.execute(
             "CREATE TABLE IF NOT EXISTS projects (
                 id TEXT PRIMARY KEY,

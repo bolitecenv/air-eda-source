@@ -313,6 +313,7 @@ pub(crate) fn record_write(
     tx: &Transaction<'_>,
     project: &Project,
     value: &Value,
+    raw: &str,
 ) -> Result<(), String> {
     let mut context = capture_context();
     if context
@@ -339,7 +340,6 @@ pub(crate) fn record_write(
             None => return Err(format!("activity {group} does not exist for this project")),
         }
     }
-    let raw = canonical(value)?;
     let previous: Option<String> = tx
         .query_row(
             "SELECT data FROM projects WHERE id=?1",
@@ -348,17 +348,33 @@ pub(crate) fn record_write(
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    let after_hash = save_snapshot(tx, &project.id, &raw)?;
+    let after_hash = save_snapshot(tx, &project.id, raw)?;
     let Some(previous) = previous else {
         return Ok(());
     };
-    let previous_value: Value = serde_json::from_str(&previous).map_err(|e| e.to_string())?;
-    let previous = canonical(&previous_value)?;
     if previous == raw {
         return Ok(());
     }
-    let before_hash = save_snapshot(tx, &project.id, &previous)?;
-    let summary = summarize(&previous_value, value);
+    // Compact rows written by this version already use the snapshot encoding.
+    // Older rows are normalized once; a matching snapshot proves exact bytes.
+    let previous_hash = hash(&previous);
+    let canonical_row: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM project_activity_snapshots WHERE project_id=?1 AND hash=?2)",
+        params![project.id, previous_hash], |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    let (before_hash, summary) = if canonical_row {
+        (previous_hash, summarize_canonical(&previous, raw)?)
+    } else {
+        let previous_value: Value = serde_json::from_str(&previous).map_err(|e| e.to_string())?;
+        let previous = canonical(&previous_value)?;
+        if previous == raw {
+            return Ok(());
+        }
+        (
+            save_snapshot(tx, &project.id, &previous)?,
+            summarize(&previous_value, value),
+        )
+    };
     tx.execute("INSERT INTO project_activity_entries(project_id,activity_id,title,source,created_at,before_hash,after_hash,summary) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![project.id,context.activity_id,if context.title.is_empty(){"設計を更新"}else{&context.title},if context.source.is_empty(){"api"}else{&context.source},crate::db::now_secs(),before_hash,after_hash,summary.to_string()]).map_err(|e|e.to_string())?;
     let seq = tx.last_insert_rowid();
     if let Some(group) = context.activity_id {
@@ -367,21 +383,84 @@ pub(crate) fn record_write(
     Ok(())
 }
 
+// Compare canonical JSON slices first. E.g. moving one via shouldn't allocate
+// thousands of JSON objects for unchanged tracks, components and geometry.
+fn summarize_canonical(before: &str, after: &str) -> Result<Value, String> {
+    use serde_json::value::RawValue;
+    type Fields<'a> = BTreeMap<&'a str, &'a RawValue>;
+    fn fields(raw: &str) -> Result<Fields<'_>, String> {
+        serde_json::from_str(raw).map_err(|e| e.to_string())
+    }
+    fn section<'a>(map: &Fields<'a>, name: &str) -> &'a str {
+        map.get(name).map_or("{}", |raw| raw.get())
+    }
+    let old = fields(before)?;
+    let new = fields(after)?;
+    let mut b = json!({"board":{},"schematic":{}});
+    let mut a = b.clone();
+    for (group, keys) in [
+        (
+            "board",
+            &["parts", "traces", "vias", "zones", "outline"][..],
+        ),
+        ("schematic", &["modules"][..]),
+    ] {
+        let left = section(&old, group);
+        let right = section(&new, group);
+        if left == right {
+            continue;
+        }
+        let left = fields(left)?;
+        let right = fields(right)?;
+        for &key in keys {
+            let prev = left.get(key).map(|raw| raw.get());
+            let next = right.get(key).map(|raw| raw.get());
+            if prev == next {
+                continue;
+            }
+            if let Some(raw) = prev {
+                b[group][key] = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+            }
+            if let Some(raw) = next {
+                a[group][key] = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(summarize(&b, &a))
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+    #[test]
+    fn partial_summary_matches_full_history_for_mixed_edits() {
+        let before = json!({"board":{"vias":[{"id":"v1","x":0}],"traces":[{"id":"t1"}],"outline":[0]},
+                            "schematic":{"modules":{"top":{"components":[{"id":"c1"}]}}}});
+        let after = json!({"board":{"vias":[{"id":"v1","x":4}],"traces":[{"id":"t2"}],"outline":[]},
+                           "schematic":{"modules":{"top":{"components":[{"id":"c2"}]}}}});
+        for (a, b) in [(&before, &after), (&after, &before), (&before, &before)] {
+            assert_eq!(
+                summarize_canonical(&a.to_string(), &b.to_string()).unwrap(),
+                summarize(a, b)
+            );
+        }
+    }
+}
+
 fn summarize(before: &Value, after: &Value) -> Value {
     let mut counts = BTreeMap::<String, usize>::new();
     let mut targets = Vec::new();
     let mut compare = |kind: &str, module: Option<&str>, b: Option<&Value>, a: Option<&Value>| {
-        let keyed = |v: Option<&Value>| -> BTreeMap<String, Value> {
+        if b == a {
+            return;
+        }
+        fn keyed(v: Option<&Value>) -> BTreeMap<&str, &Value> {
             v.and_then(Value::as_array)
                 .into_iter()
                 .flatten()
-                .filter_map(|v| {
-                    v.get("id")
-                        .and_then(Value::as_str)
-                        .map(|id| (id.to_string(), v.clone()))
-                })
+                .filter_map(|v| v.get("id")?.as_str().map(|id| (id, v)))
                 .collect()
-        };
+        }
         let b = keyed(b);
         let a = keyed(a);
         for id in b
@@ -717,4 +796,3 @@ pub(crate) async fn restore(
         Err(e) => failure(StatusCode::CONFLICT, e),
     }
 }
-

@@ -140,6 +140,24 @@ pub(crate) fn board_sync_operations(current: &Board, incoming: &Board) -> Vec<Ch
         });
     }
 
+    // Preserve operation order while looking up each peer by ID in constant time.
+    let old_traces: std::collections::HashMap<_, _> = current
+        .traces
+        .iter()
+        .rev()
+        .map(|t| (t.id.as_str(), t))
+        .collect();
+    let new_traces: std::collections::HashSet<_> =
+        incoming.traces.iter().map(|t| t.id.as_str()).collect();
+    let old_vias: std::collections::HashMap<_, _> = current
+        .vias
+        .iter()
+        .rev()
+        .map(|v| (v.id.as_str(), v))
+        .collect();
+    let new_vias: std::collections::HashSet<_> =
+        incoming.vias.iter().map(|v| v.id.as_str()).collect();
+
     for part in &current.parts {
         if !incoming.parts.iter().any(|other| other.id == part.id) {
             operations.push(ChangeSetOperation::RemoveBoardPart {
@@ -148,14 +166,14 @@ pub(crate) fn board_sync_operations(current: &Board, incoming: &Board) -> Vec<Ch
         }
     }
     for trace in &current.traces {
-        if !incoming.traces.iter().any(|other| other.id == trace.id) {
+        if !new_traces.contains(trace.id.as_str()) {
             operations.push(ChangeSetOperation::RemoveTrace {
                 trace_id: trace.id.clone(),
             });
         }
     }
     for via in &current.vias {
-        if !incoming.vias.iter().any(|other| other.id == via.id) {
+        if !new_vias.contains(via.id.as_str()) {
             operations.push(ChangeSetOperation::RemoveVia {
                 via_id: via.id.clone(),
             });
@@ -205,7 +223,7 @@ pub(crate) fn board_sync_operations(current: &Board, incoming: &Board) -> Vec<Ch
     }
 
     for trace in &incoming.traces {
-        let changed = match current.traces.iter().find(|other| other.id == trace.id) {
+        let changed = match old_traces.get(trace.id.as_str()) {
             None => true,
             Some(existing) => trace_differs(existing, trace),
         };
@@ -217,7 +235,7 @@ pub(crate) fn board_sync_operations(current: &Board, incoming: &Board) -> Vec<Ch
     }
 
     for via in &incoming.vias {
-        let changed = match current.vias.iter().find(|other| other.id == via.id) {
+        let changed = match old_vias.get(via.id.as_str()) {
             None => true,
             Some(existing) => via_differs(existing, via),
         };
@@ -275,4 +293,3 @@ pub(crate) fn board_sync_operations(current: &Board, incoming: &Board) -> Vec<Ch
 
     operations
 }
-

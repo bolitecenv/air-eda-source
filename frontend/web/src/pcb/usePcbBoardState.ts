@@ -1,3 +1,4 @@
+import { readBoardSnapshot, snapshotHeaders, sameBoardContext } from '../project/boardSnapshot';
 import { prepareBoardEdits } from './boardEdits';
 import { useText } from '../common/language';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -5,7 +6,7 @@ import { boardToPcbState, pcbStateToBoard, type BoardDto, type PcbEditorState, t
 import { useBoardConnectivity } from './useBoardConnectivity';
 import { useBoardPads } from './useBoardPads';
 import { usePcbBoardRender } from './usePcbBoardRender';
-import { translateText } from './rendering/pcbText';
+import { isEditableText, translateText } from './rendering/pcbText';
 import type {
   PcbNetSettings,
   PcbPart,
@@ -89,6 +90,20 @@ export function usePcbBoardState({
   // ordering. A shortcut pressed immediately after a drag waits for this.
   const inFlightWriteRef = useRef<Promise<BoardDto> | null>(null);
   const lastSavedPartsRef = useRef<Map<string, Point>>(new Map());
+  // Reuse the exact normalized arrays when an edit only changes lettering.
+  // A schematic projection or copper edit replaces the affected state references.
+  type Geometry = Parameters<typeof pcbStateToBoard>[0];
+  const cachedGeometry = useRef<{ inputs: Geometry; view: BoardDto } | null>(null);
+  function geometryView(inputs: Geometry) {
+    const cached = cachedGeometry.current;
+    if (cached && cached.inputs.parts === inputs.parts && cached.inputs.vias === inputs.vias &&
+        cached.inputs.traces === inputs.traces && cached.inputs.drawings === inputs.drawings &&
+        cached.inputs.zones === inputs.zones && cached.inputs.netSettings === inputs.netSettings &&
+        cached.inputs.layerCount === inputs.layerCount) return cached.view;
+    const view = pcbStateToBoard(inputs);
+    cachedGeometry.current = { inputs, view };
+    return view;
+  }
   const [boardRevision, setBoardRevision] = useState(0);
 
   const connection = useBoardConnectivity(projectId, boardRevision);
@@ -189,9 +204,26 @@ export function usePcbBoardState({
   /// A `null` status keeps the line as it is: adopting the server's echo of
   /// an edit must not replace what that edit just reported.
   const announcedSyncRef = useRef(false);
-  const applyServerBoard = (board: BoardDto, status: string | null, recordHistory = true) => {
+  const applyServerBoard = (board: BoardDto, status: string | null, recordHistory = true, lettersOnly = false) => {
+    const previous = baseRef.current;
+    if (lettersOnly && previous && sameBoardContext(previous.raw, board) &&
+        (previous.raw.texts === board.texts ||
+          JSON.stringify(previous.raw.texts?.filter(t => !isEditableText(t)) ?? []) ===
+          JSON.stringify(board.texts?.filter(t => !isEditableText(t)) ?? []))) {
+      cancelAutosave();
+      if (recordHistory) clearDrcResults();
+      const view = { ...previous.view, texts: board.texts ?? [] };
+      baseRef.current = { raw: board, view };
+      latestBoardRef.current = view;
+      setTexts(view.texts!);
+      dirtyRef.current = false;
+      editSequenceRef.current++;
+      historyTokenRef.current = null;
+      if (status !== null) setStatus(status);
+      return;
+    }
     const mapped = boardToPcbState(board);
-    const view = pcbStateToBoard({ ...mapped, layerCount: board.layer_count });
+    const view = { ...geometryView({ ...mapped, layerCount: board.layer_count }), texts: mapped.texts };
     baseRef.current = { raw: board, view };
     latestBoardRef.current = view;
     cancelAutosave();
@@ -258,19 +290,20 @@ export function usePcbBoardState({
 
   // Save callbacks can outlive their render while another writer is in flight.
   latestBoardRef.current = useMemo(() =>
-    pcbStateToBoard({ parts, traces, drawings, vias, netSettings, zones, texts, layerCount }),
+    ({ ...geometryView({ parts, traces, drawings, vias, netSettings, zones, layerCount }), texts }),
   [parts, traces, drawings, vias, netSettings, zones, texts, layerCount]);
 
   const refreshMissedSync = async () => {
     if (!missedSync.current) return;
     const sequence = editSequenceRef.current;
     try {
-      const response = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}`);
+      const base = baseRef.current;
+      const response = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}`, { headers: snapshotHeaders(base?.raw) });
       if (!response.ok) return;
-      const { board } = await response.json();
+      const board = await readBoardSnapshot(response, base?.raw);
       if (activeProject.current === projectId && sequence === editSequenceRef.current && !dirtyRef.current) {
         missedSync.current = false;
-        applyServerBoard(board, null, false);
+        applyServerBoard(board, null, false, true);
       }
     } catch {
       // The write was acknowledged. The next revision or save can retry the read.
@@ -299,7 +332,7 @@ export function usePcbBoardState({
       const path = `/api/v1/projects/${encodeURIComponent(projectId)}`;
       const response = await fetch(path + '/board' + query, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...snapshotHeaders(base.raw) },
         body: JSON.stringify(edits),
       });
       if (response.status === 409) {
@@ -309,7 +342,7 @@ export function usePcbBoardState({
         throw new Error(`${message} (${error})`);
       }
       if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
-      const saved: BoardDto = (await response.json()).board;
+      const saved = await readBoardSnapshot(response, base.raw);
       if (activeProject.current !== projectId || baseRef.current !== base) return saved;
       if (sequence !== editSequenceRef.current) {
         // A second gesture is already on screen. Advance only our own changes;
@@ -317,7 +350,7 @@ export function usePcbBoardState({
         baseRef.current = { raw: written, view: board };
         return saved;
       }
-      applyServerBoard(saved, null, false);
+      applyServerBoard(saved, null, false, Object.keys(edits).every(key => key === 'texts'));
       await refreshMissedSync();
       return saved;
     })();
@@ -353,7 +386,7 @@ export function usePcbBoardState({
     // The first sync says what was loaded. Later ones are mostly the echo of
     // this editor's own edit, whose result is already on the status line.
     missedSync.current = false;
-    applyServerBoard(serverBoard, announcedSyncRef.current ? null : boardStatus('Synced from server', serverBoard));
+    applyServerBoard(serverBoard, announcedSyncRef.current ? null : boardStatus('Synced from server', serverBoard), true, true);
     announcedSyncRef.current = true;
     // Only a server board or hydration transition should adopt the external board.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -367,7 +400,7 @@ export function usePcbBoardState({
       void persistCurrentBoard().catch((error) => {
         setStatus(`プロジェクトに保存できませんでした: ${(error as Error).message}`);
       });
-    }, 600);
+    }, 100);
     autosaveTimerRef.current = timer;
     return () => {
       clearTimeout(timer);
@@ -387,7 +420,7 @@ export function usePcbBoardState({
       const sequence = editSequenceRef.current;
       const response = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}`);
       if (!response.ok) throw new Error(String(response.status));
-      const { board } = await response.json();
+      const board = await readBoardSnapshot(response);
       if (sequence === editSequenceRef.current && activeProject.current === projectId) {
         missedSync.current = false;
         applyServerBoard(board, boardStatus('Loaded from project', board));

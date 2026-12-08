@@ -91,6 +91,7 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
   }, [base]);
 
   useEffect(() => {
+    if (!expanded && !follow) return;
     const controller = new AbortController();
     let timer: number | null = null;
     let fallback: number | null = null;
@@ -126,7 +127,7 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
       if (openTimer !== null) window.clearTimeout(openTimer);
       if (fallback !== null) window.clearInterval(fallback);
     };
-  }, [projectId, load]);
+  }, [projectId, load, expanded, follow]);
 
   const run_ = (action: () => Promise<void>) => run(action);
   async function run(action: () => Promise<void>) {

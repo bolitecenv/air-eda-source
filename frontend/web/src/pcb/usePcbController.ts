@@ -321,7 +321,8 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   const textTool = usePcbTextTool({
     projectId, activeTool, setActiveTool, activeLayer, setActiveLayer, texts, selected, setTexts, selectOnly,
     markDirty: boardState.markDirty,
-    showLayer: (id) => setLayers((all)=>all.map((layer)=>layer.id===id ? {...layer,visible:true} : layer)),
+    showLayer: (id) => setLayers(all => all.some(layer => layer.id === id && !layer.visible)
+      ? all.map(layer => layer.id === id ? { ...layer, visible: true } : layer) : all),
   });
   const {
     beginLengthTune,
