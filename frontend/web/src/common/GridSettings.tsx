@@ -1,3 +1,4 @@
+import { useText } from './language';
 import type { ReactNode } from 'react';
 
 export type GridPreset = { value: number; label: string };
@@ -22,6 +23,7 @@ type Props = {
 /// Grid display, pitch and snapping, the same in every editor (PCB, symbol,
 /// footprint). The grid is shown by default; hiding it does not stop snapping.
 export function GridSettings(props: Props) {
+  const uiText = useText();
   const known = props.presets.some((preset) => Math.abs(preset.value - props.value) < 1e-9);
   return (
     <div className="grid-settings">
@@ -32,10 +34,10 @@ export function GridSettings(props: Props) {
           checked={props.visible}
           onChange={(event) => props.onVisibleChange(event.target.checked)}
         />
-        <span>グリッドを表示</span>
+        <span>{uiText('グリッドを表示', 'Show grid')}</span>
       </label>
       <label className="grid-settings-row" htmlFor={`${props.idPrefix}-grid-size`}>
-        <span>{props.valueLabel ?? '間隔'}</span>
+        <span>{props.valueLabel ?? uiText('間隔', 'Spacing')}</span>
         <select
           id={`${props.idPrefix}-grid-size`}
           value={String(props.value)}
@@ -54,7 +56,7 @@ export function GridSettings(props: Props) {
           checked={props.snap}
           onChange={(event) => props.onSnapChange(event.target.checked)}
         />
-        <span>グリッドにスナップ</span>
+        <span>{uiText('グリッドにスナップ', 'Snap to grid')}</span>
       </label>
       {props.children}
     </div>

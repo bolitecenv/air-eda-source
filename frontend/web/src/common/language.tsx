@@ -41,6 +41,12 @@ export function useText() {
   return useCallback((ja: string, en: string) => language === 'en' ? en : ja, [language]);
 }
 
+export function useLocalizedMessage(initial: string | readonly [string, string] = '') {
+  const text = useText();
+  const [message, setMessage] = useState(initial);
+  return [typeof message === 'string' ? message : text(...message), setMessage] as const;
+}
+
 export function LanguageSelect() {
   const { language, setLanguage } = useContext(LanguageContext);
   return <label className="display-language-select">

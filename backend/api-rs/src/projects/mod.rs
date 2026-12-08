@@ -45,6 +45,19 @@ pub(crate) type ProjectHistory = undo::ProjectHistory;
 
 mod symbol_units;
 pub(crate) use symbol_units::{apply_symbol_units, get_symbol_units, preview_symbol_units};
+// Apply creation defaults here so loading a legacy project keeps its saved DFM policy.
+fn new_project(id: String, name: Option<String>) -> Project {
+    Project {
+        id,
+        name: name.unwrap_or_else(|| "AIR-eda demo project".to_string()),
+        design_rules: DesignRulesConfig {
+            jlcdfm_assembly_checks: true,
+            ..DesignRulesConfig::default()
+        },
+        ..Project::default()
+    }
+}
+
 pub(crate) async fn create_project(
     State(state): State<AppState>,
     Json(request): Json<CreateProjectRequest>,
@@ -63,13 +76,7 @@ pub(crate) async fn create_project(
     {
         return crate::project_versions::failure(StatusCode::BAD_REQUEST, "invalid project name");
     }
-    let project = Project {
-        id: request.id.clone(),
-        name: request
-            .name
-            .unwrap_or_else(|| "AIR-eda demo project".to_string()),
-        ..Project::default()
-    };
+    let project = new_project(request.id.clone(), request.name);
 
     {
         let mut projects = state.projects.write().await;
@@ -104,11 +111,7 @@ pub(crate) async fn ensure_project(
         if !projects.contains_key(&id) {
             let project = match state.project_db.get(&id) {
                 Ok(Some(project)) => project,
-                Ok(None) => Project {
-                    id: id.clone(),
-                    name: "AIR-eda demo project".to_string(),
-                    ..Project::default()
-                },
+                Ok(None) => new_project(id.clone(), None),
                 Err(error) => {
                     return crate::project_versions::failure(
                         StatusCode::INTERNAL_SERVER_ERROR,

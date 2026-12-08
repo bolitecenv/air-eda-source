@@ -35,7 +35,7 @@ type Params = {
   setProject: Dispatch<SetStateAction<SchematicProjectDto | null>>;
   ensureProjectExists: () => Promise<SchematicProjectDto>;
   setBusy: Dispatch<SetStateAction<boolean>>;
-  setStatus: Dispatch<SetStateAction<string>>;
+  setStatus: (message: string) => void;
 };
 
 export function useSchematicController({

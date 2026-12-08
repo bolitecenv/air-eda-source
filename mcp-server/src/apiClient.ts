@@ -387,8 +387,35 @@ export function makeChangeSet(
   };
 }
 
+// The catalog display name can differ from the saved symbol key. Validate the
+// actual project-scoped lookup (including imported definitions) before any write.
+async function checkAddedPartIds(projectId: string, changeset: ChangeSet) {
+  const checked = new Set<string>();
+  for (const operation of changeset.operations) {
+    if (operation.op !== "add_component" && operation.op !== "add_module_component") continue;
+    const ref = operation.component?.symbol_ref;
+    const id = typeof ref === "string" ? ref.replace(/#[0-9]+$/, "") : "";
+    const hint = "Pass search_library.items[].id as symbol_ref (for example device_r), or use an exact project library key.";
+    if (!id.trim() || id === "." || id === "..") throw new Error(hint);
+    if (checked.has(id)) continue;
+    try {
+      await get(`/api/v1/projects/${encodeURIComponent(projectId)}/library/components/${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 404) throw error;
+      throw new Error(`Unknown project or library part ID ${JSON.stringify(id)}. ${hint}`);
+    }
+    checked.add(id);
+  }
+}
+
+export async function previewProjectChangeSet(projectId: string, changeset: ChangeSet) {
+  await checkAddedPartIds(projectId, changeset);
+  return post(`/api/v1/projects/${encodeURIComponent(projectId)}/changeset-preview`, changeset);
+}
+
 /** Apply a ChangeSet to a project and return the updated project + validation. */
 export async function applyChangeSet(projectId: string, changeset: ChangeSet) {
+  await checkAddedPartIds(projectId, changeset);
   return post(`/api/v1/projects/${encodeURIComponent(projectId)}/changesets`, changeset);
 }
 

@@ -161,6 +161,7 @@
 .schematic-side-nav {
   max-height: calc(100% - 24px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -176,6 +177,7 @@
 }
 
 .schematic-stage {
+  --schematic-tool-width: 60px;
   position: relative;
   flex: 1;
   min-width: 0;
@@ -201,8 +203,7 @@
 }
 
 .schematic-tool-button-icon {
-  width: 40px;
-  height: 40px;
+  width: var(--schematic-tool-width);
   display: inline-grid;
   place-items: center;
 }
@@ -385,8 +386,8 @@
 
 .schematic-select-filter {
   position: absolute;
-  /* Leave the 40px tool rail and its scrollbar clear on short windows. */
-  left: 76px;
+  /* Leave the captioned tool rail and its scrollbar clear on short windows. */
+  left: calc(var(--schematic-tool-width) + 34px);
   bottom: 12px;
   z-index: 7;
   display: flex;

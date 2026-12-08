@@ -8,34 +8,37 @@ export type Tool = 'select' | 'move' | 'pin' | 'pad' | 'line' | 'rect' | 'circle
 
 export type ToolSpec = { id: Tool; label: string; key: string; hint: string; group: 'edit' | 'place' | 'draw' };
 
-export const COPY: Record<LibraryKind, { title: string; noun: string; idPlaceholder: string; idHint: string; drawingLabel: string }> = {
-  symbols: { title: 'シンボル', noun: 'シンボル', idPlaceholder: 'my_part', idHint: '英数字・_・- のみ', drawingLabel: '図形' },
-  footprints: { title: 'フットプリント', noun: 'フットプリント', idPlaceholder: 'MyLib:MyFootprint', idHint: 'ライブラリ名:名前', drawingLabel: 'シルク' },
-};
+export function libraryEditorConfig(kind: LibraryKind, t: (ja: string, en: string) => string) {
+  const COPY: Record<LibraryKind, { title: string; noun: string; idPlaceholder: string; idHint: string; drawingLabel: string }> = {
+    symbols: { title: t('シンボル', 'symbol'), noun: t('シンボル', 'symbol'), idPlaceholder: 'my_part', idHint: t('英数字・_・- のみ', 'Letters, digits, underscores and hyphens'), drawingLabel: t('図形', 'Graphics') },
+    footprints: { title: t('フットプリント', 'footprint'), noun: t('フットプリント', 'footprint'), idPlaceholder: 'MyLib:MyFootprint', idHint: t('ライブラリ名:名前', 'Library name:item name'), drawingLabel: t('シルク', 'Silkscreen') },
+  };
 
-const DRAW_TOOLS: ToolSpec[] = [
-  { id: 'line', label: '線', key: 'L', hint: 'クリックで点を足す。ダブルクリック・Enter・右クリックで終了、Esc で取り消し', group: 'draw' },
-  { id: 'rect', label: '矩形', key: 'B', hint: 'クリックで角を決め、もう一度クリックで対角を確定（ドラッグでも可）。Esc で取り消し', group: 'draw' },
-  { id: 'circle', label: '円', key: 'C', hint: 'クリックで中心を決め、もう一度クリックで半径を確定（ドラッグでも可）。Esc で取り消し', group: 'draw' },
-  { id: 'polygon', label: '多角形', key: 'G', hint: 'クリックで頂点を足す。ダブルクリック・Enter で閉じて終了、Esc で取り消し', group: 'draw' },
-];
+  const DRAW_TOOLS: ToolSpec[] = [
+    { id: 'line', label: t('線', 'Line'), key: 'L', hint: t('クリックで点を足す。ダブルクリック・Enter・右クリックで終了、Esc で取り消し', 'Click to add points. Double-click, Enter or right-click to finish. Esc cancels.'), group: 'draw' },
+    { id: 'rect', label: t('矩形', 'Rectangle'), key: 'B', hint: t('クリックで角を決め、もう一度クリックで対角を確定（ドラッグでも可）。Esc で取り消し', 'Click opposite corners or drag to draw. Esc cancels.'), group: 'draw' },
+    { id: 'circle', label: t('円', 'Circle'), key: 'C', hint: t('クリックで中心を決め、もう一度クリックで半径を確定（ドラッグでも可）。Esc で取り消し', 'Click the center, then click the radius or drag. Esc cancels.'), group: 'draw' },
+    { id: 'polygon', label: t('多角形', 'Polygon'), key: 'G', hint: t('クリックで頂点を足す。ダブルクリック・Enter で閉じて終了、Esc で取り消し', 'Click to add vertices. Double-click or press Enter to close. Esc cancels.'), group: 'draw' },
+  ];
 
-export const TOOLS: Record<LibraryKind, ToolSpec[]> = {
-  symbols: [
-    { id: 'select', label: '選択', key: 'V', hint: 'クリックで選択。R で回転、Delete で削除', group: 'edit' },
-    { id: 'move', label: '移動', key: 'M', hint: '項目をドラッグして動かす', group: 'edit' },
-    { id: 'pin', label: 'ピン', key: 'P', hint: 'クリックでピンを置く。R で向きを変える、Insert で次のピンを 2.54 mm 先に', group: 'place' },
-    ...DRAW_TOOLS,
-    { id: 'delete', label: '削除', key: 'D', hint: 'クリックした項目を削除', group: 'edit' },
-  ],
-  footprints: [
-    { id: 'select', label: '選択', key: 'V', hint: 'クリックで選択。R で回転、Delete で削除', group: 'edit' },
-    { id: 'move', label: '移動', key: 'M', hint: '項目をドラッグして動かす', group: 'edit' },
-    { id: 'pad', label: 'パッド', key: 'P', hint: 'クリックでパッドを置く（ドラッグで寸法指定）。Insert で次のパッドを同じ間隔で', group: 'place' },
-    ...DRAW_TOOLS,
-    { id: 'delete', label: '削除', key: 'D', hint: 'クリックした項目を削除', group: 'edit' },
-  ],
-};
+  const TOOLS: Record<LibraryKind, ToolSpec[]> = {
+    symbols: [
+      { id: 'select', label: t('選択', 'Select'), key: 'V', hint: t('クリックで選択。R で回転、Delete で削除', 'Click to select. R rotates and Delete removes the selection.'), group: 'edit' },
+      { id: 'move', label: t('移動', 'Move'), key: 'M', hint: t('項目をドラッグして動かす', 'Drag an item to move it.'), group: 'edit' },
+      { id: 'pin', label: t('ピン', 'Pin'), key: 'P', hint: t('クリックでピンを置く。R で向きを変える、Insert で次のピンを 2.54 mm 先に', 'Click to place a pin. R rotates it. Insert adds the next pin 2.54 mm away.'), group: 'place' },
+      ...DRAW_TOOLS,
+      { id: 'delete', label: t('削除', 'Delete'), key: 'D', hint: t('クリックした項目を削除', 'Click an item to delete it.'), group: 'edit' },
+    ],
+    footprints: [
+      { id: 'select', label: t('選択', 'Select'), key: 'V', hint: t('クリックで選択。R で回転、Delete で削除', 'Click to select. R rotates and Delete removes the selection.'), group: 'edit' },
+      { id: 'move', label: t('移動', 'Move'), key: 'M', hint: t('項目をドラッグして動かす', 'Drag an item to move it.'), group: 'edit' },
+      { id: 'pad', label: t('パッド', 'Pad'), key: 'P', hint: t('クリックでパッドを置く（ドラッグで寸法指定）。Insert で次のパッドを同じ間隔で', 'Click to place a pad or drag to size it. Insert repeats the pad spacing.'), group: 'place' },
+      ...DRAW_TOOLS,
+      { id: 'delete', label: t('削除', 'Delete'), key: 'D', hint: t('クリックした項目を削除', 'Click an item to delete it.'), group: 'edit' },
+    ],
+  };
+  return { copy: COPY[kind], tools: TOOLS[kind] };
+}
 
 /// KiCad's electrical pin types.
 export const PIN_TYPES = [

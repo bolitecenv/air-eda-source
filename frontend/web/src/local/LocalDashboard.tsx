@@ -1,3 +1,5 @@
+import { useText } from '../common/language';
+import { LanguageSettings } from '../project/LanguageSettings';
 import { DesktopUpdates } from './DesktopUpdates';
 import { useEffect, useState } from 'react';
 import { WorkspaceIcon as Icon } from '../project/WorkspaceIcon';
@@ -20,6 +22,7 @@ const formatDate = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 's
 const initialCloud: CloudState = { connected: false, origin: '', links: {}, sources: {} };
 
 export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
+  const t = useText();
   const [section, setSection] = useState<Section>('local');
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [cloud, setCloud] = useState(initialCloud);
@@ -91,10 +94,11 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     });
   }
   return <main className="project-dashboard desktop-home project-light">
-    <header className="ws-topbar"><ProjectBrand /><span className="ws-topbar-section">プロジェクト</span>
+    <header className="ws-topbar"><ProjectBrand /><span className="ws-topbar-section">{t('プロジェクト', 'Projects')}</span>
       {desktop && <button className="home-account" disabled={busy} onClick={() => cloud.connected
         ? run(async () => { await cloudCall('logout'); }) : connect()}><Icon name={cloud.connected ? 'logout' : 'globe'} />
         {cloud.connected ? 'クラウド接続を解除' : 'AIR-eda Web に接続'}</button>}
+      <LanguageSettings />
       {desktop && <DesktopUpdates />}
     </header>
     <aside className="ws-sidebar"><nav aria-label="プロジェクトの場所">
@@ -104,11 +108,11 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     </nav></aside>
     <section className="ws-main">
       <header className="ws-page-heading"><div><div className="ws-breadcrumb">ワークスペース <Icon name="chevron" size={13} /> {sections[section]}</div>
-        <h1>{section === 'local' ? 'ローカルプロジェクト' : sections[section]}</h1></div>
-        {section === 'local' && <div className="home-actions"><label className="home-file"><Icon name="upload" size={16} /> ZIPを開く
-          <input type="file" aria-label="プロジェクトZIPを開く" accept=".zip" disabled={busy} onChange={e => {
+        <h1>{section === 'local' ? t('ローカルプロジェクト', 'Local projects') : sections[section]}</h1></div>
+        {section === 'local' && <div className="home-actions"><label className="home-file"><Icon name="upload" size={16} /> {t('ZIPを開く', 'Open project ZIP')}
+          <input type="file" aria-label={t('プロジェクトZIPを開く', 'Open project ZIP')} accept=".zip" disabled={busy} onChange={e => {
             const file = e.target.files?.[0]; e.target.value = ''; if (file) void run(async () => onOpen(await importProject(file,crypto.randomUUID())));
-          }} /></label><button className="home-primary" disabled={busy} onClick={() => { setName(''); setDialog({kind:'create'}); }}><Icon name="plus" size={16}/>新規プロジェクト</button></div>}
+          }} /></label><button className="home-primary" disabled={busy} onClick={() => { setName(''); setDialog({kind:'create'}); }}><Icon name="plus" size={16}/>{t('新規プロジェクト', 'New project')}</button></div>}
       </header>
       {section === 'team' && cloud.connected && teams.length > 0 && <label>表示するチーム
         <select value={teamId} disabled={busy} onChange={e => setTeamId(e.target.value)}>
@@ -116,7 +120,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
         </select></label>}
       {error && <p className="home-error" role="alert">{error}</p>}
       {notice && <p className="home-notice" role="status">{notice} {sharedUrl && <a href={sharedUrl} target="_blank" rel="noreferrer">Webで開く</a>}</p>}
-      {busy && <p role="status">処理中…</p>}
+      {busy && <p role="status">{t('処理中…', 'Working…')}</p>}
       {section === 'library' ? <LibraryManager desktop={desktop} connected={cloud.connected} connect={connect}/> : remote && !cloud.connected ?
         <div className="home-empty"><Icon name={icons[section]} size={36} /><h2>{sections[section]}を開く</h2>
           <p>ブラウザーで AIR-eda Web にログインすると、ここから設計を取り込めます。</p>
@@ -126,10 +130,10 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
             <div><h2>RC ローパスフィルタ</h2><p>サンプルの回路図と基板を、このPCで編集できます。</p>
               <button disabled={busy} onClick={() => run(importSample)}>サンプルを開く <Icon name="chevron" size={15}/></button></div>
             <img src={samplePreview} alt="RC ローパスフィルタの基板" /></div>}
-          <div className="home-tools"><h2>{section === 'local' ? '最近のプロジェクト' : 'プロジェクト一覧'}</h2>
+          <div className="home-tools"><h2>{section === 'local' ? t('最近のプロジェクト', 'Recent projects') : t('プロジェクト一覧', 'Projects')}</h2>
             <label className="ws-search"><Icon name="search" size={16}/><input type="search" aria-label="プロジェクトを検索" placeholder="プロジェクトを検索" value={query} onChange={e => setQuery(e.target.value)} /></label>
             <ProjectViewToggle layout={layout} onChange={setLayout} /></div>
-          {projects === null ? <p role="status">読み込み中…</p> : !visible.length ? <p className="home-no-results">{query ? '一致するプロジェクトはありません。' : 'プロジェクトはまだありません。'}</p> :
+          {projects === null ? <p role="status">{t('読み込み中…', 'Loading…')}</p> : !visible.length ? <p className="home-no-results">{query ? t('一致するプロジェクトはありません。', 'No matching projects.') : t('プロジェクトはまだありません。', 'No saved projects yet.')}</p> :
           <ul className={'home-projects ' + layout}>{visible.map(p => {
             const link = cloud.links[p.id];
             const title = p.name || p.id;
@@ -159,7 +163,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     {dialog && <WorkspaceDialog title={dialog.kind === 'create' ? '新規プロジェクト' : dialog.kind === 'team' ? 'チームに保存' : 'この版を公開する'} busy={busy} onClose={() => setDialog(null)}>
       {dialog.kind === 'create' ? <form onSubmit={e => { e.preventDefault(); if (name.trim()) void run(async () => {
         const p = await workspaceApi<{id:string}>('/api/v1/projects',jsonRequest('POST',{ id:crypto.randomUUID(),name:name.trim(),visibility:'private' })); onOpen(p.id);
-      }); }}><label>プロジェクト名<input autoFocus required maxLength={120} value={name} onChange={e => setName(e.target.value)}/></label><button disabled={busy || !name.trim()} className="home-primary">新規作成</button></form> :
+      }); }}><label>{t('プロジェクト名', 'Project name')}<input autoFocus required maxLength={120} value={name} onChange={e => setName(e.target.value)}/></label><button disabled={busy || !name.trim()} className="home-primary">{t('新規作成', 'Create project')}</button></form> :
         dialog.kind === 'team' ? <form onSubmit={e => { e.preventDefault(); if (destination) void transfer('push-team', dialog.project.id, destination); }}>
           <p>「{dialog.project.name}」をチーム限定で共有します。</p>
           {dialog.choices.length ? <label>保存先チーム<select value={destination} onChange={e => setDestination(e.target.value)} required>

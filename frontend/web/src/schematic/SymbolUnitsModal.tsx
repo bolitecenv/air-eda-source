@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useEffect, useState } from 'react';
 import { Modal } from '../common/Modal';
 import type { SchematicProjectDto } from './types';
@@ -11,6 +12,7 @@ type Catalog = {reference:string; pins:Array<{number:string;name?:string}>; sugg
 type Props = {projectId:string;moduleId:string;componentId:string;onFlush:()=>Promise<void>;
   onApplied:(project:SchematicProjectDto,preview:Preview)=>Promise<void>;onClose:()=>void};
 export function SymbolUnitsModal(props:Props) {
+  const uiText = useText();
   const [catalog,setCatalog]=useState<Catalog|null>(null);
   const [units,setUnits]=useState<SymbolUnitDefinition[]>([]);
   const [pinDrafts,setPinDrafts]=useState<Record<string,string>>({});
@@ -55,7 +57,7 @@ export function SymbolUnitsModal(props:Props) {
         {preview.library_component_id?<p>保存するライブラリー: <code>{preview.library_component_id}</code></p>:null}
         <ul>{preview.views.map(v=><li key={v.key}>{v.reference} — {v.pin_count} pins</li>)}</ul></div>:null}
       {error?<p role="alert">{error}</p>:null}
-      <div className="symbol-units-actions"><button disabled={busy||!catalog} onClick={()=>void submit(false)}>プレビュー</button>
+      <div className="symbol-units-actions"><button disabled={busy||!catalog} onClick={()=>void submit(false)}>{uiText('プレビュー', 'Preview')}</button>
         <button disabled={busy||!preview?.safe_to_apply} onClick={()=>void submit(true)}>保存して配置</button></div>
     </div>
   </Modal>;

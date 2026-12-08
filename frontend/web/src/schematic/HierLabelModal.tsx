@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useEffect, useRef } from 'react';
 
 type Props = {
@@ -19,6 +20,7 @@ type Props = {
 /// pin, or nowhere in particular — is decided by the drop, not by anything
 /// asked here.
 export function HierLabelModal(props: Props) {
+  const uiText = useText();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -41,12 +43,12 @@ export function HierLabelModal(props: Props) {
         className="overlay-panel net-label-panel"
         role="dialog"
         aria-modal="true"
-        aria-label="階層ラベル"
+        aria-label={uiText('階層ラベル', 'Hierarchical label')}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="overlay-header">
-          <h3>階層ラベル</h3>
-          <button type="button" className="overlay-close" onClick={props.onCancel} aria-label="閉じる">
+          <h3>{uiText('階層ラベル', 'Hierarchical label')}</h3>
+          <button type="button" className="overlay-close" onClick={props.onCancel} aria-label={uiText('閉じる', 'Close')}>
             ✕
           </button>
         </div>
@@ -60,7 +62,7 @@ export function HierLabelModal(props: Props) {
           }}
         >
           <label className="net-label-field" htmlFor="hier-label-name">
-            <span>ポート名</span>
+            <span>{uiText('ポート名', 'Port name')}</span>
             <input
               id="hier-label-name"
               ref={inputRef}
@@ -73,7 +75,7 @@ export function HierLabelModal(props: Props) {
                 }
               }}
               list="hier-label-existing"
-              placeholder="例: SWIO"
+              placeholder={uiText('例: SWIO', 'e.g. SWIO')}
               autoComplete="off"
               spellCheck={false}
             />
@@ -86,18 +88,18 @@ export function HierLabelModal(props: Props) {
 
           <p className="net-label-hint">
             {trimmed === ''
-              ? 'ポート名を入力してください。'
+              ? uiText('ポート名を入力してください。', 'Enter a port name.')
               : known
-                ? `既存のポート "${trimmed}" を手に持ちます。クリックした位置に置き、丸く光ったピンにつながります。`
-                : `新しいポート "${trimmed}" を手に持ちます。クリックした位置に置き、丸く光ったピンにつながります。`}
+                ? uiText(`既存のポート "${trimmed}" を手に持ちます。クリックした位置に置き、丸く光ったピンにつながります。`, `Click to place the existing port “${trimmed}” on the highlighted pin.`)
+                : uiText(`新しいポート "${trimmed}" を手に持ちます。クリックした位置に置き、丸く光ったピンにつながります。`, `Click to place the new port “${trimmed}” on the highlighted pin.`)}
           </p>
 
           <div className="net-label-actions">
             <button type="button" onClick={props.onCancel}>
-              取消
+              {uiText('取消', 'Cancel')}
             </button>
             <button type="submit" className="net-label-apply" disabled={trimmed === ''}>
-              手に持つ
+              {uiText('手に持つ', 'Pick up')}
             </button>
           </div>
         </form>

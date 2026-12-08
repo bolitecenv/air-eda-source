@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import type { ReactNode } from 'react';
 import type { ProjectDto } from './projectModel';
 import type { NavPage } from './ProjectNavigation';
@@ -8,43 +9,44 @@ export function ProjectOverview({ project, projectId, summary, summaryError, liv
   project: ProjectDto | null; projectId: string; summary: ProjectSummary | null; summaryError: string;
   liveSync: boolean; status: string; onLiveSync: (value: boolean) => void; onSelectPage: (page: NavPage) => void; children?: ReactNode;
 }) {
+  const uiText = useText();
   const components = project?.schematic.components.length ?? 0;
   const nets = project?.schematic.nets.length ?? 0;
   const parts = project?.board.parts?.length ?? project?.board.footprints.length ?? 0;
   const documents: Array<{ page: NavPage; icon: IconName; title: string; description: string; detail: string }> = [
-    { page: 'schematic', icon: 'schematic', title: '回路図', description: summary?.can_edit ? '部品の配置と接続を編集' : '部品の配置と接続を閲覧', detail: `${components} 部品 / ${nets} ネット` },
-    { page: 'pcb', icon: 'board', title: 'PCB レイアウト', description: '基板の配置・配線・3D表示', detail: `${parts} フットプリント / ${project?.board.traces?.length ?? 0} 配線` },
-    { page: 'bom', icon: 'list', title: '部品表', description: '部品の調達と製造データの出力', detail: `${components} 部品` },
+    { page: 'schematic', icon: 'schematic', title: uiText('回路図', 'Schematic'), description: summary?.can_edit ? uiText('部品の配置と接続を編集', 'Edit components and connections') : uiText('部品の配置と接続を閲覧', 'View components and connections'), detail: uiText(`${components} 部品 / ${nets} ネット`, `${components} parts / ${nets} nets`) },
+    { page: 'pcb', icon: 'board', title: uiText('PCB レイアウト', 'PCB layout'), description: uiText('基板の配置・配線・3D表示', 'Board placement, routing and 3D view'), detail: uiText(`${parts} フットプリント / ${project?.board.traces?.length ?? 0} 配線`, `${parts} footprints / ${project?.board.traces?.length ?? 0} traces`) },
+    { page: 'bom', icon: 'list', title: uiText('部品表', 'Bill of materials'), description: uiText('部品の調達と製造データの出力', 'Source parts and export manufacturing files'), detail: uiText(`${components} 部品`, `${components} parts`) },
   ];
   return <div className="project-overview project-light">
-    <div className="project-overview-heading"><div><h2>プロジェクトの概要</h2><p>{summary?.description || '設計データを開いて、作業を続けましょう。'}</p></div></div>
+    <div className="project-overview-heading"><div><h2>{uiText('プロジェクトの概要', 'Project overview')}</h2><p>{summary?.description || uiText('設計データを開いて、作業を続けましょう。', 'Open a design file to continue working.')}</p></div></div>
     <div className="project-overview-columns">
       <div className="project-design-section">
         <section className="project-design-documents" aria-labelledby="project-design-title">
-          <div className="project-section-heading"><h3 id="project-design-title">設計データ</h3><span>現在の作業</span></div>
+          <div className="project-section-heading"><h3 id="project-design-title">{uiText('設計データ', 'Design files')}</h3><span>{uiText('現在の作業', 'Current work')}</span></div>
           <div className="project-document-list">{documents.map(({ page, icon, title, description, detail }) => <button className="project-document-row" key={page} type="button" disabled={!project} onClick={() => onSelectPage(page)}>
             <span className={`project-document-icon project-document-icon-${page}`}><WorkspaceIcon name={icon} size={25} /></span>
             <span className="project-document-copy"><strong>{title}</strong><span>{description}</span></span>
             <span className="project-document-count">{project ? detail : '読み込み待ち'}</span><WorkspaceIcon name="chevron" size={16} />
           </button>)}</div>
-          {summary?.can_edit && project && components === 0 && parts === 0 ? <p className="project-start-hint">まだ設計データはありません。回路図を開き、「Add parts」から最初の部品を追加できます。</p> : null}
+          {summary?.can_edit && project && components === 0 && parts === 0 ? <p className="project-start-hint">{uiText('まだ設計データはありません。回路図を開き、「Add parts」から最初の部品を追加できます。', 'Open the schematic and choose Add to place the first part.')}</p> : null}
         </section>
-        <section className="project-save-link"><WorkspaceIcon name="history" size={22} /><div><h3>設計の節目を残す</h3><p>保存版の作成、差分の比較、ZIPのダウンロード。</p></div><button type="button" onClick={() => onSelectPage('versions')}>保存版を開く<WorkspaceIcon name="chevron" size={14} /></button></section>
-        <section className="project-sync-section" aria-labelledby="project-sync-title"><div><h3 id="project-sync-title">更新の同期</h3><label><input type="checkbox" checked={liveSync} onChange={(event) => onLiveSync(event.target.checked)} />他の操作による設計の更新を自動で取り込む</label></div><p role="status">{status}</p>{!liveSync ? <p className="project-sync-paused">自動取り込みを停止しています。最新の設計を表示するには、サイドバーの再読み込みボタンを押してください。</p> : null}</section>
+        <section className="project-save-link"><WorkspaceIcon name="history" size={22} /><div><h3>{uiText('設計の節目を残す', 'Save a design milestone')}</h3><p>{uiText('保存版の作成、差分の比較、ZIPのダウンロード。', 'Create a version, compare changes and download a ZIP.')}</p></div><button type="button" onClick={() => onSelectPage('versions')}>{uiText('保存版を開く', 'Open versions')}<WorkspaceIcon name="chevron" size={14} /></button></section>
+        <section className="project-sync-section" aria-labelledby="project-sync-title"><div><h3 id="project-sync-title">{uiText('更新の同期', 'Sync changes')}</h3><label><input type="checkbox" checked={liveSync} onChange={(event) => onLiveSync(event.target.checked)} />{uiText('他の操作による設計の更新を自動で取り込む', 'Automatically load changes from other sessions')}</label></div><p role="status">{status}</p>{!liveSync ? <p className="project-sync-paused">{uiText('自動取り込みを停止しています。最新の設計を表示するには、サイドバーの再読み込みボタンを押してください。', 'Automatic sync is paused. Choose Reload in the sidebar to see the latest design.')}</p> : null}</section>
         {children}
       </div>
       <aside className="project-information" aria-labelledby="project-information-title">
-        <h3 id="project-information-title">プロジェクト情報</h3>
-        <dl><div><dt>プロジェクトID</dt><dd>{projectId}</dd></div>
-          <div><dt>公開範囲</dt><dd>{summary?.visibility ? <><WorkspaceIcon name={summary.visibility === 'public' ? 'globe' : 'lock'} size={15} />{summary.visibility === 'public' ? '公開プロジェクト' : '非公開プロジェクト'}</> : '取得できていません'}</dd></div>
-          <div><dt>所有者</dt><dd>{summary?.owner_name || '—'}</dd></div>
-          <div><dt>ワークスペース</dt><dd>{summary ? summary.team_name || '個人' : '—'}</dd></div>
-          {summary?.team_id ? <div><dt>チームへの参加</dt><dd>招待されたメンバーのみ</dd></div> : null}
-          {summary?.updated_at ? <div><dt>更新日時</dt><dd><time dateTime={new Date(summary.updated_at * 1000).toISOString()}>{new Date(summary.updated_at * 1000).toLocaleString('ja-JP')}</time></dd></div> : null}
+        <h3 id="project-information-title">{uiText('プロジェクト情報', 'Project information')}</h3>
+        <dl><div><dt>{uiText('プロジェクトID', 'Project ID')}</dt><dd>{projectId}</dd></div>
+          <div><dt>{uiText('公開範囲', 'Visibility')}</dt><dd>{summary?.visibility ? <><WorkspaceIcon name={summary.visibility === 'public' ? 'globe' : 'lock'} size={15} />{summary.visibility === 'public' ? uiText('公開プロジェクト', 'Public projects') : uiText('非公開プロジェクト', 'Private project')}</> : uiText('取得できていません', 'Unavailable')}</dd></div>
+          <div><dt>{uiText('所有者', 'Owner')}</dt><dd>{summary?.owner_name || '—'}</dd></div>
+          <div><dt>{uiText('ワークスペース', 'Workspace')}</dt><dd>{summary ? summary.team_name || uiText('個人', 'Personal') : '—'}</dd></div>
+          {summary?.team_id ? <div><dt>{uiText('チームへの参加', 'Team membership')}</dt><dd>{uiText('招待されたメンバーのみ', 'Invited members only')}</dd></div> : null}
+          {summary?.updated_at ? <div><dt>{uiText('更新日時', 'Last updated')}</dt><dd><time dateTime={new Date(summary.updated_at * 1000).toISOString()}>{new Date(summary.updated_at * 1000).toLocaleString(uiText('ja-JP', 'en'))}</time></dd></div> : null}
         </dl>
-        {summary?.visibility === 'public' ? <div className="project-community-counts"><span><WorkspaceIcon name="star" size={16} />{summary.star_count} スター</span><span><WorkspaceIcon name="clone" size={16} />{summary.clone_count} クローン</span></div> : null}
-        {summary?.source ? <div className="project-source-note"><WorkspaceIcon name="clone" size={16} /><div>派生元{summary.source.available && summary.source.id ? <p>{summary.source.name || summary.source.id}</p> : <p>現在は閲覧できません</p>}</div></div> : null}
-        {summaryError ? <p className="project-summary-error" role="alert">情報の取得に失敗しました。サイドバーの再読み込みボタンで再試行できます。</p> : null}
+        {summary?.visibility === 'public' ? <div className="project-community-counts"><span><WorkspaceIcon name="star" size={16} />{summary.star_count} {uiText('スター', 'Stars')}</span><span><WorkspaceIcon name="clone" size={16} />{summary.clone_count} {uiText('クローン', 'Clones')}</span></div> : null}
+        {summary?.source ? <div className="project-source-note"><WorkspaceIcon name="clone" size={16} /><div>{uiText('派生元', 'Based on')}{summary.source.available && summary.source.id ? <p>{summary.source.name || summary.source.id}</p> : <p>{uiText('現在は閲覧できません', 'Currently unavailable')}</p>}</div></div> : null}
+        {summaryError ? <p className="project-summary-error" role="alert">{uiText('情報の取得に失敗しました。サイドバーの再読み込みボタンで再試行できます。', 'Could not load project information. Choose Reload in the sidebar to retry.')}</p> : null}
       </aside>
     </div>
   </div>;

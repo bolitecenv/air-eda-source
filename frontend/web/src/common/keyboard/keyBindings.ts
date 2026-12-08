@@ -4,19 +4,19 @@ import { useSyncExternalStore } from 'react';
 /// Ctrl/Cmd chords stay fixed: they mean the same thing in every editor, and
 /// rebinding them would only make the app disagree with the rest of the OS.
 export const KEY_BINDING_ACTIONS = [
-  { id: 'schematic.move', scope: 'Schematic', label: '移動ツール', defaultKey: 'm' },
-  { id: 'schematic.rotate', scope: 'Schematic', label: '選択部品を90°回転', defaultKey: 'r' },
-  { id: 'schematic.properties', scope: 'Schematic', label: '選択した部品/ラベルのプロパティ', defaultKey: 'p' },
-  { id: 'schematic.mirrorLabel', scope: 'Schematic', label: '選択ラベルを左右反転', defaultKey: 'x' },
-  { id: 'schematic.showInPcb', scope: 'Schematic', label: '選択部品を PCB で表示', defaultKey: 's' },
-  { id: 'schematic.noConnectTool', scope: 'Schematic', label: 'No Connect ツール', defaultKey: 'q' },
-  { id: 'pcb.rotate', scope: 'PCB', label: '選択フットプリントを90°回転', defaultKey: 'r' },
-  { id: 'pcb.flip', scope: 'PCB', label: '選択フットプリントを裏返す', defaultKey: 'f' },
-  { id: 'pcb.toggleRouteLayer', scope: 'PCB', label: '配線中のレイヤ切替', defaultKey: 'v' },
-  { id: 'pcb.showInSchematic', scope: 'PCB', label: '選択パーツを回路図で表示', defaultKey: 's' },
-  { id: 'pcb.toggleSeeThrough', scope: 'PCB', label: '透過表示の切替（KiCad の不透明度）', defaultKey: 'h' },
-  { id: 'pcb.selectConnected', scope: 'PCB', label: 'つながった配線を選択（もう一度でネット全体）', defaultKey: 'u' },
-  { id: 'pcb.refillZones', scope: 'PCB', label: 'すべてのベタ（ゾーン）を再充填', defaultKey: 'b' },
+  { id: 'schematic.move', scope: 'Schematic', label: '移動ツール', englishLabel: 'Move tool', defaultKey: 'm' },
+  { id: 'schematic.rotate', scope: 'Schematic', label: '選択部品を90°回転', englishLabel: 'Rotate selected component 90°', defaultKey: 'r' },
+  { id: 'schematic.properties', scope: 'Schematic', label: '選択した部品/ラベルのプロパティ', englishLabel: 'Properties of the selected component or label', defaultKey: 'p' },
+  { id: 'schematic.mirrorLabel', scope: 'Schematic', label: '選択ラベルを左右反転', englishLabel: 'Mirror selected label', defaultKey: 'x' },
+  { id: 'schematic.showInPcb', scope: 'Schematic', label: '選択部品を PCB で表示', englishLabel: 'Show selected part on PCB', defaultKey: 's' },
+  { id: 'schematic.noConnectTool', scope: 'Schematic', label: 'No Connect ツール', englishLabel: 'No-connect tool', defaultKey: 'q' },
+  { id: 'pcb.rotate', scope: 'PCB', label: '選択フットプリントを90°回転', englishLabel: 'Rotate selected footprint 90°', defaultKey: 'r' },
+  { id: 'pcb.flip', scope: 'PCB', label: '選択フットプリントを裏返す', englishLabel: 'Flip selected footprint', defaultKey: 'f' },
+  { id: 'pcb.toggleRouteLayer', scope: 'PCB', label: '配線中のレイヤ切替', englishLabel: 'Switch layer while routing', defaultKey: 'v' },
+  { id: 'pcb.showInSchematic', scope: 'PCB', label: '選択パーツを回路図で表示', englishLabel: 'Show selected part in schematic', defaultKey: 's' },
+  { id: 'pcb.toggleSeeThrough', scope: 'PCB', label: '透過表示の切替（KiCad の不透明度）', englishLabel: 'Toggle see-through view', defaultKey: 'h' },
+  { id: 'pcb.selectConnected', scope: 'PCB', label: 'つながった配線を選択（もう一度でネット全体）', englishLabel: 'Select connected tracks (press again for the entire net)', defaultKey: 'u' },
+  { id: 'pcb.refillZones', scope: 'PCB', label: 'すべてのベタ（ゾーン）を再充填', englishLabel: 'Refill all copper zones', defaultKey: 'b' },
 ] as const;
 
 export type KeyBindingAction = (typeof KEY_BINDING_ACTIONS)[number];

@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 /// Turning a selection of parts into a module, and an instance of it in their
 /// place.
 ///
@@ -26,6 +27,7 @@ type Props<TProject> = {
 };
 
 export function ModuleExtractionDialog<TProject>(props: Props<TProject>) {
+  const uiText = useText();
   const [moduleId, setModuleId] = useState('module-new');
   const [moduleName, setModuleName] = useState('New Module');
   const [instanceRefdes, setInstanceRefdes] = useState('M1');
@@ -140,7 +142,7 @@ export function ModuleExtractionDialog<TProject>(props: Props<TProject>) {
         <div>
           <p>Moving: {preview.selected_components.join(', ')}</p>
           <p>Internal nets: {preview.internal_nets.join(', ') || 'None'}</p>
-          <p>配線 {preview.moved_wires} 本を移動・{preview.split_wires} 本を境界で分割、ラベル {preview.moved_labels} 個を移動します。</p>
+          <p>{uiText('配線', 'Route')} {preview.moved_wires} 本を移動・{preview.split_wires} 本を境界で分割、ラベル {preview.moved_labels} 個を移動します。</p>
           <p>全ピンの接続を比較済み（接続あり {preview.verified_pin_nets} ピン）。基板形状を保ち、部品 {preview.remapped_board_parts} 個の参照を引き継ぎます。</p>
           <p>
             Boundary ports:{' '}

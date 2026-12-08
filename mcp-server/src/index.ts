@@ -23,6 +23,7 @@ import {
   put,
   applyChangeSet,
   previewBoardChangeSet,
+  previewProjectChangeSet,
   previewDiffPairRoute,
   makeChangeSet,
   type ChangeSetOperation,
@@ -252,6 +253,13 @@ const nonEmptyId = z.string().trim().min(1);
 // length and finite-number validation for model-facing polygon coordinates.
 const coordinatePair = z.array(z.number().finite()).length(2)
   .transform(([x, y]): [number, number] => [x, y]);
+const movePartOperationSchema = z.object({
+  op: z.literal("move_part"),
+  part_id: nonEmptyId,
+  x: z.number().finite().optional(), y: z.number().finite().optional(),
+  rotation: z.number().finite().optional(), flipped: z.boolean().optional(),
+  layer: z.enum(["front", "back"]).optional(),
+}).strict();
 const manualCopperOperationSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("set_part_soldermask_expansion"),
     component_path: nonEmptyId, expansion: z.number().finite().nonnegative().nullable(),
@@ -295,13 +303,7 @@ const manualCopperOperationSchema = z.discriminatedUnion("op", [
     }).strict(),
   }).strict(),
   z.object({ op: z.literal("remove_board_zone"), zone_id: nonEmptyId }).strict(),
-  z.object({
-    op: z.literal("move_part"),
-    part_id: nonEmptyId,
-    x: z.number().finite().optional(), y: z.number().finite().optional(),
-    rotation: z.number().finite().optional(), flipped: z.boolean().optional(),
-    layer: z.enum(["front", "back"]).optional(),
-  }).strict(),
+  movePartOperationSchema,
   z.object({
     op: z.literal("set_part_lock"), part_id: nonEmptyId,
     lock: z.object({ reason: z.string().optional(), tolerance_mm: z.number().min(0).optional() }).strict().nullable(),
@@ -359,12 +361,15 @@ const modulePortSchema = z.object({
   required: z.boolean(),
   description: z.string().optional().nullable(),
 }).strict();
+const librarySymbolRef = nonEmptyId.describe(
+  "Exact library part ID from search_library.items[].id, e.g. device_r. A project-owned library key is also supported."
+);
 const moduleComponentSchema = z.object({
   id: nonEmptyId,
   refdes: nonEmptyId,
   value: z.string(),
   footprint_ref: z.string().nullable(),
-  symbol_ref: z.string().optional().nullable(),
+  symbol_ref: librarySymbolRef,
 }).strict();
 const moduleComponentReplacementSchema = z.object({
   value: z.string().optional(),
@@ -1039,7 +1044,7 @@ server.registerTool(
   {
     description:
       "Add a component to the schematic (as a ChangeSet), then re-run ERC/DRC. " +
-      "symbol_ref should be a symbol key from search_symbols (e.g. 'R', 'Device:C'). " +
+      "Search with search_library, inspect the chosen id with get_library_part, then pass that id as symbol_ref. " +
       "footprint_ref should be a 'Library:Name' footprint or a curated ref (e.g. 'R_0603'). " +
       "This does not place the symbol on the sheet: call arrange_schematic once the parts are in, " +
       "rather than picking coordinates yourself. For a rail, prefer a power port symbol " +
@@ -1049,7 +1054,7 @@ server.registerTool(
       id: z.string().describe("Unique component id within the project, e.g. 'cmp-r1'"),
       refdes: z.string().describe("Reference designator, e.g. 'R1'"),
       value: z.string().default("").describe("Value/label, e.g. '10k'"),
-      symbol_ref: z.string().optional(),
+      symbol_ref: librarySymbolRef,
       footprint_ref: z.string().optional(),
       rationale: z.string().optional().describe("Why this component is added"),
     }),
@@ -1065,7 +1070,7 @@ server.registerTool(
             refdes,
             value: value ?? "",
             footprint_ref: footprint_ref ?? null,
-            symbol_ref: symbol_ref ?? null,
+            symbol_ref,
           },
         },
       ],
@@ -1307,7 +1312,7 @@ server.registerTool(
     description:
       "Advanced: apply a raw list of ChangeSet operations in one atomic set, then re-run ERC/DRC. " +
       "Use for adding parts or board edits. Arrange parts, then use connect_nets for schematic connections. " +
-      "Operation shapes: add_component{component}, " +
+      "For part additions set component.symbol_ref to the exact search_library result id. Operation shapes: add_component{component}, " +
       "set_net_style{net_name,style,module_id?}, remove_component{component_id,occurrence?}, " +
       "replace_part{target_component_id,replacement}, update_constraint{rule}, add_board_zone{zone:{id,layer,net_name,outline:[[x,y],...],clearance,edge_clearance,thermal_relief,spoke_width}}, remove_board_zone{zone_id}.",
     inputSchema: z.object({
@@ -1333,7 +1338,7 @@ server.registerTool(
   {
     description:
       "Required before applying manual copper, placement, or pours. set_part_soldermask_expansion={op,component_path,expansion} sets a per-side mask growth in canvas units for one exact component occurrence; null removes the override. It is bound to the current footprint; a changed footprint is a validation error. " +
-      "Dry-run add_trace/remove_trace/add_via/remove_via/move_part/place_part/add_board_zone/remove_board_zone on a clone. add_trace also accepts front_silkscreen/back_silkscreen with no net_name; legend width/mask/edge checks apply. board_outline strokes also accept no net_name: replace the full outline atomically with placement/copper; the final outline must be one finite, closed, simple loop. New pours use the candidate outline, and copper outside a shrunken board still blocks apply. set_board_silkscreen_policy={op,policy:{min_line_width,mask_clearance,edge_clearance}} opts this board into widening and dropping unsafe optional library outline segments; dimensions are canvas units (10=1mm), null restores legacy. set_board_soldermask_expansion={op,expansion} sets per-side mask growth in canvas units: null keeps the 0.05 mm default, 0 requests manufacturer-qualified 1:1 pad openings. Authored legend is checked, never resized or dropped. place_part is limited to an existing physical identity with unchanged pad numbers, permitting a footprint replacement preview. State/history/persistence are unchanged. Returns compact before/after board-DRC counts, new issues, regression issues, safe_to_apply, affected-net routing progress, and before/after whole-net metrics plus signal-integrity deltas for every affected saved differential constraint. Foreign copper/placement changes that cut a pair reference plane also include that pair in the metrics. A new affected-pair signal issue makes safe_to_apply=false. Trace/via/zone IDs are guarded before sending; replace an existing ID only by removing it in the same changeset. Clearance/short issues carry detail.collision with both object IDs (trace/via/pad+part), layer, actual_gap_mm, required_gap_mm, the rule and nearest points, so the counterpart needs no second search. moved_parts gives each moved part's origin, body centre and resolved pad rectangles before/after. A locked part (set_part_lock) cannot be moved. The response carries candidate_id and base_revision: apply the reviewed result with apply_board_candidate instead of re-sending the operations.",
+      "Dry-run add_trace/remove_trace/add_via/remove_via/move_part/place_part/add_board_zone/remove_board_zone on a clone. add_trace also accepts front_silkscreen/back_silkscreen with no net_name; legend width/mask/edge checks apply. board_outline strokes also accept no net_name: replace the full outline atomically with placement/copper; the final outline must be one finite, closed, simple loop. New pours use the candidate outline, and copper outside a shrunken board still blocks apply. set_board_silkscreen_policy={op,policy:{min_line_width,mask_clearance,edge_clearance}} opts this board into widening and dropping unsafe optional library outline segments; dimensions are canvas units (10=1mm), null restores legacy. set_board_soldermask_expansion={op,expansion} sets per-side mask growth in canvas units: null keeps the 0.05 mm default, 0 requests manufacturer-qualified 1:1 pad openings. Authored legend is checked, never resized or dropped. place_part is limited to an existing physical identity with unchanged pad numbers, permitting a footprint replacement preview. State/history/persistence are unchanged. Returns compact before/after board-DRC counts, new issues, regression issues, safe_to_apply, affected-net routing progress, and before/after whole-net metrics plus signal-integrity deltas for every affected saved differential constraint. Foreign copper/placement changes that cut a pair reference plane also include that pair in the metrics. A new affected-pair signal issue makes safe_to_apply=false. Trace/via/zone IDs are guarded before sending; replace an existing ID only by removing it in the same changeset. Clearance/short issues carry detail.collision with both object IDs (trace/via/pad+part), layer, actual_gap_mm, required_gap_mm, the rule and nearest points, so the counterpart needs no second search. moved_parts gives each moved part's origin, body centre, courtyard_bounds, oriented courtyard_corners, has_plated_pads and resolved pad rectangles before/after. A locked part (set_part_lock) cannot be moved. The response carries candidate_id and base_revision: apply the reviewed result with apply_board_candidate instead of re-sending the operations.",
     inputSchema: z.object({
       project_id: nonEmptyId,
       operations: z.array(manualCopperOperationSchema).min(1).describe("Clone-only copper/placement/pour operations. add_trace={op,trace:{id,layer,width,net_name,x1,y1,x2,y2}}; add_via={op,via:{id,x,y,diameter,drill,net_name}}; move_part={op,part_id,x?,y?,rotation?,flipped?,layer?:front|back}; add_board_zone={op,zone:{id,layer,net_name,outline:[[x,y],...],clearance,edge_clearance,thermal_relief,spoke_width}}; remove_board_zone={op,zone_id}."),
@@ -1405,8 +1410,8 @@ server.registerTool(
     }),
   },
   tool(async ({ project_id, operations, rationale }) =>
-    ok(await post(
-      `/api/v1/projects/${encodeURIComponent(project_id)}/changeset-preview`,
+    ok(await previewProjectChangeSet(
+      project_id,
       makeChangeSet(operations as unknown as ChangeSetOperation[], rationale ?? "Project change preview"),
     )),
   ),
@@ -2650,13 +2655,14 @@ server.registerTool(
   "inspect_board_region",
   {
     description:
-      "Return a compact manual-routing view of pads, traces and vias touching bbox (canvas units; 10 = 1 mm). Traces crossing the box are included even when both endpoints are outside. Defaults to copper traces; include_graphics=true also returns silkscreen and outline strokes. Optionally filter by net_names. limit is a per-kind cap; the response has total per-kind counts, truncated, the board revision and next_offset. Page with offset=next_offset plus that revision: a page from a changed board is refused (409) rather than mixed in. all_pages=true fetches every page against one revision and returns complete lists with complete=true.",
-    inputSchema: z.object({ project_id: nonEmptyId, bbox: z.object({ x_min: z.number(), y_min: z.number(), x_max: z.number(), y_max: z.number() }).strict(), net_names: z.array(nonEmptyId).optional(), include_graphics: z.boolean().default(false), limit: z.number().int().min(0).max(200).optional(), offset: z.number().int().min(0).optional(), revision: z.string().min(1).optional(), all_pages: z.boolean().default(false) }),
+      "Return a compact manual-routing view of pads, traces and vias touching bbox (canvas units; 10 = 1 mm). Traces crossing the box are included even when both endpoints are outside. Defaults to copper traces; include_graphics=true also returns silkscreen and outline strokes. include_courtyards=true returns native assembly bounds [x_min,y_min,x_max,y_max], four corners in perimeter order, mounting layer and has_plated_pads for each footprint whose bounds touch the box. net_names filters the pads, traces and vias independently of the courtyards. limit is a per-kind cap; the response has total per-kind counts, truncated, the board revision and next_offset. Page with offset=next_offset plus that revision: a page from a changed board is refused (409) rather than mixed in. all_pages=true fetches every page against one revision and returns complete lists with complete=true.",
+    inputSchema: z.object({ project_id: nonEmptyId, bbox: z.object({ x_min: z.number(), y_min: z.number(), x_max: z.number(), y_max: z.number() }).strict(), net_names: z.array(nonEmptyId).optional(), include_graphics: z.boolean().default(false), include_courtyards: z.boolean().default(false), limit: z.number().int().min(0).max(200).optional(), offset: z.number().int().min(0).optional(), revision: z.string().min(1).optional(), all_pages: z.boolean().default(false) }),
   },
-  tool(async ({ project_id, bbox, net_names, include_graphics, limit, offset, revision, all_pages }) => {
-    type Page = { pads: unknown[]; traces: unknown[]; vias: unknown[]; truncated: boolean; total: Record<string, number>; revision: string; next_offset?: number };
+  tool(async ({ project_id, bbox, net_names, include_graphics, include_courtyards, limit, offset, revision, all_pages }) => {
+    type Page = { courtyards?: unknown[]; pads: unknown[]; traces: unknown[]; vias: unknown[]; truncated: boolean; total: Record<string, number>; revision: string; next_offset?: number };
     const fetchPage = (pageOffset: number | undefined, pageRevision: string | undefined) => {
       const query = new URLSearchParams({ x_min: String(bbox.x_min), y_min: String(bbox.y_min), x_max: String(bbox.x_max), y_max: String(bbox.y_max) });
+      if (include_courtyards) query.set("include_courtyards", "true");
       if (include_graphics) query.set("include_graphics", "true");
       if (net_names?.length) query.set("net_names", net_names.join(","));
       if (limit !== undefined) query.set("limit", String(limit));
@@ -2665,12 +2671,16 @@ server.registerTool(
       return get<Page>(`/api/v1/projects/${encodeURIComponent(project_id)}/board/region?${query}`);
     };
     const first = await fetchPage(offset, revision);
+    if (include_courtyards && !Array.isArray(first.courtyards)) {
+      throw new Error("The connected API did not return the requested footprint courtyards.");
+    }
     if (!all_pages) return ok(first);
     if (limit === 0) throw new Error("all_pages needs a positive limit");
     const merged = { ...first, pads: [...first.pads], traces: [...first.traces], vias: [...first.vias] };
     let next = first.next_offset;
     while (next !== undefined) {
       const page = await fetchPage(next, first.revision);
+      if (merged.courtyards && page.courtyards) merged.courtyards.push(...page.courtyards);
       merged.pads.push(...page.pads);
       merged.traces.push(...page.traces);
       merged.vias.push(...page.vias);
@@ -2679,7 +2689,8 @@ server.registerTool(
     const expected = (kind: string) => Math.max(0, (first.total[kind] ?? 0) - (offset ?? 0));
     const complete = merged.pads.length === expected("pads")
       && merged.traces.length === expected("traces")
-      && merged.vias.length === expected("vias");
+      && merged.vias.length === expected("vias")
+      && (!include_courtyards || merged.courtyards?.length === expected("courtyards"));
     return ok({ ...merged, truncated: false, next_offset: undefined, complete });
   }),
 );
@@ -3384,7 +3395,7 @@ server.registerTool(
   {
     description:
       "Auto-route the board: for each net, generate copper tracks connecting its pads, computed from " +
-      "footprint geometry. Requires placed parts (auto_place_parts) with resolvable footprints — " +
+      "footprint geometry. For one supply rail on a fixed placement, preview_pour_island_stitches with supply_net reserves return paths before routing. Requires placed parts with resolvable footprints — " +
       "KiCad 'Library:Name' refs work best. mode 'astar' (default) is a rip-up & retry, negotiated-" +
       "congestion router: it routes connections on a shared N-layer grid (layer_count, default 2, up " +
       "to 20 — F.Cu/In1..In(n-2).Cu/B.Cu), using through-hole vias (one via hop reaches any layer), " +
@@ -3628,6 +3639,24 @@ server.registerTool(
       validation: summarizeValidation(validation.report),
     });
   }),
+);
+
+server.registerTool(
+  "preview_pour_island_stitches",
+  {
+    description: "Preview through-vias and short pad escapes joining disconnected filled copper on different layers. Native pours are checked for return paths wide enough to survive refill. Inspect skipped for pad groups that still need a route. Pass supply_net to search a power route on the fixed placement, reserving returns into the selected reference planes first. Pass ordered manual part moves and copper edits as extra_operations to plan stitches at the resulting pad positions. Review the combined preview and affected-net connectivity before using apply_board_candidate with preview.candidate_id.",
+    inputSchema: z.object({
+      project_id: z.string(),
+      zone_ids: z.array(nonEmptyId).min(1),
+      supply_net: nonEmptyId.optional(),
+      search_inner_transitions: z.boolean().optional().describe("With supply_net, also search paths that change layers along an inner-layer run. Compare the refilled rail cost and reference coverage against the default preview."),
+      extra_operations: z.array(z.union([stitchCopperOperationSchema, movePartOperationSchema])).optional(),
+    }),
+  },
+  tool(async ({ project_id, zone_ids, supply_net, search_inner_transitions, extra_operations }) => ok(await post(
+    `/api/v1/projects/${encodeURIComponent(project_id)}/board/pour/island-stitch-preview`,
+    { zone_ids, supply_net, search_inner_transitions, extra_operations },
+  ))),
 );
 
 server.registerTool(
