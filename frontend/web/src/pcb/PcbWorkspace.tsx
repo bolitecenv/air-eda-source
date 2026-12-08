@@ -606,12 +606,12 @@ export function PcbWorkspace(props: Props) {
               <ToolbarButton
                 label="読み込み"
                 title={
-                  controller.serverBoardPartCount === 0
+                  !controller.hasServerBoard
                     ? 'No server board layout yet — build one via the API/MCP server first'
                     : `Load ${controller.serverBoardPartCount} placed part(s) from the project`
                 }
                 icon={toolbarIcons.load}
-                disabled={controller.serverBoardPartCount === 0}
+                disabled={!controller.hasServerBoard}
                 onClick={controller.loadFromProjectBoard}
               >
                 {controller.serverBoardPartCount > 0 ? (

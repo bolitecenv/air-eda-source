@@ -1,4 +1,6 @@
 //! Whole-board edits and reconciliation from schematic parts.
+#[path = "board_edits.rs"]
+mod board_edits;
 use crate::auth::State;
 use crate::board_sync::{board_sync_operations, reconcile_unchanged_territories};
 use crate::{AppState, ErrorResponse};
@@ -18,6 +20,7 @@ pub(crate) async fn set_project_board(
     Path(id): Path<String>,
     State(state): State<AppState>,
     Query(query): Query<BoardSyncQuery>,
+    method: axum::http::Method,
     Json(payload): Json<serde_json::Value>,
 ) -> impl IntoResponse {
     let mut projects = state.projects.write().await;
@@ -33,29 +36,31 @@ pub(crate) async fn set_project_board(
 
     // Absence means this client does not edit text. In particular, legacy
     // board saves must never erase retained imported artwork.
-    let edits_text = payload.get("texts").is_some();
-    let edits_territories = payload.get("territories").is_some();
-    let mut board: Board = match serde_json::from_value(payload) {
-        Ok(board) => board,
-        Err(error) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(ErrorResponse {
-                    error: error.to_string(),
-                }),
-            )
-                .into_response()
-        }
+    let guarded = method == axum::http::Method::PATCH;
+    let incoming = if guarded {
+        serde_json::from_value::<board_edits::BoardEdits>(payload)
+            .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))
+            .and_then(|edits| edits.apply(&project.board))
+    } else {
+        let edits_text = payload.get("texts").is_some();
+        let edits_territories = payload.get("territories").is_some();
+        serde_json::from_value::<Board>(payload)
+            .map(|mut board| {
+                if !edits_text {
+                    board.texts = project.board.texts.clone();
+                }
+                if !edits_territories {
+                    board.territories = project.board.territories.clone();
+                }
+                board.outline = project.board.outline.clone();
+                board
+            })
+            .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))
     };
-    if !edits_text {
-        board.texts = project.board.texts.clone();
-    }
-    // Native profiles are edited atomically through the previewed outline API.
-    board.outline = project.board.outline.clone();
-
-    if !edits_territories {
-        board.territories = project.board.territories.clone();
-    }
+    let mut board = match incoming {
+        Ok(board) => board,
+        Err((status, error)) => return (status, Json(ErrorResponse { error })).into_response(),
+    };
     let before = project.clone();
     let mut schematic = project.schematic.clone();
     schematic.synchronize_top_module_from_legacy_view();
