@@ -10,7 +10,7 @@ import type { MouseEvent } from 'react';
 import { annotationTextBox } from './schematicHelpers';
 import type { SchematicAnnotationDto, SchematicPoint } from './types';
 import type { AnnotationDrag } from './useSheetAnnotations';
-import type { ToolMode } from './useCanvasInteraction';
+import type { ToolMode } from './schematicInteractionHelpers';
 
 /// Line spacing of a note. Tied to its size so a two-line note reads as one
 /// block at any size rather than as two separate notes.

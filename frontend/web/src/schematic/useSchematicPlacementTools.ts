@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useKeyShortcut } from '../common/keyboard';
 import { parseSymbolRef } from './symbolGraphics';
 import type { SchematicPoint } from './types';
-import type { ToolMode } from './useCanvasInteraction';
+import type { ToolMode } from './schematicInteractionHelpers';
 import type { SchematicWorkspaceProps } from './workspaceTypes';
 
 type Props = Pick<SchematicWorkspaceProps,

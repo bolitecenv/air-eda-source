@@ -2,7 +2,7 @@ import type { MouseEvent } from 'react';
 import { instancePortPlacementKey, type HierarchyCanvasModel } from './hierarchyCanvas';
 import { modulePortMarkerPath, truncateLabel } from './schematicHelpers';
 import type { SchematicPoint } from './types';
-import type { ToolMode } from './useCanvasInteraction';
+import type { ToolMode } from './schematicInteractionHelpers';
 import type { useInstancePortPlacementDrag } from './useInstancePortPlacementDrag';
 import type { useSheetSelection } from './useSheetSelection';
 import type { SchematicSelectionFilter, SchematicWorkspaceProps } from './workspaceTypes';

@@ -18,7 +18,7 @@
 import { useRef, useState, type MouseEvent } from 'react';
 import { mergeDirtyRecord } from './dirtyRecord';
 import type { SchematicAnnotationDto, SchematicPoint } from './types';
-import type { ToolMode } from './useCanvasInteraction';
+import type { ToolMode } from './schematicInteractionHelpers';
 
 /// A rectangle or note being moved, or a rectangle corner being pulled. Resize
 /// keeps the opposite corner pinned, so the box follows the cursor the way it

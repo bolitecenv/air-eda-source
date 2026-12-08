@@ -1,6 +1,6 @@
 import { useKeyBinding } from '../common/keyboard';
 import { useText } from '../common/language';
-import type { ToolMode } from './useCanvasInteraction';
+import type { ToolMode } from './schematicInteractionHelpers';
 
 type Props = {
   toolMode: ToolMode;

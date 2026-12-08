@@ -13,7 +13,7 @@ import type { useSchematicPlacementTools } from './useSchematicPlacementTools';
 import type { useSheetAnnotations } from './useSheetAnnotations';
 import type { useSheetViewPreferences } from './useSheetViewPreferences';
 import type { SchematicWorkspaceProps } from './workspaceTypes';
-import type { ToolMode } from './useCanvasInteraction';
+import type { ToolMode } from './schematicInteractionHelpers';
 
 type Props = Pick<SchematicWorkspaceProps, 'activeModuleId' | 'availableFootprints' | 'busy' | 'canEditCircuit' | 'canEditLayout' | 'onApplyStaleValueFixes' | 'onExtractionConfirmed' | 'onUpdateComponentProperties' | 'projectId' | 'selectedComponentIds' | 'staleValueFixes'> & {
   dialogs: ReturnType<typeof useSchematicDialogs>;

@@ -1,6 +1,6 @@
 import { useText } from '../common/language';
 import type { SchematicAnnotationDto } from './types';
-import type { ToolMode } from './useCanvasInteraction';
+import type { ToolMode } from './schematicInteractionHelpers';
 
 /// How the next rectangle or note will be drawn. Editing one that is already on
 /// the sheet writes to the object instead; see `subject` below.

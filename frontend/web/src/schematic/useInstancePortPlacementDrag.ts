@@ -1,6 +1,6 @@
 import { useState, type MouseEvent } from 'react';
 import type { SchematicPoint } from './types';
-import type { ToolMode } from './useCanvasInteraction';
+import type { ToolMode } from './schematicInteractionHelpers';
 import { instancePortPlacementKey, resolveInstancePortPlacement } from './hierarchyCanvas';
 
 type InstanceBox = {

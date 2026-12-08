@@ -1,14 +1,32 @@
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
-import { svgPointAt } from '../common/canvas';
+import { snapToGrid, svgPointAt } from '../common/canvas';
 import { useKeyShortcut } from '../common/keyboard';
 import { layoutBoundsAt } from './layoutBounds';
-import type { RouteMode } from './netRouting';
 import type { SymbolGraphic } from './symbolGraphics';
 import { physicalComponentId } from './symbolUnits';
 import { normalizeRotation } from './pinGeometry';
+import {
+  buildSchematicMovePayload,
+  pointInSelectionBounds,
+  type NetRoute,
+  type RectDraft,
+  type RoutePoint,
+  type ToolMode,
+  type WireEditIntent,
+} from './schematicInteractionHelpers';
 import { useWireRun } from './useWireRun';
+import { useWireSegmentDrag } from './useWireSegmentDrag';
 import type { SheetSymbol } from './useSchematicSheet';
 import type { SchematicGroupMove, SchematicNetLine, SchematicPoint } from './types';
+
+export {
+  buildSchematicMovePayload,
+  pointInSelectionBounds,
+  type RectDraft,
+  type RoutePoint,
+  type ToolMode,
+  type WireEditIntent,
+};
 
 type ComponentDto = {
   id: string;
@@ -27,15 +45,6 @@ type ProjectDto = {
     }>;
   };
 };
-
-export type RoutePoint = { x: number; y: number };
-export type WireEditIntent =
-  | { kind: 'move_segment'; segment_index: number; coordinate: number }
-  | { kind: 'remove_segment'; segment_index: number };
-export type ToolMode = 'select' | 'move' | 'wire' | 'delete' | 'label' | 'hierlabel' | 'noconnect' | 'rect' | 'text';
-
-/// A box dragged out on the sheet, in sheet units.
-export type RectDraft = { x1: number; y1: number; x2: number; y2: number };
 
 type DragState =
   | {
@@ -60,15 +69,6 @@ type DragState =
       additive: boolean;
     }
   | null;
-
-type NetRoute = {
-  line: SchematicNetLine;
-  route: {
-    points: RoutePoint[];
-    mode: RouteMode;
-    mid: number;
-  };
-};
 
 type Params = {
   projectId: string | null | undefined;
@@ -167,97 +167,6 @@ const MIN_RECT_SIZE = 8;
 /// click that wobbled.
 const MARQUEE_MIN_EXTENT = 3;
 
-function snapToGrid(value: number, gridSize: number): number {
-  if (gridSize <= 1) {
-    return value;
-  }
-  return Math.round(value / gridSize) * gridSize;
-}
-
-export function buildSchematicMovePayload(args: {
-  movingIds: string[];
-  includeGroupExtras: boolean;
-  componentPositions: Record<string, SchematicPoint>;
-  componentRotations: Record<string, number>;
-  selectedWireKeys: string[];
-  selectableWires: () => { key: string; points: SchematicPoint[] }[];
-  selectedLabelOrigins: Record<string, SchematicPoint>;
-}): { origins: Record<string, SchematicPoint>; group: SchematicGroupMove | undefined } {
-  const positionOf = (id: string) =>
-    args.componentPositions[id] ?? args.componentPositions[physicalComponentId(id)];
-  const rotationOf = (id: string) =>
-    args.componentRotations[id] ?? args.componentRotations[physicalComponentId(id)] ?? 0;
-
-  const origins: Record<string, SchematicPoint> = {};
-  for (const id of args.movingIds) {
-    const origin = positionOf(id);
-    if (origin) {
-      origins[id] = origin;
-    }
-  }
-  const wires: Record<string, SchematicPoint> = {};
-  const looseWires: Record<string, SchematicPoint> = {};
-  const selectedWires = args.includeGroupExtras && args.selectedWireKeys.length
-    ? args.selectableWires().filter((wire) => args.selectedWireKeys.includes(wire.key))
-    : [];
-  for (const { key, points } of selectedWires) {
-    if (key.startsWith('wire:')) wires[key.slice(5)] = points[0];
-    else looseWires[key.slice(6)] = points[0];
-  }
-  const labelOrigins = args.includeGroupExtras ? args.selectedLabelOrigins : {};
-  const hasGroupExtras = selectedWires.length > 0 || Object.keys(labelOrigins).length > 0;
-  const group = hasGroupExtras ? {
-    loose_wire_origins: looseWires,
-    components: Object.fromEntries(
-      Object.entries(origins).map(([id, origin]) => [
-        physicalComponentId(id),
-        { ...origin, rotation: rotationOf(id) },
-      ]),
-    ),
-    wire_origins: wires,
-    labels: labelOrigins,
-  } : undefined;
-  return { origins, group };
-}
-
-export function pointInSelectionBounds(args: {
-  point: SchematicPoint;
-  selectedComponentIds: string[];
-  views: Array<{ component: { id: string }; instanceKey: string; layout: SheetSymbol }>;
-  componentPositions: Record<string, SchematicPoint>;
-  componentRotations: Record<string, number>;
-  margin?: number;
-}): boolean {
-  if (args.selectedComponentIds.length === 0) {
-    return false;
-  }
-  let minX = Number.POSITIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  for (const id of args.selectedComponentIds) {
-    const view = args.views.find((item) => item.instanceKey === id || item.component.id === physicalComponentId(id));
-    const pos = args.componentPositions[id] ?? args.componentPositions[physicalComponentId(id)];
-    if (!view || !pos) {
-      continue;
-    }
-    const rotation = args.componentRotations[id] ?? args.componentRotations[physicalComponentId(id)] ?? 0;
-    const bounds = layoutBoundsAt(pos, view.layout, normalizeRotation(rotation));
-    minX = Math.min(minX, bounds.left);
-    minY = Math.min(minY, bounds.top);
-    maxX = Math.max(maxX, bounds.right);
-    maxY = Math.max(maxY, bounds.bottom);
-  }
-  if (!Number.isFinite(minX)) {
-    return false;
-  }
-  const margin = args.margin ?? 12;
-  return args.point.x >= minX - margin
-    && args.point.x <= maxX + margin
-    && args.point.y >= minY - margin
-    && args.point.y <= maxY + margin;
-}
-
 export function useCanvasInteraction(params: Params) {
   /// One geometric run for every source type. The owner only remembers whether
   /// a non-pin source needs terminal-placement bookkeeping before commit.
@@ -296,18 +205,18 @@ export function useCanvasInteraction(params: Params) {
   dragStateRef.current = dragState;
   const [selectionBox, setSelectionBox] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const [rectDraft, setRectDraft] = useState<RectDraft | null>(null);
-  const [routeDragState, setRouteDragState] = useState<{ key: string; mode: RouteMode; offset: number } | null>(null);
-  const routeDragIntentRef = useRef<{ key: string; intent: WireEditIntent } | null>(null);
-  const [authoredSegmentDragState, setAuthoredSegmentDragState] = useState<{
-    key: string;
-    segmentIndex: number;
-    horizontal: boolean;
-    offset: number;
-  } | null>(null);
-  const authoredSegmentDragRef = useRef<typeof authoredSegmentDragState>(null);
-  const authoredSegmentDragIntentRef = useRef<{ key: string; intent: WireEditIntent } | null>(null);
-  const onCommitWireEditRef = useRef(params.onCommitWireEdit);
-  onCommitWireEditRef.current = params.onCommitWireEdit;
+  const wireSegmentDrag = useWireSegmentDrag({
+    readOnly: params.readOnly,
+    toolMode,
+    gridStepPx: params.gridStepPx,
+    netRoutes: params.netRoutes,
+    toCanvasPoint,
+    selectNetLine,
+    onBeginRouteEdit: params.onBeginRouteEdit,
+    onCommitWireEdit: params.onCommitWireEdit,
+  });
+  const wireSegmentDragRef = useRef(wireSegmentDrag);
+  wireSegmentDragRef.current = wireSegmentDrag;
 
   useEffect(() => {
     if (!params.readOnly) {
@@ -315,9 +224,7 @@ export function useCanvasInteraction(params: Params) {
     }
     setToolMode('select');
     setDragState(null);
-    setRouteDragState(null);
-    routeDragIntentRef.current = null;
-    discardAuthoredSegmentDrag();
+    wireSegmentDragRef.current.cancelAll();
     wireRun.clear();
     setRectDraft(null);
   }, [params.readOnly]);
@@ -452,36 +359,6 @@ export function useCanvasInteraction(params: Params) {
     setDragState(null);
   }
 
-  function discardAuthoredSegmentDrag() {
-    authoredSegmentDragRef.current = null;
-    authoredSegmentDragIntentRef.current = null;
-    setAuthoredSegmentDragState(null);
-  }
-
-  function finishAuthoredSegmentDrag() {
-    const drag = authoredSegmentDragRef.current;
-    const pending = authoredSegmentDragIntentRef.current;
-    if (drag && pending) {
-      // The browser emits a click after mouseup.  Keep the selection the
-      // handle made instead of letting the canvas clear it immediately.
-      routeDragJustEndedRef.current = true;
-      onCommitWireEditRef.current?.(pending.key, pending.intent);
-    }
-    authoredSegmentDragRef.current = null;
-    authoredSegmentDragIntentRef.current = null;
-    setAuthoredSegmentDragState(null);
-  }
-
-  function finishRouteDrag() {
-    const pending = routeDragIntentRef.current;
-    if (pending) {
-      routeDragJustEndedRef.current = true;
-      onCommitWireEditRef.current?.(pending.key, pending.intent);
-    }
-    routeDragIntentRef.current = null;
-    setRouteDragState(null);
-  }
-
   /// Set when a marquee has just finished, and read once by the canvas's click
   /// handler so it can tell "clicked empty sheet, drop the selection" from "let
   /// go of a selection box, keep what it caught".
@@ -490,19 +367,6 @@ export function useCanvasInteraction(params: Params) {
   function consumeMarqueeGesture(): boolean {
     const ended = marqueeJustEndedRef.current;
     marqueeJustEndedRef.current = false;
-    return ended;
-  }
-
-  /// The same trap for a wire's bend handle. The press lands on the handle and
-  /// the release lands wherever the cursor ended up, so the browser reports the
-  /// click on their common ancestor — the canvas — whose handler would drop the
-  /// selection the press had just made. Bending a wire selects it, and it has
-  /// to stay selected once the drag is let go.
-  const routeDragJustEndedRef = useRef(false);
-
-  function consumeRouteDragGesture(): boolean {
-    const ended = routeDragJustEndedRef.current;
-    routeDragJustEndedRef.current = false;
     return ended;
   }
 
@@ -542,8 +406,7 @@ export function useCanvasInteraction(params: Params) {
       endComponentDragGesture();
       endRectGesture();
       setDragState(null);
-      finishRouteDrag();
-      finishAuthoredSegmentDrag();
+      wireSegmentDragRef.current.finishAll();
     };
 
     window.addEventListener('mouseup', onWindowMouseUp);
@@ -560,8 +423,7 @@ export function useCanvasInteraction(params: Params) {
       isKeyboardMoving
       || toolMode === 'wire'
       || rectDraft !== null
-      || routeDragState !== null
-      || authoredSegmentDragState !== null,
+      || wireSegmentDrag.isActive,
     key: 'Escape',
     onTrigger: () => {
       if (document.querySelector('[aria-modal="true"]')) return;
@@ -573,13 +435,10 @@ export function useCanvasInteraction(params: Params) {
         wireRun.startPin !== null
         || wireRun.startPoint !== null
         || rectDraft !== null
-        || routeDragState !== null
-        || authoredSegmentDragState !== null;
+        || wireSegmentDrag.isActive;
       params.onAbandonHeldConnection();
       wireRun.end();
-      setRouteDragState(null);
-      routeDragIntentRef.current = null;
-      discardAuthoredSegmentDrag();
+      wireSegmentDrag.cancelAll();
       // Abandoned rather than finished: the box goes away instead of landing.
       rectDraftRef.current = null;
       setRectDraft(null);
@@ -938,41 +797,7 @@ export function useCanvasInteraction(params: Params) {
       wireRun.trackCursor(hoveredPoint);
     }
 
-    if (routeDragState) {
-      const point = hoveredPoint;
-      if (point) {
-        const rawMid = routeDragState.mode === 'hvh'
-          ? point.x - routeDragState.offset
-          : point.y - routeDragState.offset;
-        // Snap the bend itself, not just the cursor delta, so a route whose
-        // stored mid was already off-grid does not stay off-grid forever.
-        const mid = snapToGrid(rawMid, params.gridStepPx);
-        // This is semantic gesture state only. The server moves the stored
-        // middle segment and canonicalizes its surrounding elbows on release.
-        routeDragIntentRef.current = {
-          key: routeDragState.key,
-          intent: { kind: 'move_segment', segment_index: 1, coordinate: mid },
-        };
-      }
-      return;
-    }
-
-    const authoredDrag = authoredSegmentDragRef.current;
-    if (authoredDrag) {
-      const point = hoveredPoint;
-      if (point) {
-        const rawCoordinate = authoredDrag.horizontal
-          ? point.y - authoredDrag.offset
-          : point.x - authoredDrag.offset;
-        // A legacy off-grid run can carry an off-grid grab offset even though
-        // the cursor is snapped. Snap the resulting coordinate as well so a
-        // drag repairs that geometry instead of perpetuating it.
-        const coordinate = snapToGrid(rawCoordinate, params.gridStepPx);
-        authoredSegmentDragIntentRef.current = {
-          key: authoredDrag.key,
-          intent: { kind: 'move_segment', segment_index: authoredDrag.segmentIndex, coordinate },
-        };
-      }
+    if (wireSegmentDrag.handlePointerMove(hoveredPoint)) {
       return;
     }
 
@@ -1110,8 +935,7 @@ export function useCanvasInteraction(params: Params) {
     finalizeSelection(point ?? undefined);
     endRectGesture();
     endComponentDragGesture();
-    finishRouteDrag();
-    finishAuthoredSegmentDrag();
+    wireSegmentDrag.finishAll();
     setDragState(null);
   }
 
@@ -1123,92 +947,12 @@ export function useCanvasInteraction(params: Params) {
     finalizeSelection();
     endRectGesture();
     endComponentDragGesture();
-    finishRouteDrag();
-    finishAuthoredSegmentDrag();
+    wireSegmentDrag.finishAll();
     setDragState(null);
     setSnapCursorPoint(null);
     if (toolMode === 'wire') {
       wireRun.clearCursor();
     }
-  }
-
-  function onRouteHandleMouseDown(lineKey: string, mode: RouteMode, mid: number, event: MouseEvent<SVGElement>) {
-    if (event.button !== 0) {
-      return;
-    }
-    if (
-      params.readOnly
-      || (toolMode !== 'wire' && toolMode !== 'move' && toolMode !== 'select')
-    ) {
-      return;
-    }
-
-    const route = params.netRoutes.find(({ line }) => line.key === lineKey);
-    if (!route?.line.authored || route.route.points.length !== 3) {
-      return;
-    }
-
-    const point = toCanvasPoint(event.clientX, event.clientY);
-    if (!point) {
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-    // The bend handle covers the middle stretch of every wire — the widest,
-    // most obvious part of it, and where an operator aims to pick the wire up.
-    // It swallowed the press and only ever started a bend drag, so clicking the
-    // middle of a wire selected nothing at all. Selecting here costs the drag
-    // nothing and makes the whole length of the wire selectable.
-    selectNetLine(lineKey, event);
-    params.onBeginRouteEdit();
-    setRouteDragState({
-      key: lineKey,
-      mode,
-      offset: mode === 'hvh' ? point.x - mid : point.y - mid,
-    });
-    routeDragIntentRef.current = null;
-  }
-
-  function onAuthoredSegmentHandleMouseDown(lineKey: string, segmentIndex: number, event: MouseEvent<SVGElement>) {
-    if (event.button !== 0) {
-      return;
-    }
-    if (
-      params.readOnly
-      || (toolMode !== 'wire' && toolMode !== 'move' && toolMode !== 'select')
-    ) {
-      return;
-    }
-
-    const route = params.netRoutes.find(({ line }) => line.key === lineKey)?.route;
-    const start = route?.points[segmentIndex];
-    const end = route?.points[segmentIndex + 1];
-    if (!route || !start || !end || segmentIndex <= 0 || segmentIndex >= route.points.length - 2) {
-      return;
-    }
-    const horizontal = Math.abs(start.y - end.y) <= 1e-9;
-    const vertical = Math.abs(start.x - end.x) <= 1e-9;
-    if (!horizontal && !vertical) {
-      return;
-    }
-    const point = toCanvasPoint(event.clientX, event.clientY);
-    if (!point) {
-      return;
-    }
-
-    event.preventDefault();
-    selectNetLine(lineKey, event);
-    params.onBeginRouteEdit();
-    const drag = {
-      key: lineKey,
-      segmentIndex,
-      horizontal,
-      offset: horizontal ? point.y - start.y : point.x - start.x,
-    };
-    authoredSegmentDragRef.current = drag;
-    authoredSegmentDragIntentRef.current = null;
-    setAuthoredSegmentDragState(drag);
   }
 
   function activateTool(nextTool: ToolMode) {
@@ -1240,13 +984,13 @@ export function useCanvasInteraction(params: Params) {
     isKeyboardMoving,
     selectionBox,
     rectDraft,
-    routeDragState,
+    routeDragState: wireSegmentDrag.routeDragState,
     activateTool,
     startKeyboardMove,
     commitKeyboardMove,
     cancelKeyboardMove,
     consumeMarqueeGesture,
-    consumeRouteDragGesture,
+    consumeRouteDragGesture: wireSegmentDrag.consumeRouteDragGesture,
     selectedWireKeys,
     consumeGroupClick: () => {
       const moved = groupMoved.current;
@@ -1266,7 +1010,7 @@ export function useCanvasInteraction(params: Params) {
     onDragMove,
     onCanvasMouseUp,
     onCanvasMouseLeave,
-    onRouteHandleMouseDown,
-    onAuthoredSegmentHandleMouseDown,
+    onRouteHandleMouseDown: wireSegmentDrag.onRouteHandleMouseDown,
+    onAuthoredSegmentHandleMouseDown: wireSegmentDrag.onAuthoredSegmentHandleMouseDown,
   };
 }
