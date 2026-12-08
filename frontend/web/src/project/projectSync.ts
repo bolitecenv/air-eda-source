@@ -89,6 +89,27 @@ export function subscribeToProjectUpdates(
   let eventSource: EventSource | null = null;
   let pollTimer: number | null = null;
 
+  // Fold an incoming burst into one canvas update. Each notice still merges
+  // against its immediate predecessor and validates all omitted collections.
+  let pendingBoard: ProjectDto | null = null;
+  let noticeBase: ProjectDto | null = null;
+  let boardTimer: number | null = null;
+  function flushBoard() {
+    if (boardTimer !== null) window.clearTimeout(boardTimer);
+    boardTimer = null;
+    const next = pendingBoard;
+    pendingBoard = null;
+    const base = noticeBase;
+    noticeBase = null;
+    if (!next || !base || disposed) return;
+    // A manual reload may have replaced the starting project during the burst.
+    if (currentProject?.()?.board !== base.board) {
+      void pullProject();
+      return;
+    }
+    onProject(next, sameBoardContext(base.board, next.board));
+  }
+
   eventSource = new EventSource(`/api/v1/projects/${projectId}/events`);
   eventSource.addEventListener('revision', (event) => {
     try {
@@ -97,17 +118,21 @@ export function subscribeToProjectUpdates(
       if (activityTimer !== null) window.clearTimeout(activityTimer);
       activityTimer = null;
       if (pcb && currentProject) {
-        const next = applyBoardNotice(currentProject(), pcb);
+        const base = currentProject();
+        const next = applyBoardNotice(pendingBoard ?? base, pcb);
         if (next) {
           ++pullGeneration;
           if (graceTimer !== null) window.clearTimeout(graceTimer);
           graceTimer = null;
           pendingRevision = null;
           lastRevision = revision;
-          onProject(next, true);
+          if (!pendingBoard) noticeBase = base;
+          pendingBoard = next;
+          if (boardTimer === null) boardTimer = window.setTimeout(flushBoard, 60);
           return;
         }
       }
+      flushBoard();
       applyRevision(revision);
     } catch {
       // malformed payload — ignore and wait for the next event
@@ -163,6 +188,7 @@ export function subscribeToProjectUpdates(
   return () => {
     disposed = true;
     if (openTimer !== null) window.clearTimeout(openTimer);
+    if (boardTimer !== null) window.clearTimeout(boardTimer);
     eventSource?.close();
     if (pollTimer !== null) {
       window.clearInterval(pollTimer);

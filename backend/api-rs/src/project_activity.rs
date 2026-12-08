@@ -234,8 +234,38 @@ fn operation_title(path: &str) -> &'static str {
 }
 
 pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
-    conn.execute_batch("CREATE TABLE IF NOT EXISTS project_activity_snapshots (
+    // Keep the original snapshot SQL interface readable for backup and restore
+    // tools. Full snapshots remain immutable anchors; splices never form chains.
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let legacy: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='project_activity_snapshots' AND type='table')",
+        [], |r| r.get(0),
+    ).map_err(|e| e.to_string())?;
+    if legacy {
+        tx.execute_batch(
+            "ALTER TABLE project_activity_snapshots RENAME TO project_activity_full_snapshots",
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS project_activity_full_snapshots (
         project_id TEXT NOT NULL, hash TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(project_id,hash));
+    CREATE TABLE IF NOT EXISTS project_activity_splices (
+        project_id TEXT NOT NULL, hash TEXT NOT NULL, base_hash TEXT NOT NULL,
+        prefix_len INTEGER NOT NULL, suffix_offset INTEGER NOT NULL, middle BLOB NOT NULL,
+        PRIMARY KEY(project_id,hash));
+    CREATE VIEW IF NOT EXISTS project_activity_snapshots AS
+        SELECT project_id,hash,data FROM project_activity_full_snapshots UNION ALL
+        SELECT s.project_id,s.hash,CAST(substr(CAST(f.data AS BLOB),1,s.prefix_len) ||
+            s.middle || substr(CAST(f.data AS BLOB),s.suffix_offset+1) AS TEXT)
+        FROM project_activity_splices s JOIN project_activity_full_snapshots f
+        ON f.project_id=s.project_id AND f.hash=s.base_hash;
+    CREATE TRIGGER IF NOT EXISTS project_activity_snapshot_insert INSTEAD OF INSERT ON project_activity_snapshots
+    BEGIN INSERT OR IGNORE INTO project_activity_full_snapshots(project_id,hash,data)
+        SELECT NEW.project_id,NEW.hash,NEW.data WHERE NOT EXISTS
+        (SELECT 1 FROM project_activity_splices WHERE project_id=NEW.project_id AND hash=NEW.hash); END;
+    CREATE TRIGGER IF NOT EXISTS project_activity_snapshot_delete INSTEAD OF DELETE ON project_activity_snapshots
+    BEGIN DELETE FROM project_activity_splices WHERE project_id=OLD.project_id AND hash=OLD.hash;
+        DELETE FROM project_activity_full_snapshots WHERE project_id=OLD.project_id AND hash=OLD.hash; END;
     CREATE TABLE IF NOT EXISTS project_activity_groups (
         project_id TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL,
         detail TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
@@ -248,23 +278,16 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     CREATE INDEX IF NOT EXISTS project_activity_entries_project ON project_activity_entries(project_id,seq);
     CREATE INDEX IF NOT EXISTS project_activity_entries_group ON project_activity_entries(project_id,activity_id,seq);
     UPDATE project_activity_groups SET status='interrupted', detail='サーバーが再起動しました。反映済みの変更は保存されています。' WHERE status='running';")
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())
 }
 
-fn canonical(value: &Value) -> Result<String, String> {
-    let mut value = value.clone();
-    if let Some(s) = value.get_mut("schematic").and_then(Value::as_object_mut) {
-        s.remove("components");
-        s.remove("nets");
-        if let Some(l) = s.get_mut("layout").and_then(Value::as_object_mut) {
-            l.remove("components");
-            l.remove("instances");
-        }
-    }
+fn canonical(mut value: Value) -> Result<String, String> {
+    crate::project_versions::strip_legacy_projection(&mut value);
     serde_json::to_string(&value).map_err(|e| e.to_string())
 }
 fn raw_project(p: &Project) -> Result<String, String> {
-    canonical(&serde_json::to_value(p).map_err(|e| e.to_string())?)
+    canonical(serde_json::to_value(p).map_err(|e| e.to_string())?)
 }
 fn matches_project_path(encoded: &str, id: &str) -> bool {
     let mut bytes = Vec::new();
@@ -309,11 +332,108 @@ fn save_snapshot(tx: &Transaction<'_>, id: &str, raw: &str) -> Result<String, St
     Ok(h)
 }
 
+/// A small edit to a large document only needs the changed range. Store the
+/// exact UTF-8 bytes; SQLite reconstructs the same canonical text even if a
+/// boundary falls inside a multi-byte character.
+fn save_edited_snapshot(
+    tx: &Transaction<'_>,
+    id: &str,
+    before_hash: &str,
+    before: &str,
+    after: &str,
+) -> Result<String, String> {
+    if after.len() < 64 * 1024 {
+        return save_snapshot(tx, id, after);
+    }
+    let anchor: Option<(String, String)> = tx.query_row(
+        "SELECT f.hash,f.data FROM project_activity_splices s JOIN project_activity_full_snapshots f
+         ON f.project_id=s.project_id AND f.hash=s.base_hash WHERE s.project_id=?1 AND s.hash=?2",
+        params![id,before_hash], |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional().map_err(|e| e.to_string())?;
+    let (base_hash, base) = anchor
+        .as_ref()
+        .map(|(h, s)| (h.as_str(), s.as_str()))
+        .unwrap_or((before_hash, before));
+    let a = base.as_bytes();
+    let b = after.as_bytes();
+    let block = 256;
+    let front = a
+        .chunks_exact(block)
+        .zip(b.chunks_exact(block))
+        .take_while(|(x, y)| x == y)
+        .count()
+        * block;
+    let prefix = front
+        + a[front..]
+            .iter()
+            .zip(&b[front..])
+            .take_while(|(x, y)| x == y)
+            .count();
+    let back = a[prefix..]
+        .rchunks_exact(block)
+        .zip(b[prefix..].rchunks_exact(block))
+        .take_while(|(x, y)| x == y)
+        .count()
+        * block;
+    let suffix = back
+        + a[prefix..a.len() - back]
+            .iter()
+            .rev()
+            .zip(b[prefix..b.len() - back].iter().rev())
+            .take_while(|(x, y)| x == y)
+            .count();
+    let middle = &b[prefix..b.len() - suffix];
+    if middle.len() > b.len() / 4 {
+        return save_snapshot(tx, id, after);
+    }
+    let h = hash(after);
+    tx.execute("INSERT OR IGNORE INTO project_activity_splices(project_id,hash,base_hash,prefix_len,suffix_offset,middle)
+        SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT EXISTS(SELECT 1 FROM project_activity_full_snapshots WHERE project_id=?1 AND hash=?2)",
+        params![id,h,base_hash,prefix,a.len()-suffix,middle],
+    ).map_err(|e| e.to_string())?;
+    Ok(h)
+}
+
+/// Prepare an imported large board on first open. Only rewrite the physical JSON
+/// when its existing canonical bytes match the editor's snapshot. This operation
+/// has no design change, timestamp, activity entry or revision notification.
+pub(crate) fn prepare_board(
+    db: &crate::db::ProjectDb,
+    id: &str,
+    board: &crate::projects::board_snapshot::EncodedBoard,
+) -> Result<(), String> {
+    let mut conn = db.conn.lock().map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let needed: bool = tx
+        .query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM project_activity_full_snapshots WHERE project_id=?1)",
+            [id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !needed {
+        return Ok(());
+    }
+    let previous: String = tx
+        .query_row("SELECT data FROM projects WHERE id=?1", [id], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    let previous = canonical(serde_json::from_str(&previous).map_err(|e| e.to_string())?)?;
+    save_snapshot(&tx, id, &previous)?;
+    if board.raw == previous {
+        tx.execute(
+            "UPDATE projects SET data=?2 WHERE id=?1",
+            params![id, board.storage],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
+}
+
 pub(crate) fn record_write(
     tx: &Transaction<'_>,
     project: &Project,
-    value: &Value,
     raw: &str,
+    unchanged_summary_from: Option<&str>,
 ) -> Result<(), String> {
     let mut context = capture_context();
     if context
@@ -348,32 +468,44 @@ pub(crate) fn record_write(
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    let after_hash = save_snapshot(tx, &project.id, raw)?;
     let Some(previous) = previous else {
+        save_snapshot(tx, &project.id, raw)?;
         return Ok(());
     };
+    // PCB storage may reserve whitespace between board fields so a growing
+    // collection need not move megabytes of unchanged SQLite overflow pages.
+    let previous = if previous.contains('\n') {
+        previous
+            .split('\n')
+            .filter(|line| !line.bytes().all(|b| b == b' '))
+            .collect()
+    } else {
+        previous
+    };
     if previous == raw {
+        save_snapshot(tx, &project.id, raw)?;
         return Ok(());
     }
-    // Compact rows written by this version already use the snapshot encoding.
-    // Older rows are normalized once; a matching snapshot proves exact bytes.
     let previous_hash = hash(&previous);
     let canonical_row: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM project_activity_snapshots WHERE project_id=?1 AND hash=?2)",
         params![project.id, previous_hash], |row| row.get(0),
     ).map_err(|e| e.to_string())?;
-    let (before_hash, summary) = if canonical_row {
-        (previous_hash, summarize_canonical(&previous, raw)?)
+    let (before_hash, previous) = if canonical_row {
+        (previous_hash, previous)
     } else {
-        let previous_value: Value = serde_json::from_str(&previous).map_err(|e| e.to_string())?;
-        let previous = canonical(&previous_value)?;
-        if previous == raw {
-            return Ok(());
-        }
-        (
-            save_snapshot(tx, &project.id, &previous)?,
-            summarize(&previous_value, value),
-        )
+        let previous: Value = serde_json::from_str(&previous).map_err(|e| e.to_string())?;
+        let before = canonical(previous)?;
+        (save_snapshot(tx, &project.id, &before)?, before)
+    };
+    if previous == raw {
+        return Ok(());
+    }
+    let after_hash = save_edited_snapshot(tx, &project.id, &before_hash, &previous, raw)?;
+    let summary = if unchanged_summary_from == Some(&before_hash) {
+        json!({"counts":{}, "targets":[], "other_changes":true})
+    } else {
+        summarize_canonical(&previous, raw)?
     };
     tx.execute("INSERT INTO project_activity_entries(project_id,activity_id,title,source,created_at,before_hash,after_hash,summary) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![project.id,context.activity_id,if context.title.is_empty(){"設計を更新"}else{&context.title},if context.source.is_empty(){"api"}else{&context.source},crate::db::now_secs(),before_hash,after_hash,summary.to_string()]).map_err(|e|e.to_string())?;
     let seq = tx.last_insert_rowid();
@@ -688,13 +820,16 @@ fn target(conn: &Connection, id: &str, req: &RestoreRequest) -> Result<Target, S
             conn.query_row("SELECT COALESCE((SELECT after_hash FROM project_activity_entries WHERE project_id=?1 AND activity_id=?2 ORDER BY seq DESC LIMIT 1),before_hash),last_seq,title FROM project_activity_groups WHERE project_id=?1 AND id=?2",params![id,g],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(|e|e.to_string())?
         }
     };
-    let raw = conn
+    let raw: String = conn
         .query_row(
             "SELECT data FROM project_activity_snapshots WHERE project_id=?1 AND hash=?2",
             params![id, h],
             |r| r.get(0),
         )
         .map_err(|e| e.to_string())?;
+    if hash(&raw) != h {
+        return Err("Stored activity snapshot does not match its recovery hash".into());
+    }
     Ok(Target {
         raw,
         hash: h,

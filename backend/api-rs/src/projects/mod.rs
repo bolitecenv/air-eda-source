@@ -134,7 +134,7 @@ pub(crate) async fn ensure_project(
     Json(project).into_response()
 }
 
-mod board_snapshot;
+pub(crate) mod board_snapshot;
 
 pub(crate) async fn get_project(
     Path(id): Path<String>,
@@ -156,7 +156,22 @@ pub(crate) async fn get_project(
             refresh_geometric_nets_for_project(&state, project);
             state.persist_project(project);
         }
-        return board_snapshot::Snapshot::new(project).full(project);
+        let snapshot = board_snapshot::Snapshot::new(project);
+        // Prime the same content-addressed representation used on save. A first
+        // edit should not pay the one-time cost of encoding an entire imported PCB.
+        if project.board.traces.len() + project.board.vias.len() >= 1000 {
+            let mut cache = state.pcb_encoding.lock().unwrap();
+            if !snapshot.cached(&cache) {
+                let board = snapshot.encode(project, &mut cache);
+                drop(cache);
+                if let Err(error) =
+                    crate::project_activity::prepare_board(&state.project_db, &id, &board)
+                {
+                    tracing::warn!("Could not prepare stored PCB {id}: {error}");
+                }
+            }
+        }
+        return snapshot.full(project);
     }
 
     (

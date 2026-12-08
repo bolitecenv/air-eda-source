@@ -13,6 +13,42 @@ use axum::{
 use core_rs::*;
 use serde::{Deserialize, Serialize};
 
+fn editor_operations(
+    project: &Project,
+    payload: serde_json::Value,
+    guarded: bool,
+) -> Result<Vec<ChangeSetOperation>, (StatusCode, String)> {
+    let invalid = |e: serde_json::Error| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string());
+    let mut board = if guarded {
+        let mut edits =
+            serde_json::from_value::<board_edits::BoardEdits>(payload).map_err(invalid)?;
+        if let Some(result) = edits.lettering_operations(&project.board) {
+            return result;
+        }
+        edits.apply(&project.board)?
+    } else {
+        let edits_text = payload.get("texts").is_some();
+        let edits_territories = payload.get("territories").is_some();
+        let mut board = serde_json::from_value::<Board>(payload).map_err(invalid)?;
+        if !edits_text {
+            board.texts = project.board.texts.clone();
+        }
+        if !edits_territories {
+            board.territories = project.board.territories.clone();
+        }
+        board.outline = project.board.outline.clone();
+        board
+    };
+    if !board.territories.is_empty() || !project.board.territories.is_empty() {
+        let mut schematic = project.schematic.clone();
+        schematic.synchronize_top_module_from_legacy_view();
+        reconcile_unchanged_territories(&schematic, &project.board, &mut board);
+        validate_pcb_territories(&schematic, &board)
+            .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+    }
+    Ok(board_sync_operations(&project.board, &board))
+}
+
 /// Synchronize a project's PCB board from the web editor. The browser sends its
 /// editable board mirror, but this endpoint turns the delta into a ChangeSet so
 /// it follows the same validation and undo path as an incremental MCP edit.
@@ -24,7 +60,9 @@ pub(crate) async fn set_project_board(
     headers: axum::http::HeaderMap,
     Json(payload): Json<serde_json::Value>,
 ) -> impl IntoResponse {
+    let clock = std::time::Instant::now();
     let mut projects = state.projects.write().await;
+    let locked = clock.elapsed();
     let Some(project) = projects.get_mut(&id) else {
         return (
             StatusCode::NOT_FOUND,
@@ -35,51 +73,11 @@ pub(crate) async fn set_project_board(
             .into_response();
     };
 
-    // Absence means this client does not edit text. In particular, legacy
-    // board saves must never erase retained imported artwork.
     let guarded = method == axum::http::Method::PATCH;
-    let incoming = if guarded {
-        serde_json::from_value::<board_edits::BoardEdits>(payload)
-            .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))
-            .and_then(|edits| edits.apply(&project.board))
-    } else {
-        let edits_text = payload.get("texts").is_some();
-        let edits_territories = payload.get("territories").is_some();
-        serde_json::from_value::<Board>(payload)
-            .map(|mut board| {
-                if !edits_text {
-                    board.texts = project.board.texts.clone();
-                }
-                if !edits_territories {
-                    board.territories = project.board.territories.clone();
-                }
-                board.outline = project.board.outline.clone();
-                board
-            })
-            .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))
-    };
-    let mut board = match incoming {
-        Ok(board) => board,
+    let operations = match editor_operations(project, payload, guarded) {
+        Ok(operations) => operations,
         Err((status, error)) => return (status, Json(ErrorResponse { error })).into_response(),
     };
-    let before = project.clone();
-    let mut schematic = project.schematic.clone();
-    schematic.synchronize_top_module_from_legacy_view();
-    reconcile_unchanged_territories(&schematic, &project.board, &mut board);
-    if let Err(error) = validate_pcb_territories(&schematic, &board) {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(ErrorResponse {
-                error: error.to_string(),
-            }),
-        )
-            .into_response();
-    }
-
-    // Every editable board property goes through the ChangeSet engine, so an
-    // edit made in the browser is applied by the same code — and held to the
-    // same rules — as one made over MCP.
-    let operations = board_sync_operations(&project.board, &board);
     let changeset = if !operations.is_empty() {
         let changeset = ChangeSet {
             id: format!("board-sync-{}", operations.len()),
@@ -88,16 +86,18 @@ pub(crate) async fn set_project_board(
             created_at: String::new(),
             operations,
         };
-        if let Err(error) = apply_changeset(project, &changeset) {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(ErrorResponse {
-                    error: error.to_string(),
-                }),
-            )
-                .into_response();
+        match apply_changeset_with_previous(project, &changeset) {
+            Ok(before) => Some((before, changeset)),
+            Err(error) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(ErrorResponse {
+                        error: error.to_string(),
+                    }),
+                )
+                    .into_response()
+            }
         }
-        Some(changeset)
     } else {
         None
     };
@@ -105,7 +105,11 @@ pub(crate) async fn set_project_board(
     // `footprints` is an obsolete compatibility field. It has no editor-owned
     // geometry and is deliberately preserved instead of accepting a blind
     // replacement from the board mirror.
-    if !state.store_project(project) {
+    let checked = clock.elapsed();
+    crate::project_archive::pin_library(project, &state.paths.root);
+    let snapshot = super::board_snapshot::Snapshot::new(project);
+    let encoded = snapshot.encode(project, &mut state.pcb_encoding.lock().unwrap());
+    if !state.finish_store(project, Some(&encoded)) {
         return (
             StatusCode::CONFLICT,
             Json(ErrorResponse {
@@ -114,7 +118,8 @@ pub(crate) async fn set_project_board(
         )
             .into_response();
     }
-    if let Some(changeset) = changeset {
+    let stored = clock.elapsed();
+    if let Some((before, changeset)) = changeset {
         state
             .project_history
             .write()
@@ -123,7 +128,6 @@ pub(crate) async fn set_project_board(
             .or_default()
             .record_with_merge_key(before, project.clone(), changeset, query.history_token);
     }
-    let snapshot = super::board_snapshot::Snapshot::new(project);
     let fields = snapshot.fields_since(project, &headers);
     // Keep the shared broadcast queue bounded. Larger geometry changes use
     // the normal revision event and a conditional project read.
@@ -138,6 +142,18 @@ pub(crate) async fn set_project_board(
         Some(fields) => snapshot.partial(fields),
         None => snapshot.full(project),
     };
+    let ms = |duration: std::time::Duration| duration.as_secs_f64() * 1000.0;
+    let timing = format!(
+        "lock;dur={:.2},check;dur={:.2},store;dur={:.2},publish;dur={:.2}",
+        ms(locked),
+        ms(checked - locked),
+        ms(stored - checked),
+        ms(clock.elapsed() - stored)
+    );
+    response.headers_mut().insert(
+        "server-timing",
+        timing.parse().expect("numeric timing header"),
+    );
     response
         .headers_mut()
         .insert(crate::app_state::REVISION_HEADER, revision.into());
@@ -160,6 +176,9 @@ pub(crate) struct BoardSyncFromSchematicRequest {
     /// shows parts that are on the sheet but not yet on the board.
     #[serde(default)]
     pub(crate) apply: Option<bool>,
+    /// A read-only merge preview can request only the placement projection.
+    #[serde(default)]
+    pub(crate) parts_only: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -197,6 +216,27 @@ pub(crate) async fn sync_board_from_schematic(
     };
     let apply = request.apply.unwrap_or(true);
 
+    if !apply && request.parts_only && request.strategy.as_deref() == Some("merge") {
+        let projects = state.projects.read().await;
+        let Some(project) = projects.get(&id) else {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(ErrorResponse {
+                    error: format!("project not found: {id}"),
+                }),
+            )
+                .into_response();
+        };
+        let library = state.project_footprints(project).await;
+        let candidates = crate::board::schematic_part_candidates(project, &library);
+        let outcome =
+            crate::board::reconcile_board_parts(&project.board.parts, &candidates, strategy);
+        return Json(
+            serde_json::json!({"added": outcome.added, "kept":outcome.kept,
+            "removed":0, "traces_pruned":0, "applied":false, "board":{"parts":outcome.parts}}),
+        )
+        .into_response();
+    }
     let mut projects = state.projects.write().await;
     let Some(project) = projects.get_mut(&id) else {
         return (

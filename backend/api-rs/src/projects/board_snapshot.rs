@@ -16,6 +16,19 @@ fn fingerprint(value: &impl Serialize) -> String {
     crate::project_archive::hash(&serde_json::to_vec(value).expect("serializable project field"))
 }
 
+fn board_field(b: &core_rs::Board, field: &str) -> serde_json::Result<Value> {
+    match field {
+        "parts" => serde_json::to_value(&b.parts),
+        "traces" => serde_json::to_value(&b.traces),
+        "vias" => serde_json::to_value(&b.vias),
+        "zones" => serde_json::to_value(&b.zones),
+        "net_settings" => serde_json::to_value(&b.net_settings),
+        "texts" => serde_json::to_value(&b.texts),
+        _ => unreachable!(),
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Snapshot {
     base: String,
     fields: [String; 6],
@@ -66,15 +79,7 @@ impl Snapshot {
             if known.next()? == hash {
                 continue;
             }
-            let rows = match *field {
-                "parts" => serde_json::to_value(&b.parts),
-                "traces" => serde_json::to_value(&b.traces),
-                "vias" => serde_json::to_value(&b.vias),
-                "zones" => serde_json::to_value(&b.zones),
-                "net_settings" => serde_json::to_value(&b.net_settings),
-                "texts" => serde_json::to_value(&b.texts),
-                _ => unreachable!(),
-            };
+            let rows = board_field(b, field);
             changed.insert((*field).to_string(), rows.ok()?);
         }
         if known.next().is_some() {
@@ -98,5 +103,144 @@ impl Snapshot {
     }
     pub(super) fn full(&self, project: &Project) -> Response {
         (self.response_headers(), Json(project)).into_response()
+    }
+}
+
+// Preserve the same sorted JSON as the version/history writer while avoiding
+// conversion of thousands of unchanged records into serde_json::Values. Each
+// digest is computed from server-owned data, including fields of older boards.
+type RawFields = std::collections::BTreeMap<String, Box<serde_json::value::RawValue>>;
+
+pub(crate) struct Encoding {
+    snapshot: Snapshot,
+    canonical_hash: String,
+    root: RawFields,
+    board: RawFields,
+}
+
+pub(crate) struct EncodedBoard {
+    pub(crate) raw: String,
+    pub(crate) storage: String,
+    pub(crate) unchanged_summary_from: Option<String>,
+}
+
+impl Snapshot {
+    pub(super) fn cached(&self, cache: &Option<Encoding>) -> bool {
+        cache.as_ref().is_some_and(|e| e.snapshot == *self)
+    }
+
+    pub(super) fn encode(&self, project: &Project, cache: &mut Option<Encoding>) -> EncodedBoard {
+        use serde_json::value::to_raw_value;
+        if cache.as_ref().is_none_or(|e| e.snapshot.base != self.base) {
+            let mut value = serde_json::to_value(project).expect("serializable project");
+            crate::project_versions::strip_legacy_projection(&mut value);
+            let root = value.as_object_mut().expect("project object");
+            let mut board = root.remove("board").expect("project board");
+            let encode_fields = |object: &serde_json::Map<String, Value>| {
+                object
+                    .iter()
+                    .map(|(key, value)| {
+                        (
+                            key.clone(),
+                            to_raw_value(value).expect("serializable field"),
+                        )
+                    })
+                    .collect()
+            };
+            *cache = Some(Encoding {
+                snapshot: self.clone(),
+                canonical_hash: String::new(),
+                root: encode_fields(root),
+                board: encode_fields(board.as_object_mut().expect("board object")),
+            });
+        }
+        let encoding = cache.as_mut().unwrap();
+        for (index, field) in FIELDS.iter().enumerate() {
+            if self.fields[index] == encoding.snapshot.fields[index] {
+                continue;
+            }
+            let b = &project.board;
+            if *field == "texts" && b.texts.is_empty() {
+                // Board::texts omits an empty list in durable JSON.
+                encoding.board.remove("texts");
+                continue;
+            }
+            let value = board_field(b, field).expect("serializable board field");
+            encoding
+                .board
+                .insert((*field).to_string(), to_raw_value(&value).unwrap());
+        }
+        // History indexes parts, traces, vias, zones, outlines and schematic modules.
+        // The base digest also covers outlines and modules.
+        let same_targets = !encoding.canonical_hash.is_empty()
+            && self.fields[..4] == encoding.snapshot.fields[..4];
+        let unchanged_summary_from = same_targets.then(|| encoding.canonical_hash.clone());
+        encoding.snapshot = self.clone();
+        // Build both byte streams together. The recovery hash covers canonical
+        // JSON. On disk reserve room around each independently editable collection
+        // so small changes dirty only its own SQLite overflow pages.
+        let mut raw = String::from("{");
+        let mut storage = String::from("{");
+        let large = encoding
+            .board
+            .values()
+            .map(|v| v.get().len())
+            .sum::<usize>()
+            >= 64 * 1024;
+        let mut root_keys: std::collections::BTreeSet<_> =
+            encoding.root.keys().map(String::as_str).collect();
+        root_keys.insert("board");
+        for (index, key) in root_keys.into_iter().enumerate() {
+            let key_json = serde_json::to_string(key).unwrap();
+            for out in [&mut raw, &mut storage] {
+                if index != 0 {
+                    out.push(',');
+                }
+                out.push_str(&key_json);
+                out.push(':');
+            }
+            if key != "board" {
+                let fragment = encoding.root[key].get();
+                raw.push_str(fragment);
+                storage.push_str(fragment);
+                continue;
+            }
+            let mut keys: std::collections::BTreeSet<_> =
+                encoding.board.keys().map(String::as_str).collect();
+            keys.extend(FIELDS);
+            raw.push('{');
+            storage.push('{');
+            let mut first = true;
+            for field in keys {
+                if let Some(value) = encoding.board.get(field) {
+                    let label = serde_json::to_string(field).unwrap();
+                    for out in [&mut raw, &mut storage] {
+                        if !first {
+                            out.push(',');
+                        }
+                        out.push_str(&label);
+                        out.push(':');
+                        out.push_str(value.get());
+                    }
+                    first = false;
+                }
+                if large && FIELDS.contains(&field) {
+                    storage.push('\n');
+                    let gap = (32768 - (storage.len() + 1) % 32768) % 32768;
+                    storage.extend(std::iter::repeat_n(' ', gap));
+                    storage.push('\n');
+                }
+            }
+            raw.push('}');
+            storage.push('}');
+        }
+        raw.push('}');
+        storage.push('}');
+        encoding.canonical_hash = crate::project_archive::hash(raw.as_bytes());
+        EncodedBoard {
+            raw,
+            storage,
+            unchanged_summary_from,
+        }
     }
 }

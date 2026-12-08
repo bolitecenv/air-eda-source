@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { tracePaths } from './tracePaths';
 import { isNonPlatedHole,transformFootprintPoint } from '../footprints';
 import { isBackSidePart,layerColor,padTextLayout,resolvePadShape,shortNetName,trackNameLabels,type RenderPad } from '../pcbHelpers';
@@ -46,6 +46,42 @@ type BoardView = Pick<ReturnType<typeof usePcbController>,
 /// KiCad's high-contrast dim for a via that does not reach the working layer.
 const OFF_LAYER_VIA_OPACITY = 0.3;
 
+// Cutouts in one mask are all opaque and share a paint color. A large plane
+// can contain thousands; keep the exact geometry but paint bounded SVG paths.
+const PourCutouts = memo(function PourCutouts({ items }: { items: import('../types').PourKnockout[] }) {
+  const paths = [];
+  for (let start = 0; start < items.length; start += 128) {
+    const solids: string[] = [];
+    const tracks = new Map<number, string[]>();
+    for (const cut of items.slice(start, start + 128)) {
+      if (cut.kind === 'track') {
+        const group = tracks.get(cut.width) ?? [];
+        group.push(`M${cut.x1},${cut.y1}L${cut.x2},${cut.y2}`);
+        tracks.set(cut.width, group);
+      } else if (cut.kind === 'rect') {
+        if (cut.w > 0 && cut.h > 0)
+          solids.push(`M${cut.x},${cut.y}h${cut.w}v${cut.h}h${-cut.w}Z`);
+      } else if (cut.r > 0) {
+        const diameter = cut.r * 2;
+        solids.push(`M${cut.x - cut.r},${cut.y}a${cut.r},${cut.r} 0 1 1 ${diameter},0a${cut.r},${cut.r} 0 1 1 ${-diameter},0Z`);
+      }
+    }
+    if (solids.length) paths.push(<path key={start} d={solids.join(' ')} fill="#05080f" />);
+    for (const [width, lines] of tracks)
+      paths.push(<path key={`${start}-${width}`} d={lines.join(' ')} fill="none" stroke="#05080f" strokeWidth={width} strokeLinecap="round" />);
+  }
+  return <>{paths}</>;
+});
+
+const PourSpokes = memo(function PourSpokes({ items, color, solid }: {
+  items: import('../types').PourSpoke[]; color: string; solid: boolean;
+}) {
+  // Preserve overlapping translucent spokes. Memoization also keeps these
+  // primitives out of React reconciliation when only lettering changes.
+  return <>{items.map((spoke, index) => <rect key={index} x={spoke.x} y={spoke.y}
+    width={spoke.w} height={spoke.h} fill={color} fillOpacity={solid ? 1 : 0.9} />)}</>;
+});
+
 type Options = {
   controller: BoardView;
   project: PcbControllerParams['project'];
@@ -53,10 +89,11 @@ type Options = {
   activeSide: 'front' | 'back' | null;
   hoveredPinNumber: string | null;
   cursorScale: number;
+  minLabelSize: number;
 };
 
 /** Memoized board artwork. Pointer previews and edit handles remain in the workspace. */
-export function usePcbBoardLayers({ controller, project, partText, activeSide, hoveredPinNumber, cursorScale }: Options) {
+export function usePcbBoardLayers({ controller, project, partText, activeSide, hoveredPinNumber, cursorScale, minLabelSize }: Options) {
   // While routing, emphasise only the active net: dim everything that doesn't
   // belong to it and ring the net's endpoints.
   const routingNetName = controller.routingNetName;
@@ -167,21 +204,9 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                           {pour.edgeClearance > 0 && (
                             <polygon points={pts} fill="none" stroke="#05080f" strokeWidth={2 * pour.edgeClearance} />
                           )}
-                          {pour.knockouts.map((k, i) => {
-                            if (k.kind === 'track') {
-                              return <line key={`k${i}`} x1={k.x1} y1={k.y1} x2={k.x2} y2={k.y2} stroke="#05080f" strokeWidth={k.width} strokeLinecap="round" />;
-                            }
-                            if (k.kind === 'disc') {
-                              return <circle key={`k${i}`} cx={k.x} cy={k.y} r={k.r} fill="#05080f" />;
-                            }
-                            return <rect key={`k${i}`} x={k.x} y={k.y} width={k.w} height={k.h} fill="#05080f" />;
-                          })}
+                          <PourCutouts items={pour.knockouts} />
                         </g>
-                        {pour.spokes.map((s, i) => (
-                          <rect key={`s${i}`} x={s.x} y={s.y} width={s.w} height={s.h} fill={color} fillOpacity={solid ? 1 : 0.9} />
-                        ))}
-                        {/* Drawn as last filled; routing since then is not
-                            reflected until the zone is refilled (B). */}
+                        <PourSpokes items={pour.spokes} color={color} solid={solid} />
                         {pour.fill_stale ? (
                           <polygon className="pcb-pour-stale-outline" points={pts} fill="none" stroke="#f4b35e" strokeDasharray="6 4" pointerEvents="none">
                             <title>ゾーンが未更新です（B で再充填）</title>
@@ -319,6 +344,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                     {controller.traces
                       .filter((item) => item.netName && controller.visibleLayers.has(item.layer) && !controller.routeDragRemovedIds.includes(item.id))
                       .flatMap((item) => trackNameLabels(item.x1, item.y1, item.x2, item.y2, item.width, shortNetName(item.netName!))
+                        .filter(label => label.size >= minLabelSize)
                         .map((label, index) => (
                           <text
                             key={`${item.id}-net-${index}`}
@@ -378,7 +404,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
   ), [
     controller.activeLayer, controller.autoRoutePartial, controller.drawings,
     controller.pourRender, controller.traces, controller.routeDragRemovedIds, controller.copperGraphicsLive, controller.visibleLayers, controller.zones,
-    geometrySelection, cursorScale, routingNetName, authoredSilk, authoredSilkIds,
+    geometrySelection, cursorScale, minLabelSize, routingNetName, authoredSilk, authoredSilkIds,
     connectedHighlight, partText.netNames, project?.board?.keepouts, controller.solidActivePours,
   ]);
 
@@ -625,7 +651,9 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                             net ? shortNetName(net) : null,
                             ...(((rotation + (pad.angle ?? 0)) % 180 + 180) % 180 === 90 ? [pad.h, pad.w] as const : [pad.w, pad.h] as const),
                           );
-                          if (!layout.pin && !layout.net) return null;
+                          const pinLabel = layout.pin && layout.pin.size >= minLabelSize ? layout.pin : null;
+                          const netLabel = layout.net && layout.net.size >= minLabelSize ? layout.net : null;
+                          if (!pinLabel && !netLabel) return null;
                           const center = labelPoint(pad.x + pad.w / 2, pad.y + pad.h / 2);
                           const dimmed = routingPadKeys !== null && !routingPadKeys.has(padKey);
                           return (
@@ -634,24 +662,24 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                               transform={`translate(${center.x} ${center.y})${layout.rotate ? ` rotate(${layout.rotate})` : ''}`}
                               opacity={dimmed ? 0.16 : undefined}
                             >
-                              {layout.pin ? (
+                              {pinLabel ? (
                                 <text
-                                  y={layout.pin.offset}
+                                  y={pinLabel.offset}
                                   textAnchor="middle"
                                   dominantBaseline="middle"
                                   className="pcb-pad-pin-label"
-                                  style={{ fontSize: `${layout.pin.size.toFixed(2)}px` }}
+                                  style={{ fontSize: `${pinLabel.size.toFixed(2)}px` }}
                                 >
                                   {pin}
                                 </text>
                               ) : null}
-                              {layout.net && net ? (
+                              {netLabel && net ? (
                                 <text
-                                  y={layout.net.offset}
+                                  y={netLabel.offset}
                                   textAnchor="middle"
                                   dominantBaseline="middle"
                                   className="pcb-pad-net-label"
-                                  style={{ fontSize: `${layout.net.size.toFixed(2)}px` }}
+                                  style={{ fontSize: `${netLabel.size.toFixed(2)}px` }}
                                 >
                                   {shortNetName(net)}
                                 </text>
@@ -723,7 +751,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                           <circle cx={via.x} cy={via.y} r={outerRadius} className="pcb-via-ring" />
                         )}
                         <circle cx={via.x} cy={via.y} r={holeRadius} className="pcb-via-hole" />
-                        {viaNet && partText.netNames ? (
+                        {viaNet && partText.netNames && 3.5 >= minLabelSize ? (
                           // Font-size is in world units, so the label only becomes
                           // legible when zoomed in (KiCad-style), never clutters.
                           <text
@@ -760,7 +788,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
     controller.autoRoutePartial, controller.geometryErrors, controller.getPartFootprintGeometry,
     controller.layers, controller.parts, geometrySelection, controller.partSides, controller.shownVias,
     controller.viaDisplay, controller.activeLayer, controller.visibleLayers, hoveredPinNumber,
-    partText, routingPadKeys, connectedHighlight, controller.padNets, activeSide, partLabels, routingNetName,
+    partText, minLabelSize, routingPadKeys, connectedHighlight, controller.padNets, activeSide, partLabels, routingNetName,
   ]);
 
   const boardAboveHandles = useMemo(() => (

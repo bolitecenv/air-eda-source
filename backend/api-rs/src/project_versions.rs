@@ -68,8 +68,13 @@ pub(crate) fn read_versions(db: &crate::db::ProjectDb, id: &str) -> Result<Vec<S
     .collect()
 }
 pub(crate) fn write_project(tx: &Transaction<'_>, project: &Project) -> Result<(), String> {
-    crate::edition::record_creation(tx, &project.id)?;
     let mut value = serde_json::to_value(project).map_err(|e| e.to_string())?;
+    strip_legacy_projection(&mut value);
+    let raw = serde_json::to_string(&value).map_err(|e| e.to_string())?;
+    write_encoded_project(tx, project, &raw, &raw, None)
+}
+
+pub(crate) fn strip_legacy_projection(value: &mut Value) {
     if let Some(s) = value["schematic"].as_object_mut() {
         s.remove("components");
         s.remove("nets");
@@ -78,9 +83,18 @@ pub(crate) fn write_project(tx: &Transaction<'_>, project: &Project) -> Result<(
             l.remove("instances");
         }
     }
-    let raw = serde_json::to_string(&value).map_err(|e| e.to_string())?;
-    crate::project_activity::record_write(tx, project, &value, &raw)?;
-    tx.execute("INSERT INTO projects(id,data,updated_at) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at",params![project.id,raw,crate::db::now_secs()]).map_err(|e|e.to_string())?;
+}
+
+pub(crate) fn write_encoded_project(
+    tx: &Transaction<'_>,
+    project: &Project,
+    raw: &str,
+    storage: &str,
+    unchanged_summary_from: Option<&str>,
+) -> Result<(), String> {
+    crate::edition::record_creation(tx, &project.id)?;
+    crate::project_activity::record_write(tx, project, raw, unchanged_summary_from)?;
+    tx.execute("INSERT INTO projects(id,data,updated_at) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at",params![project.id,storage,crate::db::now_secs()]).map_err(|e|e.to_string())?;
     Ok(())
 }
 pub(crate) fn write_snapshot(tx: &Transaction<'_>, id: &str, s: &Snapshot) -> Result<(), String> {

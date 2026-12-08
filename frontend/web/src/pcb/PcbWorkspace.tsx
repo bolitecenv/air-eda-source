@@ -243,6 +243,7 @@ export function PcbWorkspace(props: Props) {
     viewport,
     setViewport,
     zoom: zoomLevel,
+    screenWidth,
     onWheel: onCanvasWheel,
     beginPan,
     updatePan,
@@ -287,6 +288,9 @@ export function PcbWorkspace(props: Props) {
   const routingHighlightActive = routingNetName != null;
   const { boardBelowHandles, boardAboveHandles, pourEntryMarks, pin1Marks, silkWithText } = usePcbBoardLayers({
     controller, project: props.project, partText, activeSide, hoveredPinNumber, cursorScale,
+    // Below two screen pixels, dense-board pin and net labels are illegible.
+    // Their strings and the underlying electrical geometry stay in the model.
+    minLabelSize: controller.traces.length > 2000 && screenWidth > 0 ? 2 * viewport.width / screenWidth : 0,
   });
 
   useEffect(() => {

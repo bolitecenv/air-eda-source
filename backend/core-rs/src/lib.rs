@@ -21,8 +21,8 @@ pub use sim_model::{
 
 pub use ai::{AiDesignContext, AiSuggestion, AiSuggestionRequest, AiSuggestionResponse};
 pub use changeset::{
-    apply_changeset, invert_change_set, ChangeSet, ChangeSetError, ChangeSetOperation,
-    ReplacePartPayload,
+    apply_changeset, apply_changeset_with_previous, invert_change_set, ChangeSet, ChangeSetError,
+    ChangeSetOperation, ReplacePartPayload,
 };
 pub use expansion::{
     board_part_component_path, expand_components, project_pcb_territories, schematic_board_parts,
