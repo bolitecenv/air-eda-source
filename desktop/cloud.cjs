@@ -4,6 +4,10 @@ const path = require('node:path');
 const { checked, signIn } = require('./cloud-auth.cjs');
 
 async function getSafeStorage() {
+  // Unsigned macOS builds (Electron 45 preview installers) block the main
+  // process on macOS Keychain access and hang shutdown when safeStorage is
+  // touched. Use strict 0600 file storage in the private userData dir on macOS.
+  if (process.platform === 'darwin') return null;
   try {
     const { safeStorage } = require('electron');
     if (!safeStorage) return null;
@@ -19,37 +23,75 @@ async function getSafeStorage() {
 function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
   const index = path.join(directory, 'project-cloud-links.json');
   const sessionFile = path.join(directory, 'cloud-session.enc');
+  const plainSessionFile = path.join(directory, 'cloud-session.json');
   let session;
   let sessionLoaded = false;
   let busy = false;
   const projectPath = id => '/api/v1/projects/' + encodeURIComponent(id);
 
+  function adoptParsedSession(parsed) {
+    if (parsed && parsed.cloud === cloud && typeof parsed.token === 'string' && parsed.token && typeof parsed.account === 'string') {
+      session = { token: parsed.token, account: parsed.account, displayName: parsed.displayName || parsed.account, client: parsed.client || '' };
+      return true;
+    }
+    return false;
+  }
+
   async function loadSession() {
     if (sessionLoaded) return;
     sessionLoaded = true;
-    const storage = await getSafeStorage();
-    if (!storage) return;
-    try {
-      const encrypted = await fs.readFile(sessionFile);
-      const parsed = JSON.parse(storage.decryptString(encrypted));
-      if (parsed && parsed.cloud === cloud && typeof parsed.token === 'string' && parsed.token && typeof parsed.account === 'string') {
-        session = { token: parsed.token, account: parsed.account, displayName: parsed.displayName || parsed.account, client: parsed.client || '' };
+    if (process.platform === 'darwin') {
+      try {
+        const raw = await fs.readFile(plainSessionFile, 'utf8');
+        if (!adoptParsedSession(JSON.parse(raw))) {
+          await fs.unlink(plainSessionFile).catch(() => {});
+        }
+      } catch (e) {
+        if (e.code !== 'ENOENT') {
+          await fs.unlink(plainSessionFile).catch(() => {});
+        }
       }
+      return;
+    }
+    let encrypted;
+    try {
+      encrypted = await fs.readFile(sessionFile);
     } catch (e) {
       if (e.code !== 'ENOENT') {
         await fs.unlink(sessionFile).catch(() => {});
       }
+      return;
+    }
+    const storage = await getSafeStorage();
+    if (!storage) return;
+    try {
+      if (!adoptParsedSession(JSON.parse(storage.decryptString(encrypted)))) {
+        await fs.unlink(sessionFile).catch(() => {});
+      }
+    } catch {
+      await fs.unlink(sessionFile).catch(() => {});
     }
   }
 
   async function saveSession(next) {
     session = next;
     sessionLoaded = true;
-    const storage = await getSafeStorage();
     if (!next) {
       await fs.unlink(sessionFile).catch(() => {});
+      await fs.unlink(plainSessionFile).catch(() => {});
       return;
     }
+    if (process.platform === 'darwin') {
+      try {
+        const tmp = plainSessionFile + '.tmp';
+        await fs.writeFile(tmp, JSON.stringify({ ...next, cloud }), { mode: 0o600 });
+        await fs.rename(tmp, plainSessionFile);
+      } catch {
+        // Fall back to in-memory session if profile write fails.
+      }
+      return;
+    }
+    const storage = await getSafeStorage();
     if (!storage) return;
     try {
       const payload = storage.encryptString(JSON.stringify({ ...next, cloud }));

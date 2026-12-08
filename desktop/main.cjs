@@ -438,6 +438,17 @@ if (app.requestSingleInstanceLock()) {
   app.on('will-quit', () => {
     clearActiveServer(child?.pid);
     child?.stdin.end();
+    if (process.platform === 'darwin') {
+      // Guard against macOS Keychain / safeStorage IPC keeping the Electron
+      // process alive after all windows and the local server have shut down.
+      const finish = () => app.exit(0);
+      if (child && child.exitCode === null) {
+        child.once('exit', () => setTimeout(finish, 150).unref());
+        setTimeout(finish, 3000).unref();
+      } else {
+        setTimeout(finish, 150).unref();
+      }
+    }
   });
   app.whenReady().then(start).catch(error => fail(error.message));
 } else {
