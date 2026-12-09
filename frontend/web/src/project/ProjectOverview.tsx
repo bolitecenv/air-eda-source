@@ -5,9 +5,9 @@ import type { NavPage } from './ProjectNavigation';
 import type { ProjectSummary } from './workspaceApi';
 import { WorkspaceIcon, type IconName } from './WorkspaceIcon';
 
-export function ProjectOverview({ project, projectId, summary, summaryError, liveSync, status, onLiveSync, onSelectPage, children }: {
+export function ProjectOverview({ project, projectId, summary, summaryError, liveSync, status, busy, onLiveSync, onReload, onSelectPage, children }: {
   project: ProjectDto | null; projectId: string; summary: ProjectSummary | null; summaryError: string;
-  liveSync: boolean; status: string; onLiveSync: (value: boolean) => void; onSelectPage: (page: NavPage) => void; children?: ReactNode;
+  liveSync: boolean; status: string; busy: boolean; onLiveSync: (value: boolean) => void; onReload: () => void; onSelectPage: (page: NavPage) => void; children?: ReactNode;
 }) {
   const uiText = useText();
   const components = project?.schematic.components.length ?? 0;
@@ -31,8 +31,23 @@ export function ProjectOverview({ project, projectId, summary, summaryError, liv
           </button>)}</div>
           {summary?.can_edit && project && components === 0 && parts === 0 ? <p className="project-start-hint">{uiText('まだ設計データはありません。回路図を開き、「Add parts」から最初の部品を追加できます。', 'Open the schematic and choose Add to place the first part.')}</p> : null}
         </section>
-        <section className="project-save-link"><WorkspaceIcon name="history" size={22} /><div><h3>{uiText('設計の節目を残す', 'Save a design milestone')}</h3><p>{uiText('保存版の作成、差分の比較、ZIPのダウンロード。', 'Create a version, compare changes and download a ZIP.')}</p></div><button type="button" onClick={() => onSelectPage('versions')}>{uiText('保存版を開く', 'Open versions')}<WorkspaceIcon name="chevron" size={14} /></button></section>
-        <section className="project-sync-section" aria-labelledby="project-sync-title"><div><h3 id="project-sync-title">{uiText('更新の同期', 'Sync changes')}</h3><label><input type="checkbox" checked={liveSync} onChange={(event) => onLiveSync(event.target.checked)} />{uiText('他の操作による設計の更新を自動で取り込む', 'Automatically load changes from other sessions')}</label></div><p role="status">{status}</p>{!liveSync ? <p className="project-sync-paused">{uiText('自動取り込みを停止しています。最新の設計を表示するには、サイドバーの再読み込みボタンを押してください。', 'Automatic sync is paused. Choose Reload in the sidebar to see the latest design.')}</p> : null}</section>
+        <section className="project-save-link"><WorkspaceIcon name="history" size={22} /><div><h3>{uiText('設計の節目を残す', 'Save a design milestone')}</h3><p>{(typeof window !== 'undefined' && Boolean((window as Window & { airDesktop?: unknown }).airDesktop)) || import.meta.env.MODE === 'oss' ? uiText('保存版の作成、差分の比較、ZIP ファイルへの書き出し。', 'Create versions, compare changes and export a ZIP archive.') : uiText('保存版の作成、差分の比較、ZIP のダウンロード。', 'Create versions, compare changes and download a ZIP.')}</p></div><button type="button" onClick={() => onSelectPage('versions')}>{uiText('保存版を開く', 'Open versions')}<WorkspaceIcon name="chevron" size={14} /></button></section>
+        <section className="project-sync-section" aria-labelledby="project-sync-title">
+          <div>
+            <h3 id="project-sync-title">{uiText('更新の同期', 'Sync changes')}</h3>
+            <label><input type="checkbox" checked={liveSync} onChange={(event) => onLiveSync(event.target.checked)} />{uiText('他の操作による設計の更新を自動で取り込む', 'Automatically load changes from other sessions')}</label>
+          </div>
+          <p role="status">{status}</p>
+          {!liveSync ? (
+            <div className="project-sync-paused-row">
+              <p className="project-sync-paused">{uiText('自動取り込みを停止しています。最新の設計を表示するには再読み込みしてください。', 'Automatic sync is paused. Reload to see the latest design.')}</p>
+              <button type="button" className="project-inline-reload" disabled={busy} onClick={onReload}>
+                <WorkspaceIcon name="refresh" size={14} />
+                <span>{uiText('今すぐ再読み込み', 'Reload now')}</span>
+              </button>
+            </div>
+          ) : null}
+        </section>
         {children}
       </div>
       <aside className="project-information" aria-labelledby="project-information-title">
@@ -46,7 +61,15 @@ export function ProjectOverview({ project, projectId, summary, summaryError, liv
         </dl>
         {summary?.visibility === 'public' ? <div className="project-community-counts"><span><WorkspaceIcon name="star" size={16} />{summary.star_count} {uiText('スター', 'Stars')}</span><span><WorkspaceIcon name="clone" size={16} />{summary.clone_count} {uiText('クローン', 'Clones')}</span></div> : null}
         {summary?.source ? <div className="project-source-note"><WorkspaceIcon name="clone" size={16} /><div>{uiText('派生元', 'Based on')}{summary.source.available && summary.source.id ? <p>{summary.source.name || summary.source.id}</p> : <p>{uiText('現在は閲覧できません', 'Currently unavailable')}</p>}</div></div> : null}
-        {summaryError ? <p className="project-summary-error" role="alert">{uiText('情報の取得に失敗しました。サイドバーの再読み込みボタンで再試行できます。', 'Could not load project information. Choose Reload in the sidebar to retry.')}</p> : null}
+        {summaryError ? (
+          <div className="project-summary-error" role="alert">
+            <p>{uiText('情報の取得に失敗しました。', 'Could not load project information.')}</p>
+            <button type="button" className="project-inline-reload" disabled={busy} onClick={onReload}>
+              <WorkspaceIcon name="refresh" size={14} />
+              <span>{uiText('再試行', 'Retry')}</span>
+            </button>
+          </div>
+        ) : null}
       </aside>
     </div>
   </div>;

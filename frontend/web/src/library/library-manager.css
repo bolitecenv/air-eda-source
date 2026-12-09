@@ -279,6 +279,9 @@
 }
 .lm-kinds { margin: 0 0 12px; }
 .lm-model-browser { grid-template-columns: minmax(190px, 1fr) minmax(230px, 1.5fr); }
+.lm-model-sync { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 6px; }
+.lm-model-sync button { align-self: flex-start; font-size: 12px; padding: 4px 8px; }
+.lm-model-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .lm-step-preview:not(:empty) { height: 280px; margin-top: 12px; background: #edf2ee; border-radius: 5px; }
 .lm-step-preview canvas { display: block; }
 

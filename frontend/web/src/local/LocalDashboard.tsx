@@ -82,6 +82,18 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     return () => { active = false; };
   }, [section, remote, reload, desktop, teamId]);
 
+  // Once connected to the cloud on desktop, silently pull shared 3D models into
+  // the local footprint-models store so 3D viewer and export_board_3d use them.
+  useEffect(() => {
+    if (!desktop || !cloud.connected) return;
+    const key = `air-eda:model-synced:${cloud.origin}:${cloud.accountName || ''}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+    void cloudCall('model-sync-from-cloud').catch(() => {
+      sessionStorage.removeItem(key);
+    });
+  }, [desktop, cloud.connected, cloud.origin, cloud.accountName]);
+
   // Keep the local project list live-synced so projects created or updated by
   // an AI agent over MCP appear automatically without reloading the Home screen.
   useEffect(() => {
@@ -224,22 +236,25 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           <button key={s} disabled={busy} aria-current={s === section ? 'page' : undefined} className={s === section ? 'active' : ''}
             onClick={() => navigate(s)}><Icon name={icons[s]} />{sections[s]}</button>)}
       </nav>
-      {desktop && <section className="home-account-panel" aria-label="アカウント">
-        <Icon name="account" size={23} />
-        <div>
-          <strong title={cloud.accountName}>{cloud.connected ? cloud.accountName || 'ログイン中' : 'ゲスト'}</strong>
-          <button disabled={busy} onClick={() => cloud.connected
-            ? run(async () => { await cloudCall('logout'); }) : connect()}>
-            {cloud.connected ? 'ログアウト' : 'ログイン'}
-          </button>
-        </div>
-      </section>}
+      <div className="home-sidebar-footer">
+        <button type="button" className="home-settings-btn" onClick={() => setAppearanceOpen(true)} aria-haspopup="dialog">
+          <Icon name="settings" size={18} />
+          <span>{t('設定', 'Settings')}</span>
+        </button>
+        {desktop && <section className="home-account-panel" aria-label="アカウント">
+          <Icon name="account" size={23} />
+          <div>
+            <strong title={cloud.accountName}>{cloud.connected ? cloud.accountName || 'ログイン中' : 'ゲスト'}</strong>
+            <button disabled={busy} onClick={() => cloud.connected
+              ? run(async () => { await cloudCall('logout'); }) : connect()}>
+              {cloud.connected ? 'ログアウト' : 'ログイン'}
+            </button>
+          </div>
+        </section>}
+      </div>
     </aside>
     <header className="ws-topbar">
       <div className="ws-breadcrumb">ワークスペース <Icon name="chevron" size={12} /> <strong>{sections[section]}</strong></div>
-      <div className="desktop-account-tools">
-        <button className="home-about" onClick={() => setAppearanceOpen(true)}>{t('設定', 'Settings')}</button>
-      </div>
     </header>
     <section className="ws-main">
       <header className="ws-page-heading"><h1>{section === 'local' ? t('ローカルプロジェクト', 'Local projects') : sections[section]}</h1>

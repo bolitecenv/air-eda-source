@@ -6,6 +6,7 @@ export function WorkspaceDialog({
   onClose,
   busy = false,
   wide = false,
+  disableEscapeClose = false,
 }: {
   title: string;
   children: ReactNode;
@@ -13,6 +14,8 @@ export function WorkspaceDialog({
   busy?: boolean;
   /** For side-by-side content such as the plan picker. */
   wide?: boolean;
+  /** Keep the dialog open on Escape (e.g. while capturing a key shortcut). */
+  disableEscapeClose?: boolean;
 }) {
   const uiText = useText();
   const ref = useRef<HTMLDialogElement>(null);
@@ -33,7 +36,7 @@ export function WorkspaceDialog({
       aria-label={title}
       onCancel={(event) => {
         event.preventDefault();
-        if (!busy) onClose();
+        if (!busy && !disableEscapeClose) onClose();
       }}
     >
       <header>

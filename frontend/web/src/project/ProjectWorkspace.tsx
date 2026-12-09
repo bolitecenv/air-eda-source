@@ -6,7 +6,7 @@ import { SchematicWorkspace, useHierarchyNavigation, useSchematicController, typ
 import type { SchematicModuleDto } from '../schematic/types';
 import { PcbWorkspace } from '../pcb';
 import { useAnalysisViewRequest } from '../analysis/useAnalysisViewRequest';
-import { KeyBindingsModal, useDeleteShortcut, useKeyBinding, useKeyShortcut, useUndoRedoShortcut } from '../common/keyboard';
+import { useDeleteShortcut, useKeyBinding, useKeyShortcut, useUndoRedoShortcut } from '../common/keyboard';
 import { parseComponentPath, resolveCrossProbeModule } from '../common/crossProbe';
 import {
   schematicSelectionItems,
@@ -27,6 +27,7 @@ import { useProjectSession } from './useProjectSession';
 import { exportBomCsv, exportNetlist, exportGerbers } from './projectExports';
 import { ProjectSidebar } from './ProjectSidebar';
 import { ProjectOverview } from './ProjectOverview';
+import { EditorSettingsModal } from './EditorSettingsModal';
 import { useProjectSummary } from './useProjectSummary';
 import '../styles/project-workspace.css';
 
@@ -44,7 +45,6 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
   const readOnly = summary?.can_edit !== true;
   const [sidebarCompact, setSidebarCompact] = useState(false);
   const [activityExpanded, setActivityExpanded] = useState(true);
-  const activityButtonRef = useRef<HTMLButtonElement>(null);
   const [activePage, setActivePage] = useState<NavPage>(() => {
     const view = new URLSearchParams(window.location.search).get('view');
     return view && Object.prototype.hasOwnProperty.call(PAGE_TITLES, view) ? view as NavPage : 'main';
@@ -60,7 +60,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
   useEffect(() => { if (analysisView.request && !readOnly) setActivePage('analysis'); }, [analysisView.request?.id, readOnly]);
   const pcbDeleteHandlerRef = useRef<(() => void) | null>(null);
   const schematicDeleteHandlerRef = useRef<(() => boolean) | null>(null);
-  const [showKeyBindings, setShowKeyBindings] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showCreateModule, setShowCreateModule] = useState(false);
   const [newModuleName, setNewModuleName] = useState('');
   /// A module create request waiting for a spot on the sheet, carried on the
@@ -294,11 +294,15 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
   const libraryEditorActive = activePage === 'symbol-library' || activePage === 'footprint-library';
   const fullHeightEditorActive = activePage === 'schematic' || activePage === 'pcb' || activePage === 'analysis' || libraryEditorActive;
 
+  const handleReloadAll = useCallback(() => {
+    void reloadProject();
+    void reloadSummary();
+  }, [reloadProject, reloadSummary]);
+
   return (
     <main className={`app-shell app-shell-with-activity project-workspace ${sidebarCompact ? 'sidebar-compact' : ''} ${activityExpanded ? '' : 'activity-closed'} ${libraryEditorActive ? 'app-shell-library' : ''}`}>
-      <ProjectSidebar accountAction={accountAction} compact={sidebarCompact} onToggleCompact={() => setSidebarCompact((compact) => !compact)} projectId={projectId} name={projectName} summary={summary} sharedSelection={sharedSelection} busy={busy}
-        activityExpanded={activityExpanded} activityButtonRef={activityButtonRef} onToggleActivity={() => setActivityExpanded((open) => !open)}
-        onExit={onExit} onReload={() => { void reloadProject(); void reloadSummary(); }} onKeyBindings={() => setShowKeyBindings(true)}>
+      <ProjectSidebar accountAction={accountAction} compact={sidebarCompact} onToggleCompact={() => setSidebarCompact((compact) => !compact)} name={projectName} summary={summary}
+        onExit={onExit} onOpenSettings={() => setShowSettings(true)}>
         <p className="project-view-mode" role="status">{summary ? readOnly ? uiText('閲覧のみ', 'Read only') : uiText('編集可能', 'Editable') : summaryError ? uiText('権限を確認できません（閲覧のみ）', 'Access could not be verified (read only)') : uiText('権限を確認中…', 'Checking access…')}</p>
         {agentSimulations > 0 ? <p className="project-view-mode" role="status">AIの回路シミュレーションをこの画面で計算中</p> : null}
         <ProjectNavigation readOnly={readOnly} activePage={activePage} onSelectPage={setActivePage} />
@@ -307,7 +311,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
         <div className={`main-content ${fullHeightEditorActive ? 'main-content-schematic' : ''} ${libraryEditorActive ? 'main-content-library' : ''}`}>
           {readOnly && editingPage ? <p className="panel">この画面の操作には編集権限が必要です。回路図・PCB・部品表・保存版は閲覧できます。</p> : null}
           {activePage === 'main' ? (
-            <ProjectOverview project={project} projectId={projectId} summary={summary} summaryError={summaryError} liveSync={liveSync} status={status} onLiveSync={setLiveSync} onSelectPage={setActivePage}>
+            <ProjectOverview project={project} projectId={projectId} summary={summary} summaryError={summaryError} liveSync={liveSync} status={status} busy={busy} onLiveSync={setLiveSync} onReload={handleReloadAll} onSelectPage={setActivePage}>
               {project?.import_report ? <ImportReport report={project.import_report} projectId={readOnly ? undefined : projectId} onUpdated={reloadProject} artwork={{ texts: project.board.texts?.length ?? 0, maskGraphics: project.board.mask_graphics?.length ?? 0, zones: project.board.imported_zone_fills?.zones.length ?? 0, holes: project.board.imported_zone_fills?.zones.reduce((n,z)=>n+z.regions.reduce((m,r)=>m+r.holes.length,0),0) ?? 0 }} zoneSettings={project.board.imported_zone_fills?.zones.map((zone)=>{const placed=project.board.zones?.find((z)=>z.id===zone.zone_id);return {id:zone.zone_id,net:placed?.net_name??'',layer:placed?.layer??'',priority:zone.priority,connection:zone.pad_connection,gap:zone.thermal_gap,spoke:zone.spoke_width,minimum:zone.min_thickness};})} /> : null}
             </ProjectOverview>
           ) : null}
@@ -558,8 +562,19 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
         </div>
       </section>
 
-      <ProjectActivity readOnly={readOnly} projectId={projectId} onProjectChanged={reloadProject} onFocus={focusActivity} expanded={activityExpanded} onExpandedChange={(open) => { setActivityExpanded(open); if (!open) activityButtonRef.current?.focus(); }} />
-      {showKeyBindings ? <KeyBindingsModal onClose={() => setShowKeyBindings(false)} /> : null}
+      <ProjectActivity readOnly={readOnly} projectId={projectId} onProjectChanged={reloadProject} onFocus={focusActivity} expanded={activityExpanded} onExpandedChange={setActivityExpanded} />
+      {showSettings ? (
+        <EditorSettingsModal
+          activityExpanded={activityExpanded}
+          onActivityExpandedChange={setActivityExpanded}
+          liveSync={liveSync}
+          onLiveSyncChange={setLiveSync}
+          status={status}
+          busy={busy}
+          onReload={handleReloadAll}
+          onClose={() => setShowSettings(false)}
+        />
+      ) : null}
     </main>
   );
 }

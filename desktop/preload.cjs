@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('airDesktop', {
   onMenuAction: callback => subscribe('air-menu-action', callback),
   onOpenZip: callback => subscribe('air-open-zip', callback),
   onToast: callback => subscribe('air-desktop-toast', callback),
+  saveZip: (filename, bytes) => ipcRenderer.invoke('air-save-zip', filename, bytes),
   workspace: (action, id, teamId) => ipcRenderer.invoke('air-workspace', action, id, teamId),
 });
 

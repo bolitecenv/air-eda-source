@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useText } from './common/language';
 import { Modal } from './common/Modal';
+import { WorkspaceIcon } from './project/WorkspaceIcon';
 import { STREAM_OPEN_TIMEOUT_MS } from './project/projectSync';
 import './styles/project-activity.css';
 
@@ -141,6 +143,7 @@ type Props = {
 };
 
 export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded, onExpandedChange, readOnly = false }: Props) {
+  const uiText = useText();
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [connected, setConnected] = useState(false);
   const [polling, setPolling] = useState(false);
@@ -330,6 +333,7 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
   const selectedSummary = selectedItem ? runSummary(selectedItem.entries) : null;
 
   return (
+    <>
     <aside
       ref={rootRef}
       id="project-activity-panel"
@@ -560,5 +564,19 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
         </Modal>
       ) : null}
     </aside>
+    {!expanded ? (
+      <button
+        type="button"
+        className="activity-reopen-pill"
+        aria-controls="project-activity-panel"
+        aria-expanded={false}
+        title={uiText('作業履歴タイムラインを表示', 'Show activity timeline')}
+        onClick={() => onExpandedChange(true)}
+      >
+        <WorkspaceIcon name="history" size={14} />
+        <span>{uiText('履歴', 'History')}</span>
+      </button>
+    ) : null}
+    </>
   );
 }

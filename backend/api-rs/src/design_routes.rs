@@ -669,6 +669,18 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
             get(crate::footprint_models::list),
         )
         .route(
+            "/api/v1/footprint-models/publish",
+            post(crate::footprint_models::publish).layer(axum::extract::DefaultBodyLimit::max(
+                crate::footprint_models::BODY_LIMIT,
+            )),
+        )
+        .route(
+            "/api/v1/footprint-models/import",
+            post(crate::footprint_models::import_synced).layer(
+                axum::extract::DefaultBodyLimit::max(crate::footprint_models::BODY_LIMIT),
+            ),
+        )
+        .route(
             "/api/v1/footprint-models/:id",
             get(crate::footprint_models::get_one).delete(crate::footprint_models::delete_one),
         )

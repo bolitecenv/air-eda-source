@@ -8,6 +8,8 @@ type Link = {
   path: string;
   origin: string;
   asset?: string;
+  contribution_id?: string;
+  sync_origin?: string | null;
   pin?: OfficialStep;
   license?: string;
   attribution?: string;

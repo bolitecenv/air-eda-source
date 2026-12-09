@@ -96,8 +96,10 @@ Read `skill://air-eda-pcb-placement/SKILL.md` before placing or reorganizing par
    LEDs, and sensors. Place them, `set_part_lock`, and declare mechanical/magnetic/RF
    keepouts with `set_board_keepout`. When an enclosure is designed in mechanical CAD (for
    example SolidCraft over MCP), exchange it as files instead:
-   [references/mechanical-cad.md](references/mechanical-cad.md). Parts whose height is
-   unknown get a shared 3D model or datasheet height there too.
+   [references/mechanical-cad.md](references/mechanical-cad.md). Parts that need an exact
+   mechanical 3D model (or whose height is unknown) can be modelled in SolidCraft from
+   `get_footprint_geometry` and attached via `preview_footprint_model` →
+   `contribute_footprint_model` as documented there.
 4. Macro zone floorplan: call `get_pcb_territories` and assign each functional zone
    (power island, MCU core, high-speed corridor, I/O band, analog/RF) a contiguous,
    non-overlapping rectangle. Never split one power rail's ICs across opposite corners or

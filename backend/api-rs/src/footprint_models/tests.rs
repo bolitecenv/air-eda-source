@@ -393,3 +393,117 @@ async fn board_models_and_parametric_model_endpoint_serve_parametric_step() {
     assert_eq!(mh_resp.status(), StatusCode::NOT_FOUND);
 }
 
+#[tokio::test]
+async fn publish_and_import_round_trip_between_desktop_and_cloud() {
+    use axum::body::{to_bytes, Body};
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    let cloud = local_state();
+    let cloud_router = crate::build_router().with_state(cloud.clone());
+
+    let step_bytes = block(0.0);
+    let pads: Vec<Value> = SOT
+        .iter()
+        .map(|(pin, x, y)| json!({"pin": pin, "x": x, "y": y, "w": 0.6, "h": 0.7}))
+        .collect();
+    let pub_body = json!({
+        "footprint_name": "Custom:SolidCraft_SOT23",
+        "pads": pads,
+        "step_base64": b64(&step_bytes),
+        "license": "self-made",
+        "source": {"note": "Modelled in SolidCraft from datasheet"}
+    });
+    let pub_resp = cloud_router
+        .clone()
+        .oneshot(
+            Request::post("/api/v1/footprint-models/publish")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::to_vec(&pub_body).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pub_resp.status(), StatusCode::CREATED);
+    let published: Value =
+        serde_json::from_slice(&to_bytes(pub_resp.into_body(), 1_000_000).await.unwrap()).unwrap();
+    let rec = published["contribution"].clone();
+    let cid = rec["ref"].as_str().unwrap().to_string();
+
+    // Import into a second desktop AppState
+    let desktop = local_state();
+    let desktop_router = crate::build_router().with_state(desktop.clone());
+
+    // Tampered STEP bytes must be rejected by SHA-256 check
+    let bad_resp = desktop_router
+        .clone()
+        .oneshot(
+            Request::post("/api/v1/footprint-models/import")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "record": rec,
+                        "step_base64": b64(b"ISO-10303-21; tampered")
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Valid import succeeds and appears in /api/v1/library/models with sync_origin=cloud
+    let ok_resp = desktop_router
+        .clone()
+        .oneshot(
+            Request::post("/api/v1/footprint-models/import")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "record": rec,
+                        "step_base64": b64(&step_bytes)
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_resp.status(), StatusCode::OK);
+    let ok_val: Value =
+        serde_json::from_slice(&to_bytes(ok_resp.into_body(), 100_000).await.unwrap()).unwrap();
+    assert_eq!(ok_val["status"], "imported");
+
+    // Re-importing same revision reports up_to_date
+    let again_resp = desktop_router
+        .clone()
+        .oneshot(
+            Request::post("/api/v1/footprint-models/import")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({ "record": rec })).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let again_val: Value =
+        serde_json::from_slice(&to_bytes(again_resp.into_body(), 100_000).await.unwrap()).unwrap();
+    assert_eq!(again_val["status"], "up_to_date");
+
+    // /api/v1/library/models exposes contribution_id and sync_origin
+    let list_resp = desktop_router
+        .oneshot(Request::get("/api/v1/library/models").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let rows: Vec<Value> =
+        serde_json::from_slice(&to_bytes(list_resp.into_body(), 1_000_000).await.unwrap()).unwrap();
+    let hit = rows
+        .iter()
+        .find(|r| r["contribution_id"].as_str() == Some(cid.as_str()))
+        .expect("synced model should be listed");
+    assert_eq!(hit["sync_origin"], "cloud");
+    assert_eq!(hit["origin"], "クラウド共有モデル");
+}
+

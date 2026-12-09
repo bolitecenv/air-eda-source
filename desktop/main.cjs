@@ -351,6 +351,23 @@ async function openEditor(origin) {
         new URL(event.senderFrame.url).origin !== origin || action === 'init') throw new Error('Invalid update request');
     return updater.invoke(action);
   });
+  ipcMain.handle('air-save-zip', async (event, filename, bytes) => {
+    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
+    const safeName = path.basename(String(filename || 'project.air-eda.zip'));
+    const ja = isJapanese();
+    const result = await dialog.showSaveDialog(window, {
+      title: ja ? 'プロジェクト ZIP を書き出す' : 'Export project ZIP',
+      defaultPath: safeName,
+      filters: [{ name: 'AIR-eda ZIP', extensions: ['zip'] }],
+    });
+    if (result.canceled || !result.filePath) return { saved: false };
+    const buffer = Buffer.from(bytes);
+    const temp = result.filePath + '.' + process.pid;
+    fs.writeFileSync(temp, buffer);
+    fs.renameSync(temp, result.filePath);
+    return { saved: true, path: result.filePath };
+  });
   window.webContents.on('will-navigate', (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault();
   });

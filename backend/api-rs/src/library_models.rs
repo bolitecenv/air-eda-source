@@ -19,10 +19,22 @@ pub(super) async fn list(State(state): State<AppState>) -> Json<Vec<Value>> {
     }
     for record in state.footprint_models.all() {
         if let Some(asset) = record["model"]["model_id"].as_str() {
-            rows.push(json!({"footprint":record["footprint_name"], "asset":asset,
-                "path":format!("{}.step", record["footprint_name"].as_str().unwrap_or(asset)),
-                "origin":"共有モデル", "license":record["license"],
-                "attribution":record["source"]["attribution"]}));
+            let sync_origin = record["sync_origin"].as_str();
+            let origin = if sync_origin == Some("cloud") {
+                "クラウド共有モデル"
+            } else {
+                "共有モデル"
+            };
+            rows.push(json!({
+                "footprint": record["footprint_name"],
+                "asset": asset,
+                "contribution_id": record["ref"],
+                "sync_origin": sync_origin,
+                "path": format!("{}.step", record["footprint_name"].as_str().unwrap_or(asset)),
+                "origin": origin,
+                "license": record["license"],
+                "attribution": record["source"]["attribution"],
+            }));
         }
     }
     Json(rows)

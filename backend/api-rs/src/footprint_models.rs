@@ -229,37 +229,14 @@ pub(crate) struct ServerModels {
 
 impl ModelLibrary for ServerModels {
     fn footprint_model(&self, footprint_ref: &str) -> Option<ModelRef> {
-        if let Some(pack) = self.pack.as_ref() {
-            return crate::board_3d::BundledModels(pack).footprint_model(footprint_ref);
-        }
-        let meta = crate::design_routes::official_3d::lookup_footprint(footprint_ref)?;
-        if crate::design_routes::official_3d::has_local_model(
-            self.official_cache_dir.as_deref(),
-            self.enable_local_kicad_3d,
-            meta.sha256,
-        ) {
-            return Some(ModelRef {
-                id: meta.sha256.to_string(),
-                offset: meta.offset,
-                scale: meta.scale,
-                rotate: meta.rotate,
-            });
-        }
-        None
+        let pack = self.pack.as_ref()?;
+        crate::board_3d::BundledModels(pack).footprint_model(footprint_ref)
     }
     fn source_model(&self, source_path: &str) -> Option<String> {
-        if let Some(pack) = self.pack.as_ref() {
-            return pack.source_model(source_path).map(str::to_string);
-        }
-        let meta = crate::design_routes::official_3d::lookup_source_path(source_path)?;
-        if crate::design_routes::official_3d::has_local_model(
-            self.official_cache_dir.as_deref(),
-            self.enable_local_kicad_3d,
-            meta.sha256,
-        ) {
-            return Some(meta.sha256.to_string());
-        }
-        None
+        self.pack
+            .as_ref()?
+            .source_model(source_path)
+            .map(str::to_string)
     }
     fn read(&self, id: &str) -> Option<Vec<u8>> {
         self.pack
@@ -276,6 +253,39 @@ impl ModelLibrary for ServerModels {
     }
     fn contribution(&self, name: &str, fingerprint: &str) -> Option<Contribution> {
         self.contributions.find(name, fingerprint)
+    }
+    fn official_footprint_model(&self, footprint_ref: &str) -> Option<ModelRef> {
+        if self.pack.is_some() {
+            return None;
+        }
+        let meta = crate::design_routes::official_3d::lookup_footprint(footprint_ref)?;
+        if crate::design_routes::official_3d::has_local_model(
+            self.official_cache_dir.as_deref(),
+            self.enable_local_kicad_3d,
+            meta.sha256,
+        ) {
+            return Some(ModelRef {
+                id: meta.sha256.to_string(),
+                offset: meta.offset,
+                scale: meta.scale,
+                rotate: meta.rotate,
+            });
+        }
+        None
+    }
+    fn official_source_model(&self, source_path: &str) -> Option<String> {
+        if self.pack.is_some() {
+            return None;
+        }
+        let meta = crate::design_routes::official_3d::lookup_source_path(source_path)?;
+        if crate::design_routes::official_3d::has_local_model(
+            self.official_cache_dir.as_deref(),
+            self.enable_local_kicad_3d,
+            meta.sha256,
+        ) {
+            return Some(meta.sha256.to_string());
+        }
+        None
     }
 }
 
@@ -325,6 +335,12 @@ impl ModelLibrary for WithCandidate<'_> {
         } else {
             self.base.contribution(name, fingerprint)
         }
+    }
+    fn official_footprint_model(&self, r: &str) -> Option<ModelRef> {
+        self.base.official_footprint_model(r)
+    }
+    fn official_source_model(&self, p: &str) -> Option<String> {
+        self.base.official_source_model(p)
     }
 }
 
@@ -1029,6 +1045,400 @@ pub(crate) async fn contribute(
         Json(json!({"contribution": record, "preview": report})),
     )
         .into_response()
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PublishRequest {
+    pub footprint_name: String,
+    pub pads: Vec<CanonicalPad>,
+    #[serde(default)]
+    pub step_base64: Option<String>,
+    #[serde(default)]
+    pub offset: Option<[f64; 3]>,
+    #[serde(default)]
+    pub rotate: Option<[f64; 3]>,
+    #[serde(default)]
+    pub declared_height: Option<DeclaredHeight>,
+    #[serde(default)]
+    pub license: Option<String>,
+    #[serde(default)]
+    pub source: Option<SourceInfo>,
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
+}
+
+/// `POST /api/v1/footprint-models/publish`:
+/// Project-independent publish/update for sharing a local 3D model (e.g. built in
+/// SolidCraft on desktop) to the cloud shared library without needing the project on cloud.
+pub(crate) async fn publish(
+    State(state): State<AppState>,
+    Json(request): Json<PublishRequest>,
+) -> Response {
+    if let Err(e) = shared_library::check_scope(&state) {
+        return e.into_response();
+    }
+    let name = request.footprint_name.trim().to_string();
+    if !valid_name(&name) {
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "footprint_name must be 1-200 characters without control characters",
+        );
+    }
+    if request.pads.is_empty()
+        || request.pads.iter().any(|p| {
+            !p.x.is_finite() || !p.y.is_finite() || !p.w.is_finite() || !p.h.is_finite()
+        })
+    {
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "pads must be non-empty with finite coordinates",
+        );
+    }
+    let _guard = state.library_write.lock().await;
+    let models = state.server_models();
+    let mut problems = Vec::new();
+    let fingerprint = land_pattern::fingerprint(&request.pads);
+    let cid = contribution_id(&name, &fingerprint);
+
+    if models.pack.as_ref().and_then(|p| p.footprint(&name)).is_some() {
+        problems.push(
+            "this footprint already has a bundled (KiCad library) model; it cannot be replaced by a contribution"
+                .into(),
+        );
+    }
+
+    let existing = models.contributions.get(&cid);
+    let me = &state.workspace.account.id;
+    if let Some(old) = &existing {
+        let author = old["sharing"]["created_by"]["id"].as_str();
+        let mine = state.auth.is_none() || author == Some(me.as_str());
+        if !mine && !crate::auth::is_administrator(&state) {
+            problems.push(format!(
+                "{name} already has a contribution ({cid}) by {}; only its author or an administrator can replace it",
+                old["sharing"]["created_by"]["name"]
+                    .as_str()
+                    .unwrap_or("another user")
+            ));
+        } else if request.expected_revision != old["sharing"]["revision"].as_u64()
+            && state.auth.is_some()
+        {
+            problems.push(format!(
+                "replacing the existing contribution needs expected_revision {}",
+                old["sharing"]["revision"]
+            ));
+        }
+    }
+
+    let offset = request.offset.unwrap_or([0.0; 3]);
+    let rotate = request.rotate.unwrap_or([0.0; 3]);
+    if offset
+        .iter()
+        .chain(&rotate)
+        .any(|v| !v.is_finite() || v.abs() > 1000.0)
+    {
+        problems.push("offset and rotate must be finite and within ±1000".into());
+    }
+
+    let mut upload = None;
+    let mut model_value = Value::Null;
+    if let Some(b64) = &request.step_base64 {
+        match base64::engine::general_purpose::STANDARD.decode(b64.trim()) {
+            Err(_) => problems.push("step_base64 is not valid base64".into()),
+            Ok(bytes) if bytes.len() > MAX_MODEL_BYTES => problems.push(format!(
+                "the model is {} bytes; the limit is {MAX_MODEL_BYTES}",
+                bytes.len()
+            )),
+            Ok(bytes) => {
+                let id = hex(&Sha256::digest(&bytes));
+                let text = String::from_utf8_lossy(&bytes);
+                if !text.trim_start().starts_with("ISO-10303-21") {
+                    problems.push("the model is not a STEP (ISO-10303-21) file".into());
+                } else {
+                    match StepModel::parse(&text) {
+                        Err(e) => problems.push(format!("the model cannot be read: {e}")),
+                        Ok(parsed) => match parsed.bounds {
+                            None => problems.push(format!(
+                                "the model has no measurable geometry: {}",
+                                parsed.bounds_note.as_deref().unwrap_or("no bounds")
+                            )),
+                            Some(native) => {
+                                let mref = ModelRef {
+                                    id: id.clone(),
+                                    offset,
+                                    scale: [1.0; 3],
+                                    rotate,
+                                };
+                                let placed = model_local_bounds(&mref, &native);
+                                let size = [0, 1, 2].map(|k| native[1][k] - native[0][k]);
+                                if size.iter().any(|s| *s > 300.0) {
+                                    problems.push(format!(
+                                        "the model is {:.1} x {:.1} x {:.1} mm; check its units",
+                                        size[0], size[1], size[2]
+                                    ));
+                                }
+                                let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+                                for p in &request.pads {
+                                    lo = [lo[0].min(p.x - p.w / 2.0), lo[1].min(p.y - p.h / 2.0)];
+                                    hi = [hi[0].max(p.x + p.w / 2.0), hi[1].max(p.y + p.h / 2.0)];
+                                }
+                                let ix = (hi[0].min(placed[1][0]) - lo[0].max(placed[0][0])).max(0.0);
+                                let iy = (hi[1].min(placed[1][1]) - lo[1].max(placed[0][1])).max(0.0);
+                                let pad_area = (hi[0] - lo[0]) * (hi[1] - lo[1]);
+                                let model_area = (placed[1][0] - placed[0][0])
+                                    * (placed[1][1] - placed[0][1]);
+                                let overlap = ix * iy / pad_area.min(model_area).max(1e-9);
+                                let smd = request.pads.iter().all(|p| p.hole.is_none());
+                                let bottom = placed[0][2];
+                                if overlap <= 0.0 {
+                                    problems.push(
+                                        "the placed model does not sit over the pads: check offset and rotate"
+                                            .into(),
+                                    );
+                                }
+                                if smd && bottom < -SEAT_TOLERANCE_MM {
+                                    problems.push(format!(
+                                        "the model sinks {:.2} mm below the board face, which would understate its height: raise offset z",
+                                        -bottom
+                                    ));
+                                }
+                                model_value = json!({
+                                    "model_id": id, "origin": "contributed", "offset": offset,
+                                    "rotate": rotate, "scale": [1.0, 1.0, 1.0],
+                                    "unit_mm": parsed.unit_mm, "bytes": bytes.len(),
+                                    "placed_bounds_mm": [r3(placed[0]), r3(placed[1])],
+                                });
+                                upload = Some(bytes);
+                            }
+                        },
+                    }
+                }
+            }
+        }
+    }
+
+    let declared = request.declared_height.clone();
+    if let Some(d) = &declared {
+        if !(d.mm.is_finite() && d.mm > 0.0 && d.mm <= 100.0) {
+            problems.push("declared_height.mm must be above 0 and at most 100".into());
+        }
+        if d.document.trim().is_empty() {
+            problems.push("declared_height.document must name the datasheet it comes from".into());
+        }
+    }
+    if upload.is_none() && declared.is_none() && request.step_base64.is_none() {
+        problems.push("give step_base64 and/or declared_height".into());
+    }
+
+    let source = request.source.clone().unwrap_or_default();
+    let license = clean(&request.license);
+    if upload.is_some() {
+        match license.as_deref() {
+            None => problems.push(format!(
+                "a model needs a license that lets the server share it: one of {}",
+                LICENSES.join(", ")
+            )),
+            Some(l) if !LICENSES.contains(&l) => problems.push(format!(
+                "unsupported license {l}; allowed: {}",
+                LICENSES.join(", ")
+            )),
+            Some("manufacturer-redistributable") if clean(&source.url).is_none() => problems.push(
+                "manufacturer-redistributable needs source.url: the page whose terms allow redistribution"
+                    .into(),
+            ),
+            Some("CC-BY-4.0" | "CC-BY-SA-4.0") if clean(&source.attribution).is_none() => {
+                problems.push("a CC-BY licence needs source.attribution (who made the model)".into())
+            }
+            _ => {}
+        }
+    }
+
+    if !problems.is_empty() {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({"error": problems.join("; "), "problems": problems})),
+        )
+            .into_response();
+    }
+
+    let mut record = json!({
+        "ref": cid,
+        "schema": SCHEMA,
+        "footprint_name": name,
+        "land_pattern": fingerprint,
+        "pads": request.pads,
+        "model": model_value,
+        "declared_height": declared,
+        "license": license,
+        "source": source,
+        "attached_from": "desktop_publish",
+    });
+    if let Some(rev) = request.expected_revision {
+        record["sharing"] = json!({"revision": rev});
+    }
+    let store = &state.footprint_models;
+    if let Err(e) = fs::create_dir_all(&store.root) {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    }
+    if let Some(bytes) = &upload {
+        match store.store_model(bytes) {
+            Ok(model_id) if Some(model_id.as_str()) == record["model"]["model_id"].as_str() => {}
+            Ok(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "model id mismatch"),
+            Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        }
+    }
+    let path = store.path(&cid);
+    let prepared = match shared_library::prepare(&state, &path, &record, existing.is_none()) {
+        Ok(r) => r,
+        Err(e) => return e.into_response(),
+    };
+    record = prepared;
+    let bytes = match serde_json::to_vec_pretty(&record) {
+        Ok(b) => b,
+        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    if let Err(e) = atomic_write(&path, &bytes) {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    }
+    store.insert(record.clone());
+    (
+        if existing.is_some() {
+            StatusCode::OK
+        } else {
+            StatusCode::CREATED
+        },
+        Json(json!({"contribution": record})),
+    )
+        .into_response()
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ImportRequest {
+    pub record: Value,
+    #[serde(default)]
+    pub step_base64: Option<String>,
+    #[serde(default)]
+    pub overwrite_local: bool,
+}
+
+/// `POST /api/v1/footprint-models/import`:
+/// Local desktop-only endpoint to cache a cloud-shared footprint model into the
+/// local `footprint-models` store after strict SHA-256 and land-pattern verification.
+pub(crate) async fn import_synced(
+    State(state): State<AppState>,
+    Json(request): Json<ImportRequest>,
+) -> Response {
+    if state.auth.is_some() {
+        return error(
+            StatusCode::FORBIDDEN,
+            "import is only available in local desktop mode",
+        );
+    }
+    let Some(name) = request.record["footprint_name"]
+        .as_str()
+        .map(|s| s.trim().to_string())
+    else {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "missing footprint_name");
+    };
+    if !valid_name(&name) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "invalid footprint_name");
+    }
+    let Ok(pads) = serde_json::from_value::<Vec<CanonicalPad>>(request.record["pads"].clone())
+    else {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "invalid pads");
+    };
+    if pads.is_empty() {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "pads must not be empty");
+    }
+    let fingerprint = land_pattern::fingerprint(&pads);
+    if request.record["land_pattern"].as_str() != Some(fingerprint.as_str()) {
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "land_pattern fingerprint mismatch",
+        );
+    }
+    let cid = contribution_id(&name, &fingerprint);
+    if request.record["ref"].as_str() != Some(cid.as_str()) {
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "contribution id mismatch",
+        );
+    }
+    let _guard = state.library_write.lock().await;
+    let store = &state.footprint_models;
+    if let Some(existing) = store.get(&cid) {
+        let is_cloud = existing["sync_origin"].as_str() == Some("cloud");
+        if !is_cloud && !request.overwrite_local {
+            return Json(json!({
+                "status": "skipped_local_owned",
+                "contribution_id": cid,
+                "footprint_name": name,
+            }))
+            .into_response();
+        }
+        let existing_rev = existing["sharing"]["revision"].as_u64().unwrap_or(0);
+        let incoming_rev = request.record["sharing"]["revision"].as_u64().unwrap_or(0);
+        if is_cloud && existing_rev >= incoming_rev && existing["model"] == request.record["model"] {
+            return Json(json!({
+                "status": "up_to_date",
+                "contribution_id": cid,
+                "footprint_name": name,
+            }))
+            .into_response();
+        }
+    }
+    if let Some(model_obj) = request.record["model"].as_object() {
+        let Some(model_id) = model_obj.get("model_id").and_then(Value::as_str) else {
+            return error(StatusCode::UNPROCESSABLE_ENTITY, "missing model_id");
+        };
+        if !valid_model_id(model_id) {
+            return error(StatusCode::UNPROCESSABLE_ENTITY, "invalid model_id");
+        }
+        if store.read_model(model_id).is_none() {
+            let Some(b64) = &request.step_base64 else {
+                return error(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "step_base64 is required when model file is not yet cached locally",
+                );
+            };
+            let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) else {
+                return error(StatusCode::UNPROCESSABLE_ENTITY, "step_base64 is invalid");
+            };
+            if bytes.len() > MAX_MODEL_BYTES {
+                return error(StatusCode::UNPROCESSABLE_ENTITY, "model exceeds size limit");
+            }
+            if hex(&Sha256::digest(&bytes)) != model_id {
+                return error(StatusCode::UNPROCESSABLE_ENTITY, "STEP SHA-256 mismatch");
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            if !text.trim_start().starts_with("ISO-10303-21") || StepModel::parse(&text).is_err() {
+                return error(StatusCode::UNPROCESSABLE_ENTITY, "invalid STEP file");
+            }
+            if let Err(e) = store.store_model(&bytes) {
+                return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+            }
+        }
+    }
+    let mut record = request.record;
+    record["sync_origin"] = json!("cloud");
+    if let Err(e) = fs::create_dir_all(&store.root) {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    }
+    let bytes = match serde_json::to_vec_pretty(&record) {
+        Ok(b) => b,
+        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    if let Err(e) = atomic_write(&store.path(&cid), &bytes) {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    }
+    store.insert(record);
+    Json(json!({
+        "status": "imported",
+        "contribution_id": cid,
+        "footprint_name": name,
+    }))
+    .into_response()
 }
 
 #[derive(Debug, Deserialize)]

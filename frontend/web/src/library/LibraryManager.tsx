@@ -145,7 +145,11 @@ export function LibraryManager({
       )}
       {error && <p role="alert">{error}</p>}
       {kind === 'model' ? (
-        <ModelBrowser key={[place, project, connected, catalogRevision].join('/')} source={source} />
+        <ModelBrowser
+          key={[place, project, connected, catalogRevision].join('/')}
+          source={source}
+          connected={desktop && connected}
+        />
       ) : (
         <CatalogBrowser
           canShare={hosted || desktop && connected}

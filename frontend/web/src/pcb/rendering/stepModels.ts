@@ -134,7 +134,7 @@ export type BoardModel = {
   rotate?: [number, number, number];
   source_rotation?: number;
   source_back?: boolean;
-  source?: 'bundled' | 'contributed' | null;
+  source?: 'bundled' | 'contributed' | 'official' | null;
   geometry?: 'model' | 'parametric' | 'none' | 'box';
   parametric_available?: boolean;
   parametric_family?: string | null;

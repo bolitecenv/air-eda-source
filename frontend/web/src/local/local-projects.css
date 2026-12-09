@@ -205,6 +205,9 @@
   .desktop-home .ws-sidebar nav { display: flex; gap: 2px; overflow-x: auto; }
   .desktop-home .ws-sidebar nav button { flex: none; width: auto; margin: 0; padding: 7px 9px; white-space: nowrap; }
   .desktop-home .ws-sidebar nav button:last-child { margin: 0; }
+  .home-sidebar-footer { margin-top: 8px; padding-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .home-settings-btn { width: auto; padding: 7px 10px; }
+  .home-account-panel { border-top: 0; padding: 0; }
   .desktop-home .ws-topbar { padding: 6px 12px; min-height: 36px; flex-wrap: wrap; }
   .desktop-home .ws-main { overflow: visible; padding: 20px 14px 32px; }
   .desktop-home .ws-page-heading,.home-tools { flex-wrap: wrap; gap: 10px; }
@@ -849,9 +852,32 @@
 }
 .desktop-version:hover,.desktop-version:focus-visible { background: #434749; color: white; }
 .desktop-version strong { border-radius: 4px; padding: 2px 6px; background: #e4ad83; color: #33271e; }
-.home-account-panel {
+.home-sidebar-footer {
   margin-top: auto;
-  padding: 14px 8px 2px;
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ws-line);
+}
+.home-settings-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 13px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ws-muted);
+  font-size: 13px;
+  font-weight: 520;
+  text-align: left;
+  cursor: pointer;
+}
+.home-settings-btn > svg { flex: none; }
+.home-settings-btn:hover { background: var(--ws-feature); color: var(--ws-ink); }
+.home-account-panel {
+  padding: 10px 8px 2px;
   border-top: 1px solid var(--ws-line);
   display: flex;
   align-items: center;

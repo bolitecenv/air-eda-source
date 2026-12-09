@@ -167,14 +167,24 @@ pub struct ModelRef {
 
 /// Where 3D models come from.
 pub trait ModelLibrary {
-    /// The model for a library footprint reference.
+    /// The model for a library footprint reference in a bundled model pack.
     fn footprint_model(&self, footprint_ref: &str) -> Option<ModelRef>;
-    /// The model id for an imported footprint's original model path.
+    /// The model id for an imported footprint's original model path in a bundled pack.
     fn source_model(&self, source_path: &str) -> Option<String>;
     /// The model file.
     fn read(&self, id: &str) -> Option<Vec<u8>>;
-    /// A shared contribution for this footprint name and land pattern.
+    /// A shared or user-authored contribution for this footprint name and land pattern.
+    /// Always takes precedence over locally installed/cached official KiCad models.
     fn contribution(&self, _name: &str, _fingerprint: &str) -> Option<Contribution> {
+        None
+    }
+    /// Locally installed or cached official KiCad STEP model (desktop Layer 3),
+    /// consulted only after bundled packs and user/shared contributions.
+    fn official_footprint_model(&self, _footprint_ref: &str) -> Option<ModelRef> {
+        None
+    }
+    /// Locally installed or cached official KiCad STEP model for an imported source path.
+    fn official_source_model(&self, _source_path: &str) -> Option<String> {
         None
     }
 }
@@ -337,7 +347,37 @@ pub fn choose_model(
             .as_deref()
             .and_then(|name| lib.contribution(name, &id.fingerprint))
     });
+    let find_official = || -> Option<(ModelRef, f64, bool)> {
+        match imported {
+            Some(m) => lib
+                .official_source_model(m["source_path"].as_str().unwrap_or(""))
+                .map(|id| {
+                    (
+                        ModelRef {
+                            id,
+                            offset: xyz(m, "offset", 0.0),
+                            scale: xyz(m, "scale", 1.0),
+                            rotate: xyz(m, "rotate", 0.0),
+                        },
+                        m["source_rotation"].as_f64().unwrap_or(0.0),
+                        m["source_back"].as_bool().unwrap_or(false),
+                    )
+                }),
+            None => lib
+                .official_footprint_model(&part.footprint_ref)
+                .map(|r| (r, 0.0, false)),
+        }
+    };
     let (Some(identity), Some(found)) = (identity, contribution) else {
+        // Layer 3 (desktop): locally installed or cached official KiCad STEP,
+        // consulted only when neither a bundled pack nor a user/shared contribution matched.
+        if let Some(found_official) = find_official() {
+            return ModelChoice {
+                model: Ok(found_official),
+                source: Some("official"),
+                contribution: None,
+            };
+        }
         return ModelChoice {
             model: bundled,
             source: None,
@@ -345,10 +385,13 @@ pub fn choose_model(
         };
     };
     let model = match &found.model {
-        None => Err(
-            "no 3D model: the shared contribution for this footprint records only its height"
-                .to_string(),
-        ),
+        None => match find_official() {
+            Some(found_official) => Ok(found_official),
+            None => Err(
+                "no 3D model: the shared contribution for this footprint records only its height"
+                    .to_string(),
+            ),
+        },
         Some(model) => {
             // Imports carry their side's mirror in the pad geometry.
             match land_pattern::register(&found.pads, &identity.pads, mirrored) {
@@ -2389,5 +2432,60 @@ mod contribution_tests {
             !text.contains("model_source") && !text.contains("contribution"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn contributed_model_beats_local_official_model() {
+        struct DesktopWithOfficial;
+        impl ModelLibrary for DesktopWithOfficial {
+            fn footprint_model(&self, _: &str) -> Option<ModelRef> {
+                None
+            }
+            fn source_model(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn official_footprint_model(&self, r: &str) -> Option<ModelRef> {
+                (r == "Lib:SOT" || r == "Lib:OFFICIAL_ONLY").then(|| ModelRef {
+                    id: "official".into(),
+                    offset: [0.0; 3],
+                    scale: [1.0; 3],
+                    rotate: [0.0; 3],
+                })
+            }
+            fn read(&self, id: &str) -> Option<Vec<u8>> {
+                (id == "block" || id == "official").then(block)
+            }
+            fn contribution(&self, name: &str, fp: &str) -> Option<Contribution> {
+                (name == "Lib:SOT" && fp == fingerprint(&sot())).then(|| Contribution {
+                    id: "user-sot".into(),
+                    revision: 1,
+                    review_status: "local".into(),
+                    pads: sot(),
+                    model: Some(ModelRef {
+                        id: "block".into(),
+                        offset: [0.0; 3],
+                        scale: [1.0; 3],
+                        rotate: [0.0; 3],
+                    }),
+                    declared_height_mm: None,
+                })
+            }
+        }
+        let (p, library) = board(
+            &[("a", "Lib:SOT", "front"), ("b", "Lib:OFFICIAL_ONLY", "front")],
+            &[
+                record("Lib:SOT", None, 0.0, false, 0.0),
+                record("Lib:OFFICIAL_ONLY", None, 0.0, false, 0.0),
+            ],
+        );
+        let out = export(&p, &library, Some(&DesktopWithOfficial), Options::default())
+            .unwrap()
+            .json;
+        let a = out.parts.iter().find(|q| q.part_id == "a").unwrap();
+        assert_eq!(a.model_id.as_deref(), Some("block"));
+        assert_eq!(a.model_source, Some("contributed"));
+        let b = out.parts.iter().find(|q| q.part_id == "b").unwrap();
+        assert_eq!(b.model_id.as_deref(), Some("official"));
+        assert_eq!(b.model_source, None);
     }
 }

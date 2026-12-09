@@ -4,7 +4,8 @@
 .project-workspace > .project-activity,
 .project-workspace .bom-page,
 .project-workspace .editor-toolbar,
-.project-workspace .key-bindings-panel {
+.project-workspace .key-bindings-panel,
+.project-workspace .editor-settings-modal {
   color-scheme: light;
   --bench: #f5f6f8;
   --panel: #fff;
@@ -67,15 +68,12 @@
 .project-sidebar-collapse:hover { background: var(--raised); color: var(--copper); }
 .project-document-title { min-width: 0; }
 .project-document-title h1 { font-size: 13px; font-weight: 600; line-height: 1.6; margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.project-document-id { display: block; font-size: 11px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
 .project-access-badge { display: inline-flex; gap: 5px; align-items: center; margin-top: 10px; padding: 4px 7px; background: var(--raised); border: 1px solid var(--line); border-radius: 4px; font-size: 11px; white-space: nowrap; }
 .project-header-actions { display: grid; gap: 4px; margin-top: auto; padding: 10px 8px; border-top: 1px solid var(--line); }
 .project-header-actions button { display: flex; align-items: center; gap: 10px; min-height: 36px; width: 100%; padding: 8px 10px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--ink-muted); font-size: 12px; text-align: left; cursor: pointer; }
 .project-header-actions button > svg { flex-shrink: 0; }
 .project-header-actions button:hover { background: var(--raised); color: var(--ink); border-color: var(--line); }
 .project-header-actions button:disabled { opacity: .45; cursor: wait; }
-.project-header-actions .project-history-toggle[aria-expanded=true] { color: var(--copper); background: #eaf1fc; }
-.project-selection-summary { font-size: 11px; color: var(--ink-muted); padding: 4px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-page-nav { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 8px; }
 .project-page-link { flex-shrink: 0; display: flex; align-items: center; gap: 10px; position: relative; min-height: 38px; border: 0; border-left: 2px solid transparent; border-radius: 4px; padding: 8px 10px; background: transparent; color: var(--ink-muted); font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; }
 .project-page-link > svg { flex-shrink: 0; }
@@ -91,8 +89,7 @@
 .sidebar-compact .project-document-title,
 .sidebar-compact .project-access-badge,
 .sidebar-compact .project-page-link > span,
-.sidebar-compact .project-header-actions button > span,
-.sidebar-compact .project-selection-summary { display: none; }
+.sidebar-compact .project-header-actions button > span { display: none; }
 .sidebar-compact .project-page-link { justify-content: center; padding: 8px 0; }
 .sidebar-compact .project-header-actions button { justify-content: center; padding: 8px 0; }
 @media (max-height: 780px) {
@@ -139,6 +136,22 @@
 .project-sync-section input { margin: 0; }
 .project-sync-section p { color: var(--ink-muted); margin: 10px 0 0; line-height: 1.8; }
 .project-sync-section .project-sync-paused { color: #946100; }
+.project-sync-paused-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 10px; }
+.project-sync-paused-row .project-sync-paused { margin: 0; }
+.project-inline-reload {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--ink);
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.project-inline-reload:hover:not(:disabled) { color: var(--copper); border-color: var(--copper); background: #f6f9fe; }
+.project-inline-reload:disabled { opacity: .45; cursor: wait; }
 .project-information { border-left: 1px solid var(--line); padding-left: 24px; min-width: 0; align-self: start; }
 .project-information h3 { margin-bottom: 24px; }
 .project-information dl { margin: 0; }
@@ -152,7 +165,8 @@
 .project-source-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 24px; font-size: 11px; color: var(--ink-muted); }
 .project-source-note > svg { flex-shrink: 0; }
 .project-source-note a, .project-source-note p { display: block; margin: 6px 0 0; }
-.project-summary-error { font-size: 12px; line-height: 1.8; color: var(--color-destructive); }
+.project-summary-error { font-size: 12px; line-height: 1.8; color: var(--color-destructive); display: grid; gap: 8px; justify-items: start; margin-top: 12px; }
+.project-summary-error p { margin: 0; }
 .project-version-page { max-width: 1200px; padding: 32px 36px 48px; margin: 0 auto; }
 .project-version-page .project-versions { margin: 0; padding: 24px; box-shadow: none; }
 .project-light .hint { color: var(--ink-muted); line-height: 1.8; }
@@ -187,7 +201,7 @@
   .project-sidebar-brand { margin-bottom: 0; }
   .project-back { justify-content: center; width: 100%; min-height: 36px; }
   .project-back span, .project-sidebar-collapse, .project-document-title, .project-access-badge,
-  .project-page-link > span, .project-header-actions button > span, .project-selection-summary { display: none; }
+  .project-page-link > span, .project-header-actions button > span { display: none; }
   .project-page-link, .project-header-actions button { justify-content: center; padding: 8px 0; }
 }
 @media (max-width: 540px) {
@@ -219,3 +233,137 @@
 .project-view-mode { margin: 8px 14px; color: var(--text-muted, #687583); font-size: 12px; }
 .sidebar-compact .project-view-mode { margin: 8px 2px; font-size: 10px; text-align: center; }
 .project-page-link:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Unified editor settings modal */
+.editor-settings-modal {
+  display: grid;
+  gap: 18px;
+}
+.editor-settings-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0;
+}
+.editor-settings-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.editor-settings-tab:hover {
+  color: var(--ink);
+}
+.editor-settings-tab.is-active {
+  color: var(--copper);
+  border-bottom-color: var(--copper);
+  font-weight: 600;
+}
+.editor-settings-panel {
+  display: grid;
+  gap: 18px;
+}
+.editor-settings-group {
+  display: grid;
+  gap: 10px;
+}
+.editor-settings-group + .editor-settings-group {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.editor-settings-group h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.editor-settings-group .display-language-select {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.editor-settings-group .display-language-select select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+}
+.editor-settings-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.editor-settings-checkbox input {
+  margin: 0;
+}
+.editor-settings-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink-muted);
+}
+.editor-settings-sync-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.editor-settings-sync-row .editor-settings-hint {
+  flex: 1 1 220px;
+}
+.editor-settings-reload-btn {
+  min-height: 32px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.editor-settings-modal .key-bindings-content {
+  display: grid;
+  gap: 12px;
+}
+.editor-settings-modal .key-bindings-table th,
+.editor-settings-modal .key-bindings-table td {
+  border-bottom-color: var(--line);
+}
+.editor-settings-modal .key-bindings-key,
+.editor-settings-modal .key-bindings-reset {
+  border-radius: 4px;
+}
+.editor-settings-modal .key-bindings-conflict .key-bindings-key {
+  border-color: var(--color-destructive);
+  color: var(--color-destructive);
+  background: #fff3f2;
+}
+.editor-settings-modal .hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-muted);
+}
+.editor-settings-modal .key-bindings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+.editor-settings-modal .key-bindings-actions-end {
+  display: flex;
+  gap: 8px;
+}

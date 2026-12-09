@@ -146,6 +146,88 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) throw new Error('Invalid model ID');
       return (await request(cloud, '/api/v1/models3d/' + id)).arrayBuffer();
     }
+    if (action === 'model-publish') {
+      if (!session) throw new Error('クラウドへ公開するにはログインしてください。');
+      if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) throw new Error('無効な3DモデルIDです。');
+      const localRes = await (await request(local, '/api/v1/footprint-models/' + id)).json();
+      const rec = localRes.contribution;
+      if (!rec || !rec.footprint_name || !Array.isArray(rec.pads)) throw new Error('ローカルの3Dモデル情報を読み込めませんでした。');
+      let stepBase64;
+      if (rec.model?.model_id && /^[a-f0-9]{64}$/.test(rec.model.model_id)) {
+        const buf = await (await request(local, '/api/v1/models3d/' + rec.model.model_id)).arrayBuffer();
+        stepBase64 = Buffer.from(buf).toString('base64');
+      }
+      let expectedRevision;
+      try {
+        const remoteRes = await (await request(cloud, '/api/v1/footprint-models/' + id)).json();
+        expectedRevision = remoteRes?.contribution?.sharing?.revision;
+      } catch (e) {
+        if (e.status !== 404) throw e;
+      }
+      const payload = {
+        footprint_name: rec.footprint_name,
+        pads: rec.pads,
+        ...(stepBase64 ? { step_base64: stepBase64 } : {}),
+        ...(rec.model?.offset ? { offset: rec.model.offset } : {}),
+        ...(rec.model?.rotate ? { rotate: rec.model.rotate } : {}),
+        ...(rec.declared_height ? { declared_height: rec.declared_height } : {}),
+        ...(rec.license ? { license: rec.license } : {}),
+        ...(rec.source ? { source: rec.source } : {}),
+        ...(Number.isInteger(expectedRevision) ? { expected_revision: expectedRevision } : {}),
+      };
+      const published = await (await request(cloud, '/api/v1/footprint-models/publish', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      })).json();
+      return {
+        contribution_id: published.contribution?.ref || id,
+        footprint_name: published.contribution?.footprint_name || rec.footprint_name,
+        revision: published.contribution?.sharing?.revision ?? 1,
+      };
+    }
+    if (action === 'model-sync-from-cloud') {
+      if (!session) throw new Error('クラウドから同期するにはログインしてください。');
+      const ids = [];
+      if (typeof id === 'string' && id) {
+        if (!/^[a-f0-9]{32}$/.test(id)) throw new Error('無効な3DモデルIDです。');
+        ids.push(id);
+      } else {
+        const list = await (await request(cloud, '/api/v1/footprint-models?limit=200')).json();
+        for (const item of list.contributions || []) {
+          if (typeof item.contribution_id === 'string' && /^[a-f0-9]{32}$/.test(item.contribution_id)) {
+            ids.push(item.contribution_id);
+          }
+        }
+      }
+      const localList = await (await request(local, '/api/v1/footprint-models?limit=200')).json().catch(() => ({ contributions: [] }));
+      const localById = new Map((localList.contributions || []).map(c => [c.contribution_id, c]));
+      let imported = 0, skipped = 0, upToDate = 0;
+      for (const cid of ids) {
+        const remote = await (await request(cloud, '/api/v1/footprint-models/' + cid)).json();
+        const rec = remote.contribution;
+        if (!rec) continue;
+        const localHit = localById.get(cid);
+        if (!id && localHit && localHit.revision >= (rec.sharing?.revision ?? 0) && localHit.model_id === rec.model?.model_id) {
+          upToDate++;
+          continue;
+        }
+        let stepBase64;
+        if (rec.model?.model_id && /^[a-f0-9]{64}$/.test(rec.model.model_id)) {
+          const buf = await (await request(cloud, '/api/v1/models3d/' + rec.model.model_id)).arrayBuffer();
+          stepBase64 = Buffer.from(buf).toString('base64');
+        }
+        const res = await (await request(local, '/api/v1/footprint-models/import', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ record: rec, ...(stepBase64 ? { step_base64: stepBase64 } : {}), overwrite_local: false }),
+        })).json();
+        if (res.status === 'imported') imported++;
+        else if (res.status === 'up_to_date') upToDate++;
+        else skipped++;
+      }
+      return { imported, skipped, up_to_date: upToDate, total: ids.length };
+    }
     if (action === 'library-components') {
       if (!Number.isSafeInteger(id) || id < 0) throw new Error('Invalid catalog offset');
       return (await request(cloud, '/api/v1/components?limit=1000&offset=' + id)).json();
@@ -277,7 +359,7 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
     throw new Error('Unknown desktop action');
   }
   return async (action, id, teamId) => {
-    if (['status', 'mine', 'public', 'teams', 'team-projects', 'preview','library-models','library-model-file','library-components','library-footprints','library-symbol','library-footprint'].includes(action)) return invoke(action, id, teamId);
+    if (['status', 'mine', 'public', 'teams', 'team-projects', 'preview','library-models','library-model-file','library-components','library-footprints','library-symbol','library-footprint','model-sync-from-cloud'].includes(action)) return invoke(action, id, teamId);
     if (busy) throw new Error('実行中の操作が終わってから再度お試しください。');
     busy = true;
     try { return await invoke(action, id, teamId); } finally { busy = false; }

@@ -1,15 +1,39 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { cloudCall } from '../local/cloudWorkspace';
 import { officialBytes, validStep } from '../pcb/rendering/officialStep';
 import type { Source } from './managedCatalog';
 import { modelsFor, previewBytes, type LibraryModel } from './modelCatalog';
 
-export function ModelBrowser({ source }: { source: Source }) {
+export function ModelBrowser({ source, connected = false }: { source: Source; connected?: boolean }) {
   const [models, setModels] = useState<LibraryModel[]>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState('');
   const [key, setKey] = useState('');
   const [limit, setLimit] = useState(80);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNote, setSyncNote] = useState('');
+  const canSyncDesktop = !source.hosted && connected;
+  async function syncFromCloud() {
+    setSyncing(true);
+    setSyncNote('');
+    setError('');
+    try {
+      const res = await cloudCall<{ imported: number; skipped: number; up_to_date: number; total: number }>(
+        'model-sync-from-cloud',
+      );
+      setSyncNote(
+        res.imported > 0
+          ? `クラウド共有モデル ${res.imported} 件を取り込みました（全 ${res.total} 件）`
+          : `最新の状態です（共有モデル ${res.total} 件）`,
+      );
+      setRetry((n) => n + 1);
+    } catch (e) {
+      setError(String(e instanceof Error ? e.message : e));
+    } finally {
+      setSyncing(false);
+    }
+  }
   useEffect(() => {
     let live = true;
     setError('');
@@ -56,6 +80,14 @@ export function ModelBrowser({ source }: { source: Source }) {
           />
         </label>
         <small>{visible.length.toLocaleString()} 件</small>
+        {canSyncDesktop && source.place === 'pc' && (
+          <div className="lm-model-sync">
+            <button type="button" disabled={syncing} onClick={() => void syncFromCloud()}>
+              {syncing ? '同期中…' : 'クラウド共有モデルを同期'}
+            </button>
+            {syncNote && <small role="status">{syncNote}</small>}
+          </div>
+        )}
         <ul>
           {visible.slice(0, limit).map((model) => (
             <li key={model.key}>
@@ -74,19 +106,80 @@ export function ModelBrowser({ source }: { source: Source }) {
         )}
       </div>
       <section className="lm-detail" aria-label="3Dモデルの詳細">
-        {current && <ModelDetail key={current.key} model={current} source={source} />}
+        {current && (
+          <ModelDetail
+            key={current.key}
+            model={current}
+            source={source}
+            canSyncDesktop={canSyncDesktop}
+            onChanged={() => setRetry((n) => n + 1)}
+          />
+        )}
       </section>
     </div>
   );
 }
 
-function ModelDetail({ model, source }: { model: LibraryModel; source: Source }) {
+function ModelDetail({
+  model,
+  source,
+  canSyncDesktop,
+  onChanged,
+}: {
+  model: LibraryModel;
+  source: Source;
+  canSyncDesktop: boolean;
+  onChanged: () => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareNote, setShareNote] = useState('');
   const pin = validStep(model.pin) ? model.pin : undefined;
+  async function publishToCloud() {
+    if (!model.contribution_id) return;
+    setShareBusy(true);
+    setShareNote('');
+    setError('');
+    try {
+      const res = await cloudCall<{ contribution_id: string; footprint_name: string; revision: number }>(
+        'model-publish',
+        model.contribution_id,
+      );
+      setShareNote(`クラウド共有ライブラリーへ公開しました（Rev.${res.revision}）`);
+      onChanged();
+    } catch (e) {
+      setError(String(e instanceof Error ? e.message : e));
+    } finally {
+      setShareBusy(false);
+    }
+  }
+  async function pullToLocal() {
+    if (!model.contribution_id) return;
+    setShareBusy(true);
+    setShareNote('');
+    setError('');
+    try {
+      const res = await cloudCall<{ imported: number; skipped: number; up_to_date: number }>(
+        'model-sync-from-cloud',
+        model.contribution_id,
+      );
+      setShareNote(
+        res.imported > 0
+          ? 'このPCへ取り込みました（3DビューアとSTEP出力に反映されます）'
+          : res.skipped > 0
+            ? 'このPCに自作モデルがあるため上書きをスキップしました'
+            : 'このPCはすでに最新です',
+      );
+    } catch (e) {
+      setError(String(e instanceof Error ? e.message : e));
+    } finally {
+      setShareBusy(false);
+    }
+  }
   useEffect(() => {
     let live = true;
     if (pin)
@@ -147,15 +240,28 @@ function ModelDetail({ model, source }: { model: LibraryModel; source: Source })
         <dt>対応フットプリント</dt>
         <dd>{model.footprints.join('、')}</dd>
       </dl>
-      {(pin || model.asset) && (
-        <button disabled={busy} onClick={() => setAttempt((n) => n + 1)}>
-          {busy
-            ? '表示中…'
-            : pin && state !== 'この端末で利用可能'
-              ? '公式STEPを取得して表示'
-              : '3D形状を表示'}
-        </button>
-      )}
+      <div className="lm-model-actions">
+        {(pin || model.asset) && (
+          <button disabled={busy} onClick={() => setAttempt((n) => n + 1)}>
+            {busy
+              ? '表示中…'
+              : pin && state !== 'この端末で利用可能'
+                ? '公式STEPを取得して表示'
+                : '3D形状を表示'}
+          </button>
+        )}
+        {canSyncDesktop && source.place === 'pc' && model.contribution_id && model.sync_origin !== 'cloud' && (
+          <button type="button" disabled={shareBusy} onClick={() => void publishToCloud()}>
+            {shareBusy ? '公開中…' : 'クラウドへ公開'}
+          </button>
+        )}
+        {canSyncDesktop && source.place === 'server' && model.contribution_id && (
+          <button type="button" disabled={shareBusy} onClick={() => void pullToLocal()}>
+            {shareBusy ? '取り込み中…' : 'このPCへ取り込む'}
+          </button>
+        )}
+      </div>
+      {shareNote && <p role="status">{shareNote}</p>}
       {error && <p role="alert">{error}</p>}
       <div ref={host} className="lm-step-preview" aria-label="3D形状" />
     </>

@@ -6,7 +6,11 @@ export async function apiError(response: Response): Promise<Error> {
   return new Error(body?.error ?? `HTTP ${response.status}`);
 }
 
-export async function downloadProject(projectId: string, version?: number, includeHistory = false): Promise<void> {
+export async function downloadProject(
+  projectId: string,
+  version?: number,
+  includeHistory = false,
+): Promise<{ saved: boolean; path?: string }> {
   const query = new URLSearchParams();
   if (version !== undefined) query.set('version', String(version));
   if (includeHistory) query.set('include_history', 'true');
@@ -15,7 +19,15 @@ export async function downloadProject(projectId: string, version?: number, inclu
   const blob = await response.blob();
   const filename = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1]
     ?? `${projectId}.air-eda.zip`;
+  const saveZip = typeof window !== 'undefined'
+    ? (window as Window & { airDesktop?: { saveZip?: (name: string, bytes: Uint8Array) => Promise<{ saved: boolean; path?: string }> } }).airDesktop?.saveZip
+    : undefined;
+  if (saveZip) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return await saveZip(filename, bytes);
+  }
   downloadBlob(blob, filename);
+  return { saved: true };
 }
 
 export async function importProject(file: File, projectId: string, options?: { visibility: 'public' | 'private'; team_id: string | null; description: string }): Promise<string> {

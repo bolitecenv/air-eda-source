@@ -23,7 +23,8 @@ export type IconName =
   | 'chevron'
   | 'board'
   | 'refresh'
-  | 'download';
+  | 'download'
+  | 'settings';
 const paths: Record<IconName, React.ReactNode> = {
   account: <><circle cx="12" cy="8" r="3.3"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></>,
   analysis: <><path d="M3 20h18M4 17l5-6 4 3 7-10" /><circle cx="9" cy="11" r="1" /></>,
@@ -91,6 +92,12 @@ const paths: Record<IconName, React.ReactNode> = {
   ),
   refresh: <path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6" />,
   download: <path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5" />,
+  settings: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+    </>
+  ),
 };
 export function WorkspaceIcon({
   name,
