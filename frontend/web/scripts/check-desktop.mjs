@@ -202,8 +202,9 @@ try {
   assert.equal(pads.length, 2);
   await expect(versionButton).toBeVisible();
   await versionButton.click();
-  const about = page.getByRole('dialog', { name: 'AIR-eda について' });
-  await expect(about).toContainText('AIR-eda ' + version);
+  const about = page.getByRole('dialog', { name: 'AIR-eda アップデート' });
+  await expect(about).toContainText('AIR-eda');
+  await expect(about).toContainText('v' + version);
   await about.getByRole('button', { name: '閉じる' }).click();
   await checkBundledMcp(projectId);
   await page.goto(address);
