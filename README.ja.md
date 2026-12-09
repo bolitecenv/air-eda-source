@@ -1,168 +1,152 @@
-# AIR-eda ソース公開版
+<div align="center">
 
-[English](README.md)
+<img src="logo/air-eda-mark.svg" alt="AIR-eda ロゴ" width="68" height="68" />
 
-回路図とPCBを編集するローカル版です。プロジェクトと保存履歴はこのPCのSQLiteに保存します。
+# AIR-eda
 
-[ソース公開版の紹介ページ](https://bolitecenv.github.io/air-eda-source/)
+**AI nativeなEDA — OSS（ソース公開版）の Rust 製ローカル EDA**
 
-## AIR-eda デスクトップ版
+[紹介ページ](https://bolitecenv.github.io/air-eda-source/) · [ドキュメント](https://bolitecenv.github.io/air-eda-source/docs/overview/) · [リリース](https://github.com/bolitecenv/air-eda-source/releases) · [English](README.md)
 
-[GitHub Releases のデスクトッププレビュー版](https://github.com/bolitecenv/air-eda-source/releases) から、PC に合うインストーラーを選びます。起動すると専用ウィンドウで回路図と PCB を編集できます。インストール後はオフラインで利用できます。
+[![Status: Public Beta](https://img.shields.io/badge/status-public%20beta-1b4d3e?style=flat-square)](https://github.com/bolitecenv/air-eda-source/releases)
+[![Built in Rust](https://img.shields.io/badge/built%20in-Rust%20%2B%20WASM-343e39?style=flat-square)](backend/Cargo.toml)
+[![License: Source-Available](https://img.shields.io/badge/license-source--available-b4622a?style=flat-square)](LICENSE)
 
-| OS | インストーラー | インストールと起動 |
+<br />
+
+<img src="site/public/images/hero-pcb-2d.webp" alt="AIR-eda の4層 PCB レイアウト画面" width="960" />
+
+</div>
+
+---
+
+**AIR-eda** は、階層回路図、多層 PCB、3D ビュー、SPICE 回路シミュレーション、DC・熱・3D 電磁界解析、DRC・JLCDFM チェック、3D STEP 出力をひとつのアプリに収めたローカル EDA です。外部ソルバーは不要で、オフラインで動き、設計データと保存履歴は手元の PC に残ります。
+
+> **パブリックベータ（`v0.1.x`）**: 開発中のため、機能や保存形式は更新に伴って変わることがあります。プレビュー版のインストーラーは Windows 発行元署名と macOS Developer ID 公証を行っていません。
+
+## 主な機能
+
+- **AI 駆動回路設計（MCP）** — `air-eda-local` MCP サーバーとランタイムを同梱。Codex・Claude Code・Antigravity 等から回路編集、部品配置、自動配線、DRC/JLCDFM、3D STEP 出力まで直接実行できます。
+- **内蔵 SPICE シミュレータ** — 回路図エディタからそのまま DC 動作点・DC スイープ・AC・過渡解析を実行（`circuit-sim-rs`）。
+- **DC・熱・3D 電磁界解析** — IR ドロップ、定常温度分布、2ポート S パラメータ、遠方界放射をローカル計算（`emc-fdtd-rs`）し、PCB 上に重ね表示します。
+- **DRC と JLCPCB DFM チェック** — リアルタイム DRC、JLCPCB 基準の近似 DFM チェック、Gerber と同一ジオメトリの製造プレビュー、Gerber / Drill / BOM / CPL 一括出力に対応。
+- **他 CAD との協調動作（SolidCraft 等）** — 純 Rust のパラメトリック STEP 出力、機械制約データ（`.mech.json`）、MCP により 3D メカ CAD と基板・筐体を協調設計できます。
+- **Rust 完結・ローカル保存** — 9つの Rust クレート＋WASM。外部ツール依存なしで動作し、SQLite 履歴と Git 向けフォルダ同期に対応。
+
+| 3D ビュー（純 Rust STEP + KiCad 3D） | 内蔵 SPICE 回路シミュレーション |
+| :---: | :---: |
+| <img src="site/public/images/hero-pcb-3d.webp" alt="AIR-eda 3D ビュー" width="460" /> | <img src="site/public/images/circuit-sim-waveform.webp" alt="内蔵 SPICE の AC 掃引波形" width="460" /> |
+| **JLCPCB DFM Check** | **他 CAD 協調（SolidCraft × AIR-eda）** |
+| <img src="site/public/images/jlcdfm-check.webp" alt="JLCPCB DFM Check パネル" width="460" /> | <img src="site/public/images/solidcraft-collab.webp" alt="SolidCraft と AIR-eda の協調設計画面" width="460" /> |
+
+## ダウンロード
+
+### デスクトップ版（推奨）
+
+[GitHub Releases](https://github.com/bolitecenv/air-eda-source/releases) から OS に合うインストーラーを取得してください。解析ソルバーと MCP ランタイムを同梱しており、オフライン動作とアプリ内アップデート（SHA-256 検証付き）に対応します。
+
+| OS | インストーラー | 導入と起動 |
 | --- | --- | --- |
-| Windows x64 | `air-eda-desktop-windows-x64.exe` | インストーラーを実行し、スタートメニューから **AIR-eda** を開きます。 |
-| macOS Apple Silicon | `air-eda-desktop-macos-arm64.pkg` | PKGを実行し、アプリケーションから AIR-eda を開きます。 |
-| macOS Intel | `air-eda-desktop-macos-x64.pkg` | PKGを実行し、アプリケーションから AIR-eda を開きます。 |
-| Ubuntu 22.04 x64 | `air-eda-desktop-linux-x64.deb` | ダウンロード先で `sudo apt install ./air-eda-desktop-linux-x64.deb` を実行し、アプリ一覧から **AIR-eda** を開きます。 |
+| **macOS (Apple Silicon)** | `air-eda-desktop-macos-arm64.pkg` | PKG を実行し、アプリケーションから **AIR-eda** を起動 |
+| **macOS (Intel)** | `air-eda-desktop-macos-x64.pkg` | PKG を実行し、アプリケーションから **AIR-eda** を起動 |
+| **Windows x64** | `air-eda-desktop-windows-x64.exe` | 実行後、スタートメニューから **AIR-eda** を起動 |
+| **Ubuntu 22.04 x64** | `air-eda-desktop-linux-x64.deb` | `sudo apt install ./air-eda-desktop-linux-x64.deb` |
 
-ブラウザ版を使っている場合は、Ctrl+C で終了してからデスクトップ版を起動してください。両方で同じプロジェクトと保存履歴を使えます。最後のウィンドウを閉じるとローカルサーバーも終了します。プレビュー版は Windows の発行元署名と macOS の Developer ID による公証を行っていません。
+<details>
+<summary><strong>CLI / ブラウザ版</strong>（Rust・Node.js 不要）</summary>
 
-### 基板を解析する
+起動すると既定ブラウザで `http://127.0.0.1:18080/` が開きます。デスクトップ版に切り替える際は `Ctrl+C` で終了してください。
 
-ローカルプロジェクトの **解析** で DC電流・電圧降下、熱・DC損失、電磁解析のいずれかを選び、条件を設定して **解析する** を押します。同梱の計算プログラムがこのPCで自動起動します。計算中はアプリを開いておいてください。保存された結果は **解析結果** から再表示できます。Web版から実行する場合は、先に計算を担当するPCを接続します。
-
-### アプリ内で更新する
-
-旧版からの初回移行はインストーラーを一度実行します。Mac の PKG は `/Applications/AIR-eda.app` を更新します。「AIR-eda について」で起動場所を確認できます。ユーザーのアプリケーションフォルダに旧版がある場合は、一覧を確認して退避し、元の場所から新版を開くようにできます。
-
-起動時に GitHub Releases を確認します。ホームの「AIR-eda について」またはメニューの「AIR-eda 更新」で安定版・プレビュー版を選び、「アップデートを確認」を押します。新版をダウンロードしたら、設計を保存してホームに戻り、「終了して更新する」を選んでください。アプリは SHA-256 を検証して OS のインストーラーを開きます。インストール後も、同じプロジェクトと MCP 設定を使えます。
-
-### デスクトップと Web で同じ設計を使う
-
-**このPC** から前回の設計を開く、新規作成する、RC 回路のサンプルを試す、ZIP を開くことができます。オフラインでも使用できます。KiCad の部品管理は **部品ライブラリー** にあります。
-
-デスクトップ版のプロジェクト画面左下にある **ログイン** を選び、ブラウザーでログインして **マイクラウドに保存** を押すと、自分専用の非公開プロジェクトができます。非公開保存には Web 側のプランと利用枠が適用されます。**Webで開く** から編集し、PC に戻って **更新を取り込む** と続けられます。PC での編集は **変更を送る** で送信します。受信側が前回から変更されている場合は更新を止めます。**マイクラウド → このPCにコピー** で別の設計として開き、内容を確認できます。
-
-**公開する** では、確認後に現在の設計と使用部品を含む公開コピーを作成します。他の人は **公開プロジェクト → このPCにコピー** で取り込めます。公開元の作者とリンクは PC に記録されます。クラウド上の既存設計を更新するには、デスクトップ転送に対応する Web サービスが必要です。
-
-### Codex からデスクトップ版に接続する
-
-1. **MCP** メニューのあるデスクトッププレビュー版をインストールし、AIR-eda を開いて **MCP → Codex 用の設定をコピー（TOML）** を選びます。
-2. Codex のユーザー設定（macOS・Linux は `~/.codex/config.toml`、Windows は `%USERPROFILE%\.codex\config.toml`）に貼り付け、Codex を再起動します。以前の `air-eda-local` の設定がある場合は置き換えてください。
-3. AIR-eda を開いたまま、Codex に「`air-eda-local` の `list_projects` を呼んで」と頼むと、エディタと同じローカルプロジェクトを取得できます。
-
-Codex がアプリ同梱のランタイムで MCP プロセスを起動し、標準入出力で通信します。利用者による Node.js のインストールやサーバーの別途起動は不要です。アプリの場所や API ポートを変更した場合は設定をコピーし直してください。他の stdio 対応クライアント用には **MCP → 接続設定をコピー（JSON）** を使えます。
-
-## GitHub Releases からインストールして起動する
-
-ブラウザ版を使う場合は、使用中の OS と CPU を選び、最初のコマンドで最新版をインストールします。次のコマンドで起動できます。Rust、Node.js、管理者権限は不要です。更新時は起動中のサーバーを Ctrl+C で終了してから、インストールコマンドをもう一度実行してください。
-
-### Windows x64 (PowerShell)
-
-インストール
-
-```powershell
-$zip = [IO.Path]::GetTempFileName(); try { Invoke-WebRequest -UseBasicParsing "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-windows-x64.zip" -OutFile $zip -ErrorAction Stop; tar.exe -xf $zip -C $env:LOCALAPPDATA; if ($LASTEXITCODE) { throw "tar failed ($LASTEXITCODE)" } } finally { Remove-Item -LiteralPath $zip -ErrorAction SilentlyContinue }
+**macOS (Apple Silicon)**
+```sh
+( zip=$(mktemp) && trap 'rm -f "$zip"' EXIT && curl -fsSL "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-macos-arm64.zip" -o "$zip" && mkdir -p "$HOME/.local/opt/air-eda" && tar -xf "$zip" -C "$HOME/.local/opt/air-eda" --strip-components=1 )
+"$HOME/.local/opt/air-eda/air-eda"
 ```
 
-起動
+**macOS (Intel)**
+```sh
+( zip=$(mktemp) && trap 'rm -f "$zip"' EXIT && curl -fsSL "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-macos-x64.zip" -o "$zip" && mkdir -p "$HOME/.local/opt/air-eda" && tar -xf "$zip" -C "$HOME/.local/opt/air-eda" --strip-components=1 )
+"$HOME/.local/opt/air-eda/air-eda"
+```
 
+**Linux x64**
+```sh
+bash -o pipefail -c 'mkdir -p "$HOME/.local/opt/air-eda" && curl -fsSL "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-linux-x64.tar.gz" | tar -xzf - -C "$HOME/.local/opt/air-eda" --strip-components=1'
+"$HOME/.local/opt/air-eda/air-eda"
+```
+
+**Windows x64 (PowerShell)**
 ```powershell
+$zip = [IO.Path]::GetTempFileName(); try { Invoke-WebRequest -UseBasicParsing "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-windows-x64.zip" -OutFile $zip -ErrorAction Stop; tar.exe -xf $zip -C $env:LOCALAPPDATA; if ($LASTEXITCODE) { throw "tar failed ($LASTEXITCODE)" } } finally { Remove-Item -LiteralPath $zip -ErrorAction SilentlyContinue }
 & "$env:LOCALAPPDATA\air-eda-windows-x64\air-eda.exe"
 ```
 
-### Linux x64
+</details>
 
-インストール
-
-```sh
-bash -o pipefail -c 'mkdir -p "$HOME/.local/opt/air-eda" && curl -fsSL "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-linux-x64.tar.gz" | tar -xzf - -C "$HOME/.local/opt/air-eda" --strip-components=1'
-```
-
-起動
+<details>
+<summary><strong>ソースからビルドして起動</strong>（Rust + Node.js）</summary>
 
 ```sh
-"$HOME/.local/opt/air-eda/air-eda"
-```
-
-### macOS (Apple Silicon)
-
-インストール
-
-```sh
-( zip=$(mktemp) && trap 'rm -f "$zip"' EXIT && curl -fsSL "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-macos-arm64.zip" -o "$zip" && mkdir -p "$HOME/.local/opt/air-eda" && tar -xf "$zip" -C "$HOME/.local/opt/air-eda" --strip-components=1 )
-```
-
-起動
-
-```sh
-"$HOME/.local/opt/air-eda/air-eda"
-```
-
-### macOS (Intel)
-
-インストール
-
-```sh
-( zip=$(mktemp) && trap 'rm -f "$zip"' EXIT && curl -fsSL "https://github.com/bolitecenv/air-eda-source/releases/latest/download/air-eda-macos-x64.zip" -o "$zip" && mkdir -p "$HOME/.local/opt/air-eda" && tar -xf "$zip" -C "$HOME/.local/opt/air-eda" --strip-components=1 )
-```
-
-起動
-
-```sh
-"$HOME/.local/opt/air-eda/air-eda"
-```
-
-### エディタを開く
-
-起動すると既定のブラウザでエディタが開きます。自動で開かない場合は、ターミナルに表示された URL（既定は `http://127.0.0.1:18080/`）を開いてください。編集中はターミナルを開いたままにします。Ctrl+C で終了できます。[配布ファイルと SHA-256](https://github.com/bolitecenv/air-eda-source/releases/latest)
-
-データの保存先は Windows が `%LOCALAPPDATA%\AIR-eda`、macOS が `~/Library/Application Support/AIR-eda`、Linux が `$XDG_DATA_HOME/AIR-eda`（通常は `~/.local/share/AIR-eda`）です。実行ファイルを更新してもプロジェクトと保存履歴を引き継げます。既存のローカル版のデータを開く場合は、そのディレクトリを `AIR_EDA_DATA_DIR` で指定します。`--no-browser` でブラウザの自動起動を止められます。ポート（既定は 18080）は `AIR_EDA_API_PORT` で変更できます。
-
-## 部品ライブラリー
-
-新規プロジェクトでも、抵抗・コンデンサ・LED（0603／メートル法1608）と2ピンの垂直ピンヘッダー（2.54 mmピッチ）をオフラインで使えます。回路図の「部品を追加」から `Device:R`、`Device:C`、`Device:LED`、`Connector_Generic:Conn_01x02` で検索してください。それぞれに PCB フットプリントを割り当てています。
-
-管理画面の **シンボル・フットプリント・3Dモデル** で種類を切り替えられます。3Dモデルはファイル名や対応フットプリントで探し、STEP形状を回転・拡大して確認できます。KiCad公式ファイルは必要なときに取得します。外部ファイルの参照のみが記録されている場合は、そのパスを表示します。
-
-ホームの **部品ライブラリー** を開きます。**このPC** には取り込み済みのKiCad系列、基本部品、自作部品、単独のフットプリントも表示されます。系列を選ぶか、名前・部品IDで検索して、シンボルとフットプリントを確認できます。PCアプリの **AIR-edaサーバー** では接続先の閲覧権限で一覧を取得します。部品または系列を選ぶと依存するフットプリントも含めてこのPCとの差分を表示します。「差分あり」は変更項目を開いて確認し、明示的に更新できます。**プロジェクト内** からはZIPなどに固定された定義を選んでこのPCに追加できます。取り込み後も保存済みのプロジェクトは元の定義を使用します。
-
-初回起動時に **air-eda-libraries** の基本部品とDevice系列をオフラインで自動取り込みします。ホームの **部品ライブラリー → このPC → AIR EDAから一括ダウンロード** で、未取得のシンボルとフットプリントの全系列を追加できます。中断した場合は同じボタンで続きから取得できます。個別に選ぶ場合は **ライブラリーを追加** を開きます。GitHub ReleasesのZIPをSHA-256で検証し、シンボルと対応フットプリントを取り込みます。既存の定義は保持します。**配布カタログを更新** で新しい互換版を確認できます。各ZIPには原本・出典・ライセンスを同梱しています。公式STEPは必要なときにKiCadから取得します。[配布リポジトリ](https://github.com/bolitecenv/air-eda-libraries/releases)
-
-PCB エディタで **3D** を開くと、不足している KiCad モデルの種類数と取得容量が表示されます。**この基板のモデルを取得** を押すと、配置済みの部品に必要なモデルだけ取得します。**今回はスキップ** を選ぶと部品の外形で作業を続けられます。次の基板でも自動取得するには **今後は必要なモデルを自動取得** を有効にします。PC 版ではインストール済みの KiCad も検索します。[KiCad 公式リポジトリ](https://gitlab.com/kicad/libraries/kicad-packages3D) から直接取得したモデルは SHA-256 を検証し、同じブラウザーや PC アプリでオフラインでも再利用できます。プロジェクト ZIP にはリビジョン、パス、SHA-256、配置情報が入り、共有先でも同じ版を取得できます。
-
-KiCad 由来の部品データとその変換版には、**CC BY-SA 4.0 と KiCad の設計例外**が適用されます。AIR-eda アプリ本体の利用条件は別に定めています。ライセンス本文はプロジェクト画面からオフラインでも取得できます。[帰属表示・原典](backend/api-rs/src/local/kicad/NOTICE.txt)・[KiCad のライセンスと設計例外](backend/api-rs/src/local/kicad/LICENSE-KiCad.md)
-
-## ソースから起動する
-
-Rust（Cargo、rustup）とNode.js（npm）が必要です。最初のターミナルでAPIを起動します。
-
-```sh
+# Terminal 1: Rust API サーバー (http://127.0.0.1:18080)
 cd backend
 cargo run --locked -p api-rs
 ```
 
-別のターミナルで、ソースのルートからWebエディタを起動します。
-
 ```sh
+# Terminal 2: WASM + Web エディタ (http://127.0.0.1:5174)
 rustup target add wasm32-unknown-unknown
 cd frontend/web
 npm ci
 npm run dev
 ```
 
-[プロジェクト一覧](http://127.0.0.1:5174/)から名前を入力して「新規作成」を選びます。「保存版を開く」からコメント付きの履歴を残せます。APIの既定ポートは18080、保存先は `backend/data-local/` です。別の場所に保存する場合は `AIR_EDA_DATA_DIR` を指定してください。Webの配布用ビルドは `frontend/web` で `npm run build` を実行します。
+統合テスト：
+```sh
+cd frontend/web && npm ci && npx playwright install chromium
+cd ../.. && bash scripts/test-projects.sh
+```
 
-## 2段RCローパスフィルタを開く
+</details>
 
-[掲載サンプルをダウンロード](https://bolitecenv.github.io/air-eda-source/samples/rc-low-pass.air-eda.zip)し、ローカル版のプロジェクト一覧で「プロジェクトZIPを開く」からそのまま選択します。リポジトリ内の `docs/samples/rc-low-pass.air-eda.zip` も同じファイルです。開くたびに独立したプロジェクトが作成されます。
+データ保存先や環境変数（`AIR_EDA_DATA_DIR` / `AIR_EDA_API_PORT`）は [インストールと起動](https://bolitecenv.github.io/air-eda-source/docs/installation/) を参照してください。
 
-抵抗2個、コンデンサ2個、入出力コネクタ2個を搭載し、撮影後に確定したVOUT配線を含みます。シンボルとフットプリントは [KiCad Libraries](https://www.kicad.org/libraries/license/) からAIR-eda形式に変換し、プロジェクトに同梱しています。
+## AI エージェントとの接続（MCP）
 
-## 金属探知機を開く
+1. デスクトップ版 AIR-eda のメニューから **MCP → Codex 用の設定をコピー（TOML）**（他クライアントは **接続設定をコピー（JSON）**）を選びます。
+2. `~/.codex/config.toml`（Windows は `%USERPROFILE%\.codex\config.toml`）に貼り付けて再起動します。
+3. エージェントに「`air-eda-local` の `list_projects` を呼んで」と伝えるとローカルプロジェクトを操作できます。
 
-[紹介ページの金属探知機サンプル](https://bolitecenv.github.io/air-eda-source/#metal-detector)から空中基準と銅リングを5 mmに置いた条件のZIPをダウンロードし、それぞれ「プロジェクトZIPを開く」で読み込みます。回路図のシミュレーションで、150 kHzの受信電圧と位相を比較できます。[解析条件と結果](docs/samples/metal-detector/README.md)
+詳細：[MCP 接続とエージェント設計](https://bolitecenv.github.io/air-eda-source/docs/ai-mcp/)
 
-## 高周波ローパスフィルターを開く
+## Rust クレート構成
 
-[2ポート解析サンプル](docs/samples/rf-low-pass/README.md)には、50 Ωの直線配線、1 GHzを狙ったフィルター、入出力の解析条件が入っています。2枚のS21を比較し、周波数ごとの電界をPCBに重ねられます。
+設計・配線・SPICE・FDTD・STEP 生成は [`backend/`](backend/Cargo.toml) の 9 クレートで構成されています。
 
-## 動作検証
+| クレート | 役割 |
+| --- | --- |
+| `core-rs` | 回路図・PCB モデル、階層展開、ネットクラス、スタックアップ、ERC / DRC |
+| `board-engine-rs` | PCB ジオメトリ、A* 自動配線、ベタ銅箔、Gerber / Drill 出力、STEP 生成 |
+| `board-compute-rs` | WebAssembly（`wasm32-unknown-unknown`）ボード計算モジュール |
+| `circuit-sim-rs` / `sim-netlist-rs` | 内蔵 SPICE シミュレータ（DC / AC / 過渡解析）とネットリスト抽出 |
+| `emc-fdtd-rs` | 3D FDTD 電磁界、2ポート S パラメータ、遠方界、DC 電圧降下・熱解析 |
+| `api-rs` | Axum / Tokio ローカル API、SQLite 履歴、Git 向けフォルダ同期 |
+| `route-preview-rs` / `stroke-text-rs` | 45° 配線プレビューと Gerber / 3D 共通ストロークフォント描画 |
 
-`frontend/web` で `npm ci` と `npx playwright install chromium` を実行後、ルートで `bash scripts/test-projects.sh` を実行します。API・WASM・Webをビルドし、一時データベースで基板を編集・保存して、API再起動後に内容と履歴を照合します。
+## サンプルと部品ライブラリー
+
+- **サンプルプロジェクト**：[2段 RC ローパスフィルタ](https://bolitecenv.github.io/air-eda-source/samples/rc-low-pass.air-eda.zip)、[金属探知機](docs/samples/metal-detector/README.md)、[1 GHz マイクロストリップ・フィルタ](docs/samples/rf-low-pass/README.md)（[ブラウザ上で触れる 3D FDTD ビューア](https://bolitecenv.github.io/air-eda-source/#analysis)）。
+- **KiCad 部品・3D STEP**：基本部品はオフライン同梱。全系列は [air-eda-libraries](https://github.com/bolitecenv/air-eda-libraries/releases) から一括取得でき、公式 STEP モデルは [kicad-packages3D](https://gitlab.com/kicad/libraries/kicad-packages3D) から SHA-256 検証付きでオンデマンド取得します。詳細：[部品ライブラリーと KiCad 連携](https://bolitecenv.github.io/air-eda-source/docs/libraries/)
+
+## ドキュメント
+
+詳しいガイドは **[bolitecenv.github.io/air-eda-source/docs/overview/](https://bolitecenv.github.io/air-eda-source/docs/overview/)** にまとめています。
+
+- [クイックスタート](https://bolitecenv.github.io/air-eda-source/docs/quickstart/) · [回路図・PCB・3D ビュー](https://bolitecenv.github.io/air-eda-source/docs/editors/) · [ローカル保存・Git・クラウド同期](https://bolitecenv.github.io/air-eda-source/docs/workspace/)
+- [回路シミュレーション (SPICE)](https://bolitecenv.github.io/air-eda-source/docs/circuit-simulation/) · [DC・熱・3D 電磁界解析 (FDTD)](https://bolitecenv.github.io/air-eda-source/docs/board-analysis/)
+- [DRC・JLCDFM・製造データ出力](https://bolitecenv.github.io/air-eda-source/docs/drc-jlcdfm/) · [他 CAD との協調設計 (SolidCraft)](https://bolitecenv.github.io/air-eda-source/docs/cad-collaboration/)
 
 ## 利用条件
 
-個人は自身のために、商用を含む利用・改変・再配布ができます。企業の商用利用には別途許諾が必要です。派生版を配布したりサービスとして提供したりする場合は、README やアプリの情報画面などで AIR-eda が元であることを示してください。このソース公開版の自作コードの利用条件は [LICENSE](LICENSE)、同梱フォントの出典と個別条件は [フォントのNOTICE](backend/stroke-text-rs/data/NOTICE.md) に記載しています。
+- **AIR-eda 本体コード**：[AIR-eda ソース公開版 利用許諾条件 1.0](LICENSE)。個人は自身のために商用を含めて無償で利用・改変・再配布できます。企業の商用利用には別途許諾が必要です。派生版の配布やサービス提供時は元が AIR-eda である旨を表示してください。
+- **KiCad 由来部品・3D モデル**：**CC BY-SA 4.0（KiCad の設計例外付き）**（[NOTICE.txt](backend/api-rs/src/local/kicad/NOTICE.txt) · [LICENSE-KiCad.md](backend/api-rs/src/local/kicad/LICENSE-KiCad.md)）。
+- **同梱フォント**：[backend/stroke-text-rs/data/NOTICE.md](backend/stroke-text-rs/data/NOTICE.md) を参照してください。
