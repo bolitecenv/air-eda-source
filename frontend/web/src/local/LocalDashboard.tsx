@@ -7,6 +7,8 @@ import { LibraryManager } from '../library/LibraryManager';
 import { importProject } from '../common/projectTransfer';
 import { jsonRequest, workspaceApi, type ProjectSummary } from '../project/workspaceApi';
 import { cloudCall, type CloudState, type HomeTheme, type ProjectTeam } from './cloudWorkspace';
+import { FolderBrowserDialog } from './FolderBrowserDialog';
+import { createProjectInFolder, formatShortFolderPath, openProjectFolder } from './projectFolders';
 import sampleZip from '../../../../docs/samples/rc-low-pass.air-eda.zip?url';
 import samplePreview from './rc-preview.svg?url';
 import appMark from './desktop-mark.svg?url';
@@ -22,7 +24,7 @@ const initialCloud: CloudState = { connected: false, origin: '', links: {}, sour
 
 function localProjectsSignature(list: ProjectSummary[]): string {
   return list
-    .map((p) => `${p.id}|${p.name}|${p.updated_at}|${p.component_count}|${p.net_count}|${p.board_part_count}`)
+    .map((p) => `${p.id}|${p.name}|${p.updated_at}|${p.component_count}|${p.net_count}|${p.board_part_count}|${p.folder_path ?? ''}`)
     .join('\n');
 }
 
@@ -40,6 +42,8 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const [teamId, setTeamId] = useState('');
   const [destination, setDestination] = useState('');
   const [name, setName] = useState('');
+  const [folderPath, setFolderPath] = useState('');
+  const [folderBrowserMode, setFolderBrowserMode] = useState<'open' | 'create' | null>(null);
   const [query, setQuery] = useState('');
   const [layout, setLayout] = useState<'list' | 'grid'>('grid');
   const [error, setError] = useState('');
@@ -52,7 +56,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const remote = section === 'mine' || section === 'public' || section === 'team';
 
   useEffect(() => {
-    const onNewProject = () => { setSection('local'); setName(''); setDialog({ kind: 'create' }); };
+    const onNewProject = () => { setSection('local'); setName(''); setFolderPath(''); setDialog({ kind: 'create' }); };
     window.addEventListener('air-desktop:new-project', onNewProject);
     return () => window.removeEventListener('air-desktop:new-project', onNewProject);
   }, []);
@@ -188,13 +192,39 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     (latest, project) => !latest || project.updated_at > latest.updated_at ? project : latest, undefined,
   ) : undefined;
   const firstLaunch = section === 'local' && projects?.length === 0 && !error;
+  async function handleOpenFolderAction() {
+    if (window.airDesktop?.pickFolder) {
+      const picked = await window.airDesktop.pickFolder({
+        title: t('プロジェクトフォルダを開く', 'Open project folder'),
+      });
+      if (!picked) return;
+      await run(async () => {
+        const opened = await openProjectFolder(picked);
+        onOpen(opened.id);
+      });
+      return;
+    }
+    setError('');
+    setFolderBrowserMode('open');
+  }
+  async function handlePickCreateFolder() {
+    if (window.airDesktop?.pickFolder) {
+      const picked = await window.airDesktop.pickFolder({
+        title: t('保存先フォルダを選択', 'Choose project folder'),
+        create: true,
+      });
+      if (picked) setFolderPath(picked);
+      return;
+    }
+    setFolderBrowserMode('create');
+  }
   const projectActions = <>
-    <button className="home-primary" aria-label={t('新規プロジェクト', 'New project')} disabled={busy} onClick={() => { setName(''); setDialog({kind:'create'}); }}>
+    <button className="home-primary" aria-label={t('新規プロジェクト', 'New project')} disabled={busy} onClick={() => { setName(''); setFolderPath(''); setError(''); setDialog({kind:'create'}); }}>
       <Icon name="plus" size={18}/><span>{t('新規プロジェクト', 'New project')}{firstLaunch && <small>{t('空の回路図から設計を始める', 'Start with a blank schematic')}</small>}</span>
     </button>
-    {!firstLaunch && <button type="button" className="home-file home-open-picker" aria-label={t('プロジェクトを開く', 'Open project')} disabled={busy} onClick={() => window.dispatchEvent(new CustomEvent('air-desktop:open-project-picker'))}>
-      <Icon name="folder" size={18} /><span>{t('プロジェクトを開く', 'Open project')}</span>
-    </button>}
+    <button type="button" className="home-file home-open-picker" aria-label={t('フォルダを開く', 'Open folder')} disabled={busy} onClick={() => void handleOpenFolderAction()}>
+      <Icon name="folder" size={18} /><span>{t('フォルダを開く', 'Open folder')}{firstLaunch && <small>{t('Git 管理されたプロジェクトフォルダを開く', 'Open a Git-backed project folder')}</small>}</span>
+    </button>
     <label className="home-file"><Icon name="upload" size={18} /><span>{t('ZIPを開く', 'Open project ZIP')}{firstLaunch && <small>{t('保存済みの設計をこのPCに取り込む', 'Import a saved design to this computer')}</small>}</span>
       <input type="file" aria-label={t('プロジェクトZIPを開く', 'Open project ZIP')} accept=".zip" disabled={busy} onChange={e => {
         const file = e.target.files?.[0]; e.target.value = ''; if (file) void run(async () => onOpen(await importProject(file,crypto.randomUUID())));
@@ -294,6 +324,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
             return <li key={p.id}><button className="home-open" aria-label={title} disabled={busy} onClick={() => remote ? openWeb(p.id) : onOpen(p.id)}>
               <ProjectPreview project={p} loadRemote={remote ? remotePreview : undefined} />
               <span className="home-info"><strong>{title}</strong><small>{remote && p.owner_name + ' · '}{p.component_count} 部品 · {p.net_count} ネット</small>
+                {p.folder_path && <small className="home-folder-badge" title={p.folder_path}><Icon name="folder" size={12} /><span>{formatShortFolderPath(p.folder_path)}</span></small>}
                 <small>{p.updated_at ? formatDate.format(p.updated_at*1000) + ' 更新' : '作成直後'}</small></span></button>
               {source && <button disabled={busy} onClick={() => openWeb(source.remote)}>元の設計 · {source.author}</button>}
               {remote ? <button disabled={busy} onClick={() => run(async () => {
@@ -327,8 +358,35 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     </WorkspaceDialog>}
     {dialog && <WorkspaceDialog title={dialog.kind === 'create' ? t('新規プロジェクト', 'New project') : dialog.kind === 'team' ? 'チームに保存' : 'この版を公開する'} busy={busy} onClose={() => setDialog(null)}>
       {dialog.kind === 'create' ? <form onSubmit={e => { e.preventDefault(); if (name.trim()) void run(async () => {
-        const p = await workspaceApi<{id:string}>('/api/v1/projects',jsonRequest('POST',{ id:crypto.randomUUID(),name:name.trim(),visibility:'private' })); onOpen(p.id);
-      }); }}><label>{t('プロジェクト名', 'Project name')}<input autoFocus required maxLength={120} value={name} onChange={e => setName(e.target.value)}/></label><button disabled={busy || !name.trim()} className="home-primary">{t('新規作成', 'Create project')}</button></form> :
+        const trimmedFolder = folderPath.trim();
+        if (trimmedFolder) {
+          const p = await createProjectInFolder(trimmedFolder, name.trim());
+          setDialog(null);
+          onOpen(p.id);
+        } else {
+          const p = await workspaceApi<{id:string}>('/api/v1/projects',jsonRequest('POST',{ id:crypto.randomUUID(),name:name.trim(),visibility:'private' }));
+          setDialog(null);
+          onOpen(p.id);
+        }
+      }); }}>
+        <label>{t('プロジェクト名', 'Project name')}<input autoFocus required maxLength={120} value={name} onChange={e => setName(e.target.value)}/></label>
+        <div className="home-folder-picker-field">
+          <span className="home-folder-picker-label">{t('保存先フォルダ（任意・Git 管理用）', 'Save folder (optional, for Git)')}</span>
+          <div className="home-folder-picker-row">
+            <span className="home-folder-picker-value" title={folderPath || undefined}>
+              {folderPath || t('アプリ内で管理（デフォルト）', 'Managed by app (default)')}
+            </span>
+            <button type="button" className="ws-secondary" disabled={busy} onClick={() => void handlePickCreateFolder()}>
+              {t('フォルダを選択…', 'Choose folder…')}
+            </button>
+            {folderPath && <button type="button" className="ws-secondary" disabled={busy} onClick={() => setFolderPath('')}>{t('クリア', 'Clear')}</button>}
+          </div>
+          <small className="home-folder-picker-hint">
+            {t('フォルダを指定すると、SolidCraft（.sc）などと同じ Git リポジトリ内で JSON ファイルを自動同期できます。', 'When set, JSON files stay in sync in that folder so you can version them with SolidCraft (.sc) in Git.')}
+          </small>
+        </div>
+        <button disabled={busy || !name.trim()} className="home-primary">{t('新規作成', 'Create project')}</button>
+      </form> :
         dialog.kind === 'team' ? <form onSubmit={e => { e.preventDefault(); if (destination) void transfer('push-team', dialog.project.id, destination); }}>
           <p>「{dialog.project.name}」をチーム限定で共有します。</p>
           {dialog.choices.length ? <label>保存先チーム<select value={destination} onChange={e => setDestination(e.target.value)} required>
@@ -340,5 +398,21 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
         <button disabled={busy} className="home-primary" onClick={() => transfer('publish',dialog.project.id)}>公開コピーを作成</button></>}
       {error && <p className="home-error" role="alert">{error}</p>}
     </WorkspaceDialog>}
+    {folderBrowserMode && <FolderBrowserDialog
+      title={folderBrowserMode === 'open' ? t('プロジェクトフォルダを開く', 'Open project folder') : t('保存先フォルダを選択', 'Choose project folder')}
+      mode={folderBrowserMode === 'open' ? 'open' : 'select'}
+      initialPath={folderBrowserMode === 'create' && folderPath ? folderPath : undefined}
+      onSelect={(picked) => {
+        if (folderBrowserMode === 'open') {
+          void run(async () => {
+            const opened = await openProjectFolder(picked);
+            onOpen(opened.id);
+          });
+        } else {
+          setFolderPath(picked);
+        }
+      }}
+      onClose={() => setFolderBrowserMode(null)}
+    />}
   </main>;
 }

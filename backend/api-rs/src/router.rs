@@ -20,5 +20,6 @@ pub(crate) fn workspace_router(state: AppState) -> Router {
 pub(crate) fn build_router() -> Router<AppState> {
     let router = Router::new();
     let router = router.merge(crate::kicad_library::routes());
+    let router = router.merge(crate::project_folders::routes());
     crate::design_routes::mount(router)
 }

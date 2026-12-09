@@ -63,7 +63,7 @@ export function OpenProjectDialog({
   }
 
   return (
-    <WorkspaceDialog title={t('プロジェクトを開く', 'Open project')} onClose={onClose}>
+    <WorkspaceDialog title={t('プロジェクトを切り替え', 'Switch project')} onClose={onClose}>
       <div className="open-project-picker">
         <label className="ws-search open-project-search">
           <Icon name="search" size={16} />

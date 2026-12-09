@@ -93,6 +93,12 @@ pub(crate) async fn list_projects(
             Json(ErrorResponse { error }),
         )
     })?;
+    let folders = state.project_db.all_folders().map_err(|error| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse { error }),
+        )
+    })?;
     let needle = query.q.unwrap_or_default().trim().to_lowercase();
     let mut rows = Vec::new();
     for project in projects.values() {
@@ -105,6 +111,7 @@ pub(crate) async fn list_projects(
             "id": project.id, "name": project.name,
             "component_count": project.schematic.components.len(), "net_count": project.schematic.nets.len(),
             "board_part_count": project.board.parts.len(), "updated_at": updated.get(&project.id).copied().unwrap_or(0),
+            "folder_path": folders.get(&project.id).map(|link| link.folder_path.as_str()),
             "owner_id": state.workspace.account.id, "owner_name": state.workspace.account.name,
             "visibility": "private", "team_id": null, "team_name": null, "description": "",
             "can_edit": true, "can_manage": true, "star_count": 0, "starred": false, "clone_count": 0, "source": null

@@ -4,6 +4,7 @@ import type { ProjectDto } from './projectModel';
 import type { NavPage } from './ProjectNavigation';
 import type { ProjectSummary } from './workspaceApi';
 import { WorkspaceIcon, type IconName } from './WorkspaceIcon';
+import { ProjectFolderPanel } from './ProjectFolderPanel';
 
 export function ProjectOverview({ project, projectId, summary, summaryError, liveSync, status, busy, onLiveSync, onReload, onSelectPage, children }: {
   project: ProjectDto | null; projectId: string; summary: ProjectSummary | null; summaryError: string;
@@ -32,6 +33,7 @@ export function ProjectOverview({ project, projectId, summary, summaryError, liv
           {summary?.can_edit && project && components === 0 && parts === 0 ? <p className="project-start-hint">{uiText('まだ設計データはありません。回路図を開き、「Add parts」から最初の部品を追加できます。', 'Open the schematic and choose Add to place the first part.')}</p> : null}
         </section>
         <section className="project-save-link"><WorkspaceIcon name="history" size={22} /><div><h3>{uiText('設計の節目を残す', 'Save a design milestone')}</h3><p>{(typeof window !== 'undefined' && Boolean((window as Window & { airDesktop?: unknown }).airDesktop)) || import.meta.env.MODE === 'oss' ? uiText('保存版の作成、差分の比較、ZIP ファイルへの書き出し。', 'Create versions, compare changes and export a ZIP archive.') : uiText('保存版の作成、差分の比較、ZIP のダウンロード。', 'Create versions, compare changes and download a ZIP.')}</p></div><button type="button" onClick={() => onSelectPage('versions')}>{uiText('保存版を開く', 'Open versions')}<WorkspaceIcon name="chevron" size={14} /></button></section>
+        <ProjectFolderPanel projectId={projectId} readOnly={summary?.can_edit !== true} onSynced={onReload} />
         <section className="project-sync-section" aria-labelledby="project-sync-title">
           <div>
             <h3 id="project-sync-title">{uiText('更新の同期', 'Sync changes')}</h3>

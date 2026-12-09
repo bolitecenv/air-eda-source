@@ -187,6 +187,16 @@ function buildAppMenu(origin, window) {
       deliverZipFile(window, result.filePaths[0]);
     }
   };
+  const openFolderDialog = async () => {
+    if (window.isDestroyed()) return;
+    const result = await dialog.showOpenDialog(window, {
+      title: ja ? 'プロジェクトフォルダを開く' : 'Open project folder',
+      properties: ['openDirectory'],
+    });
+    if (!result.canceled && result.filePaths[0]) {
+      window.webContents.send('air-open-folder', result.filePaths[0]);
+    }
+  };
 
   const template = [];
   if (process.platform === 'darwin') {
@@ -209,7 +219,8 @@ function buildAppMenu(origin, window) {
     label: ja ? 'ファイル' : 'File',
     submenu: [
       { label: ja ? '新規プロジェクト…' : 'New Project…', accelerator: 'CmdOrCtrl+N', click: () => sendAction('new-project') },
-      { label: ja ? 'プロジェクトを開く…' : 'Open Project…', accelerator: 'CmdOrCtrl+O', click: () => sendAction('open-project') },
+      { label: ja ? 'プロジェクトを切り替え…' : 'Switch Project…', accelerator: 'CmdOrCtrl+O', click: () => sendAction('open-project') },
+      { label: ja ? 'フォルダを開く…' : 'Open Project Folder…', accelerator: 'CmdOrCtrl+Alt+O', click: () => { void openFolderDialog(); } },
       { label: ja ? 'ZIP を開く…' : 'Open Project ZIP…', accelerator: 'CmdOrCtrl+Shift+O', click: () => { void openZipDialog(); } },
       { type: 'separator' },
       { label: ja ? 'ホーム（プロジェクト一覧）' : 'Project Home', click: () => sendAction('go-home') },
@@ -367,6 +378,30 @@ async function openEditor(origin) {
     fs.writeFileSync(temp, buffer);
     fs.renameSync(temp, result.filePath);
     return { saved: true, path: result.filePath };
+  });
+  ipcMain.handle('air-pick-folder', async (event, options) => {
+    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
+    const ja = isJapanese();
+    const create = Boolean(options && options.create);
+    const properties = create ? ['openDirectory', 'createDirectory'] : ['openDirectory'];
+    const result = await dialog.showOpenDialog(window, {
+      title: (options && options.title) || (create
+        ? (ja ? '保存先フォルダを選択' : 'Choose project folder')
+        : (ja ? 'プロジェクトフォルダを開く' : 'Open project folder')),
+      properties,
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return result.filePaths[0];
+  });
+  ipcMain.handle('air-reveal-path', async (event, targetPath) => {
+    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
+    const resolved = path.resolve(String(targetPath || ''));
+    if (!fs.existsSync(resolved)) throw new Error('Folder not found');
+    const err = await shell.openPath(resolved);
+    if (err) throw new Error(err);
+    return true;
   });
   window.webContents.on('will-navigate', (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault();

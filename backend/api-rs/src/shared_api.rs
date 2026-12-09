@@ -17,6 +17,7 @@ mod db;
 mod feedback;
 mod project_activity;
 mod project_archive;
+mod project_folder;
 mod project_versions;
 mod project_working_copies;
 mod analysis;

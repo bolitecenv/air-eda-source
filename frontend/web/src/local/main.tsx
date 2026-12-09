@@ -5,6 +5,7 @@ import { ProjectApp } from '../ProjectApp';
 import { LocalDashboard } from './LocalDashboard';
 import { OpenProjectDialog } from './OpenProjectDialog';
 import { importProject } from '../common/projectTransfer';
+import { openProjectFolder } from './projectFolders';
 import type { HomeTheme } from './cloudWorkspace';
 
 function currentProjectId(): string | null {
@@ -86,6 +87,19 @@ function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
       })();
     });
 
+    const offFolder = desktop.onOpenFolder?.((folderPath) => {
+      void (async () => {
+        try {
+          const opened = await openProjectFolder(folderPath);
+          setPickerOpen(false);
+          window.dispatchEvent(new CustomEvent('air-desktop:open-project', { detail: opened.id }));
+          showToast(`${opened.name} を開きました`);
+        } catch (err) {
+          showToast((err as Error).message || 'フォルダを開けませんでした');
+        }
+      })();
+    });
+
     return () => {
       active = false;
       window.clearTimeout(toastTimer);
@@ -93,6 +107,7 @@ function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
       offToast?.();
       offMenu?.();
       offZip?.();
+      offFolder?.();
     };
   }, []);
 

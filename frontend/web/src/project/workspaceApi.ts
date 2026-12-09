@@ -7,6 +7,7 @@ export type ProjectSummary = {
   net_count: number;
   board_part_count: number;
   updated_at: number;
+  folder_path?: string | null;
   owner_id: string;
   owner_name: string;
   visibility: Visibility;

@@ -11,6 +11,14 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectFolderLink {
+    pub project_id: String,
+    pub folder_path: String,
+    pub last_synced_hash: String,
+    pub last_synced_at: i64,
+}
+
 pub struct ProjectDb {
     pub(crate) conn: Mutex<Connection>,
     pub(crate) activity_events: tokio::sync::broadcast::Sender<String>,
@@ -61,6 +69,12 @@ impl ProjectDb {
             "CREATE TABLE IF NOT EXISTS feedback (
             id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL,
             category TEXT NOT NULL, message TEXT NOT NULL, project_id TEXT
+        );
+        CREATE TABLE IF NOT EXISTS project_folders (
+            project_id TEXT PRIMARY KEY,
+            folder_path TEXT NOT NULL UNIQUE,
+            last_synced_hash TEXT NOT NULL,
+            last_synced_at INTEGER NOT NULL
         );",
         )
         .map_err(|e| e.to_string())?;
@@ -151,6 +165,7 @@ impl ProjectDb {
             "project_identities",
             "project_working_copies",
             "project_copy_reviews",
+            "project_folders",
         ].into_iter().chain(crate::edition::PROJECT_TABLES.iter().copied()) {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE project_id = ?1"),
@@ -227,6 +242,129 @@ impl ProjectDb {
             }
         }
         Ok(projects)
+    }
+
+    pub fn get_folder(&self, project_id: &str) -> Result<Option<ProjectFolderLink>, String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "db mutex poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT project_id, folder_path, last_synced_hash, last_synced_at
+                 FROM project_folders WHERE project_id = ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt.query(params![project_id]).map_err(|e| e.to_string())?;
+        if let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            Ok(Some(ProjectFolderLink {
+                project_id: row.get(0).map_err(|e| e.to_string())?,
+                folder_path: row.get(1).map_err(|e| e.to_string())?,
+                last_synced_hash: row.get(2).map_err(|e| e.to_string())?,
+                last_synced_at: row.get(3).map_err(|e| e.to_string())?,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    #[allow(dead_code)] // Used by local/desktop folder sync; not mounted on hosted cloud.
+    pub fn find_project_by_folder(&self, folder_path: &str) -> Result<Option<ProjectFolderLink>, String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "db mutex poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT project_id, folder_path, last_synced_hash, last_synced_at
+                 FROM project_folders WHERE folder_path = ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt.query(params![folder_path]).map_err(|e| e.to_string())?;
+        if let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            Ok(Some(ProjectFolderLink {
+                project_id: row.get(0).map_err(|e| e.to_string())?,
+                folder_path: row.get(1).map_err(|e| e.to_string())?,
+                last_synced_hash: row.get(2).map_err(|e| e.to_string())?,
+                last_synced_at: row.get(3).map_err(|e| e.to_string())?,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    #[allow(dead_code)] // Used by local/desktop folder sync; not mounted on hosted cloud.
+    pub fn all_folders(&self) -> Result<std::collections::HashMap<String, ProjectFolderLink>, String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "db mutex poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT project_id, folder_path, last_synced_hash, last_synced_at
+                 FROM project_folders",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(ProjectFolderLink {
+                    project_id: row.get(0)?,
+                    folder_path: row.get(1)?,
+                    last_synced_hash: row.get(2)?,
+                    last_synced_at: row.get(3)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        let mut map = std::collections::HashMap::new();
+        for row in rows {
+            let link = row.map_err(|e| e.to_string())?;
+            map.insert(link.project_id.clone(), link);
+        }
+        Ok(map)
+    }
+
+    pub fn set_folder(
+        &self,
+        project_id: &str,
+        folder_path: &str,
+        last_synced_hash: &str,
+    ) -> Result<ProjectFolderLink, String> {
+        let now = now_secs();
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "db mutex poisoned".to_string())?;
+        conn.execute(
+            "INSERT INTO project_folders (project_id, folder_path, last_synced_hash, last_synced_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(project_id) DO UPDATE SET
+               folder_path = excluded.folder_path,
+               last_synced_hash = excluded.last_synced_hash,
+               last_synced_at = excluded.last_synced_at",
+            params![project_id, folder_path, last_synced_hash, now],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(ProjectFolderLink {
+            project_id: project_id.to_string(),
+            folder_path: folder_path.to_string(),
+            last_synced_hash: last_synced_hash.to_string(),
+            last_synced_at: now,
+        })
+    }
+
+    #[allow(dead_code)] // Used by local/desktop folder sync; not mounted on hosted cloud.
+    pub fn clear_folder(&self, project_id: &str) -> Result<bool, String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "db mutex poisoned".to_string())?;
+        let deleted = conn
+            .execute(
+                "DELETE FROM project_folders WHERE project_id = ?1",
+                params![project_id],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(deleted > 0)
     }
 }
 

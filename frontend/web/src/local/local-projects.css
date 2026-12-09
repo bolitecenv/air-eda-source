@@ -108,7 +108,7 @@
 .home-file { position: relative; cursor: pointer; }
 .home-file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .home-start-actions {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 18px;
 }
 .home-start-actions .home-primary,.home-start-actions .home-file {
   display: flex; align-items: center; justify-content: flex-start; text-align: left; gap: 14px;
@@ -180,6 +180,34 @@
 .home-info { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; min-width: 0; }
 .home-info strong { font-size: 16px; overflow-wrap: anywhere; }
 .home-info small { color: var(--ws-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.home-folder-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ws-blue) !important;
+  font-family: ui-monospace, 'IBM Plex Mono', monospace;
+  font-size: 11px !important;
+  max-width: 100%;
+}
+.home-folder-badge span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-folder-picker-field { display: grid; gap: 6px; }
+.home-folder-picker-label { font-size: 13px; font-weight: 500; }
+.home-folder-picker-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.home-folder-picker-value {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--ws-line);
+  border-radius: 5px;
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  font-size: 12px;
+  font-family: ui-monospace, 'IBM Plex Mono', monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-folder-picker-hint { font-size: 11px; color: var(--ws-muted); line-height: 1.6; }
 .home-projects.list .home-open { flex-direction: row; align-items: center; }
 .home-projects.list .home-preview { width: 104px; height: 66px; min-height: 66px; margin: 8px; border: 0; border-radius: 4px; flex-shrink: 0; }
 .home-projects li>button:not(.home-open),.home-card-actions button { border: 0; background: var(--ws-paper); color: var(--ws-blue); padding: 8px 10px; font-size: 12px; }

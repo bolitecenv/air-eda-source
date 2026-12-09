@@ -7,6 +7,8 @@ use std::{fs, net::SocketAddr, path::PathBuf, sync::Arc};
 mod kicad_library;
 #[path = "local/pack_export.rs"]
 mod pack_export;
+#[path = "local/project_folders.rs"]
+mod project_folders;
 #[cfg(feature = "local-web")]
 #[path = "local/web.rs"]
 mod local_web;
@@ -292,6 +294,7 @@ async fn main() {
         }
         Err(error) => tracing::warn!("failed to load projects from database: {}", error),
     }
+    project_folders::sync_all_from_disk(&state).await;
 
     // Footprint geometry for parts whose ref is not a KiCad `Library:Name`,
     // read from the footprint library that `api-rs build-library` writes.
@@ -311,6 +314,7 @@ async fn main() {
     );
 
     server_load::start_sampler(state.clone());
+    project_folders::start_watcher(state.clone());
     let library_state = state.clone();
     #[cfg(feature = "local-web")]
     let desktop_analysis_dir = (state.analysis_policy.mode == "desktop").then(|| state.analysis_dir.clone());

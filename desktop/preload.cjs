@@ -14,8 +14,11 @@ contextBridge.exposeInMainWorld('airDesktop', {
   onUpdateOpen: callback => subscribe('air-update-open', () => callback()),
   onMenuAction: callback => subscribe('air-menu-action', callback),
   onOpenZip: callback => subscribe('air-open-zip', callback),
+  onOpenFolder: callback => subscribe('air-open-folder', callback),
   onToast: callback => subscribe('air-desktop-toast', callback),
   saveZip: (filename, bytes) => ipcRenderer.invoke('air-save-zip', filename, bytes),
+  pickFolder: options => ipcRenderer.invoke('air-pick-folder', options),
+  revealPath: targetPath => ipcRenderer.invoke('air-reveal-path', targetPath),
   workspace: (action, id, teamId) => ipcRenderer.invoke('air-workspace', action, id, teamId),
 });
 

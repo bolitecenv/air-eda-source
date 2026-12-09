@@ -328,6 +328,110 @@ pub fn files_project(files: &Files) -> Result<Project, String> {
     project.design_rules.validate().map_err(|e| e.to_string())?;
     Ok(project)
 }
+
+/// Deterministic digest over a set of project archive files (sorted by path).
+pub fn files_digest(files: &Files) -> String {
+    let mut hasher = Sha256::new();
+    for (path, content) in files {
+        hasher.update(path.as_bytes());
+        hasher.update([0u8]);
+        hasher.update(content.as_bytes());
+        hasher.update([0u8]);
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+/// Validate a relative manifest path so it cannot escape the project directory.
+pub(crate) fn safe_relative_path(rel: &str) -> bool {
+    if rel.is_empty()
+        || rel.starts_with('/')
+        || rel.starts_with('\\')
+        || rel.contains('\\')
+        || rel.chars().any(char::is_control)
+    {
+        return false;
+    }
+    rel.split('/').all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+}
+
+/// Return the AIR-eda-owned relative file paths declared in `manifest.json`
+/// (excluding `manifest.json` itself). Used so folder sync never deletes
+/// unrelated files like `.git/`, `README.md`, or SolidCraft `.sc` files.
+pub(crate) fn manifest_owned_paths(manifest_raw: &str) -> Result<BTreeSet<String>, String> {
+    let manifest: Manifest =
+        serde_json::from_str(manifest_raw).map_err(|e| format!("manifest.json: {e}"))?;
+    if manifest.format != FORMAT || manifest.format_version != 1 {
+        return Err("unsupported project format/version".into());
+    }
+    let mut paths = BTreeSet::new();
+    for path in manifest
+        .files
+        .keys()
+        .chain(manifest.modules.values())
+        .chain(manifest.components.values())
+        .chain(manifest.footprints.values())
+    {
+        if !safe_relative_path(path) {
+            return Err(format!("unsafe manifest path: {path}"));
+        }
+        paths.insert(path.clone());
+    }
+    for core_file in [
+        "schematic/layout.json",
+        "board.json",
+        "constraints.json",
+        "design-rules.json",
+        "sourcing.json",
+    ] {
+        paths.insert(core_file.to_string());
+    }
+    Ok(paths)
+}
+
+/// Reconstruct a `Project` from a local folder's JSON files without rejecting
+/// manual edits or Git merges that did not recompute `manifest.json` hashes.
+#[allow(dead_code)] // Used by local/desktop folder sync; not mounted on hosted cloud.
+pub(crate) fn files_project_relaxed(files: &Files) -> Result<Project, String> {
+    let manifest: Manifest =
+        serde_json::from_value(parse(files, "manifest.json")?).map_err(|e| e.to_string())?;
+    if manifest.format != FORMAT || manifest.format_version != 1 {
+        return Err("unsupported project format/version".into());
+    }
+    let mut modules = BTreeMap::new();
+    for (id, path) in &manifest.modules {
+        let module = parse(files, path)?;
+        if module["id"].as_str() != Some(id) {
+            return Err(format!("module identity mismatch: {id}"));
+        }
+        modules.insert(id.clone(), module);
+    }
+    if !modules.contains_key(&manifest.top_module_id) {
+        return Err("top module is missing".into());
+    }
+    let mut components = BTreeMap::new();
+    for (id, path) in &manifest.components {
+        components.insert(id.clone(), parse(files, path)?);
+    }
+    let mut footprints = BTreeMap::new();
+    for (id, path) in &manifest.footprints {
+        footprints.insert(id.clone(), parse(files, path)?);
+    }
+    let project: Project = serde_json::from_value(json!({
+        "id": manifest.project_id, "name": manifest.name,
+        "schematic": {"top_module_id": manifest.top_module_id, "modules": modules, "layout": parse(files, "schematic/layout.json")?},
+        "board": parse(files, "board.json")?, "constraints": parse(files, "constraints.json")?,
+        "design_rules": parse(files, "design-rules.json")?, "sourcing": parse(files, "sourcing.json")?,
+        "simulation": if files.contains_key("simulation.json") {parse(files,"simulation.json")?}else{Value::Null},
+        "import_report": if files.contains_key("import-report.json") {parse(files,"import-report.json")?}else{Value::Null},
+        "library": {"components": components, "footprints": footprints}
+    }))
+    .map_err(|e| e.to_string())?;
+    if let Some(settings) = &project.simulation {
+        core_rs::sim_model::validate_circuit_simulation(settings)?;
+    }
+    project.design_rules.validate().map_err(|e| e.to_string())?;
+    Ok(project)
+}
 pub fn zip_files(files: &Files) -> Result<Vec<u8>, String> {
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default()

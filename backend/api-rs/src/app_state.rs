@@ -146,6 +146,7 @@ impl AppState {
             project_activity::persistence_failed(self.clone(), &project.id, error);
             return false;
         }
+        crate::project_folder::sync_project_to_linked_folder(self, project);
         true
     }
 

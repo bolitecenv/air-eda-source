@@ -13,8 +13,11 @@ declare global {
     onUpdateOpen: (callback: () => void) => () => void;
     onMenuAction?: (callback: (action: 'new-project' | 'open-project' | 'go-home' | 'zoom-in' | 'zoom-out' | 'zoom-fit') => void) => () => void;
     onOpenZip?: (callback: (payload: { name: string; bytes: Uint8Array }) => void) => () => void;
+    onOpenFolder?: (callback: (folderPath: string) => void) => () => void;
     onToast?: (callback: (message: string) => void) => () => void;
     saveZip?: (filename: string, bytes: Uint8Array) => Promise<{ saved: boolean; path?: string }>;
+    pickFolder?: (options?: { title?: string; create?: boolean }) => Promise<string | null>;
+    revealPath?: (targetPath: string) => Promise<boolean>;
     workspace: (action: Action, id?: string | number | Record<string, unknown>, teamId?: string) => Promise<unknown> } }
 }
 export function cloudCall<T>(action: Action, id?: string | number | Record<string, unknown>, teamId?: string): Promise<T> {
