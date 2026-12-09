@@ -1,0 +1,29 @@
+---
+title: AIR-eda について
+description: Rust 製ローカル EDA「AIR-eda」の概要と主な機能。
+---
+
+AIR-eda は、回路図・PCB レイアウト・3D 表示・回路シミュレーション・基板の物理解析・製造検証を単体で動かすローカル EDA です。プロジェクトと保存履歴は自分の PC に残ります。
+
+:::note[ベータ版・ソース公開]
+現在はパブリックベータ（`v0.1.x`）です。ソースコードは GitHub で公開しており、個人は商用利用を含め無償で使えます（企業の商用利用は別途許諾が必要です）。詳細は [ベータ版とライセンス](/air-eda-source/docs/license/) を参照してください。
+:::
+
+![AIR-eda の PCB レイアウト画面](/air-eda-source/images/hero-pcb-2d.webp)
+
+## できること
+
+| 機能 | 内容 |
+| --- | --- |
+| **MCP / AI 連携** | 同梱の MCP サーバー（`air-eda-local`）経由で、Codex や Claude Code 等から回路・配線・DRC・3D 書き出しを操作できます。 |
+| **回路シミュレーション** | 内蔵の `circuit-sim-rs` で DC 動作点・DC スイープ・AC・過渡解析を回路図画面から直接実行します。 |
+| **DC・熱・3D 電磁界解析** | `emc-fdtd-rs` で電圧降下・温度分布・2ポート S パラメータ・遠方界をローカル計算し、PCB 上に重ねて表示します。 |
+| **DRC / JLCDFM** | リアルタイム DRC と JLCPCB 基準の近似 DFM チェック、Gerber・Drill・BOM・CPL の一括出力に対応します。 |
+| **他 CAD 連携** | 純 Rust の STEP 出力、`.mech.json`、MCP を通じて SolidCraft などの 3D CAD と基板・筐体を連携できます。 |
+| **Rust 完結** | 9つの Rust クレート＋WASM で組んでおり、外部 SPICE や EM ソルバーの事前導入は不要です。 |
+
+## 関連ページ
+
+- [インストールと起動](/air-eda-source/docs/installation/)
+- [クイックスタート](/air-eda-source/docs/quickstart/)
+- [MCP 接続とエージェント設計](/air-eda-source/docs/ai-mcp/)

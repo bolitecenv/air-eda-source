@@ -1,0 +1,68 @@
+/* AIR-eda Starlight Docs Theme — Refined Light-first Editorial & Precision Engineering */
+:root {
+  --sl-font: 'Inter', 'Hiragino Sans', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+  --sl-font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+
+  /* Dark mode palette (Starlight default root) */
+  --sl-color-white: #eef2f0;
+  --sl-color-gray-1: #d5ddd9;
+  --sl-color-gray-2: #b1bbb6;
+  --sl-color-gray-3: #838f89;
+  --sl-color-gray-4: #525d57;
+  --sl-color-gray-5: #2c3430;
+  --sl-color-gray-6: #1c221f;
+  --sl-color-gray-7: #151a17;
+  --sl-color-black: #101412;
+
+  --sl-color-accent-low: #163329;
+  --sl-color-accent: #4aa889;
+  --sl-color-accent-high: #a9e0cc;
+
+  --sl-color-bg-nav: rgba(16, 20, 18, 0.9);
+  --sl-color-bg-sidebar: #141916;
+  --sl-color-hairline-light: #222925;
+  --sl-color-hairline: #28312c;
+}
+
+:root[data-theme='light'] {
+  /* Light mode palette aligned with AIR-eda desktop UI */
+  --sl-color-white: #141816;
+  --sl-color-gray-1: #242b27;
+  --sl-color-gray-2: #3a433e;
+  --sl-color-gray-3: #5b6660;
+  --sl-color-gray-4: #8d9792;
+  --sl-color-gray-5: #d6dcd8;
+  --sl-color-gray-6: #eff2f0;
+  --sl-color-gray-7: #f7f8f6;
+  --sl-color-black: #fcfcfb;
+
+  --sl-color-accent-low: #e4f0eb;
+  --sl-color-accent: #1b4d3e;
+  --sl-color-accent-high: #12352b;
+
+  --sl-color-bg-nav: rgba(252, 252, 251, 0.92);
+  --sl-color-bg-sidebar: #f6f7f5;
+  --sl-color-hairline-light: #e4e8e5;
+  --sl-color-hairline: #dde2df;
+}
+
+.sl-markdown-content img {
+  border-radius: 4px;
+  border: 1px solid var(--sl-color-hairline);
+  box-shadow: 0 6px 18px rgba(16, 24, 20, 0.05);
+}
+
+.sl-markdown-content h1,
+.sl-markdown-content h2,
+.sl-markdown-content h3 {
+  letter-spacing: -0.02em;
+}
+
+header.header {
+  backdrop-filter: blur(12px);
+}
+
+.site-title {
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}

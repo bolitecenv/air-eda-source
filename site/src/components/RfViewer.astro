@@ -1,0 +1,550 @@
+---
+interface Props {
+  baseUrl: string;
+}
+
+const { baseUrl } = Astro.props;
+const cleanBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
+const dataUrl = `${cleanBase}/samples/rf-low-pass/filter-field.json`;
+const filterZip = `${cleanBase}/samples/rf-low-pass/filter.air-eda.zip`;
+const throughZip = `${cleanBase}/samples/rf-low-pass/through.air-eda.zip`;
+const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
+---
+
+<div class="rf-card" id="rf-viewer" data-results={dataUrl}>
+  <div class="rf-header">
+    <div>
+      <span class="rf-badge">3D FDTD 実計算データ</span>
+      <h3>1 GHz マイクロストリップ・ローパスフィルター</h3>
+      <p>
+        グラフの点を選ぶと、<code>emc-fdtd-rs</code> で計算した 500 MHz–2 GHz の S11 / S21 と、基板内の垂直電界 <code>|Ez|</code> が切り替わります。
+      </p>
+    </div>
+    <div class="rf-controls">
+      <label for="rf-frequency">周波数</label>
+      <select id="rf-frequency" aria-label="表示する周波数"></select>
+    </div>
+  </div>
+
+  <div class="rf-grid">
+    <figure class="rf-pane">
+      <figcaption class="rf-pane-head">
+        <div class="rf-metrics">
+          <span class="rf-chip rf-chip-s21">透過 S21 <strong id="rf-s21">—</strong></span>
+          <span class="rf-chip rf-chip-s11">反射 S11 <strong id="rf-s11">—</strong></span>
+        </div>
+        <span class="rf-hint">クリック / ← → キー</span>
+      </figcaption>
+      <svg
+        id="rf-chart"
+        class="rf-svg"
+        viewBox="0 0 500 228"
+        role="slider"
+        tabindex="0"
+        aria-label="Sパラメータ周波数グラフ"
+      ></svg>
+    </figure>
+
+    <figure class="rf-pane">
+      <figcaption class="rf-pane-head">
+        <span class="rf-field-title">垂直電界 <code>|Ez|</code></span>
+        <span class="rf-depth" id="rf-depth">表面から —</span>
+      </figcaption>
+      <div class="rf-canvas-wrap">
+        <canvas id="rf-map" width="1000" height="320" role="img" aria-label="基板内の垂直電界分布"></canvas>
+      </div>
+      <div class="rf-scale" aria-label="全周波数共通の線形色尺度">
+        <span>0</span>
+        <i class="rf-gradient" aria-hidden="true"></i>
+        <span id="rf-max">—</span>
+      </div>
+    </figure>
+  </div>
+
+  <p id="rf-load-error" class="rf-error" hidden>
+    データを読み込めませんでした。下の ZIP と CSV から確認できます。
+  </p>
+  <span id="rf-reading" class="sr-only" role="status"></span>
+
+  <div class="rf-footer">
+    <span class="rf-spec">62.6 × 20 mm · FR-4 (εr = 4.3, t = 1.6 mm) · 50 Ω 2ポート · 9点掃引</span>
+    <div class="rf-links">
+      <a href={filterZip} download>フィルター ZIP ↓</a>
+      <a href={throughZip} download>50 Ω 直線 ZIP ↓</a>
+      <a href={responseCsv} download>CSV ↓</a>
+    </div>
+  </div>
+</div>
+
+<style>
+  .rf-card {
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+    overflow: hidden;
+    margin-top: 32px;
+  }
+
+  .rf-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 18px;
+    padding: 22px 24px 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+  }
+
+  .rf-badge {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    border-radius: 2px;
+    padding: 2px 8px;
+    margin-bottom: 8px;
+  }
+
+  .rf-header h3 {
+    margin: 0 0 4px;
+    font-size: 1.1rem;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .rf-header p {
+    margin: 0;
+    max-width: 640px;
+    font-size: 0.86rem;
+    color: var(--ink-muted);
+    line-height: 1.6;
+  }
+
+  .rf-header code,
+  .rf-field-title code {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    background: var(--bg-subtle);
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: var(--ink);
+  }
+
+  .rf-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 11px;
+    border-radius: 3px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+  }
+
+  .rf-controls label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+
+  .rf-controls select {
+    font-family: var(--font-mono);
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--ink);
+    background: transparent;
+    border: none;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .rf-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.18fr;
+    gap: 20px;
+    padding: 20px 24px;
+  }
+
+  .rf-pane {
+    margin: 0;
+    padding: 16px;
+    border-radius: var(--radius-md);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .rf-pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 0.82rem;
+  }
+
+  .rf-metrics {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .rf-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: 2px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+
+  .rf-chip strong {
+    font-family: var(--font-mono);
+  }
+
+  .rf-chip-s21 {
+    color: #b45309;
+    border-color: #ebd3b3;
+    background: #fef8f0;
+  }
+
+  .rf-chip-s11 {
+    color: #1d4e78;
+    border-color: #c4d7e8;
+    background: #f2f7fb;
+  }
+
+  .rf-hint,
+  .rf-depth {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--ink-muted);
+  }
+
+  .rf-field-title {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .rf-svg {
+    width: 100%;
+    height: auto;
+    cursor: pointer;
+    outline: none;
+  }
+
+  .rf-svg:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+    border-radius: 6px;
+  }
+
+  :global(.rf-svg text) {
+    fill: #5f6b65;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  :global(.rf-gridline) {
+    stroke: #dde2de;
+    stroke-width: 1;
+  }
+
+  :global(.rf-cursor) {
+    stroke: #1b4d3e;
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+  }
+
+  :global(.rf-line-s21 polyline) {
+    stroke: #c45d16;
+    stroke-width: 2.4;
+  }
+  :global(.rf-line-s21 circle) {
+    fill: #c45d16;
+  }
+  :global(.rf-line-s11 polyline) {
+    stroke: #246094;
+    stroke-width: 2.2;
+  }
+  :global(.rf-line-s11 circle) {
+    fill: #246094;
+  }
+  :global(.rf-marker) {
+    stroke: #ffffff;
+    stroke-width: 2.2;
+  }
+
+  .rf-canvas-wrap {
+    border-radius: 3px;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    background: #131e35;
+  }
+
+  .rf-canvas-wrap canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .rf-scale {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--ink-muted);
+  }
+
+  .rf-gradient {
+    height: 7px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, hsl(240 83% 48%), hsl(180 83% 48%), hsl(120 83% 48%), hsl(60 83% 48%), hsl(0 83% 48%));
+  }
+
+  .rf-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 13px 24px;
+    border-top: 1px solid var(--line);
+    background: var(--bg-subtle);
+    font-size: 0.8rem;
+  }
+
+  .rf-spec {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--ink-muted);
+  }
+
+  .rf-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .rf-links a {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .rf-links a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .rf-error {
+    margin: 0 24px 16px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: #fdf3eb;
+    color: #9a4715;
+    font-size: 0.84rem;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    border: 0;
+  }
+
+  @media (max-width: 900px) {
+    .rf-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  (() => {
+    const viewer = document.getElementById('rf-viewer');
+    if (!viewer) return;
+    const chart = document.getElementById('rf-chart') as unknown as SVGSVGElement | null;
+    const select = document.getElementById('rf-frequency') as HTMLSelectElement | null;
+    const map = document.getElementById('rf-map') as HTMLCanvasElement | null;
+    if (!chart || !select || !map) return;
+
+    function svg(tag: string, attrs: Record<string, string | number>, parent: Element = chart!, text = '') {
+      const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+      if (text) node.textContent = text;
+      parent.append(node);
+      return node;
+    }
+
+    function setup(data: any) {
+      const { samples, bounds, ports, trace } = data;
+      const first = samples[0].mhz;
+      const last = samples[samples.length - 1].mhz;
+      const left = 44, right = 484, top = 22, bottom = 186;
+      const x = (f: number) => left + ((right - left) * (f - first)) / (last - first);
+      const floor = 5 * Math.floor(Math.min(...samples.flatMap((s: any) => [s.s11, s.s21])) / 5);
+      const ceil = 5 * Math.ceil(Math.max(0, ...samples.flatMap((s: any) => [s.s11, s.s21])) / 5);
+      const y = (db: number) => bottom - ((bottom - top) * (db - floor)) / (ceil - floor);
+      const peak = Math.max(...samples.map((s: any) => Math.max(...s.ez)));
+      const colors = Array.from({ length: 256 }, (_, i) => `hsl(${240 * (1 - i / 255)} 83% 48%)`);
+      const format = (n: number) => n.toFixed(2).replace('-', '−') + ' dB';
+      const ctx = map!.getContext('2d');
+      if (!ctx) throw new Error('Canvas unavailable');
+
+      const px = (v: number) => (map!.width * (v - bounds[0])) / (bounds[2] - bounds[0]);
+      const py = (v: number) => (map!.height * (v - bounds[1])) / (bounds[3] - bounds[1]);
+      const edges = (axis: number[], scale: (n: number) => number) =>
+        [axis[0], ...axis.slice(1).map((v, i) => (v + axis[i]) / 2), axis[axis.length - 1]].map((v) => Math.round(scale(v)));
+      const xx = edges(data.x, px);
+      const yy = edges(data.y, py);
+
+      function drawMap(sample: any) {
+        ctx!.fillStyle = '#131e35';
+        ctx!.fillRect(0, 0, map!.width, map!.height);
+        for (let j = 0; j < data.y.length; j++) {
+          for (let i = 0; i < data.x.length; i++) {
+            ctx!.fillStyle = colors[Math.round((255 * sample.ez[j * data.x.length + i]) / peak)];
+            ctx!.fillRect(xx[i], yy[j], xx[i + 1] - xx[i], yy[j + 1] - yy[j]);
+          }
+        }
+        ctx!.beginPath();
+        trace.forEach(([tx, ty]: [number, number], i: number) => {
+          if (i === 0) ctx!.moveTo(px(tx), py(ty));
+          else ctx!.lineTo(px(tx), py(ty));
+        });
+        ctx!.closePath();
+        ctx!.strokeStyle = 'rgba(255,255,255,0.78)';
+        ctx!.lineWidth = 2.2;
+        ctx!.stroke();
+
+        ports.forEach(([tx, ty]: [number, number], i: number) => {
+          ctx!.beginPath();
+          ctx!.arc(px(tx), py(ty), 6, 0, Math.PI * 2);
+          ctx!.fillStyle = '#ffffff';
+          ctx!.fill();
+          ctx!.strokeStyle = '#15234e';
+          ctx!.stroke();
+          ctx!.font = 'bold 26px system-ui, sans-serif';
+          ctx!.textAlign = i === 0 ? 'left' : 'right';
+          ctx!.lineWidth = 4;
+          const label = `P${i + 1}`;
+          ctx!.strokeText(label, px(tx), py(ty) - 14);
+          ctx!.fillText(label, px(tx), py(ty) - 14);
+          ctx!.lineWidth = 2;
+        });
+        map!.setAttribute('aria-label', `${sample.mhz} MHz の垂直電界分布。左が入力 P1、右が出力 P2。`);
+      }
+
+      svg('text', { x: 12, y: 15 }, chart!, 'dB');
+      for (let db = floor; db <= ceil; db += 5) {
+        svg('line', { x1: left, x2: right, y1: y(db), y2: y(db), class: 'rf-gridline' });
+        svg('text', { x: left - 8, y: y(db) + 4, 'text-anchor': 'end' }, chart!, String(db));
+      }
+      for (const f of [500, 1000, 1500, 2000]) {
+        svg('text', { x: x(f), y: bottom + 19, 'text-anchor': 'middle' }, chart!, String(f));
+      }
+      svg('text', { x: (left + right) / 2, y: 223, 'text-anchor': 'middle' }, chart!, '周波数 (MHz)');
+
+      const cursor = svg('line', { y1: top, y2: bottom, class: 'rf-cursor' });
+      const markers: Record<string, Element> = {};
+      for (const key of ['s11', 's21']) {
+        const series = svg('g', { class: `rf-line-${key}` });
+        svg(
+          'polyline',
+          { points: samples.map((s: any) => `${x(s.mhz)},${y(s[key])}`).join(' '), fill: 'none' },
+          series
+        );
+        for (const sample of samples) svg('circle', { cx: x(sample.mhz), cy: y(sample[key]), r: 2.8 }, series);
+        markers[key] = svg('circle', { r: 5.5, class: 'rf-marker' }, series);
+      }
+
+      for (const s of samples) select!.add(new Option(`${s.mhz} MHz`, String(s.mhz)));
+      chart!.setAttribute('aria-valuemin', String(first));
+      chart!.setAttribute('aria-valuemax', String(last));
+      const maxEl = document.getElementById('rf-max');
+      const depthEl = document.getElementById('rf-depth');
+      if (maxEl) maxEl.textContent = `${peak.toFixed(1)} V/m RMS`;
+      if (depthEl) depthEl.textContent = `表面から ${data.depth_mm.toFixed(2)} mm`;
+
+      let current = 0;
+      function choose(i: number) {
+        current = Math.max(0, Math.min(i, samples.length - 1));
+        const s = samples[current];
+        const cx = x(s.mhz);
+        select!.selectedIndex = current;
+        chart!.setAttribute('aria-valuenow', String(s.mhz));
+        chart!.setAttribute('aria-valuetext', `${s.mhz} MHz`);
+        cursor.setAttribute('x1', String(cx));
+        cursor.setAttribute('x2', String(cx));
+        for (const key of ['s11', 's21']) {
+          markers[key].setAttribute('cx', String(cx));
+          markers[key].setAttribute('cy', String(y(s[key])));
+          const el = document.getElementById(`rf-${key}`);
+          if (el) el.textContent = format(s[key]);
+        }
+        drawMap(s);
+        const readingEl = document.getElementById('rf-reading');
+        if (readingEl) readingEl.textContent = `${s.mhz} MHz、S21 ${format(s.s21)}、S11 ${format(s.s11)}`;
+      }
+
+      select!.addEventListener('change', () => choose(select!.selectedIndex));
+      chart!.addEventListener('click', (event) => {
+        const ctm = chart!.getScreenCTM();
+        if (!ctm) return;
+        const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse());
+        const idx = samples.reduce(
+          (best: number, s: any, i: number) =>
+            Math.abs(point.x - x(s.mhz)) < Math.abs(point.x - x(samples[best].mhz)) ? i : best,
+          0
+        );
+        choose(idx);
+      });
+      chart!.addEventListener('keydown', (event) => {
+        const keys: Record<string, number> = {
+          ArrowRight: current + 1,
+          ArrowUp: current + 1,
+          ArrowLeft: current - 1,
+          ArrowDown: current - 1,
+          Home: 0,
+          End: samples.length - 1,
+        };
+        if (!(event.key in keys)) return;
+        event.preventDefault();
+        choose(keys[event.key]);
+      });
+
+      const startIdx = samples.findIndex((s: any) => s.mhz === 1000);
+      choose(startIdx >= 0 ? startIdx : 0);
+    }
+
+    const url = viewer.dataset.results;
+    if (!url) return;
+    fetch(url)
+      .then((res) => {
+        if (!res.ok) throw new Error('Field data unavailable');
+        return res.json();
+      })
+      .then(setup)
+      .catch(() => {
+        const err = document.getElementById('rf-load-error');
+        if (err) err.hidden = false;
+      });
+  })();
+</script>

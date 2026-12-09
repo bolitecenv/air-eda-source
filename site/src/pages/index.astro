@@ -1,0 +1,686 @@
+---
+import '../styles/landing.css';
+import RfViewer from '../components/RfViewer.astro';
+
+const rawBase = import.meta.env.BASE_URL;
+const base = rawBase.endsWith('/') ? rawBase.slice(0, -1) : rawBase;
+const withBase = (p: string) => `${base}${p.startsWith('/') ? p : `/${p}`}`;
+
+const repoUrl = 'https://github.com/bolitecenv/air-eda-source';
+const releasesUrl = `${repoUrl}/releases`;
+const licenseUrl = `${repoUrl}/blob/main/LICENSE`;
+
+const heroViews = [
+  {
+    id: 'pcb-2d',
+    label: 'PCB',
+    img: withBase('/images/hero-pcb-2d.webp'),
+    alt: 'AIR-eda の PCB エディタ。4層・107部品・1,376配線の RA6T2 基板。',
+    captionTitle: 'PCB レイアウト',
+    captionDesc: '4層（F.Cu / In1.Cu / In2.Cu / B.Cu）の配線・ベタ銅箔・A* 自動配線・差動ペアに対応。',
+  },
+  {
+    id: 'pcb-3d',
+    label: '3D ビュー',
+    img: withBase('/images/hero-pcb-3d.webp'),
+    alt: 'AIR-eda の 3D ビュー。RA6T2 基板と実装部品の立体表示。',
+    captionTitle: '3D ビュー',
+    captionDesc: 'KiCad 公式 STEP モデルをオンデマンド取得し、オフラインにキャッシュ。',
+  },
+  {
+    id: 'schematic',
+    label: '回路図',
+    img: withBase('/images/schematic-control.webp'),
+    alt: 'AIR-eda の階層回路図エディタ。Top / Control モジュール。',
+    captionTitle: '階層回路図',
+    captionDesc: 'Control / Motor Drive / Power など機能ごとのシートで管理。',
+  },
+  {
+    id: 'mfg-preview',
+    label: '製造プレビュー',
+    img: withBase('/images/mfg-preview.webp'),
+    alt: 'Gerber と同一ジオメトリで描画した製造プレビュー。',
+    captionTitle: '製造プレビュー',
+    captionDesc: 'Gerber 出力と同一のジオメトリをそのまま描画。',
+  },
+];
+---
+
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#1b4d3e" />
+    <title>AIR-eda ｜ AI nativeなEDA — OSSのRust製EDA</title>
+    <meta
+      name="description"
+      content="AI nativeなEDA。MCP、SPICE回路シミュレーション、DC/熱/3D電磁界解析、DRC・JLCDFM、SolidCraft連携をRustだけで組んだOSS（ソース公開・ベータ版）のローカルEDA。"
+    />
+    <link rel="icon" type="image/svg+xml" href={withBase('/favicon.svg')} />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <!-- Header -->
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href={withBase('/')} aria-label="AIR-eda ホーム">
+          <img src={withBase('/favicon.svg')} alt="" width="26" height="26" />
+          <span>AIR-eda</span>
+          <span class="brand-badge">Beta</span>
+        </a>
+
+        <nav class="nav-links" aria-label="メインナビゲーション">
+          <a href="#ai">MCP / AI</a>
+          <a href="#simulation">回路シミュ</a>
+          <a href="#analysis">物理解析</a>
+          <a href="#dfm">DRC / DFM</a>
+          <a href="#cad">CAD 連携</a>
+          <a href="#rust">Rust</a>
+          <a href={withBase('/docs/overview/')}>Docs</a>
+        </nav>
+
+        <div class="header-actions">
+          <a class="btn btn-ghost" href={repoUrl} target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          <a class="btn btn-primary" href="#download">ダウンロード</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- Hero -->
+      <section class="hero">
+        <div class="container">
+          <div class="hero-top">
+            <div class="status-pills">
+              <span class="pill"><span class="pill-dot"></span>Public Beta · v0.1.38</span>
+              <span class="pill"><span class="pill-dot pill-dot-amber"></span>Source-Available OSS</span>
+              <span class="pill">Pure Rust</span>
+            </div>
+
+            <h1>AI nativeなEDA</h1>
+            <p class="hero-subtitle">OSS の Rust 製 EDA</p>
+
+            <p class="hero-lead">
+              回路図、多層PCB、SPICE、DC・熱・3D電磁界解析、JLCDFM、3D STEP出力までひとつのアプリに収めました。外部ソルバーは不要。<br />
+              オフラインで動き、データは手元のPCに残ります。
+            </p>
+
+            <div class="hero-cta">
+              <a class="btn btn-primary btn-lg" href="#download">デスクトップ版をダウンロード</a>
+              <a class="btn btn-secondary btn-lg" href={withBase('/docs/overview/')}>ドキュメント →</a>
+            </div>
+            <p class="hero-note">
+              macOS / Windows / Linux · ベータ版 · 個人は商用を含め無償
+            </p>
+          </div>
+
+          <!-- Interactive Multi-view Showcase -->
+          <div class="showcase-frame" id="hero-showcase">
+            <div class="showcase-bar">
+              <div class="showcase-tabs" role="tablist" aria-label="エディタ画面の切替">
+                {heroViews.map((v, idx) => (
+                  <button
+                    type="button"
+                    class="showcase-tab"
+                    role="tab"
+                    data-target={v.id}
+                    aria-selected={idx === 0 ? 'true' : 'false'}
+                  >
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+              <span class="showcase-meta">RA6T2 FOC Board · 4 Layers · 107 Parts · 1,376 Traces</span>
+            </div>
+
+            <div class="showcase-stage">
+              {heroViews.map((v, idx) => (
+                <figure
+                  class={`showcase-panel ${idx === 0 ? 'is-active' : ''}`}
+                  data-panel={v.id}
+                  data-title={v.captionTitle}
+                  data-desc={v.captionDesc}
+                >
+                  <img src={v.img} alt={v.alt} width="1920" height="1200" loading={idx === 0 ? 'eager' : 'lazy'} />
+                </figure>
+              ))}
+            </div>
+
+            <div class="showcase-caption-bar">
+              <div>
+                <strong id="showcase-title">{heroViews[0].captionTitle}</strong>
+                <span id="showcase-desc"> — {heroViews[0].captionDesc}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6 Pillars -->
+      <section class="pillars-strip" aria-label="主な機能">
+        <div class="container">
+          <div class="pillars-grid">
+            <a class="pillar-card" href="#ai">
+              <span class="pillar-num">01</span>
+              <h3>AI 駆動回路設計</h3>
+              <p>同梱 MCP サーバー経由で、Codex 等から回路・配線・DRC を直接操作。</p>
+            </a>
+            <a class="pillar-card" href="#simulation">
+              <span class="pillar-num">02</span>
+              <h3>内蔵 SPICE シミュレータ</h3>
+              <p>回路図のまま DC / AC / 過渡解析を実行。ネットリスト書き出し不要。</p>
+            </a>
+            <a class="pillar-card" href="#analysis">
+              <span class="pillar-num">03</span>
+              <h3>DC・熱・3D 電磁界解析</h3>
+              <p>電圧降下・温度分布・Sパラメータ・遠方界をローカル FDTD で計算。</p>
+            </a>
+            <a class="pillar-card" href="#dfm">
+              <span class="pillar-num">04</span>
+              <h3>DRC と JLCDFM</h3>
+              <p>設計ルール検査と JLCPCB DFM チェック、Gerber / BOM / CPL 出力。</p>
+            </a>
+            <a class="pillar-card" href="#cad">
+              <span class="pillar-num">05</span>
+              <h3>他 CAD との協調動作</h3>
+              <p>STEP + .mech.json + MCP で SolidCraft 等の 3D CAD と基板・筐体を連携。</p>
+            </a>
+            <a class="pillar-card" href="#rust">
+              <span class="pillar-num">06</span>
+              <h3>Rust 単体で完結</h3>
+              <p>9つの Rust クレート＋WASM。重い外部ツール依存なしで動作。</p>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 01: AI-Driven Design -->
+      <section class="section" id="ai">
+        <div class="container">
+          <div class="split">
+            <div>
+              <span class="eyebrow">01 · MCP / AI</span>
+              <h2 style="margin: 0 0 14px; font-size: clamp(1.55rem, 2.6vw, 2.05rem); letter-spacing: -0.03em; line-height: 1.28;">
+                AIエージェントと設計する
+              </h2>
+              <p style="margin: 0 0 16px; color: var(--ink-muted);">
+                デスクトップ版に MCP サーバー（<code>air-eda-local</code>）とランタイムを同梱しています。Node.js の導入やサーバー起動は不要で、メニューから設定をコピーするだけで Codex・Claude Code・Antigravity 等と繋がります。
+              </p>
+              <p style="margin: 0 0 22px; color: var(--ink-muted);">
+                部品配置、ネット接続、自動配線、DRC / JLCDFM チェック、3D STEP 書き出しまでエージェント側から実行でき、結果はそのまま GUI と保存履歴に残ります。
+              </p>
+
+              <a class="link-arrow" href={withBase('/docs/ai-mcp/')}>MCP 接続ガイド →</a>
+            </div>
+
+            <div class="mcp-card">
+              <div class="mcp-card-head">
+                <span>air-eda-local · bundled stdio MCP</span>
+                <span>Codex / Claude / Antigravity</span>
+              </div>
+              <div class="mcp-card-body">
+                <div class="mcp-flow">
+                  <div class="mcp-step">
+                    <span class="mcp-step-idx">1</span>
+                    <div>
+                      <div class="mcp-step-title">回路図・階層モジュール編集</div>
+                      <div class="mcp-step-desc">部品追加、ネット接続、ERC 確認</div>
+                    </div>
+                    <span class="mcp-step-tool">connect_nets</span>
+                  </div>
+                  <div class="mcp-step">
+                    <span class="mcp-step-idx">2</span>
+                    <div>
+                      <div class="mcp-step-title">配置・配線</div>
+                      <div class="mcp-step-desc">配置診断、差動ペア、A* 自動配線</div>
+                    </div>
+                    <span class="mcp-step-tool">auto_route</span>
+                  </div>
+                  <div class="mcp-step">
+                    <span class="mcp-step-idx">3</span>
+                    <div>
+                      <div class="mcp-step-title">DRC / JLCDFM 確認</div>
+                      <div class="mcp-step-desc">ルール照合、ショート修正</div>
+                    </div>
+                    <span class="mcp-step-tool">compare_jlcdfm</span>
+                  </div>
+                  <div class="mcp-step">
+                    <span class="mcp-step-idx">4</span>
+                    <div>
+                      <div class="mcp-step-title">製造・3D 書き出し</div>
+                      <div class="mcp-step-desc">Gerber / BOM / CPL / STEP 生成</div>
+                    </div>
+                    <span class="mcp-step-tool">export_board_3d</span>
+                  </div>
+                </div>
+
+                <pre class="code-block"><code><span class="c-dim"># メニュー「MCP → Codex 用の設定をコピー（TOML）」</span>
+<span class="c-key">[mcp_servers.air-eda-local]</span>
+command = <span class="c-str">"/Applications/AIR-eda.app/.../air-eda-mcp"</span>
+args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.1:18080"</span>]</code></pre>
+
+                <div class="skill-tags" aria-label="同梱スキル">
+                  <span class="skill-tag">schematic-capture</span>
+                  <span class="skill-tag">pcb-placement</span>
+                  <span class="skill-tag">diff-pair-routing</span>
+                  <span class="skill-tag">manual-routing</span>
+                  <span class="skill-tag">release-gate</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02: Circuit Simulation -->
+      <section class="section section-alt" id="simulation">
+        <div class="container">
+          <div class="split split-reverse">
+            <figure class="media-card">
+              <img
+                src={withBase('/images/circuit-sim-waveform.webp')}
+                alt="回路図エディタ上のシミュレーションパネル。AC 周波数特性（15 kHz–1.5 MHz）を 16 ms で計算。"
+                width="1920"
+                height="1200"
+                loading="lazy"
+              />
+              <figcaption>
+                <strong>AC 周波数特性 · 15 kHz–1.5 MHz（計算時間 16 ms）</strong>
+                金属探知機コイル回路のシミュレーション結果。
+              </figcaption>
+            </figure>
+
+            <div>
+              <span class="eyebrow">02 · Circuit Simulation</span>
+              <h2 style="margin: 0 0 14px; font-size: clamp(1.55rem, 2.6vw, 2.05rem); letter-spacing: -0.03em; line-height: 1.28;">
+                回路図のままシミュレーション
+              </h2>
+              <p style="margin: 0 0 16px; color: var(--ink-muted);">
+                純 Rust の回路シミュレータ（<code>circuit-sim-rs</code>）を内蔵しています。DC 動作点、DC スイープ、AC 周波数特性、過渡解析を回路図のサイドパネルからそのまま実行できます。
+              </p>
+              <p style="margin: 0 0 22px; color: var(--ink-muted);">
+                電圧源・電流源はネットへ直接与えるため、BOM に余計な部品は残りません。モデル未設定の部品や開放端子は実行前に一覧で表示します。
+              </p>
+
+              <a class="link-arrow" href={withBase('/docs/circuit-simulation/')}>回路シミュレーションの仕様 →</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 03: DC, Thermal, and 3D EM Analysis -->
+      <section class="section" id="analysis">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">03 · Physics Analysis</span>
+            <h2>DC・熱・3D 電磁界を基板の上で解く</h2>
+            <p>
+              配置した銅箔とビアの形状をそのまま計算します。DC 電圧降下・温度分布・2ポート S パラメータ・遠方界放射まで、すべてこの PC で計算して PCB に重ね表示できます。
+            </p>
+          </div>
+
+          <RfViewer baseUrl={import.meta.env.BASE_URL} />
+
+          <div class="trio-grid">
+            <figure class="media-card">
+              <img
+                src={withBase('/images/analysis-dc-config.webp')}
+                alt="DC 電流・電圧降下解析の条件設定画面。PHASE_A 5A の条件。"
+                width="1920"
+                height="1200"
+                loading="lazy"
+              />
+              <figcaption>
+                <strong>DC 電流・電圧降下</strong>
+                銅厚・ビアめっき厚・負荷電流を指定し、IR ドロップとメッシュ収束を確認。
+              </figcaption>
+            </figure>
+
+            <figure class="media-card">
+              <img
+                src={withBase('/samples/metal-detector/thermal-overlay.webp')}
+                alt="金属探知機基板の表面温度分布。R1 付近 40.2 °C。"
+                width="1838"
+                height="1150"
+                loading="lazy"
+              />
+              <figcaption>
+                <strong>熱解析・DC 銅損</strong>
+                部品発熱と配線損失から基板温度を計算（周囲 25 °C · R1 付近 40.2 °C 参考値）。
+              </figcaption>
+            </figure>
+
+            <figure class="media-card">
+              <img
+                src={withBase('/samples/metal-detector/reference-patch-far-field.webp')}
+                alt="2.45 GHz パッチアンテナの距離 3 m 遠方界放射パターン。"
+                width="1838"
+                height="1150"
+                loading="lazy"
+              />
+              <figcaption>
+                <strong>遠方界放射（3D FDTD）</strong>
+                2.45 GHz パッチアンテナ、距離 3 m の放射方向と電界強度を基板に表示。
+              </figcaption>
+            </figure>
+          </div>
+
+          <div style="margin-top: 22px;">
+            <a class="link-arrow" href={withBase('/docs/board-analysis/')}>解析の前提条件と使い方 →</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 04: DRC & JLCDFM -->
+      <section class="section section-alt" id="dfm">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">04 · DRC &amp; JLCDFM</span>
+            <h2>DRC と JLCPCB DFM チェック</h2>
+            <p>
+              設計ルール検査（DRC）に加え、JLCPCB 基準を近似した DFM チェックを内蔵しています。配線間隔、環状幅、ビア対パッド、ソルダーマスク開口を項目別に検査し、該当箇所へ直接ジャンプできます。
+            </p>
+          </div>
+
+          <div class="duo-grid">
+            <figure class="media-card">
+              <img
+                src={withBase('/images/jlcdfm-check.webp')}
+                alt="JLCPCB DFM Check パネル。Danger・Warning・Good の集計と項目別ルール判定。"
+                width="1920"
+                height="1200"
+                loading="lazy"
+              />
+              <figcaption>
+                <strong>JLCPCB DFM Check</strong>
+                Danger / Warning / Good で分類し、配線・ランド・ドリル・レジストの違反箇所を表示。
+              </figcaption>
+            </figure>
+
+            <figure class="media-card">
+              <img
+                src={withBase('/images/drc-check.webp')}
+                alt="Design Rule Check パネル。フットプリント重複・最小配線長・スタブの検出。"
+                width="1920"
+                height="1200"
+                loading="lazy"
+              />
+              <figcaption>
+                <strong>製造判定 DRC ＆ 出力</strong>
+                干渉・ショート・スタブを検出。Gerber、Drill、JLCPCB 用 BOM / CPL を一括出力。
+              </figcaption>
+            </figure>
+          </div>
+
+          <div style="margin-top: 22px;">
+            <a class="link-arrow" href={withBase('/docs/drc-jlcdfm/')}>DRC・JLCDFM の詳細 →</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 05: Collaboration with Other CAD (SolidCraft) -->
+      <section class="section" id="cad">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">05 · ECAD × MCAD</span>
+            <h2>SolidCraft など他 CAD との協調動作</h2>
+            <p>
+              純 Rust のパラメトリック STEP 出力と機械制約データ（<code>.mech.json</code>）、さらに MCP を組み合わせ、基板と筐体を往復しながら設計できます。
+            </p>
+          </div>
+
+          <div class="cad-banner">
+            <div class="cad-banner-bar">
+              <span>SolidCraft（左：MagSafe 筐体） × AIR-eda（右：4層 PCB）</span>
+              <span>STEP + .mech.json + MCP</span>
+            </div>
+            <img
+              src={withBase('/images/solidcraft-collab.webp')}
+              alt="SolidCraft で設計中の半透明 MagSafe 筐体と、AIR-eda の同じ4層PCBレイアウト。"
+              width="2200"
+              height="1118"
+              loading="lazy"
+            />
+          </div>
+
+          <div class="cad-points">
+            <div class="cad-point">
+              <h3>純 Rust の STEP 書き出し</h3>
+              <p>外部 CAD カーネルなしで、基板・穴・部品の 3D アセンブリ STEP を生成します。</p>
+            </div>
+            <div class="cad-point">
+              <h3>機械制約の共有（.mech.json）</h3>
+              <p>外形寸法、マウント穴、USB-C やピンヘッダの開口位置、部品高さをそのまま渡せます。</p>
+            </div>
+            <div class="cad-point">
+              <h3>MCP による協調修正</h3>
+              <p>AIR-eda と SolidCraft の両方を MCP で繋ぎ、干渉確認と基板・筐体の修正を反復できます。</p>
+            </div>
+          </div>
+
+          <div style="margin-top: 22px;">
+            <a class="link-arrow" href={withBase('/docs/cad-collaboration/')}>SolidCraft との連携手順 →</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 06: Pure Rust Architecture (Concise) -->
+      <section class="section section-alt" id="rust">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">06 · Pure Rust</span>
+            <h2>Rust だけで組んだエンジン</h2>
+            <p>
+              ngspice・openEMS・OpenCASCADE のような外部ツールは使わず、コアから解析・3D 出力まで Rust と WebAssembly で完結させています。
+            </p>
+          </div>
+
+          <div class="rust-grid">
+            <div class="rust-cell">
+              <span class="rust-cell-label">Core &amp; Routing</span>
+              <h3>設計・配線・DRC</h3>
+              <p>階層回路、多層配線、A* 自動配線、WASM リアルタイム演算。</p>
+              <span class="rust-crates-line">core-rs · board-engine-rs · board-compute-rs</span>
+            </div>
+            <div class="rust-cell">
+              <span class="rust-cell-label">SPICE</span>
+              <h3>回路シミュレータ</h3>
+              <p>DC・AC・過渡解析とネットリスト生成を内蔵。</p>
+              <span class="rust-crates-line">circuit-sim-rs · sim-netlist-rs</span>
+            </div>
+            <div class="rust-cell">
+              <span class="rust-cell-label">Physics</span>
+              <h3>DC・熱・3D FDTD</h3>
+              <p>電圧降下、温度分布、Sパラメータ、遠方界をローカル計算。</p>
+              <span class="rust-crates-line">emc-fdtd-rs</span>
+            </div>
+            <div class="rust-cell">
+              <span class="rust-cell-label">Storage &amp; Output</span>
+              <h3>ローカル保存・出力</h3>
+              <p>SQLite 履歴、Git フォルダ同期、Gerber・STEP 書き出し。</p>
+              <span class="rust-crates-line">api-rs · route-preview-rs · stroke-text-rs</span>
+            </div>
+          </div>
+
+          <div style="margin-top: 20px;">
+            <a class="link-arrow" href={withBase('/docs/architecture/')}>クレート構成の詳細 →</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 07: Download (Concise OS Icons + GitHub Releases) -->
+      <section class="section" id="download">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">Download</span>
+            <h2>ダウンロード</h2>
+            <p>
+              デスクトップ版は解析ソルバーと MCP ランタイムを同梱しています。CLI 版・ソースビルドの手順はドキュメントにまとめています。
+            </p>
+          </div>
+
+          <div class="os-cards">
+            <a class="os-card" href={releasesUrl} target="_blank" rel="noopener noreferrer">
+              <span class="os-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.66-.81 1.11-1.93.99-3.07-.96.04-2.13.64-2.82 1.45-.62.71-1.16 1.86-1.01 2.97 1.08.08 2.18-.54 2.84-1.35z" />
+                </svg>
+              </span>
+              <div>
+                <h3>macOS</h3>
+                <p>Apple Silicon / Intel<br />.pkg インストーラー</p>
+              </div>
+            </a>
+
+            <a class="os-card" href={releasesUrl} target="_blank" rel="noopener noreferrer">
+              <span class="os-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M3 5.55 10.35 4.5v7.1H3V5.55zm8.2-1.17L21 3v8.6h-9.8V4.38zM3 12.45h7.35v7.1L3 18.45v-6zm8.2 0H21V21l-9.8-1.38v-7.17z" />
+                </svg>
+              </span>
+              <div>
+                <h3>Windows</h3>
+                <p>Windows x64<br />.exe インストーラー</p>
+              </div>
+            </a>
+
+            <a class="os-card" href={releasesUrl} target="_blank" rel="noopener noreferrer">
+              <span class="os-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">
+                  <rect x="3" y="4" width="18" height="16" />
+                  <path d="M7 9l3 3-3 3M12 15h5" />
+                </svg>
+              </span>
+              <div>
+                <h3>Linux</h3>
+                <p>Ubuntu 22.04 x64<br />.deb パッケージ</p>
+              </div>
+            </a>
+          </div>
+
+          <div class="download-actions">
+            <a class="btn btn-primary btn-lg" href={releasesUrl} target="_blank" rel="noopener noreferrer">
+              GitHub Releases で入手 ↗
+            </a>
+            <a class="link-arrow" href={withBase('/docs/installation/')}>CLI 版・ソースビルド手順 →</a>
+            <a class="link-arrow" href={withBase('/docs/samples/')}>サンプルプロジェクト →</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 08: OSS & Beta Notice -->
+      <section class="section section-alt" id="oss">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">Status &amp; License</span>
+            <h2>ソース公開とベータ版について</h2>
+          </div>
+
+          <div class="notice-grid">
+            <div class="notice-card">
+              <span class="pill"><span class="pill-dot"></span>Public Beta · v0.1.x</span>
+              <h3>開発中のベータ版です</h3>
+              <p>
+                機能やファイル形式は更新の過程で変わることがあります。重要な設計は「保存版」や Git フォルダ・ZIP でバックアップしてください。
+              </p>
+              <ul>
+                <li>プレビュー版は Windows 発行元署名および macOS Developer ID 公証を行っていません。</li>
+                <li>熱・電磁界などの解析値はメッシュ条件に依存する参考値です。実機測定と併用してください。</li>
+                <li>不具合報告や要望は GitHub Issues へお寄せください。</li>
+              </ul>
+              <a class="link-arrow" href={`${repoUrl}/issues`} target="_blank" rel="noopener noreferrer">
+                GitHub Issues ↗
+              </a>
+            </div>
+
+            <div class="notice-card">
+              <span class="pill"><span class="pill-dot pill-dot-amber"></span>Source-Available OSS</span>
+              <h3>ソース公開・利用条件</h3>
+              <p>
+                コードはすべて GitHub で公開しており、閲覧・ビルド・改変ができます。個人利用と企業商用利用で条件が分かれています。
+              </p>
+              <ul>
+                <li><strong>個人：</strong>商用（個人事業・基板販売・改変版配布）を含め無償で利用可能。</li>
+                <li><strong>企業：</strong>非商用は無償。商用利用には別途許諾が必要。</li>
+                <li><strong>派生版：</strong>配布・サービス提供時は元が AIR-eda である旨を表示。</li>
+                <li><strong>部品データ：</strong>KiCad 由来データは CC BY-SA 4.0（設計例外付き）。</li>
+              </ul>
+              <div style="display: flex; flex-wrap: wrap; gap: 18px;">
+                <a class="link-arrow" href={licenseUrl} target="_blank" rel="noopener noreferrer">LICENSE 全文 ↗</a>
+                <a class="link-arrow" href={withBase('/docs/license/')}>詳細ページ →</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <a class="brand" href={withBase('/')}>
+            <img src={withBase('/favicon.svg')} alt="" width="22" height="22" />
+            <span>AIR-eda</span>
+          </a>
+          <p>AI nativeなEDA — OSS の Rust 製ローカル EDA（Public Beta）</p>
+        </div>
+
+        <div class="footer-cols">
+          <div class="footer-col">
+            <h4>Docs</h4>
+            <ul>
+              <li><a href={withBase('/docs/overview/')}>概要</a></li>
+              <li><a href={withBase('/docs/installation/')}>インストール</a></li>
+              <li><a href={withBase('/docs/ai-mcp/')}>MCP / AI 設計</a></li>
+              <li><a href={withBase('/docs/board-analysis/')}>DC・熱・電磁界解析</a></li>
+              <li><a href={withBase('/docs/drc-jlcdfm/')}>DRC / JLCDFM</a></li>
+              <li><a href={withBase('/docs/cad-collaboration/')}>SolidCraft 連携</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h4>Links</h4>
+            <ul>
+              <li><a href={repoUrl} target="_blank" rel="noopener noreferrer">GitHub ↗</a></li>
+              <li><a href={releasesUrl} target="_blank" rel="noopener noreferrer">Releases ↗</a></li>
+              <li><a href={withBase('/docs/samples/')}>サンプル</a></li>
+              <li><a href={withBase('/docs/architecture/')}>Rust 構成</a></li>
+              <li><a href={withBase('/docs/license/')}>ライセンス</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      (() => {
+        const tabs = document.querySelectorAll<HTMLButtonElement>('#hero-showcase .showcase-tab');
+        const panels = document.querySelectorAll<HTMLElement>('#hero-showcase .showcase-panel');
+        const titleEl = document.getElementById('showcase-title');
+        const descEl = document.getElementById('showcase-desc');
+
+        tabs.forEach((tab) => {
+          tab.addEventListener('click', () => {
+            const target = tab.dataset.target;
+            tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+            panels.forEach((p) => {
+              const active = p.dataset.panel === target;
+              p.classList.toggle('is-active', active);
+              if (active && titleEl && descEl) {
+                titleEl.textContent = p.dataset.title || '';
+                descEl.textContent = p.dataset.desc ? ` — ${p.dataset.desc}` : '';
+              }
+            });
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>

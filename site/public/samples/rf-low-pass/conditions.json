@@ -1,0 +1,59 @@
+{
+  "air_padding_mm": 20,
+  "angular_step_deg": 10,
+  "dielectrics": [
+    {
+      "conductivity_s_m": 0.0,
+      "epsilon_r": 4.3
+    }
+  ],
+  "distance_m": 3.0,
+  "end_criteria": 0.0001,
+  "frequencies_mhz": [
+    500,
+    750,
+    875,
+    1000,
+    1125,
+    1250,
+    1500,
+    1750,
+    2000
+  ],
+  "layers": [
+    {
+      "copper_um": 35.0,
+      "layer": "front_copper",
+      "z_mm": 0.0
+    },
+    {
+      "copper_um": 35.0,
+      "layer": "back_copper",
+      "z_mm": 1.6
+    }
+  ],
+  "max_timesteps": 120000,
+  "mesh_convergence": {
+    "enabled": false,
+    "max_levels": 3,
+    "refinement_factor": 1.5,
+    "time_budget_seconds": 1800
+  },
+  "mesh_step_mm": 2.5,
+  "port": {
+    "aperture_mm": 1.2,
+    "incident_power_w": 0.001,
+    "reference_layer": "back_copper",
+    "reference_net": "GND",
+    "resistance_ohm": 50.0,
+    "signal_layer": "front_copper",
+    "signal_net": "RF",
+    "x_mm": 1.9,
+    "y_mm": 10.0
+  },
+  "via_plating_um": 25.0,
+  "output_xy_mm": [
+    60.7,
+    10.0
+  ]
+}
