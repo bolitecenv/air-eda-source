@@ -177,3 +177,7 @@ export function useActivityTimelinePreference() {
 export function useLiveSyncPreference() {
   return useStoredBooleanPreference('air-eda.live-sync', 'air-eda:live-sync-changed', true);
 }
+
+export function useCloudAutoSyncPreference() {
+  return useStoredBooleanPreference('air-eda.cloud-auto-sync', 'air-eda:cloud-auto-sync-changed', true);
+}

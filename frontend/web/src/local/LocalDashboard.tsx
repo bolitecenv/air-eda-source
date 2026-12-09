@@ -8,7 +8,7 @@ import { EditorSettingsModal } from '../project/EditorSettingsModal';
 import { LibraryManager } from '../library/LibraryManager';
 import { apiError, downloadProject, importProject } from '../common/projectTransfer';
 import { jsonRequest, workspaceApi, type ProjectSummary } from '../project/workspaceApi';
-import { cloudCall, type CloudState, type ProjectTeam } from './cloudWorkspace';
+import { cloudCall, type CloudOpenRemoteResult, type CloudState, type CloudSyncActionResult, type ProjectTeam } from './cloudWorkspace';
 import { FolderBrowserDialog } from './FolderBrowserDialog';
 import { createProjectInFolder, formatShortFolderPath, openProjectFolder } from './projectFolders';
 import sampleZip from '../../../../docs/samples/rc-low-pass.air-eda.zip?url';
@@ -192,12 +192,42 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       setNotice(t(`「${title}」をクラウドから削除しました。`, `Deleted "${title}" from cloud.`));
     });
   }
-  function transfer(action: 'push' | 'pull' | 'publish' | 'push-team', id: string, team?: string) {
+  function transfer(action: 'push' | 'pull' | 'publish' | 'push-team' | 'sync', id: string, team?: string) {
     return run(async () => {
+      if (action === 'sync') {
+        const result = await cloudCall<CloudSyncActionResult>('sync', id);
+        if (result.action === 'conflict') {
+          onOpen(id);
+          return;
+        }
+        setSharedUrl(result.url || '');
+        setNotice(
+          result.action === 'pushed'
+            ? t('変更をクラウドへ同期しました。', 'Synced local changes to cloud.')
+            : result.action === 'pulled'
+              ? t('クラウドの最新状態を取り込みました。', 'Pulled latest changes from cloud.')
+              : t('クラウドと最新状態で同期済みです。', 'Already up to date with cloud.'),
+        );
+        setDialog(null);
+        return;
+      }
       const result = await cloudCall<{url?: string}>(action, id, team);
       setSharedUrl(result.url || '');
       setNotice(action === 'publish' ? 'この版の公開コピーを作成しました。' : action === 'pull' ? 'このPCに更新を取り込みました。' : action === 'push-team' || cloud.links[id]?.teamId ? 'チームに保存しました。' : 'マイクラウドに保存しました。');
       setDialog(null);
+    });
+  }
+  const linkedLocalByRemote = new Map<string, string>();
+  for (const [localId, entry] of Object.entries(cloud.links)) {
+    if (!entry.fork && entry.remote) {
+      linkedLocalByRemote.set(entry.remote, localId);
+    }
+  }
+  function openRemoteInApp(project: ProjectSummary) {
+    return run(async () => {
+      const action = section === 'team' ? 'open-team-remote' : 'open-remote';
+      const result = await cloudCall<CloudOpenRemoteResult>(action, project.id, section === 'team' ? teamId : undefined);
+      onOpen(result.id);
     });
   }
   const recent = section === 'local' ? projects?.reduce<ProjectSummary | undefined>(
@@ -333,17 +363,34 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
             const link = cloud.links[p.id];
             const title = p.name || p.id;
             const source = cloud.sources[p.id];
-            return <li key={p.id}><button className="home-open" aria-label={title} disabled={busy} onClick={() => remote ? openWeb(p.id) : onOpen(p.id)}>
+            const isEditableCloud = section === 'mine' || section === 'team';
+            const isLinkedOnPc = isEditableCloud && linkedLocalByRemote.has(p.id);
+            const isLocalCloudSynced = !remote && Boolean(link && !link.fork);
+            return <li key={p.id}><button className="home-open" aria-label={title} disabled={busy} onClick={() => isEditableCloud ? void openRemoteInApp(p) : remote ? openWeb(p.id) : onOpen(p.id)}>
               <ProjectPreview project={p} loadRemote={remote ? remotePreview : undefined} />
               <span className="home-info"><strong>{title}</strong><small>{remote && p.owner_name + ' · '}{p.component_count} 部品 · {p.net_count} ネット</small>
                 {p.folder_path && <small className="home-folder-badge" title={p.folder_path}><Icon name="folder" size={12} /><span>{formatShortFolderPath(p.folder_path)}</span></small>}
+                {isLocalCloudSynced && <small className="home-cloud-badge"><Icon name="refresh" size={12} /><span>{link?.teamId ? t('チーム同期中', 'Team synced') : t('マイクラウド同期中', 'Cloud synced')}</span></small>}
+                {isLinkedOnPc && <small className="home-cloud-badge"><Icon name="refresh" size={12} /><span>{t('このPCと同期中', 'Synced with this PC')}</span></small>}
                 <small>{p.updated_at ? formatDate.format(p.updated_at*1000) + ' 更新' : '作成直後'}</small></span></button>
               {source && <button disabled={busy} onClick={() => openWeb(source.remote)}>元の設計 · {source.author}</button>}
               {remote ? (
                 <div className="home-card-actions">
-                  <button disabled={busy} onClick={() => run(async () => {
-                    const result = await cloudCall<{id:string}>(section === 'team' ? 'team-checkout' : section === 'mine' ? 'checkout' : 'copy', p.id, section === 'team' ? teamId : undefined); onOpen(result.id);
-                  })}>このPCにコピー</button>
+                  {isEditableCloud ? (
+                    <>
+                      <button className="home-card-primary" disabled={busy} onClick={() => void openRemoteInApp(p)}>
+                        {t('PCで開く', 'Open in app')}
+                      </button>
+                      <button disabled={busy} onClick={() => openWeb(p.id)}>{t('Webで開く', 'Open in Web')}</button>
+                    </>
+                  ) : (
+                    <>
+                      <button disabled={busy} onClick={() => run(async () => {
+                        const result = await cloudCall<{id:string}>('copy', p.id); onOpen(result.id);
+                      })}>{t('このPCにコピー', 'Copy to this PC')}</button>
+                      <button disabled={busy} onClick={() => openWeb(p.id)}>{t('Webで開く', 'Open in Web')}</button>
+                    </>
+                  )}
                   {section !== 'public' && p.can_manage && (
                     <button
                       type="button"
@@ -359,15 +406,23 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
               ) : (
                 <div className="home-card-actions">
                   {desktop && cloud.connected && <>
-                    <button disabled={busy} onClick={() => transfer('push',p.id)}>{link && !link.fork ? '変更を送る' : 'マイクラウドに保存'}</button>
-                    {(!link || link.fork) && <button disabled={busy} onClick={() => run(async () => {
-                      const choices = (await cloudCall<ProjectTeam[]>('teams')).filter(t => t.role === 'owner' || t.role === 'editor');
-                      setDestination(choices.length === 1 ? choices[0].id : '');
-                      setDialog({kind:'team', project:p, choices});
-                    })}>チームに保存</button>}
-                    {link && <button disabled={busy} onClick={() => transfer('pull',p.id)}>更新を取り込む</button>}
-                    {link && !link.fork && <button disabled={busy} onClick={() => openWeb(link.remote)}>Webで開く</button>}
-                    <button disabled={busy} onClick={() => setDialog({kind:'publish',project:p})}>公開する</button>
+                    {link && !link.fork ? (
+                      <>
+                        <button disabled={busy} onClick={() => transfer('sync', p.id)}>{t('今すぐ同期', 'Sync now')}</button>
+                        <button disabled={busy} onClick={() => openWeb(link.remote)}>{t('Webで開く', 'Open in Web')}</button>
+                      </>
+                    ) : (
+                      <>
+                        <button disabled={busy} onClick={() => transfer('push', p.id)}>{t('マイクラウドに保存', 'Save to My Cloud')}</button>
+                        <button disabled={busy} onClick={() => run(async () => {
+                          const choices = (await cloudCall<ProjectTeam[]>('teams')).filter(t => t.role === 'owner' || t.role === 'editor');
+                          setDestination(choices.length === 1 ? choices[0].id : '');
+                          setDialog({kind:'team', project:p, choices});
+                        })}>{t('チームに保存', 'Save to Team')}</button>
+                      </>
+                    )}
+                    {link && link.fork && <button disabled={busy} onClick={() => transfer('pull', p.id)}>{t('更新を取り込む', 'Pull updates')}</button>}
+                    <button disabled={busy} onClick={() => setDialog({kind:'publish',project:p})}>{t('公開する', 'Publish')}</button>
                   </>}
                   <button
                     type="button"

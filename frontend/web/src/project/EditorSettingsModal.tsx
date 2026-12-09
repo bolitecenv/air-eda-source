@@ -3,6 +3,7 @@ import { KeyBindingsEditor } from '../common/keyboard';
 import { LanguageSelect, useText } from '../common/language';
 import {
   useActivityTimelinePreference,
+  useCloudAutoSyncPreference,
   useLiveSyncPreference,
   useWorkspaceTheme,
 } from '../common/workspaceTheme';
@@ -26,6 +27,8 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
   const { theme, saving: savingTheme, error: themeError, setTheme } = useWorkspaceTheme();
   const [activityExpanded, setActivityExpanded] = useActivityTimelinePreference();
   const [liveSync, setLiveSync] = useLiveSyncPreference();
+  const [cloudAutoSync, setCloudAutoSync] = useCloudAutoSyncPreference();
+  const desktop = typeof window !== 'undefined' && Boolean((window as Window & { airDesktop?: unknown }).airDesktop);
   const [tab, setTab] = useState<SettingsTab>('display');
   const [capturingKey, setCapturingKey] = useState(false);
 
@@ -175,6 +178,25 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
                 ) : null}
               </div>
             </section>
+            {desktop ? (
+              <section className="editor-settings-group">
+                <h3>{uiText('クラウド自動同期', 'Cloud auto-sync')}</h3>
+                <label className="editor-settings-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={cloudAutoSync}
+                    onChange={(event) => setCloudAutoSync(event.target.checked)}
+                  />
+                  <span>{uiText('クラウド同期プロジェクトを自動で双方向同期する', 'Automatically sync linked cloud projects')}</span>
+                </label>
+                <p className="editor-settings-hint">
+                  {uiText(
+                    'オンにすると、プロジェクトを開いた時の最新取り込み・編集停止後や MCP 更新後の自動送信を行います。Web 側と競合した場合は自動で上書きせず確認ダイアログを表示します。',
+                    'When enabled, linked projects auto-pull on open and auto-push after local or MCP edits. Conflicts always ask before overwriting.',
+                  )}
+                </p>
+              </section>
+            ) : null}
           </div>
         )}
       </div>

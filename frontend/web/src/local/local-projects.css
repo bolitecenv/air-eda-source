@@ -190,6 +190,22 @@
   max-width: 100%;
 }
 .home-folder-badge span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-cloud-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ws-accent) !important;
+  font-size: 11px !important;
+  font-weight: 500;
+}
+.home-card-primary {
+  background: var(--ws-accent) !important;
+  color: #fff !important;
+  border-color: transparent !important;
+}
+.home-card-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
 .home-folder-picker-field { display: grid; gap: 6px; }
 .home-folder-picker-label { font-size: 13px; font-weight: 500; }
 .home-folder-picker-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

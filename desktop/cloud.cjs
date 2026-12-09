@@ -138,7 +138,7 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
   }
   async function invoke(action, id, teamId) {
     await loadSession();
-    const teamAction = ['push-team', 'team-projects', 'team-checkout'].includes(action);
+    const teamAction = ['push-team', 'team-projects', 'team-checkout', 'open-team-remote'].includes(action);
     if (teamAction && (typeof teamId !== 'string' || !teamId || teamId.length > 200))
       throw new Error('チームを選択してください。');
     const teamQuery = () => new URLSearchParams({ scope: 'team', team_id: teamId });
@@ -305,13 +305,14 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       }
       return status();
     }
-    if (!session && action !== 'web') throw new Error('ログインしてください。');
+    if (!session && action !== 'web' && action !== 'sync-state') throw new Error('ログインしてください。');
     if (action === 'teams') return (await request(cloud, '/api/v1/workspace/project-teams')).json();
     if (action === 'team-projects') return (await request(cloud, '/api/v1/projects?' + teamQuery())).json();
     if (action === 'mine' || action === 'public') {
       return (await request(cloud, '/api/v1/projects?scope=' + action)).json();
     }
-    if (typeof id !== 'string' || !id || id.length > 200 || /[\\/\u0000-\u001f]/.test(id) || ['.', '..'].includes(id)) throw new Error('プロジェクト ID が無効です。');
+    const targetProjectId = action === 'resolve-conflict' ? id?.projectId : id;
+    if (typeof targetProjectId !== 'string' || !targetProjectId || targetProjectId.length > 200 || /[\\/\u0000-\u001f]/.test(targetProjectId) || ['.', '..'].includes(targetProjectId)) throw new Error('プロジェクト ID が無効です。');
     const webUrl = remote => cloud + '/?project=' + encodeURIComponent(remote);
     if (action === 'web') { await openBrowser(webUrl(id)); return; }
     if (action === 'preview') {
@@ -361,6 +362,109 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       if (!first) throw new Error('取り込んだ版を確認できませんでした。');
       return first.content_hash;
     };
+    if (action === 'sync-state') {
+      const link = entries.get(id);
+      if (!link || link.fork) {
+        return { state: 'unlinked', linked: false };
+      }
+      if (!session) {
+        return { state: 'offline', linked: true, remote: link.remote, teamId: link.teamId, syncedAt: link.syncedAt };
+      }
+      let localNow;
+      try {
+        localNow = await currentHash(local, id);
+      } catch {
+        return { state: 'unlinked', linked: false };
+      }
+      let remoteNow;
+      try {
+        remoteNow = await currentHash(cloud, link.remote);
+      } catch (e) {
+        if (e && e.status === 404) {
+          return { state: 'remote-missing', linked: true, remote: link.remote, teamId: link.teamId, syncedAt: link.syncedAt };
+        }
+        return { state: 'offline', linked: true, remote: link.remote, teamId: link.teamId, syncedAt: link.syncedAt, error: e?.message };
+      }
+      const localChanged = localNow !== link.localHash;
+      const remoteChanged = remoteNow !== link.remoteHash;
+      if (localNow === remoteNow && (localChanged || remoteChanged)) {
+        const syncedAt = Date.now();
+        await finish(null, id, { ...link, localHash: localNow, remoteHash: remoteNow, syncedAt });
+        return { state: 'synced', linked: true, remote: link.remote, teamId: link.teamId, localHash: localNow, remoteHash: remoteNow, syncedAt };
+      }
+      const state = !localChanged && !remoteChanged
+        ? 'synced'
+        : localChanged && !remoteChanged
+          ? 'local-ahead'
+          : !localChanged && remoteChanged
+            ? 'remote-ahead'
+            : 'conflict';
+      return { state, linked: true, remote: link.remote, teamId: link.teamId, localHash: localNow, remoteHash: remoteNow, syncedAt: link.syncedAt };
+    }
+    if (action === 'open-remote' || action === 'open-team-remote') {
+      // Reuse an existing non-fork local cache linked to this cloud project
+      // instead of creating duplicate copies every time it is opened.
+      let existingLocalId = null;
+      let existingLink = null;
+      for (const [localId, entry] of entries.entries()) {
+        if (!entry.fork && entry.remote === id && (!teamAction || entry.teamId === teamId)) {
+          existingLocalId = localId;
+          existingLink = entry;
+          break;
+        }
+      }
+      if (existingLocalId && existingLink) {
+        let localNow = null;
+        try {
+          localNow = await currentHash(local, existingLocalId);
+        } catch (e) {
+          if (e && e.status === 404) {
+            entries.delete(existingLocalId);
+            await persist();
+            existingLocalId = null;
+            existingLink = null;
+          } else {
+            throw e;
+          }
+        }
+        if (existingLocalId && existingLink && localNow) {
+          const remoteNow = await currentHash(cloud, id);
+          const localChanged = localNow !== existingLink.localHash;
+          const remoteChanged = remoteNow !== existingLink.remoteHash;
+          if (!localChanged && remoteChanged) {
+            const remote = await read(cloud, id);
+            const nextLocalHash = await send(local, existingLocalId, remote.bytes, existingLink.localHash);
+            const syncedAt = Date.now();
+            await finish(null, existingLocalId, { ...existingLink, remoteHash: remote.hash, localHash: nextLocalHash, syncedAt });
+            return { id: existingLocalId, syncStatus: 'pulled', reused: true };
+          }
+          if (localChanged && remoteChanged && localNow !== remoteNow) {
+            return { id: existingLocalId, syncStatus: 'conflict', reused: true };
+          }
+          if (localNow === remoteNow && (localChanged || remoteChanged)) {
+            await finish(null, existingLocalId, { ...existingLink, localHash: localNow, remoteHash: remoteNow, syncedAt: Date.now() });
+          }
+          return { id: existingLocalId, syncStatus: localChanged ? 'local-ahead' : 'synced', reused: true };
+        }
+      }
+      const query = teamAction ? teamQuery() : new URLSearchParams({ scope: 'mine' });
+      const list = await (await request(cloud, '/api/v1/projects?' + query)).json();
+      const source = list.find(project => project.id === id);
+      if (!source) throw new Error('このプロジェクトは利用できません。');
+      const remote = await read(cloud, id);
+      const { operation, target: localId } = await reserve(id, remote.hash);
+      const localHash = await send(local, localId, remote.bytes, null, 'private', '', remote.hash);
+      await finish(operation, localId, {
+        remote: id,
+        author: source.owner_name,
+        fork: false,
+        ...(teamAction ? { teamId } : {}),
+        remoteHash: remote.hash,
+        localHash,
+        syncedAt: Date.now(),
+      });
+      return { id: localId, syncStatus: 'checked-out', reused: false };
+    }
     if (action === 'copy' || action === 'checkout' || action === 'team-checkout') {
       const query = teamAction ? teamQuery() : new URLSearchParams({ scope: action === 'copy' ? 'public' : 'mine' });
       const list = await (await request(cloud, '/api/v1/projects?' + query)).json();
@@ -371,15 +475,81 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       const localHash = await send(local, localId, remote.bytes, null, 'private', '', remote.hash);
       await finish(operation, localId, { remote: id, author: source.owner_name, fork: source.visibility === 'public',
         ...(teamAction ? { teamId } : {}),
-        remoteHash: remote.hash, localHash });
+        remoteHash: remote.hash, localHash, syncedAt: Date.now() });
       return { id: localId };
     }
+    if (action === 'resolve-conflict') {
+      const payload = typeof id === 'object' && id ? id : null;
+      const projectId = payload?.projectId;
+      const resolution = payload?.resolution;
+      if (typeof projectId !== 'string' || !projectId) throw new Error('プロジェクト ID が無効です。');
+      const conflictLink = entries.get(projectId);
+      if (!conflictLink || conflictLink.fork) throw new Error('クラウド保存先がありません。');
+      if (resolution === 'keep-local') {
+        const snapshot = await read(local, projectId);
+        const remoteNow = await currentHash(cloud, conflictLink.remote);
+        const source = sources.get(projectId);
+        const description = source ? '元の設計 · ' + source.author + ' · ' + webUrl(source.remote) : '';
+        const remoteHash = await send(cloud, conflictLink.remote, snapshot.bytes, remoteNow, 'private', description, snapshot.hash, conflictLink.teamId);
+        const syncedAt = Date.now();
+        await finish(null, projectId, { ...conflictLink, localHash: snapshot.hash, remoteHash, syncedAt });
+        return { state: 'synced', action: 'pushed', syncedAt };
+      }
+      if (resolution === 'keep-remote' || resolution === 'save-copy') {
+        let copyId;
+        if (resolution === 'save-copy') {
+          const localSnapshot = await read(local, projectId);
+          copyId = randomUUID();
+          await send(local, copyId, localSnapshot.bytes, null, 'private', '', localSnapshot.hash);
+        }
+        const remote = await read(cloud, conflictLink.remote);
+        const localNow = await currentHash(local, projectId);
+        const nextLocalHash = await send(local, projectId, remote.bytes, localNow);
+        const syncedAt = Date.now();
+        await finish(null, projectId, { ...conflictLink, remoteHash: remote.hash, localHash: nextLocalHash, syncedAt });
+        return { state: 'synced', action: 'pulled', syncedAt, ...(copyId ? { copyId } : {}) };
+      }
+      throw new Error('無効な競合解決方法です。');
+    }
     const link = entries.get(id);
+    if (action === 'sync') {
+      if (!link || link.fork) throw new Error('クラウド保存先がありません。');
+      const [localNow, remoteNow] = await Promise.all([
+        currentHash(local, id),
+        currentHash(cloud, link.remote),
+      ]);
+      const localChanged = localNow !== link.localHash;
+      const remoteChanged = remoteNow !== link.remoteHash;
+      if (localNow === remoteNow || (!localChanged && !remoteChanged)) {
+        const syncedAt = Date.now();
+        if (localChanged || remoteChanged) {
+          await finish(null, id, { ...link, localHash: localNow, remoteHash: remoteNow, syncedAt });
+        }
+        return { action: 'noop', state: 'synced', syncedAt: link.syncedAt || syncedAt };
+      }
+      if (localChanged && !remoteChanged) {
+        const snapshot = await read(local, id);
+        const source = sources.get(id);
+        const description = source ? '元の設計 · ' + source.author + ' · ' + webUrl(source.remote) : '';
+        const remoteHash = await send(cloud, link.remote, snapshot.bytes, link.remoteHash, 'private', description, snapshot.hash, link.teamId);
+        const syncedAt = Date.now();
+        await finish(null, id, { ...link, localHash: snapshot.hash, remoteHash, syncedAt });
+        return { action: 'pushed', state: 'synced', syncedAt, url: webUrl(link.remote) };
+      }
+      if (!localChanged && remoteChanged) {
+        const remote = await read(cloud, link.remote);
+        const nextLocalHash = await send(local, id, remote.bytes, link.localHash);
+        const syncedAt = Date.now();
+        await finish(null, id, { ...link, remoteHash: remote.hash, localHash: nextLocalHash, syncedAt });
+        return { action: 'pulled', state: 'synced', syncedAt };
+      }
+      return { action: 'conflict', state: 'conflict', remote: link.remote, localHash: localNow, remoteHash: remoteNow };
+    }
     if (action === 'pull') {
       if (!link) throw new Error('クラウド保存先がありません。');
       const remote = await read(cloud, link.remote);
       const localHash = await send(local, id, remote.bytes, link.localHash);
-      await finish(null, id, { ...link, remoteHash: remote.hash, localHash });
+      await finish(null, id, { ...link, remoteHash: remote.hash, localHash, syncedAt: Date.now() });
       return status();
     }
     if (action === 'push' || action === 'publish' || action === 'push-team') {
@@ -393,13 +563,13 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       const destinationTeam = teamAction ? teamId : existing?.teamId;
       const remoteHash = await send(cloud, remoteId, snapshot.bytes, existing?.remoteHash, publishing ? 'public' : 'private', description, snapshot.hash, destinationTeam);
       await finish(operation, id, publishing ? null : { remote: remoteId, fork: false, localHash: snapshot.hash, remoteHash,
-        source, teamId: destinationTeam });
+        source, teamId: destinationTeam, syncedAt: Date.now() });
       return { url: webUrl(remoteId) };
     }
     throw new Error('Unknown desktop action');
   }
   return async (action, id, teamId) => {
-    if (['status', 'mine', 'public', 'teams', 'team-projects', 'preview','library-models','library-model-file','library-components','library-footprints','library-symbol','library-footprint','model-sync-from-cloud'].includes(action)) return invoke(action, id, teamId);
+    if (['status', 'sync-state', 'mine', 'public', 'teams', 'team-projects', 'preview','library-models','library-model-file','library-components','library-footprints','library-symbol','library-footprint','model-sync-from-cloud'].includes(action)) return invoke(action, id, teamId);
     if (busy) throw new Error('実行中の操作が終わってから再度お試しください。');
     busy = true;
     try { return await invoke(action, id, teamId); } finally { busy = false; }

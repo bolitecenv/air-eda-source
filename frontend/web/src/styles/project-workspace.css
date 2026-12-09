@@ -786,3 +786,156 @@
   .folder-browser-sidebar-label { display: none; }
   .folder-browser-sidebar button { width: auto; white-space: nowrap; }
 }
+
+.project-cloud-sync-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.project-cloud-sync-pill {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--ws-line);
+  background: var(--ws-surface);
+  color: var(--ws-ink);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+.project-cloud-sync-pill span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-cloud-sync-pill:hover:not(:disabled) {
+  border-color: var(--ws-accent);
+}
+
+.project-cloud-sync-pill:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.project-cloud-sync-pill.is-unlinked {
+  margin-top: 6px;
+  width: 100%;
+  color: var(--ws-accent);
+  border-color: color-mix(in srgb, var(--ws-accent) 40%, var(--ws-line));
+}
+
+.project-cloud-sync-pill.is-conflict,
+.project-cloud-sync-pill.is-error {
+  border-color: #c2410c;
+  color: #c2410c;
+  background: color-mix(in srgb, #c2410c 8%, var(--ws-surface));
+}
+
+.project-cloud-sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--ws-muted);
+}
+
+.project-cloud-sync-pill.is-synced .project-cloud-sync-dot {
+  background: #15803d;
+}
+
+.project-cloud-sync-pill.is-syncing .project-cloud-sync-dot,
+.project-cloud-sync-pill.is-checking .project-cloud-sync-dot {
+  background: var(--ws-blue);
+}
+
+.project-cloud-sync-pill.is-local-ahead .project-cloud-sync-dot {
+  background: #d97706;
+}
+
+.project-cloud-sync-pill.is-remote-ahead .project-cloud-sync-dot {
+  background: var(--ws-blue);
+}
+
+.project-cloud-sync-pill.is-conflict .project-cloud-sync-dot,
+.project-cloud-sync-pill.is-error .project-cloud-sync-dot {
+  background: #c2410c;
+}
+
+.project-cloud-web-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  border: 1px solid var(--ws-line);
+  background: var(--ws-surface);
+  color: var(--ws-muted);
+  cursor: pointer;
+}
+
+.project-cloud-web-btn:hover {
+  color: var(--ws-ink);
+  border-color: var(--ws-accent);
+}
+
+.sidebar-compact .project-cloud-sync-row,
+.sidebar-compact .project-cloud-sync-pill.is-unlinked {
+  display: none;
+}
+
+.cloud-conflict-dialog {
+  display: grid;
+  gap: 14px;
+}
+
+.cloud-conflict-dialog > p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ws-ink);
+}
+
+.cloud-conflict-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.cloud-conflict-actions button {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  text-align: left;
+  border-radius: 6px;
+}
+
+.cloud-conflict-actions button strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cloud-conflict-actions button small {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.cloud-conflict-primary {
+  background: var(--ws-accent);
+  color: #fff;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.cloud-conflict-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}

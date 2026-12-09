@@ -3,8 +3,9 @@ import type { ReactNode } from 'react';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import type { ProjectSummary } from './workspaceApi';
 
-export function ProjectSidebar({ name, summary, onExit, onOpenSettings, compact, onToggleCompact, children, accountAction }: {
+export function ProjectSidebar({ name, summary, onExit, onOpenSettings, compact, onToggleCompact, children, accountAction, cloudSyncSlot }: {
   compact: boolean; onToggleCompact: () => void; children: ReactNode; accountAction?: ReactNode;
+  cloudSyncSlot?: ReactNode;
   name: string; summary: ProjectSummary | null;
   onExit: () => void; onOpenSettings: () => void;
 }) {
@@ -17,6 +18,7 @@ export function ProjectSidebar({ name, summary, onExit, onOpenSettings, compact,
     </div>
     <div className="project-document-title"><h1 title={name}>{name}</h1></div>
     {summary?.visibility ? <span className="project-access-badge"><WorkspaceIcon name={summary.visibility === 'public' ? 'globe' : 'lock'} size={14} />{summary.visibility === 'public' ? uiText('公開', 'Public') : uiText('非公開', 'Private')}</span> : null}
+    {cloudSyncSlot}
     </header>
     {children}
     <div className="project-header-actions">
