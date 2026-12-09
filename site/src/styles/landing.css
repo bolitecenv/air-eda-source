@@ -365,7 +365,7 @@ a {
 .showcase-stage {
   position: relative;
   background: #101518;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
 }
 
@@ -388,6 +388,14 @@ a {
   height: 100%;
   object-fit: cover;
   object-position: top left;
+}
+
+.showcase-panel video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #101518;
 }
 
 .showcase-caption-bar {

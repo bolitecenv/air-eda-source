@@ -10,10 +10,23 @@ const repoUrl = 'https://github.com/bolitecenv/air-eda-source';
 const releasesUrl = `${repoUrl}/releases`;
 const licenseUrl = `${repoUrl}/blob/main/LICENSE`;
 
+const demoVideoUrl = withBase('/videos/air-eda-demo.mp4');
+const demoPosterUrl = withBase('/images/hero-pcb-2d.webp');
+
 const heroViews = [
+  {
+    id: 'demo-video',
+    label: 'Demo (39s)',
+    isVideo: true,
+    img: demoPosterUrl,
+    alt: '39-second AIR-eda demo video showing 4-layer routing, 3D view, SPICE, JLCDFM, 3D FDTD, and SolidCraft collaboration.',
+    captionTitle: '39-Second Highlight Demo',
+    captionDesc: '4-layer routing → 3D view → SPICE → JLCPCB DFM → 3D FDTD → SolidCraft enclosure co-design.',
+  },
   {
     id: 'pcb-2d',
     label: 'PCB',
+    isVideo: false,
     img: withBase('/images/hero-pcb-2d.webp'),
     alt: 'AIR-eda PCB editor showing a 4-layer, 107-part, 1,376-trace RA6T2 motor controller board.',
     captionTitle: 'PCB Layout',
@@ -22,6 +35,7 @@ const heroViews = [
   {
     id: 'pcb-3d',
     label: '3D View',
+    isVideo: false,
     img: withBase('/images/hero-pcb-3d.webp'),
     alt: 'AIR-eda 3D view showing the RA6T2 motor controller board with mounted components.',
     captionTitle: '3D View',
@@ -30,6 +44,7 @@ const heroViews = [
   {
     id: 'schematic',
     label: 'Schematic',
+    isVideo: false,
     img: withBase('/images/schematic-control.webp'),
     alt: 'AIR-eda hierarchical schematic editor showing the Top / Control module.',
     captionTitle: 'Hierarchical Schematic',
@@ -38,6 +53,7 @@ const heroViews = [
   {
     id: 'mfg-preview',
     label: 'Mfg Preview',
+    isVideo: false,
     img: withBase('/images/mfg-preview.webp'),
     alt: 'Manufacturing preview rendered from the same backend geometry as Gerber export.',
     captionTitle: 'Manufacturing Preview',
@@ -148,7 +164,22 @@ const heroViews = [
                   data-title={v.captionTitle}
                   data-desc={v.captionDesc}
                 >
-                  <img src={v.img} alt={v.alt} width="1920" height="1200" loading={idx === 0 ? 'eager' : 'lazy'} />
+                  {v.isVideo ? (
+                    <video
+                      id="hero-demo-video"
+                      src={demoVideoUrl}
+                      poster={demoPosterUrl}
+                      autoplay
+                      muted
+                      loop
+                      playsinline
+                      controls
+                      preload="metadata"
+                      aria-label={v.alt}
+                    />
+                  ) : (
+                    <img src={v.img} alt={v.alt} width="1920" height="1200" loading="lazy" />
+                  )}
                 </figure>
               ))}
             </div>
@@ -667,6 +698,8 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
         const titleEl = document.getElementById('showcase-title');
         const descEl = document.getElementById('showcase-desc');
 
+        const videoEl = document.getElementById('hero-demo-video') as HTMLVideoElement | null;
+
         tabs.forEach((tab) => {
           tab.addEventListener('click', () => {
             const target = tab.dataset.target;
@@ -679,6 +712,10 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
                 descEl.textContent = p.dataset.desc ? ` — ${p.dataset.desc}` : '';
               }
             });
+            if (videoEl) {
+              if (target === 'demo-video') videoEl.play().catch(() => {});
+              else videoEl.pause();
+            }
           });
         });
       })();

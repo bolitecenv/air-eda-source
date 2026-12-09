@@ -10,10 +10,23 @@ const repoUrl = 'https://github.com/bolitecenv/air-eda-source';
 const releasesUrl = `${repoUrl}/releases`;
 const licenseUrl = `${repoUrl}/blob/main/LICENSE`;
 
+const demoVideoUrl = withBase('/videos/air-eda-demo.mp4');
+const demoPosterUrl = withBase('/images/hero-pcb-2d.webp');
+
 const heroViews = [
+  {
+    id: 'demo-video',
+    label: 'デモ動画 (39s)',
+    isVideo: true,
+    img: demoPosterUrl,
+    alt: 'AIR-eda の 39 秒デモ動画。4層配線・3D表示・内蔵SPICE・JLCDFM・3D FDTD・SolidCraft協調を紹介。',
+    captionTitle: '39秒ハイライトデモ',
+    captionDesc: '4層リアルタイム配線 → 3D ビュー → SPICE → JLCPCB DFM → 3D FDTD → SolidCraft 協調設計。',
+  },
   {
     id: 'pcb-2d',
     label: 'PCB',
+    isVideo: false,
     img: withBase('/images/hero-pcb-2d.webp'),
     alt: 'AIR-eda の PCB エディタ。4層・107部品・1,376配線の RA6T2 基板。',
     captionTitle: 'PCB レイアウト',
@@ -22,6 +35,7 @@ const heroViews = [
   {
     id: 'pcb-3d',
     label: '3D ビュー',
+    isVideo: false,
     img: withBase('/images/hero-pcb-3d.webp'),
     alt: 'AIR-eda の 3D ビュー。RA6T2 基板と実装部品の立体表示。',
     captionTitle: '3D ビュー',
@@ -30,6 +44,7 @@ const heroViews = [
   {
     id: 'schematic',
     label: '回路図',
+    isVideo: false,
     img: withBase('/images/schematic-control.webp'),
     alt: 'AIR-eda の階層回路図エディタ。Top / Control モジュール。',
     captionTitle: '階層回路図',
@@ -38,6 +53,7 @@ const heroViews = [
   {
     id: 'mfg-preview',
     label: '製造プレビュー',
+    isVideo: false,
     img: withBase('/images/mfg-preview.webp'),
     alt: 'Gerber と同一ジオメトリで描画した製造プレビュー。',
     captionTitle: '製造プレビュー',
@@ -148,7 +164,22 @@ const heroViews = [
                   data-title={v.captionTitle}
                   data-desc={v.captionDesc}
                 >
-                  <img src={v.img} alt={v.alt} width="1920" height="1200" loading={idx === 0 ? 'eager' : 'lazy'} />
+                  {v.isVideo ? (
+                    <video
+                      id="hero-demo-video"
+                      src={demoVideoUrl}
+                      poster={demoPosterUrl}
+                      autoplay
+                      muted
+                      loop
+                      playsinline
+                      controls
+                      preload="metadata"
+                      aria-label={v.alt}
+                    />
+                  ) : (
+                    <img src={v.img} alt={v.alt} width="1920" height="1200" loading="lazy" />
+                  )}
                 </figure>
               ))}
             </div>
@@ -667,6 +698,8 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
         const titleEl = document.getElementById('showcase-title');
         const descEl = document.getElementById('showcase-desc');
 
+        const videoEl = document.getElementById('hero-demo-video') as HTMLVideoElement | null;
+
         tabs.forEach((tab) => {
           tab.addEventListener('click', () => {
             const target = tab.dataset.target;
@@ -679,6 +712,10 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
                 descEl.textContent = p.dataset.desc ? ` — ${p.dataset.desc}` : '';
               }
             });
+            if (videoEl) {
+              if (target === 'demo-video') videoEl.play().catch(() => {});
+              else videoEl.pause();
+            }
           });
         });
       })();
