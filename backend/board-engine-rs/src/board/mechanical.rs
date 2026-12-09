@@ -4,6 +4,7 @@
 //! the board's bottom face, origin at the outline's lower-left bounding corner.
 //! Nothing is guessed: a part without a known height says so.
 use super::land_pattern::{self, CanonicalPad};
+use super::parametric_3d::{self, ParametricModel, ParametricOutcome};
 use super::step::{Edge2, Loop2, Placement, ProductRef, StepWriter};
 use super::step_model::StepModel;
 use crate::common::footprint::{collect_part_pad_flashes, resolve_part_geometry};
@@ -117,8 +118,11 @@ pub struct PartJson {
     pub locked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lock_reason: Option<String>,
-    /// "model" | "box" | "missing_footprint"
+    /// "model" | "parametric" | "none" | "box" | "missing_footprint"
     pub geometry: &'static str,
+    /// Parametric package family when `geometry == "parametric"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parametric_family: Option<&'static str>,
     /// The embedded 3D model (content hash), when there is one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
@@ -385,6 +389,8 @@ pub struct ZoneJson {
 pub struct Summary {
     pub parts: usize,
     pub parts_with_model: usize,
+    pub parts_as_parametric: usize,
+    pub parts_without_body: usize,
     pub parts_as_placeholder_box: usize,
     pub parts_without_footprint: usize,
     pub holes: usize,
@@ -470,8 +476,10 @@ fn native_loop(edges: &[OutlineEdge]) -> Loop2 {
                 center,
                 clockwise,
             } => {
-                // Clockwise on the Y-down canvas is counter-clockwise with Y up.
-                let (a, b, c, ccw) = (mm(start), mm(end), mm(center), clockwise);
+                // `board_outline.rs` marks visually clockwise canvas arcs as `clockwise = true`.
+                // Negating Y (`mm()` maps Y-down canvas to Y-up mechanical mm) maps screen-top
+                // to math-top, so a visually clockwise arc stays clockwise (`ccw = false`) in Y-up.
+                let (a, b, c, ccw) = (mm(start), mm(end), mm(center), !clockwise);
                 if close(a, b, 1e-9) {
                     let mid = [2.0 * c[0] - a[0], 2.0 * c[1] - a[1]];
                     out.push(Edge2::Arc {
@@ -882,6 +890,10 @@ pub struct PartBody {
     pub frame: Placement,
     pub mirror_v: bool,
     pub model: Option<(ModelRef, Affine)>,
+    /// Multi-solid parametric 3D model when no external STEP is attached.
+    pub parametric: Option<ParametricModel>,
+    /// True for non-populated mechanical features (mounting holes, fiducials, test points).
+    pub non_physical: bool,
     /// Placeholder box corners in the part frame (when there is no model).
     pub placeholder: Option<([f64; 2], [f64; 2])>,
     pub model_note: Option<String>,
@@ -927,6 +939,8 @@ pub fn resolve_part(
         frame,
         mirror_v,
         model: None,
+        parametric: None,
+        non_physical: false,
         placeholder: None,
         model_note: None,
         notes: Vec::new(),
@@ -1032,39 +1046,89 @@ pub fn resolve_part(
             body.model = Some((model, m));
         }
         Err(note) => {
-            body.model_note = Some(note);
-            if let Some(d) = declared {
-                body.height = Some(d);
-                body.height_source = "declared";
-                body.box_height = d;
-            }
-            let b = &geometry.body;
-            let (bx, by, bw, bh) = if b.width > 0.0 && b.height > 0.0 {
-                (b.x, b.y, b.width, b.height)
-            } else {
-                (0.0, 0.0, geometry.width, geometry.height)
+            let source_fp = entry.and_then(|e| e.source_footprint.as_deref());
+            let outcome = match entry.and_then(|e| e.footprint_model.as_ref()) {
+                Some(fm) => parametric_3d::generate(&part.footprint_ref, source_fp, fm, origin),
+                None => ParametricOutcome::Unknown,
             };
-            // Body corners in the part frame: X right, Y up, about the origin.
-            let mut lo = [(bx - origin[0]) / UNITS, -(by + bh - origin[1]) / UNITS];
-            let mut hi = [(bx + bw - origin[0]) / UNITS, -(by - origin[1]) / UNITS];
-            if mirror_v {
-                (lo[1], hi[1]) = (-hi[1], -lo[1]);
-            }
-            if hi[0] - lo[0] > 1e-6 && hi[1] - lo[1] > 1e-6 {
-                let (mut wmin, mut wmax) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-                for x in [lo[0], hi[0]] {
-                    for y in [lo[1], hi[1]] {
-                        for z in [0.0, body.box_height] {
-                            let w = apply(&frame, [x, y, z]);
-                            for k in 0..3 {
-                                wmin[k] = wmin[k].min(w[k]);
-                                wmax[k] = wmax[k].max(w[k]);
+            match outcome {
+                ParametricOutcome::None => {
+                    body.non_physical = true;
+                    body.height = Some(0.0);
+                    body.height_source = "none";
+                }
+                ParametricOutcome::Model(mut pmodel) => {
+                    if mirror_v {
+                        pmodel = pmodel.mirrored_y();
+                    }
+                    if let Some(d) = declared {
+                        pmodel.scale_height_to(d);
+                        body.height = Some(d);
+                        body.height_source = "declared";
+                    } else {
+                        body.height = Some(pmodel.height_mm);
+                        body.height_source = "parametric";
+                    }
+                    let pb = pmodel.bounds;
+                    let (mut wmin, mut wmax) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+                    for x in [pb[0][0], pb[1][0]] {
+                        for y in [pb[0][1], pb[1][1]] {
+                            for z in [pb[0][2], pb[1][2]] {
+                                let w = apply(&frame, [x, y, z]);
+                                for k in 0..3 {
+                                    wmin[k] = wmin[k].min(w[k]);
+                                    wmax[k] = wmax[k].max(w[k]);
+                                }
                             }
                         }
                     }
+                    body.body_bounds = Some([wmin, wmax]);
+                    let beyond = if back {
+                        wmax[2] - thickness
+                    } else {
+                        -wmin[2]
+                    };
+                    if beyond > 1e-6 {
+                        body.protrusion = Some(beyond);
+                    }
+                    body.parametric = Some(pmodel);
                 }
-                body.body_bounds = Some([wmin, wmax]);
-                body.placeholder = Some((lo, hi));
+                ParametricOutcome::Unknown => {
+                    body.model_note = Some(note);
+                    if let Some(d) = declared {
+                        body.height = Some(d);
+                        body.height_source = "declared";
+                        body.box_height = d;
+                    }
+                    let b = &geometry.body;
+                    let (bx, by, bw, bh) = if b.width > 0.0 && b.height > 0.0 {
+                        (b.x, b.y, b.width, b.height)
+                    } else {
+                        (0.0, 0.0, geometry.width, geometry.height)
+                    };
+                    // Body corners in the part frame: X right, Y up, about the origin.
+                    let mut lo = [(bx - origin[0]) / UNITS, -(by + bh - origin[1]) / UNITS];
+                    let mut hi = [(bx + bw - origin[0]) / UNITS, -(by - origin[1]) / UNITS];
+                    if mirror_v {
+                        (lo[1], hi[1]) = (-hi[1], -lo[1]);
+                    }
+                    if hi[0] - lo[0] > 1e-6 && hi[1] - lo[1] > 1e-6 {
+                        let (mut wmin, mut wmax) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+                        for x in [lo[0], hi[0]] {
+                            for y in [lo[1], hi[1]] {
+                                for z in [0.0, body.box_height] {
+                                    let w = apply(&frame, [x, y, z]);
+                                    for k in 0..3 {
+                                        wmin[k] = wmin[k].min(w[k]);
+                                        wmax[k] = wmax[k].max(w[k]);
+                                    }
+                                }
+                            }
+                        }
+                        body.body_bounds = Some([wmin, wmax]);
+                        body.placeholder = Some((lo, hi));
+                    }
+                }
             }
         }
     }
@@ -1300,6 +1364,7 @@ pub fn export(
     }
     let mut parsed: HashMap<String, Result<StepModel, String>> = HashMap::new();
     let mut box_products = BTreeMap::<String, ProductRef>::new();
+    let mut parametric_products = BTreeMap::<String, ProductRef>::new();
     let mut model_products = BTreeMap::<String, ProductRef>::new();
     for part in &project.board.parts {
         let mut info = |model: &ModelRef| -> Result<ModelInfo, String> {
@@ -1333,6 +1398,7 @@ pub fn export(
             locked: lock.is_some(),
             lock_reason: lock.and_then(|l| l.reason.clone()),
             geometry: "missing_footprint",
+            parametric_family: None,
             model_id: None,
             model_note: None,
             body_bounds: None,
@@ -1384,6 +1450,30 @@ pub fn export(
                 &[(product, identity, instance.clone())],
             );
             children.push((wrapper, to_placement(m), instance));
+        } else if body.non_physical {
+            json.geometry = "none";
+        } else if let Some(pmodel) = &body.parametric {
+            json.geometry = "parametric";
+            json.parametric_family = Some(pmodel.family);
+            let key = format!(
+                "{}|{}|{:.6}",
+                part.footprint_ref, body.mirror_v, pmodel.height_mm
+            );
+            let product = match parametric_products.get(&key) {
+                Some(p) => *p,
+                None => {
+                    let name = part.footprint_ref.clone();
+                    let p = parametric_3d::write_parametric_product(&mut writer, &name, &name, pmodel);
+                    parametric_products.insert(key, p);
+                    p
+                }
+            };
+            let wrapper = writer.assembly(
+                &instance,
+                &instance,
+                &[(product, identity, instance.clone())],
+            );
+            children.push((wrapper, body.frame, instance));
         } else if let Some((lo, hi)) = body.placeholder {
             json.geometry = "box";
             let key = format!(
@@ -1426,6 +1516,8 @@ pub fn export(
     let summary = Summary {
         parts: parts.len(),
         parts_with_model: parts.iter().filter(|p| p.geometry == "model").count(),
+        parts_as_parametric: parts.iter().filter(|p| p.geometry == "parametric").count(),
+        parts_without_body: parts.iter().filter(|p| p.geometry == "none").count(),
         parts_as_placeholder_box: parts.iter().filter(|p| p.geometry == "box").count(),
         parts_without_footprint: parts
             .iter()
@@ -1820,6 +1912,72 @@ mod tests {
         };
         assert!((slot.gap(&round(3.5)) - 0.5).abs() < 1e-12);
         assert!(slot.gap(&round(1.0)) < 0.0);
+    }
+
+    #[test]
+    fn rounded_board_keeps_corner_mounting_holes_and_emits_parametric_parts() {
+        let mut p = Project::new("rounded");
+        // 58 x 70 mm board with 5 mm fillet corners (same geometry as magsafe-pocket-debugger)
+        p.board.outline = Some(core_rs::BoardOutline::rectangle(
+            100.0,
+            100.0,
+            580.0,
+            700.0,
+            core_rs::OutlineCorner::Fillet { size: 50.0 },
+        ));
+        let mh_rec = serde_json::json!({
+            "ref": "MountingHole:MountingHole_2.2mm_M2",
+            "units": "canvas", "width": 44.0, "height": 44.0, "origin": [22.0, 22.0],
+            "body": {"x": 0.0, "y": 0.0, "width": 44.0, "height": 44.0},
+            "pads": [{"pin": "1", "x": 11.0, "y": 11.0, "width": 22.0, "height": 22.0, "shape": "circle",
+                      "plated_through": true, "hole_diameter": 22.0, "hole_width": 22.0, "hole_height": 22.0}]
+        });
+        let r_rec = serde_json::json!({
+            "ref": "Resistor_SMD:R_0603_1608Metric",
+            "units": "canvas", "width": 30.0, "height": 14.0, "origin": [15.0, 7.0],
+            "body": {"x": 0.0, "y": 0.0, "width": 30.0, "height": 14.0},
+            "pads": [
+                {"pin": "1", "x": 2.0, "y": 2.0, "width": 9.0, "height": 10.0, "shape": "rect"},
+                {"pin": "2", "x": 19.0, "y": 2.0, "width": 9.0, "height": 10.0, "shape": "rect"}
+            ]
+        });
+        let library = HashMap::from([
+            (
+                "MountingHole:MountingHole_2.2mm_M2".to_string(),
+                ComponentFootprint::from_record("MountingHole:MountingHole_2.2mm_M2", &mh_rec).unwrap(),
+            ),
+            (
+                "Resistor_SMD:R_0603_1608Metric".to_string(),
+                ComponentFootprint::from_record("Resistor_SMD:R_0603_1608Metric", &r_rec).unwrap(),
+            ),
+        ]);
+        // Corner M2 mounting hole centered at canvas (155, 155) -> mechanical (5.5, 64.5)
+        let mut h1 = part(0.0, false);
+        h1.id = "h1".into();
+        h1.refdes = "H1".into();
+        h1.footprint_ref = "MountingHole:MountingHole_2.2mm_M2".into();
+        h1.x = 133.0;
+        h1.y = 133.0;
+        let mut r1 = part(0.0, false);
+        r1.id = "r1".into();
+        r1.refdes = "R1".into();
+        r1.footprint_ref = "Resistor_SMD:R_0603_1608Metric".into();
+        r1.x = 300.0;
+        r1.y = 300.0;
+        p.board.parts = vec![h1, r1];
+
+        let out = export(&p, &library, None, Options::default()).unwrap();
+        let j = &out.json;
+        assert_eq!(j.holes.len(), 1, "corner M2 hole must be cut, not skipped");
+        assert_eq!(j.skipped_holes.len(), 0, "skipped: {:?}", j.skipped_holes);
+        assert_eq!(j.summary.parts_without_body, 1);
+        assert_eq!(j.summary.parts_as_parametric, 1);
+        assert_eq!(j.summary.parts_as_placeholder_box, 0);
+        let mh = j.parts.iter().find(|q| q.refdes == "H1").unwrap();
+        assert_eq!((mh.geometry, mh.height_source), ("none", "none"));
+        let r = j.parts.iter().find(|q| q.refdes == "R1").unwrap();
+        assert_eq!((r.geometry, r.height_source, r.parametric_family), ("parametric", "parametric", Some("smd_resistor")));
+        assert!((r.height_mm.unwrap() - 0.45).abs() < 1e-6);
     }
 }
 

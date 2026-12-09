@@ -2634,7 +2634,7 @@ fn component_height_issues(
             if through && ((body.back && top) || (!body.back && bottom)) {
                 // Only a bounded model measures the leads; a declared body
                 // height says nothing about the far side.
-                let far = if body.model.is_some() && body.body_bounds.is_some() {
+                let far = if (body.model.is_some() || body.parametric.is_some()) && body.body_bounds.is_some() {
                     Some(body.protrusion.unwrap_or(0.0))
                 } else {
                     None

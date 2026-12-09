@@ -5,7 +5,7 @@ import type { FootprintGeometry } from '../footprints';
 import { isNonPlatedHole, transformFootprintPoint } from '../footprints';
 import { clipKnockout, edgeStripKnockouts } from './pourClip';
 import type { PcbLayerId, PcbPart, PcbSegment, PcbVia, RenderMask, RenderPour, RenderSilk } from '../types';
-import { fetchBoardModels, loadBoardModel, loadFootprintModel, loadOfficialModel, type LoadedModel } from './stepModels';
+import { fetchBoardModels, loadBoardModel, loadFootprintModel, loadOfficialModel, loadParametricModel, type LoadedModel } from './stepModels';
 import { mergeBoardMeshes, disposeBoard } from './mergeBoardMeshes';
 import { fallbackInstanceMatrix } from './pcb3dGeometry';
 
@@ -603,11 +603,21 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
         // The server's choice when it names a model; otherwise the
         // footprint's own lookup (e.g. a KiCad install without a pack).
         const meta = chosen?.[part.footprint];
+        if (meta?.geometry === 'none') {
+          fallback.setMatrixAt(index, hidden);
+          fallback.instanceMatrix.needsUpdate = true;
+          withModel++;
+          completed++; report();
+          drawRef.current();
+          continue;
+        }
         const pin = geometry.official3d ?? meta?.official_3d;
         let loaded: LoadedModel | null = null;
         let sourceRotation = meta?.model_id ? meta.source_rotation ?? 0 : geometry.model3d?.source_rotation ?? 0;
         let sourceBack = meta?.model_id ? Boolean(meta.source_back) : Boolean(geometry.model3d?.source_back);
-        if (pin && meta?.source !== 'contributed') {
+        if (meta?.model_id) {
+          loaded = await loadBoardModel(meta);
+        } else if (pin && meta?.source !== 'contributed') {
           if (validStep(pin)) {
             let attempt = attempts.get(pin.sha256);
             if (!attempt) {
@@ -625,7 +635,16 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
             sourceBack = pin.source_back;
           } else if (!cancelled) setModelError('公式モデルの参照情報が無効です。');
         } else {
-          loaded = meta?.model_id ? await loadBoardModel(meta) : await loadFootprintModel(part.footprint, geometry.model3d);
+          loaded = await loadFootprintModel(part.footprint, geometry.model3d);
+        }
+        // Layer 2: pure-Rust parametric 3D fallback (matches export_board_3d)
+        // whenever no external STEP is locally available yet.
+        if (!loaded && projectId && meta?.parametric_available) {
+          loaded = await loadParametricModel(projectId, part.footprint);
+          if (loaded) {
+            sourceRotation = 0;
+            sourceBack = false;
+          }
         }
         if (cancelled) return;
         if (loaded) {

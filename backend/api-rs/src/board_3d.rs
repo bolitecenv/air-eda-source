@@ -9,11 +9,14 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use board_engine_rs::board::mechanical::{self, MechanicalExport, ModelLibrary, ModelRef, Options};
+use board_engine_rs::board::mechanical::{
+    self, choose_model, footprint_entry, MechanicalExport, ModelLibrary, ModelRef, Options,
+};
+use board_engine_rs::board::parametric_3d::{self, ParametricOutcome};
 use core_rs::Project;
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct Board3dQuery {
@@ -21,6 +24,13 @@ pub(crate) struct Board3dQuery {
     format: Option<String>,
     #[serde(default)]
     include_vias: Option<bool>,
+    #[serde(default)]
+    fetch_official_models: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct ParametricModelQuery {
+    footprint: String,
 }
 
 /// The bundled model pack (content-addressed, hash-checked on read).
@@ -66,20 +76,53 @@ pub(crate) async fn export_board_3d(
         )
             .into_response();
     }
-    let projects = state.projects.read().await;
-    let Some(project) = projects.get(&id) else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({"error": format!("project not found: {id}")})),
-        )
-            .into_response();
+    let (project, library) = {
+        let projects = state.projects.read().await;
+        let Some(project) = projects.get(&id) else {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({"error": format!("project not found: {id}")})),
+            )
+                .into_response();
+        };
+        let library = state.project_footprints(project).await;
+        (project.clone(), library)
     };
-    let library = state.project_footprints(project).await;
+    if query.fetch_official_models.unwrap_or(false) && state.model_assets.is_none() {
+        let cache_dir = state.official_3d_cache_dir();
+        let allow_kicad = state.enable_local_kicad_3d;
+        let mut to_fetch = BTreeSet::<String>::new();
+        for part in &project.board.parts {
+            let entry = footprint_entry(&part.footprint_ref, &library);
+            if let Some(meta) = entry
+                .and_then(|e| e.model_3d.as_ref())
+                .and_then(|m| m["source_path"].as_str())
+                .and_then(crate::design_routes::official_3d::lookup_source_path)
+                .or_else(|| crate::design_routes::official_3d::lookup_footprint(&part.footprint_ref))
+            {
+                if !crate::design_routes::official_3d::has_local_model(
+                    Some(&cache_dir),
+                    allow_kicad,
+                    meta.sha256,
+                ) {
+                    to_fetch.insert(meta.sha256.to_string());
+                }
+            }
+        }
+        if !to_fetch.is_empty() {
+            let _ = tokio::task::spawn_blocking(move || {
+                for sha in to_fetch {
+                    let _ = crate::design_routes::official_3d::fetch_and_cache(&cache_dir, &sha);
+                }
+            })
+            .await;
+        }
+    }
     let options = Options {
         include_vias: query.include_vias.unwrap_or(false),
     };
     let models = state.server_models();
-    match export_for_project(project, &library, Some(&models), options) {
+    match export_for_project(&project, &library, Some(&models), options) {
         Err(error) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(json!({"error": error})),
@@ -105,5 +148,78 @@ pub(crate) async fn export_board_3d(
         )
             .into_response(),
     }
+}
+
+/// `GET /api/v1/projects/:id/board/parametric-model?footprint=<ref>`:
+/// Pure-Rust parametric STEP AP214 file for one footprint on the project's board
+/// (shared with the 3D viewer so viewer and STEP export match exactly).
+pub(crate) async fn parametric_board_model(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Query(query): Query<ParametricModelQuery>,
+) -> Response {
+    let projects = state.projects.read().await;
+    let Some(project) = projects.get(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error": format!("project not found: {id}")})),
+        )
+            .into_response();
+    };
+    let library = state.project_footprints(project).await;
+    let Some(entry) = footprint_entry(&query.footprint, &library) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error": "footprint not found"})),
+        )
+            .into_response();
+    };
+    let Some(fm) = entry.footprint_model.as_ref() else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error": "footprint geometry not available"})),
+        )
+            .into_response();
+    };
+    let origin = entry.origin.unwrap_or([fm.width / 2.0, fm.height / 2.0]);
+    let ParametricOutcome::Model(mut pmodel) = parametric_3d::generate(
+        &query.footprint,
+        entry.source_footprint.as_deref(),
+        fm,
+        origin,
+    ) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error": "no parametric model for this footprint"})),
+        )
+            .into_response();
+    };
+    // Honour any shared contribution's declared height so viewer matches export_board_3d.
+    let models = state.server_models();
+    if let Some(part) = project
+        .board
+        .parts
+        .iter()
+        .find(|p| p.footprint_ref.eq_ignore_ascii_case(query.footprint.trim()))
+    {
+        let choice = choose_model(part, &library, Some(&models));
+        if let Some(d) = choice
+            .contribution
+            .as_ref()
+            .and_then(|c| c.declared_height_mm)
+            .filter(|h| h.is_finite() && *h > 0.0)
+        {
+            pmodel.scale_height_to(d);
+        }
+    }
+    let step = parametric_3d::render_parametric_step(&query.footprint, &pmodel);
+    (
+        [
+            (header::CONTENT_TYPE, "model/step"),
+            (header::CACHE_CONTROL, "private, max-age=300"),
+        ],
+        step,
+    )
+        .into_response()
 }
 

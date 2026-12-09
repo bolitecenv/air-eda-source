@@ -218,28 +218,61 @@ fn to_contribution(record: &Value) -> Option<Contribution> {
     })
 }
 
-/// The server's models: the bundled pack first, then contributions.
+/// The server's models: the bundled pack (or locally installed / cached official
+/// KiCad STEP files in desktop mode), then shared contributions.
 pub(crate) struct ServerModels {
     pub(crate) pack: Option<Arc<crate::model_assets::ModelAssets>>,
     pub(crate) contributions: Arc<FootprintModelStore>,
+    pub(crate) official_cache_dir: Option<PathBuf>,
+    pub(crate) enable_local_kicad_3d: bool,
 }
 
 impl ModelLibrary for ServerModels {
     fn footprint_model(&self, footprint_ref: &str) -> Option<ModelRef> {
-        let pack = self.pack.as_ref()?;
-        crate::board_3d::BundledModels(pack).footprint_model(footprint_ref)
+        if let Some(pack) = self.pack.as_ref() {
+            return crate::board_3d::BundledModels(pack).footprint_model(footprint_ref);
+        }
+        let meta = crate::design_routes::official_3d::lookup_footprint(footprint_ref)?;
+        if crate::design_routes::official_3d::has_local_model(
+            self.official_cache_dir.as_deref(),
+            self.enable_local_kicad_3d,
+            meta.sha256,
+        ) {
+            return Some(ModelRef {
+                id: meta.sha256.to_string(),
+                offset: meta.offset,
+                scale: meta.scale,
+                rotate: meta.rotate,
+            });
+        }
+        None
     }
     fn source_model(&self, source_path: &str) -> Option<String> {
-        self.pack
-            .as_ref()?
-            .source_model(source_path)
-            .map(str::to_string)
+        if let Some(pack) = self.pack.as_ref() {
+            return pack.source_model(source_path).map(str::to_string);
+        }
+        let meta = crate::design_routes::official_3d::lookup_source_path(source_path)?;
+        if crate::design_routes::official_3d::has_local_model(
+            self.official_cache_dir.as_deref(),
+            self.enable_local_kicad_3d,
+            meta.sha256,
+        ) {
+            return Some(meta.sha256.to_string());
+        }
+        None
     }
     fn read(&self, id: &str) -> Option<Vec<u8>> {
         self.pack
             .as_ref()
             .and_then(|p| p.read(id))
             .or_else(|| self.contributions.read_model(id))
+            .or_else(|| {
+                crate::design_routes::official_3d::read_verified_local(
+                    self.official_cache_dir.as_deref(),
+                    self.enable_local_kicad_3d,
+                    id,
+                )
+            })
     }
     fn contribution(&self, name: &str, fingerprint: &str) -> Option<Contribution> {
         self.contributions.find(name, fingerprint)
@@ -247,10 +280,19 @@ impl ModelLibrary for ServerModels {
 }
 
 impl AppState {
+    pub(crate) fn official_3d_cache_dir(&self) -> PathBuf {
+        self.paths.root.join("official-3d-cache")
+    }
+
     pub(crate) fn server_models(&self) -> ServerModels {
         ServerModels {
             pack: self.model_assets.clone(),
             contributions: self.footprint_models.clone(),
+            official_cache_dir: self
+                .model_assets
+                .is_none()
+                .then(|| self.official_3d_cache_dir()),
+            enable_local_kicad_3d: self.enable_local_kicad_3d,
         }
     }
 }
@@ -466,6 +508,8 @@ fn analyze(
     let pack_only = ServerModels {
         pack: models.pack.clone(),
         contributions: Arc::new(FootprintModelStore::empty()),
+        official_cache_dir: None,
+        enable_local_kicad_3d: false,
     };
     let bundled = choose_model(part, &library, Some(&pack_only));
     if bundled.source == Some("bundled") {
@@ -829,7 +873,15 @@ fn analyze(
                     "side": if body.back { "bottom" } else { "top" },
                     "height_mm": body.height.map(|h| (h * 1e4).round() / 1e4),
                     "height_source": body.height_source,
-                    "geometry": if body.model.is_some() { "model" } else { "box" },
+                    "geometry": if body.model.is_some() {
+                        "model"
+                    } else if body.parametric.is_some() {
+                        "parametric"
+                    } else if body.non_physical {
+                        "none"
+                    } else {
+                        "box"
+                    },
                     "notes": body.notes,
                 });
             }
@@ -1178,15 +1230,41 @@ pub(crate) async fn board_models(
             continue;
         }
         let choice = choose_model(part, &library, Some(&models));
+        let entry = footprint_entry(&part.footprint_ref, &library);
+        let parametric = entry.and_then(|e| {
+            let fm = e.footprint_model.as_ref()?;
+            let origin = e.origin.unwrap_or([fm.width / 2.0, fm.height / 2.0]);
+            Some(board_engine_rs::board::parametric_3d::generate(
+                &part.footprint_ref,
+                e.source_footprint.as_deref(),
+                fm,
+                origin,
+            ))
+        });
+        let (param_geom, param_avail, param_family) = match &parametric {
+            Some(board_engine_rs::board::parametric_3d::ParametricOutcome::None) => {
+                ("none", false, None)
+            }
+            Some(board_engine_rs::board::parametric_3d::ParametricOutcome::Model(m)) => {
+                ("parametric", true, Some(m.family))
+            }
+            _ => ("box", false, None),
+        };
         let mut value = match &choice.model {
             Ok((m, rotation, mirrored)) => json!({
                 "model_id": m.id, "format": "step", "offset": m.offset, "scale": m.scale,
                 "rotate": m.rotate, "source_rotation": rotation, "source_back": mirrored,
                 "source": choice.source,
+                "geometry": "model",
+                "parametric_available": param_avail,
+                "parametric_family": param_family,
                 "contribution": choice.contribution.as_ref().map(|c| c.tag()),
             }),
             Err(note) => json!({
                 "model_id": null, "note": note, "source": choice.source,
+                "geometry": param_geom,
+                "parametric_available": param_avail,
+                "parametric_family": param_family,
                 "declared_height_mm": choice.contribution.as_ref().and_then(|c| c.declared_height_mm),
                 "contribution": choice.contribution.as_ref().map(|c| c.tag()),
             }),

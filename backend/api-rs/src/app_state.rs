@@ -29,6 +29,9 @@ pub(crate) struct AppState {
     pub(crate) analysis_dir: std::path::PathBuf,
     pub(crate) analysis_policy: crate::analysis::policy::Policy,
     pub(crate) model_assets: Option<Arc<crate::model_assets::ModelAssets>>,
+    /// When true (desktop local mode without a bundled pack), resolve official
+    /// STEP models from a local KiCad installation in addition to the local cache.
+    pub(crate) enable_local_kicad_3d: bool,
     /// Shared 3D models and datasheet heights contributed for footprints.
     pub(crate) footprint_models: Arc<crate::footprint_models::FootprintModelStore>,
     pub(crate) paths: LibraryPaths,
@@ -90,6 +93,7 @@ impl AppState {
             library_write: Arc::new(tokio::sync::Mutex::new(())),
             kicad_root_path: Arc::new(RwLock::new(kicad_root_path)),
             model_assets: None,
+            enable_local_kicad_3d: false,
             footprint_models: Arc::new(crate::footprint_models::FootprintModelStore::load(
                 paths.root.join("footprint-models"),
             )),

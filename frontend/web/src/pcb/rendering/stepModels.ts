@@ -135,6 +135,9 @@ export type BoardModel = {
   source_rotation?: number;
   source_back?: boolean;
   source?: 'bundled' | 'contributed' | null;
+  geometry?: 'model' | 'parametric' | 'none' | 'box';
+  parametric_available?: boolean;
+  parametric_family?: string | null;
 };
 
 /// Every footprint's model on a project's board, keyed by footprint ref, or
@@ -163,6 +166,20 @@ export async function loadBoardModel(meta: BoardModel): Promise<LoadedModel | nu
   const object = await objectPromise.catch(() => null);
   if (!object) return null;
   return { object, offset: meta.offset ?? [0, 0, 0], scale: meta.scale ?? [1, 1, 1], rotate: meta.rotate ?? [0, 0, 0] };
+}
+
+/// Pure-Rust parametric STEP generated on the server for a standard footprint
+/// (identical geometry & colours to `export_board_3d`).
+export async function loadParametricModel(projectId: string, footprintRef: string): Promise<LoadedModel | null> {
+  const url = `/api/v1/projects/${encodeURIComponent(projectId)}/board/parametric-model?footprint=${encodeURIComponent(footprintRef)}`;
+  let objectPromise = objects.get(url);
+  if (!objectPromise) {
+    objectPromise = fetchObject(url); objects.set(url, objectPromise);
+    void objectPromise.catch(() => objects.delete(url));
+  }
+  const object = await objectPromise.catch(() => null);
+  if (!object) return null;
+  return { object, offset: [0, 0, 0], scale: [1, 1, 1], rotate: [0, 0, 0] };
 }
 
 /// Tessellated 3D model for a footprint, or null when the library has none.

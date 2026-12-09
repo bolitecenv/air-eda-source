@@ -2,6 +2,7 @@ pub mod bus_via;
 pub mod candidate_diff;
 pub mod land_pattern;
 pub mod mechanical;
+pub mod parametric_3d;
 pub mod render;
 pub mod step;
 pub mod step_model;

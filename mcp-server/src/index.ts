@@ -800,11 +800,12 @@ server.registerTool("export_board_3d", {
     "to a local directory, for mechanical CAD (SolidCraft, FreeCAD, Fusion, SolidWorks). Frame: mm, X right, Y up, " +
     "Z=0 on the board's bottom face, origin at the outline's lower-left corner; mech.json states the frame and how to map back " +
     "to canvas units. The board solid has the true outline (arcs kept), cut-outs and drilled holes (vias only with include_vias). " +
-    "Each part is its own product named by its reference designator (\"U1 (<part_id>)\" when a designator repeats), holding the " +
-    "part's 3D model (bundled KiCad library, else a shared contribution, marked model_source:\"contributed\") placed as KiCad places it, or a placeholder box " +
-    "(1 mm, or a contributed datasheet height) when there is none (model_note says why; preview_footprint_model attaches one). " +
-    "Per part, mech.json gives side, origin, axes, body_bounds, height_mm with height_source (\"model\": never less than the real part; " +
-    "\"declared\": a contributed datasheet height; \"unknown\": do not use for clearance) and protrusion_other_side_mm for leads through the board; zones lists the board's keep-outs and " +
+    "Each part is resolved through a 4-layer pipeline without requiring KiCad: (0) mechanical-only footprints (mounting holes, fiducials, test points) emit no body (geometry:\"none\"), " +
+    "(1) explicit STEP models (bundled pack, locally installed/cached official STEP, or shared contribution marked model_source:\"contributed\", geometry:\"model\"), " +
+    "(2) AIR-eda's pure-Rust parametric 3D generator for standard SMD/THT packages (chips, LEDs, QFN/DFN, SOIC/VSSOP/SOT/QFP, crystals, pin headers/sockets, USB receptacles, switches, electrolytics, DIP, shrouded connectors; geometry:\"parametric\"), " +
+    "(3) placeholder box (1 mm, or a contributed datasheet height) only for unrecognised custom footprints (geometry:\"box\"; preview_footprint_model attaches a model or datasheet height). " +
+    "Pass fetch_official_models=true in desktop mode to optionally download and SHA-256-cache official KiCad STEP models before exporting. " +
+    "Per part, mech.json gives side, origin, axes, body_bounds, height_mm with height_source (\"model\": never less than the real part; \"declared\": contributed datasheet height; \"parametric\": standard package estimate; \"none\": non-populated mechanical feature; \"unknown\": do not use for clearance) and protrusion_other_side_mm for leads through the board; zones lists the board's keep-outs and " +
     "height limits (mech-… ones come from preview_mechanical_constraints). Holes that cannot be cut " +
     "are listed in skipped_holes with the reason. Use mech.json numbers to drive CAD sketches and the STEP for fit checks; quote " +
     "mechanical_fingerprint back when returning constraints. In SolidCraft open it with names:\"instance\"; a shared model's later " +
@@ -813,13 +814,14 @@ server.registerTool("export_board_3d", {
     project_id: nonEmptyId,
     output_dir: nonEmptyId,
     include_vias: z.boolean().default(false),
+    fetch_official_models: z.boolean().default(false).describe("In desktop mode without a bundled pack, optionally download & cache official KiCad STEP models on demand before exporting."),
     overwrite: z.boolean().default(false).describe("Replace existing <id>.step / <id>.mech.json in output_dir."),
   }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-}, tool(async ({ project_id, output_dir, include_vias, overwrite }) => {
+}, tool(async ({ project_id, output_dir, include_vias, fetch_official_models, overwrite }) => {
   const files = localFiles();
   const base = `${API_BASE}/api/v1/projects/${encodeURIComponent(project_id)}/export/board-3d?include_vias=${include_vias}`;
-  const described = await apiFetch(`${base}&format=json`);
+  const described = await apiFetch(`${base}&format=json&fetch_official_models=${fetch_official_models}`);
   if (!described.ok) throw new Error(`board 3D export failed: ${described.status} ${await described.text()}`);
   const mech = await described.json() as { mechanical_fingerprint: string; step_sha256: string; summary: unknown; board: unknown; frame: unknown; skipped_holes: unknown[] };
   const stepResponse = await apiFetch(`${base}&format=step`);

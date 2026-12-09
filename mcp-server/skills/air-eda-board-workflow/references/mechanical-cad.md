@@ -23,13 +23,21 @@ origin at the outline's lower-left corner.
 Drive CAD sketches from the numbers in mech.json; use the STEP only to check fit.
 In SolidCraft, open the STEP with `open(path, names: "instance")`.
 
-Only `"model"` and `"declared"` heights are part heights. `"model"` comes from the 3D
-model and is never less than the real part; `"declared"` is a datasheet height someone
-recorded with its document. `"unknown"` marks a 1 mm placeholder: give that footprint a
-model or a height (below) before designing a lid over it. For through-hole leads,
-`protrusion_other_side_mm` says how far they stick out below the board; only a model
-measures it. `model_source: "contributed"` marks a model or height shared by a user (with
-its `contribution` id and review status); without it, a model is from the KiCad library.
+Only `"model"` and `"declared"` heights are verified part heights. `"model"` comes from an
+explicit 3D STEP model and is never less than the real part; `"declared"` is a datasheet
+height someone recorded with its document. `"parametric"` comes from AIR-eda's built-in
+pure-Rust parametric 3D generator for standard SMD/THT packages (chips, LEDs, QFN/DFN,
+SOIC/VSSOP/SOT/QFP, crystals, pin headers/sockets, USB receptacles, switches, electrolytics,
+DIP, shrouded connectors) — it produces accurate coloured multi-solid STEP geometry without
+needing KiCad, though tight lid clearances should still be verified against the exact part's
+datasheet (`declared_height` overrides parametric height). `"none"` marks non-populated
+mechanical features (mounting holes, fiducials, test points) which emit no 3D body. `"unknown"`
+marks a 1 mm placeholder for unrecognised custom footprints: give that footprint a model or a
+height (below) before designing a lid over it. For through-hole leads, `protrusion_other_side_mm`
+says how far they stick out below the board. Pass `fetch_official_models=true` to `export_board_3d`
+in desktop mode if you also want to download and SHA-256-cache official KiCad STEP files on demand.
+`model_source: "contributed"` marks a model or height shared by a user (with its `contribution` id
+and review status).
 
 ## Parts without a model
 

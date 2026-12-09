@@ -313,3 +313,83 @@ async fn a_datasheet_height_alone_is_shared_with_its_document() {
     }
 }
 
+#[tokio::test]
+async fn board_models_and_parametric_model_endpoint_serve_parametric_step() {
+    use axum::body::{to_bytes, Body};
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    let s = local_state();
+    let r_fp = json!({
+        "ref": "Resistor_SMD:R_0603_1608Metric",
+        "units": "canvas", "width": 30.0, "height": 14.0, "origin": [15.0, 7.0],
+        "body": {"x": 0.0, "y": 0.0, "width": 30.0, "height": 14.0},
+        "pads": [
+            {"pin": "1", "x": 2.0, "y": 2.0, "width": 9.0, "height": 10.0, "shape": "rect"},
+            {"pin": "2", "x": 19.0, "y": 2.0, "width": 9.0, "height": 10.0, "shape": "rect"}
+        ]
+    });
+    let mh_fp = json!({
+        "ref": "MountingHole:MountingHole_2.2mm_M2",
+        "units": "canvas", "width": 44.0, "height": 44.0, "origin": [22.0, 22.0],
+        "body": {"x": 0.0, "y": 0.0, "width": 44.0, "height": 44.0},
+        "pads": [{"pin": "1", "x": 11.0, "y": 11.0, "width": 22.0, "height": 22.0, "shape": "circle",
+                  "plated_through": true, "hole_diameter": 22.0, "hole_width": 22.0, "hole_height": 22.0}]
+    });
+    let mut p = Project::new("param3d");
+    p.board.outline = Some(core_rs::BoardOutline::rectangle(0.0, 0.0, 400.0, 300.0, Default::default()));
+    p.board.parts = vec![
+        serde_json::from_value(json!({
+            "id": "r1", "component_id": "r1", "refdes": "R1",
+            "footprint_ref": "Resistor_SMD:R_0603_1608Metric",
+            "x": 100.0, "y": 100.0, "layer": "front"
+        })).unwrap(),
+        serde_json::from_value(json!({
+            "id": "h1", "component_id": "h1", "refdes": "H1",
+            "footprint_ref": "MountingHole:MountingHole_2.2mm_M2",
+            "x": 50.0, "y": 50.0, "layer": "front"
+        })).unwrap(),
+    ];
+    p.library.footprints.insert("Resistor_SMD:R_0603_1608Metric".into(), r_fp);
+    p.library.footprints.insert("MountingHole:MountingHole_2.2mm_M2".into(), mh_fp);
+    s.projects.write().await.insert("param3d".into(), p);
+
+    let router = crate::build_router().with_state(s);
+    let resp = router
+        .clone()
+        .oneshot(Request::get("/api/v1/projects/param3d/board/models").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value = serde_json::from_slice(&to_bytes(resp.into_body(), 100_000).await.unwrap()).unwrap();
+    assert_eq!(body["models"]["Resistor_SMD:R_0603_1608Metric"]["geometry"], "parametric");
+    assert_eq!(body["models"]["Resistor_SMD:R_0603_1608Metric"]["parametric_available"], true);
+    assert_eq!(body["models"]["MountingHole:MountingHole_2.2mm_M2"]["geometry"], "none");
+    assert_eq!(body["models"]["MountingHole:MountingHole_2.2mm_M2"]["parametric_available"], false);
+
+    let step_resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/v1/projects/param3d/board/parametric-model?footprint=Resistor_SMD%3AR_0603_1608Metric")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(step_resp.status(), StatusCode::OK);
+    let step_bytes = to_bytes(step_resp.into_body(), 1_000_000).await.unwrap();
+    let step_text = std::str::from_utf8(&step_bytes).unwrap();
+    assert!(step_text.starts_with("ISO-10303-21;"));
+    assert!(step_text.contains("MANIFOLD_SOLID_BREP"));
+
+    let mh_resp = router
+        .oneshot(
+            Request::get("/api/v1/projects/param3d/board/parametric-model?footprint=MountingHole%3AMountingHole_2.2mm_M2")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mh_resp.status(), StatusCode::NOT_FOUND);
+}
+

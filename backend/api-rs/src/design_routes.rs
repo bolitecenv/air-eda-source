@@ -610,6 +610,10 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
             get(crate::footprint_models::board_models),
         )
         .route(
+            "/api/v1/projects/:id/board/parametric-model",
+            get(crate::board_3d::parametric_board_model),
+        )
+        .route(
             "/api/v1/projects/:id/export/board-3d",
             get(crate::board_3d::export_board_3d),
         )

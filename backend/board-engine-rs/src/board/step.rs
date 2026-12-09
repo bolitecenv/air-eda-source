@@ -187,6 +187,73 @@ impl Loop2 {
             Edge2::Line { a: d, b: a },
         ])
     }
+
+    /// A rectangle with rounded corners of radius `radius`, counter-clockwise.
+    pub fn rounded_rect(min: [f64; 2], max: [f64; 2], radius: f64) -> Self {
+        let w = max[0] - min[0];
+        let h = max[1] - min[1];
+        let r = radius.min(w * 0.49).min(h * 0.49);
+        if r <= 1e-4 {
+            return Self::rect(min, max);
+        }
+        let (x0, y0, x1, y1) = (min[0], min[1], max[0], max[1]);
+        let mut edges = Vec::with_capacity(8);
+        let push_line = |edges: &mut Vec<Edge2>, a: [f64; 2], b: [f64; 2]| {
+            if (b[0] - a[0]).hypot(b[1] - a[1]) > 1e-6 {
+                edges.push(Edge2::Line { a, b });
+            }
+        };
+        push_line(&mut edges, [x0 + r, y0], [x1 - r, y0]);
+        edges.push(Edge2::Arc {
+            a: [x1 - r, y0],
+            b: [x1, y0 + r],
+            center: [x1 - r, y0 + r],
+            ccw: true,
+        });
+        push_line(&mut edges, [x1, y0 + r], [x1, y1 - r]);
+        edges.push(Edge2::Arc {
+            a: [x1, y1 - r],
+            b: [x1 - r, y1],
+            center: [x1 - r, y1 - r],
+            ccw: true,
+        });
+        push_line(&mut edges, [x1 - r, y1], [x0 + r, y1]);
+        edges.push(Edge2::Arc {
+            a: [x0 + r, y1],
+            b: [x0, y1 - r],
+            center: [x0 + r, y1 - r],
+            ccw: true,
+        });
+        push_line(&mut edges, [x0, y1 - r], [x0, y0 + r]);
+        edges.push(Edge2::Arc {
+            a: [x0, y0 + r],
+            b: [x0 + r, y0],
+            center: [x0 + r, y0 + r],
+            ccw: true,
+        });
+        Loop2(edges)
+    }
+
+    /// Mirror this loop across the X axis (negating Y).
+    pub fn mirror_y(&self) -> Self {
+        Loop2(
+            self.0
+                .iter()
+                .map(|e| match *e {
+                    Edge2::Line { a, b } => Edge2::Line {
+                        a: [a[0], -a[1]],
+                        b: [b[0], -b[1]],
+                    },
+                    Edge2::Arc { a, b, center, ccw } => Edge2::Arc {
+                        a: [a[0], -a[1]],
+                        b: [b[0], -b[1]],
+                        center: [center[0], -center[1]],
+                        ccw: !ccw,
+                    },
+                })
+                .collect(),
+        )
+    }
 }
 
 /// RGB in 0..1.

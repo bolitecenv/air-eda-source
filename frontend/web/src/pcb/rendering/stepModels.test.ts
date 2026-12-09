@@ -77,4 +77,16 @@ describe('portable STEP models', () => {
     expect(await loadFootprintModel('Custom:Unavailable')).toBeNull();
     expect(readStep).not.toHaveBeenCalled();
   });
+
+  it('loads and caches server-generated parametric STEP models', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(new Uint8Array([1, 2, 3])));
+    vi.stubGlobal('fetch', fetch);
+    const { loadParametricModel } = await import('./stepModels');
+    const a = await loadParametricModel('proj-1', 'Resistor_SMD:R_0603_1608Metric');
+    const b = await loadParametricModel('proj-1', 'Resistor_SMD:R_0603_1608Metric');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toBe('/api/v1/projects/proj-1/board/parametric-model?footprint=Resistor_SMD%3AR_0603_1608Metric');
+    expect(a?.object).toBe(b?.object);
+    expect(a?.offset).toEqual([0, 0, 0]);
+  });
 });

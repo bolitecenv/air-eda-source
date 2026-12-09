@@ -274,6 +274,8 @@ async fn main() {
             model_assets::ModelAssets::load(&PathBuf::from(root))
                 .expect("invalid AIR_EDA_MODEL_ASSETS_DIR: rebuild the model assets"),
         ));
+    } else {
+        state.enable_local_kicad_3d = true;
     }
     // Board checks read part heights from the same models as the export:
     // the bundled pack, then shared contributions.
