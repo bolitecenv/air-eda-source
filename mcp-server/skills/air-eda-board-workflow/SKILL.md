@@ -87,28 +87,41 @@ recorded. Tell the user the stackup the rules assume.
 
 ## Stage 3 — Part placement
 
+Read `skill://air-eda-pcb-placement/SKILL.md` before placing or reorganizing parts.
+
 1. `sync_board_from_schematic` with `apply=false`, review, then `apply=true`.
 2. Outline: `set_board_outline` (rectangle) or `preview_board_outline` →
    `apply_board_outline` for other shapes.
-3. Fixed parts first: connectors, mounting holes, switches, LEDs, sensors that the
-   enclosure positions. Place them, then `set_part_lock`. When an enclosure is designed
-   in mechanical CAD (for example SolidCraft over MCP), exchange it as files instead:
+3. Fixed parts and keepouts first: connectors, mounting holes, switches, enclosure-aligned
+   LEDs, and sensors. Place them, `set_part_lock`, and declare mechanical/magnetic/RF
+   keepouts with `set_board_keepout`. When an enclosure is designed in mechanical CAD (for
+   example SolidCraft over MCP), exchange it as files instead:
    [references/mechanical-cad.md](references/mechanical-cad.md). Parts whose height is
    unknown get a shared 3D model or datasheet height there too.
-4. Then the main ICs (BGA, MCU, PHY), oriented so their high-speed pins face the parts
-   they connect to. Leave room around a BGA for its fanout vias.
-5. Then support parts: `auto_place_parts` places only unplaced parts and pulls
-   decoupling capacitors next to their IC power pins. Group each IC's decoupling with
+4. Macro zone floorplan: call `get_pcb_territories` and assign each functional zone
+   (power island, MCU core, high-speed corridor, I/O band, analog/RF) a contiguous,
+   non-overlapping rectangle. Never split one power rail's ICs across opposite corners or
+   block high-speed corridors with unrelated parts.
+5. Main ICs and pin-facing orientation: place main ICs in their zones, inspect actual pin
+   edges with `get_board_pads` and `analyze_board_placement` (`rotation_hints`), and align
+   multi-IC I/O bands to minimize crossings between MCU and connectors. Leave room around
+   a BGA for its fanout vias.
+6. IC + satellite mini-clusters: treat `auto_place_parts` only as an initial seed. Place
+   each IC's decoupling caps (≤ 2.5 mm from power pin), crystal loop (≤ 3.5 mm), inline
+   ESD/series resistors (no U-turns), and pull-ups directly beside their owning IC — never
+   as detached horizontal rows sorted by part type. Register each cluster with
    `set_placement_group` and `max_span_mm`.
-6. Keep high-current loops (regulator input/output, switch node) short, and keep
-   analog, RF and switching parts apart.
+7. Keep high-current loops (regulator input/output, switch node) short, and keep
+   analog, RF, crystals and switching parts apart.
 
 Moving a part that already has copper: `preview_part_move` first.
 
 **Gate:** `get_design_stage` reports `placement` as `pass` (or `unverified` with each
-warning explained). `BOARD_NET_UNROUTED` is a routing issue, so it does not fail this
-gate. Show the
-user `render_board` and get agreement on connector and hole positions before routing.
+warning explained), and `analyze_board_placement` confirms no far decoupling caps
+(`decoupling_caps_far == 0`), no fragmented territory outliers/overlaps, and clean
+placement groups. `BOARD_NET_UNROUTED` is a routing issue, so it does not fail this
+gate. Show the user `render_board` and get agreement on connector, zone, and hole
+positions before routing.
 
 ## Stage 4 — BGA and fine-pitch fanout
 

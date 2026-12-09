@@ -8,3 +8,5 @@ pub mod step_model;
 pub use render::*;
 pub mod placement;
 pub use placement::*;
+pub mod placement_analysis;
+pub use placement_analysis::*;

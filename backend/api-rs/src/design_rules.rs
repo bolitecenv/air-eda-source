@@ -197,10 +197,29 @@ which only happens if the schematic already shows it there.",
         id: "PCB-TERRITORY-PLACEMENT",
         category: "board",
         level: "should",
-        rule: "Place the board the way the schematic is grouped: parts of one territory stay \
-together, decoupling caps sit against their IC pin.",
-        why: "Placement decides routing quality far more than the router does.",
-        example: None,
+        rule: "Place the board into contiguous functional zones matching the schematic territories: \
+never split one power rail's regulators/switches across opposite corners, and keep each IC's \
+satellites clustered around that IC rather than lined up in detached rows by part type.",
+        why: "Placement decides routing quality, EMI, and power integrity far more than the router does.",
+        example: Some("Power island on one side, MCU core centered, high-speed ESD/series-R inline to connector, per-IC mini-clusters for level shifters"),
+    },
+    DesignRule {
+        id: "PCB-DECOUPLING-PROXIMITY",
+        category: "board",
+        level: "should",
+        rule: "Place every IC decoupling capacitor within 2.5 mm pad-to-pad of its target supply pin \
+(<= 2.0 mm for core/internal LDO pins) and register critical clusters with set_placement_group.",
+        why: "A decoupling capacitor 5–10 mm away adds nanohenries of loop inductance and ceases to decouple fast edges.",
+        example: Some("Audit with analyze_board_placement before routing until decoupling_caps_far == 0"),
+    },
+    DesignRule {
+        id: "PCB-CRITICAL-INLINE",
+        category: "board",
+        level: "should",
+        rule: "Keep crystal loops compact beside XIN/XOUT (<= 3.5 mm, separated from power/switching ICs) \
+and place ESD arrays and differential series resistors strictly inline between connector and IC with no U-turns.",
+        why: "Detours, stubs, and noisy power proximity degrade clock margin and differential impedance.",
+        example: Some("J1 USB-C -> U1 ESD -> R21/R22 27 ohm -> U6 D+/D- in one unobstructed corridor"),
     },
     DesignRule {
         id: "PCB-ROUTE-ANGLES",

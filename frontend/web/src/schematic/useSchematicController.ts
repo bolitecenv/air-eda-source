@@ -148,6 +148,19 @@ export function useSchematicController({
     setSheetRevision((previous) => previous + 1);
   }, []);
 
+  useEffect(() => {
+    const onFlushBeforeSave = (event: Event) => {
+      const detail = (event as CustomEvent<{ promises?: Promise<void>[] }>).detail;
+      const pending = (async () => {
+        await flushLayoutWrite();
+        await groupWrite.current;
+      })();
+      detail?.promises?.push(pending);
+    };
+    window.addEventListener('air-desktop:flush-before-save', onFlushBeforeSave);
+    return () => window.removeEventListener('air-desktop:flush-before-save', onFlushBeforeSave);
+  }, [flushLayoutWrite]);
+
   // The sheet on screen is the backend's drawing. If a refresh failed, what is
   // shown is the previous one — say so rather than letting it pass for current.
   useEffect(() => {

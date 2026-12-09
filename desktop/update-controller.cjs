@@ -10,16 +10,17 @@ function createUpdater(window) {
   const prefs = path.join(dir, 'update-channel.json');
   const name = packageName(process.platform, process.arch);
   let channel = require('./package.json').releaseChannel || 'preview';
-  let candidate, file, migration, busy = false, error = '', checked = false;
+  let candidate, file, migration, busy = false, busyAction = null, progress = null, error = '', checked = false;
   const state = () => ({ version, channel, running: migration?.running || process.execPath, migration,
-    available: candidate?.version, notes: candidate?.notes, ready: !!file, busy, checked, error });
+    available: candidate?.version, availableSize: candidate?.size, notes: candidate?.notes,
+    ready: !!file, busy, busyAction, progress, checked, error });
   function notify() {
     if (!window.isDestroyed()) window.webContents.send('air-update-state', state());
   }
   async function check() {
     if (!name) throw new Error('この環境向けのインストーラーはありません。');
     const found = await findUpdate({ version, channel, name });
-    if (found?.sha256 !== candidate?.sha256) file = undefined;
+    if (found?.sha256 !== candidate?.sha256) { file = undefined; progress = null; }
     candidate = found;
     checked = true;
   }
@@ -35,7 +36,11 @@ function createUpdater(window) {
   async function invoke(action) {
     if (action === 'status') return state();
     if (busy) return state();
-    busy = true; error = ''; notify();
+    busy = true;
+    busyAction = (action === 'stable' || action === 'preview') ? 'channel' : action;
+    if (action === 'download') progress = { received: 0, total: candidate?.size || 0, percent: 0 };
+    error = '';
+    notify();
     try {
       if (action === 'init') {
         try {
@@ -47,12 +52,15 @@ function createUpdater(window) {
       } else if (action === 'stable' || action === 'preview') {
         await fs.writeFile(prefs + '.tmp', JSON.stringify(action));
         await fs.rename(prefs + '.tmp', prefs);
-        channel = action; candidate = file = undefined; checked = false;
+        channel = action; candidate = file = undefined; progress = null; checked = false;
         await check();
       } else if (action === 'check') {
         await check();
       } else if (action === 'download' && candidate) {
-        file = await download(candidate, path.join(dir, 'updates'));
+        file = await download(candidate, path.join(dir, 'updates'), fetch, next => {
+          progress = next;
+          notify();
+        });
       } else if (action === 'install' && file && candidate) {
         home();
         if (await confirm('AIR-eda ' + candidate.version + ' に更新しますか？',
@@ -79,7 +87,12 @@ function createUpdater(window) {
         app.quit();
       }
     } catch (cause) { error = cause.message; }
-    finally { busy = false; notify(); }
+    finally {
+      busy = false;
+      busyAction = null;
+      if (!file) progress = null;
+      notify();
+    }
     return state();
   }
   return { invoke };

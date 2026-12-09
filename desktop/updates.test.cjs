@@ -30,6 +30,10 @@ test('reject damaged downloads and damaged cache before launching', async t => {
   const file = await download(update,dir,async()=>new Response(bytes));
   await fs.writeFile(file,'other');
   await assert.rejects(verifyFile(file,update));
-  assert.equal(await download(update,dir,async()=>new Response(bytes)),file);
+  const progressEvents = [];
+  assert.equal(await download(update,dir,async()=>new Response(bytes),p=>progressEvents.push(p)),file);
   await verifyFile(file,update);
+  assert.ok(progressEvents.length >= 1);
+  assert.equal(progressEvents.at(-1).percent, 100);
+  assert.equal(progressEvents.at(-1).received, bytes.length);
 });

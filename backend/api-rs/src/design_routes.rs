@@ -273,6 +273,10 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
             get(get_pcb_territories),
         )
         .route(
+            "/api/v1/projects/:id/board/placement-analysis",
+            get(get_board_placement_analysis),
+        )
+        .route(
             "/api/v1/projects/:id/schematic/layout",
             post(set_schematic_layout),
         )

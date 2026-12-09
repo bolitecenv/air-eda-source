@@ -11,17 +11,19 @@ export const WORKFLOW_SKILL_URI = "skill://air-eda-board-workflow/SKILL.md";
 /** The staged workflow in one paragraph, for the server instructions. */
 export const WORKFLOW_SUMMARY = `Board work runs in six gated stages; read ${WORKFLOW_SKILL_URI} first:
 (1) schematic — ERC clean; (2) board rules — manufacturer preset, layer count, net widths, differential-pair
-and equal-length constraints; (3) placement — fixed parts locked, decoupling grouped, no placement codes
-(BOARD_NET_UNROUTED is expected then); (4) BGA/fine-pitch fanout, dogbone or user-accepted via-in-pad, before
-other routing; (5) routing critical-first — planes, differential pairs, equal-length groups, then the rest;
-(6) DRC, DFM and the release gate. get_design_stage sorts every issue into its stage and names current_stage,
-the earliest failing gate: start there; never fix an earlier stage's
+and equal-length constraints; (3) placement (read skill://air-eda-pcb-placement/SKILL.md) — lock anchors and
+keepouts, plan contiguous functional zones via get_pcb_territories, orient ICs by real pad edges, cluster
+decoupling/crystal/series-R tightly around each IC with set_placement_group, and audit with
+analyze_board_placement (BOARD_NET_UNROUTED is expected then); (4) BGA/fine-pitch fanout, dogbone or
+user-accepted via-in-pad, before other routing; (5) routing critical-first — planes, differential pairs,
+equal-length groups, then the rest; (6) DRC, DFM and the release gate. get_design_stage sorts every issue
+into its stage and names current_stage, the earliest failing gate: start there; never fix an earlier stage's
 problem in a later one. Save a project version at each passed gate.`;
 
 const STAGES = `工程と、次へ進む条件（ゲート）:
 1. 回路図 — run_design_check（各モジュール）と run_validation で ERC エラー0。警告には理由。全部品にフットプリント。
 2. 基板ルール — 製造プリセット・層数・電源幅・差動ペア制約・等長グループを、配置の前に決める。
-3. 部品配置 — コネクタと穴を固定してロック、主要 IC、パスコンをグループ化。配置系のコードが0（未配線はこの時点では問題にしない）。
+3. 部品配置 — skill://air-eda-pcb-placement/SKILL.md に従う。コネクタ・穴・Keepout を固定してロックし、get_pcb_territories でゾーンを分断なく設計、IC の向きを実パッド座標で揃え、パスコン・水晶・直列抵抗を各 IC 直近のクラスタにまとめて set_placement_group を設定。analyze_board_placement と配置系 DRC で合格を確認（未配線はこの時点では問題にしない）。
 4. BGA ファンアウト — 他の配線より先に。plan_bga_fanout で案を作る（ピッチからドッグボーンか via in pad を選ぶ）。via in pad は費用が上がるので利用者の了承を記録する。
 5. 配線 — プレーン → 差動ペア → 等長グループ → クロック等 → 電源パターン → 残りを auto_route。差動は接続と信号品質の2段階で合格判定、等長は端点まで接続済みが条件。
 6. DRC・DFM・出荷判定 — run_board_design_check、run_board_integrity_check、compare_jlcdfm、export_gerber、get_manufacturing_status。`;

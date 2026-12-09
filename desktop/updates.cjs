@@ -50,10 +50,14 @@ async function verifyFile(file, update) {
   for await (const bytes of createReadStream(file)) hash.update(bytes);
   if (hash.digest('hex') !== update.sha256) throw new Error('更新ファイルのSHA-256が一致しません。');
 }
-async function download(update, cache, request = fetch) {
+async function download(update, cache, request = fetch, onProgress) {
   await fs.mkdir(cache, { recursive: true, mode: 0o700 });
   const file = path.join(cache, update.sha256 + '-' + update.name);
-  try { await verifyFile(file, update); return file; } catch (error) {
+  try {
+    await verifyFile(file, update);
+    onProgress?.({ received: update.size, total: update.size, percent: 100 });
+    return file;
+  } catch (error) {
     if (error.code !== 'ENOENT') await fs.rm(file, { force: true });
   }
   const dir = await fs.mkdtemp(path.join(cache, 'download-'));
@@ -62,13 +66,29 @@ async function download(update, cache, request = fetch) {
     const response = await request(update.url, { signal: AbortSignal.timeout(600000) });
     if (!response.ok || !response.body) throw new Error('インストーラーを取得できませんでした。');
     let size = 0;
+    let lastPercent = -1;
+    const emit = () => {
+      if (!onProgress) return;
+      const percent = update.size > 0 ? Math.min(100, Math.round((size / update.size) * 100)) : 0;
+      if (percent !== lastPercent) {
+        lastPercent = percent;
+        onProgress({ received: size, total: update.size, percent });
+      }
+    };
+    emit();
     const limit = new Transform({ transform(chunk, encoding, next) {
       size += chunk.length;
-      next(size > update.size ? new Error('更新ファイルのサイズを超えました。') : null, chunk);
+      if (size > update.size) {
+        next(new Error('更新ファイルのサイズを超えました。'));
+        return;
+      }
+      emit();
+      next(null, chunk);
     } });
     await pipeline(response.body, limit, createWriteStream(temp, { flags: 'wx', mode: 0o600 }));
     await verifyFile(temp, update);
     await fs.rename(temp, file);
+    onProgress?.({ received: update.size, total: update.size, percent: 100 });
     return file;
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 }

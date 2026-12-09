@@ -2635,6 +2635,19 @@ server.registerTool(
 );
 
 server.registerTool(
+  "analyze_board_placement",
+  {
+    annotations: { readOnlyHint: true },
+    description:
+      "Read-only quantitative PCB placement audit using resolved pad coordinates: decoupling capacitor distances to their target IC supply pins (good <= 2.5 mm, warn <= 4.5 mm, far > 4.5 mm), territory coherence/fragmentation outliers and overlaps, distant passive satellites (series resistors, crystals, pull-ups), longest non-GND nets by HPWL, ratsnest crossing count, declared placement_group spans, and IC cardinal rotation hints. Run during Stage 3 placement and before routing.",
+    inputSchema: z.object({ project_id: nonEmptyId }),
+  },
+  tool(async ({ project_id }) =>
+    ok(await get(`/api/v1/projects/${encodeURIComponent(project_id)}/board/placement-analysis`)),
+  ),
+);
+
+server.registerTool(
   "get_board_pads",
   {
     description:
