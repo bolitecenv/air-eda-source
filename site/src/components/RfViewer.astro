@@ -1,28 +1,93 @@
 ---
 interface Props {
   baseUrl: string;
+  lang?: 'ja' | 'en';
 }
 
-const { baseUrl } = Astro.props;
+const { baseUrl, lang = 'ja' } = Astro.props;
+const isEn = lang === 'en';
 const cleanBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
 const dataUrl = `${cleanBase}/samples/rf-low-pass/filter-field.json`;
 const filterZip = `${cleanBase}/samples/rf-low-pass/filter.air-eda.zip`;
 const throughZip = `${cleanBase}/samples/rf-low-pass/through.air-eda.zip`;
 const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
+
+const t = isEn
+  ? {
+      badge: '3D FDTD Computed Data',
+      title: '1 GHz Microstrip Low-Pass Filter',
+      descBefore: 'Select a frequency point to inspect S11 / S21 and the vertical electric field ',
+      descMid: ' computed by ',
+      descAfter: ' from 500 MHz to 2 GHz.',
+      freqLabel: 'Frequency',
+      freqAria: 'Select frequency',
+      s21: 'S21',
+      s11: 'S11',
+      hint: 'Click / ← → keys',
+      chartAria: 'S-parameter frequency chart',
+      fieldTitle: 'Vertical E-field ',
+      depthPrefix: 'Depth ',
+      mapAria: 'Vertical electric field distribution in the board',
+      scaleAria: 'Shared linear color scale across all frequencies',
+      loadError: 'Could not load field data. You can inspect the results using the ZIP and CSV files below.',
+      spec: '62.6 × 20 mm · FR-4 (εr = 4.3, t = 1.6 mm) · 50 Ω 2-port · 9-point sweep',
+      filterLink: 'Filter ZIP ↓',
+      throughLink: '50 Ω Through ZIP ↓',
+      csvLink: 'CSV ↓',
+      xAxisLabel: 'Frequency (MHz)',
+      mapAltSuffix: ' vertical electric field. Input P1 on left, output P2 on right.',
+    }
+  : {
+      badge: '3D FDTD 実計算データ',
+      title: '1 GHz マイクロストリップ・ローパスフィルター',
+      descBefore: 'グラフの点を選ぶと、',
+      descMid: ' で計算した 500 MHz–2 GHz の S11 / S21 と、基板内の垂直電界 ',
+      descAfter: ' が切り替わります。',
+      freqLabel: '周波数',
+      freqAria: '表示する周波数',
+      s21: '透過 S21',
+      s11: '反射 S11',
+      hint: 'クリック / ← → キー',
+      chartAria: 'Sパラメータ周波数グラフ',
+      fieldTitle: '垂直電界 ',
+      depthPrefix: '表面から ',
+      mapAria: '基板内の垂直電界分布',
+      scaleAria: '全周波数共通の線形色尺度',
+      loadError: 'データを読み込めませんでした。下の ZIP と CSV から確認できます。',
+      spec: '62.6 × 20 mm · FR-4 (εr = 4.3, t = 1.6 mm) · 50 Ω 2ポート · 9点掃引',
+      filterLink: 'フィルター ZIP ↓',
+      throughLink: '50 Ω 直線 ZIP ↓',
+      csvLink: 'CSV ↓',
+      xAxisLabel: '周波数 (MHz)',
+      mapAltSuffix: ' の垂直電界分布。左が入力 P1、右が出力 P2。',
+    };
 ---
 
-<div class="rf-card" id="rf-viewer" data-results={dataUrl}>
+<div
+  class="rf-card"
+  id="rf-viewer"
+  data-results={dataUrl}
+  data-depth-prefix={t.depthPrefix}
+  data-xaxis-label={t.xAxisLabel}
+  data-map-suffix={t.mapAltSuffix}
+>
   <div class="rf-header">
     <div>
-      <span class="rf-badge">3D FDTD 実計算データ</span>
-      <h3>1 GHz マイクロストリップ・ローパスフィルター</h3>
-      <p>
-        グラフの点を選ぶと、<code>emc-fdtd-rs</code> で計算した 500 MHz–2 GHz の S11 / S21 と、基板内の垂直電界 <code>|Ez|</code> が切り替わります。
-      </p>
+      <span class="rf-badge">{t.badge}</span>
+      <h3>{t.title}</h3>
+      {isEn ? (
+        <p>
+          {t.descBefore}<code>|Ez|</code>{t.descMid}<code>emc-fdtd-rs</code>{t.descAfter}
+        </p>
+      ) : (
+        <p>
+          {t.descBefore}<code>emc-fdtd-rs</code>{t.descMid}<code>|Ez|</code>{t.descAfter}
+        </p>
+      )}
     </div>
     <div class="rf-controls">
-      <label for="rf-frequency">周波数</label>
-      <select id="rf-frequency" aria-label="表示する周波数"></select>
+      <label for="rf-frequency">{t.freqLabel}</label>
+      <select id="rf-frequency" aria-label={t.freqAria}></select>
     </div>
   </div>
 
@@ -30,10 +95,10 @@ const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
     <figure class="rf-pane">
       <figcaption class="rf-pane-head">
         <div class="rf-metrics">
-          <span class="rf-chip rf-chip-s21">透過 S21 <strong id="rf-s21">—</strong></span>
-          <span class="rf-chip rf-chip-s11">反射 S11 <strong id="rf-s11">—</strong></span>
+          <span class="rf-chip rf-chip-s21">{t.s21} <strong id="rf-s21">—</strong></span>
+          <span class="rf-chip rf-chip-s11">{t.s11} <strong id="rf-s11">—</strong></span>
         </div>
-        <span class="rf-hint">クリック / ← → キー</span>
+        <span class="rf-hint">{t.hint}</span>
       </figcaption>
       <svg
         id="rf-chart"
@@ -41,19 +106,19 @@ const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
         viewBox="0 0 500 228"
         role="slider"
         tabindex="0"
-        aria-label="Sパラメータ周波数グラフ"
+        aria-label={t.chartAria}
       ></svg>
     </figure>
 
     <figure class="rf-pane">
       <figcaption class="rf-pane-head">
-        <span class="rf-field-title">垂直電界 <code>|Ez|</code></span>
-        <span class="rf-depth" id="rf-depth">表面から —</span>
+        <span class="rf-field-title">{t.fieldTitle}<code>|Ez|</code></span>
+        <span class="rf-depth" id="rf-depth">{t.depthPrefix}—</span>
       </figcaption>
       <div class="rf-canvas-wrap">
-        <canvas id="rf-map" width="1000" height="320" role="img" aria-label="基板内の垂直電界分布"></canvas>
+        <canvas id="rf-map" width="1000" height="320" role="img" aria-label={t.mapAria}></canvas>
       </div>
-      <div class="rf-scale" aria-label="全周波数共通の線形色尺度">
+      <div class="rf-scale" aria-label={t.scaleAria}>
         <span>0</span>
         <i class="rf-gradient" aria-hidden="true"></i>
         <span id="rf-max">—</span>
@@ -61,17 +126,15 @@ const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
     </figure>
   </div>
 
-  <p id="rf-load-error" class="rf-error" hidden>
-    データを読み込めませんでした。下の ZIP と CSV から確認できます。
-  </p>
+  <p id="rf-load-error" class="rf-error" hidden>{t.loadError}</p>
   <span id="rf-reading" class="sr-only" role="status"></span>
 
   <div class="rf-footer">
-    <span class="rf-spec">62.6 × 20 mm · FR-4 (εr = 4.3, t = 1.6 mm) · 50 Ω 2ポート · 9点掃引</span>
+    <span class="rf-spec">{t.spec}</span>
     <div class="rf-links">
-      <a href={filterZip} download>フィルター ZIP ↓</a>
-      <a href={throughZip} download>50 Ω 直線 ZIP ↓</a>
-      <a href={responseCsv} download>CSV ↓</a>
+      <a href={filterZip} download>{t.filterLink}</a>
+      <a href={throughZip} download>{t.throughLink}</a>
+      <a href={responseCsv} download>{t.csvLink}</a>
     </div>
   </div>
 </div>
@@ -132,7 +195,7 @@ const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
     font-size: 0.82rem;
     background: var(--bg-subtle);
     padding: 1px 6px;
-    border-radius: 5px;
+    border-radius: 2px;
     color: var(--ink);
   }
 
@@ -173,7 +236,7 @@ const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
   .rf-pane {
     margin: 0;
     padding: 16px;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-sm);
     background: var(--bg);
     border: 1px solid var(--line);
     display: flex;
@@ -246,7 +309,7 @@ const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
   .rf-svg:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 4px;
-    border-radius: 6px;
+    border-radius: 3px;
   }
 
   :global(.rf-svg text) {
@@ -352,7 +415,7 @@ const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
   .rf-error {
     margin: 0 24px 16px;
     padding: 12px 14px;
-    border-radius: 8px;
+    border-radius: 3px;
     background: #fdf3eb;
     color: #9a4715;
     font-size: 0.84rem;
@@ -384,6 +447,10 @@ const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
     const select = document.getElementById('rf-frequency') as HTMLSelectElement | null;
     const map = document.getElementById('rf-map') as HTMLCanvasElement | null;
     if (!chart || !select || !map) return;
+
+    const depthPrefix = viewer.dataset.depthPrefix || '';
+    const xAxisLabel = viewer.dataset.xaxisLabel || 'Frequency (MHz)';
+    const mapSuffix = viewer.dataset.mapSuffix || '';
 
     function svg(tag: string, attrs: Record<string, string | number>, parent: Element = chart!, text = '') {
       const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -449,7 +516,7 @@ const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
           ctx!.fillText(label, px(tx), py(ty) - 14);
           ctx!.lineWidth = 2;
         });
-        map!.setAttribute('aria-label', `${sample.mhz} MHz の垂直電界分布。左が入力 P1、右が出力 P2。`);
+        map!.setAttribute('aria-label', `${sample.mhz} MHz${mapSuffix}`);
       }
 
       svg('text', { x: 12, y: 15 }, chart!, 'dB');
@@ -460,7 +527,7 @@ const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
       for (const f of [500, 1000, 1500, 2000]) {
         svg('text', { x: x(f), y: bottom + 19, 'text-anchor': 'middle' }, chart!, String(f));
       }
-      svg('text', { x: (left + right) / 2, y: 223, 'text-anchor': 'middle' }, chart!, '周波数 (MHz)');
+      svg('text', { x: (left + right) / 2, y: 223, 'text-anchor': 'middle' }, chart!, xAxisLabel);
 
       const cursor = svg('line', { y1: top, y2: bottom, class: 'rf-cursor' });
       const markers: Record<string, Element> = {};
@@ -481,7 +548,7 @@ const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
       const maxEl = document.getElementById('rf-max');
       const depthEl = document.getElementById('rf-depth');
       if (maxEl) maxEl.textContent = `${peak.toFixed(1)} V/m RMS`;
-      if (depthEl) depthEl.textContent = `表面から ${data.depth_mm.toFixed(2)} mm`;
+      if (depthEl) depthEl.textContent = `${depthPrefix}${data.depth_mm.toFixed(2)} mm`;
 
       let current = 0;
       function choose(i: number) {
@@ -501,7 +568,7 @@ const responseCsv = `${cleanBase}/samples/rf-low-pass/response.csv`;
         }
         drawMap(s);
         const readingEl = document.getElementById('rf-reading');
-        if (readingEl) readingEl.textContent = `${s.mhz} MHz、S21 ${format(s.s21)}、S11 ${format(s.s11)}`;
+        if (readingEl) readingEl.textContent = `${s.mhz} MHz, S21 ${format(s.s21)}, S11 ${format(s.s11)}`;
       }
 
       select!.addEventListener('change', () => choose(select!.selectedIndex));

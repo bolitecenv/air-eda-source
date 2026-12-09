@@ -14,6 +14,10 @@ export default defineConfig({
           label: '日本語',
           lang: 'ja',
         },
+        en: {
+          label: 'English',
+          lang: 'en',
+        },
       },
       logo: {
         src: './src/assets/logo.svg',
@@ -35,51 +39,58 @@ export default defineConfig({
       sidebar: [
         {
           label: 'はじめに',
+          translations: { en: 'Getting Started' },
           items: [
-            { label: 'AIR-eda について', slug: 'docs/overview' },
-            { label: 'インストールと起動', slug: 'docs/installation' },
-            { label: 'クイックスタート', slug: 'docs/quickstart' },
+            { label: 'AIR-eda について', translations: { en: 'Overview' }, slug: 'docs/overview' },
+            { label: 'インストールと起動', translations: { en: 'Installation' }, slug: 'docs/installation' },
+            { label: 'クイックスタート', translations: { en: 'Quickstart' }, slug: 'docs/quickstart' },
           ],
         },
         {
           label: 'エディタと設計環境',
+          translations: { en: 'Editors & Workspace' },
           items: [
-            { label: '回路図・PCB・3D ビュー', slug: 'docs/editors' },
-            { label: '部品ライブラリーと KiCad 連携', slug: 'docs/libraries' },
-            { label: 'ローカル保存・Git・クラウド同期', slug: 'docs/workspace' },
+            { label: '回路図・PCB・3D ビュー', translations: { en: 'Schematic, PCB & 3D' }, slug: 'docs/editors' },
+            { label: '部品ライブラリーと KiCad 連携', translations: { en: 'Parts Libraries & KiCad' }, slug: 'docs/libraries' },
+            { label: 'ローカル保存・Git・クラウド同期', translations: { en: 'Local Storage, Git & Cloud' }, slug: 'docs/workspace' },
           ],
         },
         {
           label: 'AI 駆動回路設計',
+          translations: { en: 'AI-Driven Design' },
           items: [
-            { label: 'MCP 接続とエージェント設計', slug: 'docs/ai-mcp' },
+            { label: 'MCP 接続とエージェント設計', translations: { en: 'MCP & Agent Workflow' }, slug: 'docs/ai-mcp' },
           ],
         },
         {
           label: '解析とシミュレーション',
+          translations: { en: 'Simulation & Analysis' },
           items: [
-            { label: '回路シミュレーション (SPICE)', slug: 'docs/circuit-simulation' },
-            { label: 'DC・熱・3D 電磁界解析 (FDTD)', slug: 'docs/board-analysis' },
+            { label: '回路シミュレーション (SPICE)', translations: { en: 'Circuit Simulation (SPICE)' }, slug: 'docs/circuit-simulation' },
+            { label: 'DC・熱・3D 電磁界解析 (FDTD)', translations: { en: 'DC, Thermal & 3D EM (FDTD)' }, slug: 'docs/board-analysis' },
           ],
         },
         {
           label: '製造検証と CAD 協調',
+          translations: { en: 'Manufacturing & CAD' },
           items: [
-            { label: 'DRC・JLCDFM・製造データ出力', slug: 'docs/drc-jlcdfm' },
-            { label: '他 CAD との協調設計 (SolidCraft)', slug: 'docs/cad-collaboration' },
+            { label: 'DRC・JLCDFM・製造データ出力', translations: { en: 'DRC, JLCDFM & Outputs' }, slug: 'docs/drc-jlcdfm' },
+            { label: '他 CAD との協調設計 (SolidCraft)', translations: { en: 'CAD Collaboration (SolidCraft)' }, slug: 'docs/cad-collaboration' },
           ],
         },
         {
           label: 'サンプルプロジェクト',
+          translations: { en: 'Samples' },
           items: [
-            { label: 'サンプル一覧と開き方', slug: 'docs/samples' },
+            { label: 'サンプル一覧と開き方', translations: { en: 'Sample Projects' }, slug: 'docs/samples' },
           ],
         },
         {
           label: 'アーキテクチャと利用条件',
+          translations: { en: 'Architecture & License' },
           items: [
-            { label: 'Rust アーキテクチャ', slug: 'docs/architecture' },
-            { label: 'ベータ版とライセンス', slug: 'docs/license' },
+            { label: 'Rust アーキテクチャ', translations: { en: 'Rust Architecture' }, slug: 'docs/architecture' },
+            { label: 'ベータ版とライセンス', translations: { en: 'Beta Status & License' }, slug: 'docs/license' },
           ],
         },
       ],
