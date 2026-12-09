@@ -6,8 +6,11 @@ import type { SymbolGraphic } from './symbolGraphics';
 import { physicalComponentId } from './symbolUnits';
 import { normalizeRotation } from './pinGeometry';
 import {
+  MODULE_INSTANCE_SELECTION_PREFIX,
   buildSchematicMovePayload,
+  moduleInstanceIdFromSelectionKey,
   pointInSelectionBounds,
+  type ModuleInstanceBounds,
   type NetRoute,
   type RectDraft,
   type RoutePoint,
@@ -17,7 +20,7 @@ import {
 import { useWireRun } from './useWireRun';
 import { useWireSegmentDrag } from './useWireSegmentDrag';
 import type { SheetSymbol } from './useSchematicSheet';
-import type { SchematicGroupMove, SchematicNetLine, SchematicPoint } from './types';
+import type { ModuleInstancePlacementDto, SchematicGroupMove, SchematicNetLine, SchematicPoint } from './types';
 
 export {
   buildSchematicMovePayload,
@@ -85,6 +88,8 @@ type Params = {
   /// Cell geometry per component, as the backend resolved it.
   symbolOf: (componentId: string) => SheetSymbol;
   componentViews?: Array<{component: ComponentDto; instanceKey: string; layout: SheetSymbol}>;
+  moduleInstances?: ModuleInstanceBounds[];
+  instancePositions?: Record<string, ModuleInstancePlacementDto>;
   selectedComponentIds: string[];
   selectableWires: () => { key: string; points: SchematicPoint[] }[];
   selectedLabelOrigins: Record<string, SchematicPoint>;
@@ -148,6 +153,7 @@ type Params = {
   onSelectComponents: (ids: string[]) => void;
   onSelectNetLine: (key: string | null) => void;
   onMoveComponent: (id: string, x: number, y: number) => void;
+  onMoveModuleInstance?: (id: string, x: number, y: number, size?: { width: number; height: number }) => void;
 };
 
 /// How far from a pin the label tool will still reach to name its net. A label
@@ -251,6 +257,15 @@ export function useCanvasInteraction(params: Params) {
   onEndComponentDragRef.current = params.onEndComponentDrag;
 
   function componentPositionOf(id: string): SchematicPoint | undefined {
+    const instanceId = moduleInstanceIdFromSelectionKey(id);
+    if (instanceId !== null) {
+      const rendered = params.moduleInstances?.find((item) => item.id === instanceId);
+      if (rendered) {
+        return { x: rendered.x, y: rendered.y };
+      }
+      const stored = params.instancePositions?.[instanceId];
+      return stored ? { x: stored.x, y: stored.y } : undefined;
+    }
     return params.componentPositions[id] ?? params.componentPositions[physicalComponentId(id)];
   }
 
@@ -260,6 +275,8 @@ export function useCanvasInteraction(params: Params) {
       includeGroupExtras,
       componentPositions: params.componentPositions,
       componentRotations: params.componentRotations,
+      moduleInstances: params.moduleInstances,
+      instancePositions: params.instancePositions,
       selectedWireKeys,
       selectableWires: params.selectableWires,
       selectedLabelOrigins: params.selectedLabelOrigins,
@@ -278,6 +295,8 @@ export function useCanvasInteraction(params: Params) {
       views,
       componentPositions: params.componentPositions,
       componentRotations: params.componentRotations,
+      moduleInstances: params.moduleInstances,
+      instancePositions: params.instancePositions,
     });
   }
 
@@ -352,7 +371,12 @@ export function useCanvasInteraction(params: Params) {
       groupHandlers.current.onPreviewGroupMove(null);
     } else if (componentMovedRef.current) {
       for (const [id, origin] of Object.entries(active.origins)) {
-        groupHandlers.current.onMoveComponent(id, origin.x, origin.y);
+        const instanceId = moduleInstanceIdFromSelectionKey(id);
+        if (instanceId !== null) {
+          groupHandlers.current.onMoveModuleInstance?.(instanceId, origin.x, origin.y);
+        } else {
+          groupHandlers.current.onMoveComponent(id, origin.x, origin.y);
+        }
       }
       componentMovedRef.current = false;
     }
@@ -836,8 +860,9 @@ export function useCanvasInteraction(params: Params) {
       const translate = <T extends SchematicPoint>(entries: Record<string, T>) => Object.fromEntries(
         Object.entries(entries).map(([key, p]) => [key, { ...p, x: p.x + dx, y: p.y + dy }]),
       );
-      const move = dx || dy ? {
+      const move: SchematicGroupMove | null = dx || dy ? {
         components: translate(dragState.group.components),
+        ...(dragState.group.instances ? { instances: translate(dragState.group.instances) } : {}),
         loose_wire_origins: translate(dragState.group.loose_wire_origins),
         wire_origins: translate(dragState.group.wire_origins),
         labels: translate(dragState.group.labels),
@@ -856,11 +881,20 @@ export function useCanvasInteraction(params: Params) {
       }
       // Snap the resulting position itself, not just the delta — otherwise a
       // part whose stored position was already off-grid stays off-grid forever.
-      params.onMoveComponent(
-        id,
-        snapToGrid(origin.x + dx, params.gridStepPx),
-        snapToGrid(origin.y + dy, params.gridStepPx),
-      );
+      const nextX = snapToGrid(origin.x + dx, params.gridStepPx);
+      const nextY = snapToGrid(origin.y + dy, params.gridStepPx);
+      const instanceId = moduleInstanceIdFromSelectionKey(id);
+      if (instanceId !== null) {
+        const rendered = params.moduleInstances?.find((item) => item.id === instanceId);
+        params.onMoveModuleInstance?.(
+          instanceId,
+          nextX,
+          nextY,
+          rendered ? { width: rendered.width, height: rendered.height } : undefined,
+        );
+      } else {
+        params.onMoveComponent(id, nextX, nextY);
+      }
       componentMovedRef.current = true;
     }
   }
@@ -912,9 +946,19 @@ export function useCanvasInteraction(params: Params) {
       })
       .map(({ instanceKey }) => instanceKey);
 
+    const selectedInstanceIds = (params.moduleInstances ?? [])
+      .filter((instance) =>
+        instance.x <= x2
+        && instance.x + instance.width >= x1
+        && instance.y <= y2
+        && instance.y + instance.height >= y1,
+      )
+      .map((instance) => `${MODULE_INSTANCE_SELECTION_PREFIX}${instance.id}`);
+    const marqueeIds = [...selectedIds, ...selectedInstanceIds];
+
     const nextIds = dragState.additive
-      ? [...params.selectedComponentIds, ...selectedIds.filter((id) => !params.selectedComponentIds.includes(id))]
-      : selectedIds;
+      ? [...params.selectedComponentIds, ...marqueeIds.filter((id) => !params.selectedComponentIds.includes(id))]
+      : marqueeIds;
     params.onSelectComponents(nextIds);
     params.onSelectComponent(nextIds.length === 1 ? nextIds[0] : null);
     if (marqueeJustEndedRef.current) {

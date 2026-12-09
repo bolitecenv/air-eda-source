@@ -2,8 +2,24 @@ import { layoutBoundsAt } from './layoutBounds';
 import type { RouteMode } from './netRouting';
 import { normalizeRotation } from './pinGeometry';
 import { physicalComponentId } from './symbolUnits';
-import type { SchematicGroupMove, SchematicNetLine, SchematicPoint } from './types';
+import type { ModuleInstancePlacementDto, SchematicGroupMove, SchematicNetLine, SchematicPoint } from './types';
 import type { SheetJunction, SheetPinAnchor, SheetSymbol, SheetWire } from './useSchematicSheet';
+
+export const MODULE_INSTANCE_SELECTION_PREFIX = 'module-instance:';
+
+export function moduleInstanceIdFromSelectionKey(id: string): string | null {
+  return id.startsWith(MODULE_INSTANCE_SELECTION_PREFIX)
+    ? id.slice(MODULE_INSTANCE_SELECTION_PREFIX.length)
+    : null;
+}
+
+export type ModuleInstanceBounds = {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
 
 export type RoutePoint = { x: number; y: number };
 export type WireEditIntent =
@@ -28,6 +44,8 @@ export function buildSchematicMovePayload(args: {
   includeGroupExtras: boolean;
   componentPositions: Record<string, SchematicPoint>;
   componentRotations: Record<string, number>;
+  moduleInstances?: ModuleInstanceBounds[];
+  instancePositions?: Record<string, ModuleInstancePlacementDto>;
   selectedWireKeys: string[];
   selectableWires: () => { key: string; points: SchematicPoint[] }[];
   selectedLabelOrigins: Record<string, SchematicPoint>;
@@ -36,12 +54,31 @@ export function buildSchematicMovePayload(args: {
     args.componentPositions[id] ?? args.componentPositions[physicalComponentId(id)];
   const rotationOf = (id: string) =>
     args.componentRotations[id] ?? args.componentRotations[physicalComponentId(id)] ?? 0;
+  const instancePlacementOf = (instanceId: string): ModuleInstancePlacementDto | undefined => {
+    const rendered = args.moduleInstances?.find((item) => item.id === instanceId);
+    if (rendered) {
+      return { x: rendered.x, y: rendered.y, width: rendered.width, height: rendered.height };
+    }
+    return args.instancePositions?.[instanceId];
+  };
 
   const origins: Record<string, SchematicPoint> = {};
+  const movingComponents: Record<string, { x: number; y: number; rotation?: number }> = {};
+  const movingInstances: Record<string, ModuleInstancePlacementDto> = {};
   for (const id of args.movingIds) {
+    const instanceId = moduleInstanceIdFromSelectionKey(id);
+    if (instanceId !== null) {
+      const placement = instancePlacementOf(instanceId);
+      if (placement) {
+        origins[id] = { x: placement.x, y: placement.y };
+        movingInstances[instanceId] = { ...placement };
+      }
+      continue;
+    }
     const origin = positionOf(id);
     if (origin) {
       origins[id] = origin;
+      movingComponents[physicalComponentId(id)] = { ...origin, rotation: rotationOf(id) };
     }
   }
   const wires: Record<string, SchematicPoint> = {};
@@ -55,14 +92,10 @@ export function buildSchematicMovePayload(args: {
   }
   const labelOrigins = args.includeGroupExtras ? args.selectedLabelOrigins : {};
   const hasGroupExtras = selectedWires.length > 0 || Object.keys(labelOrigins).length > 0;
-  const group = hasGroupExtras ? {
+  const group: SchematicGroupMove | undefined = hasGroupExtras ? {
     loose_wire_origins: looseWires,
-    components: Object.fromEntries(
-      Object.entries(origins).map(([id, origin]) => [
-        physicalComponentId(id),
-        { ...origin, rotation: rotationOf(id) },
-      ]),
-    ),
+    components: movingComponents,
+    ...(Object.keys(movingInstances).length > 0 ? { instances: movingInstances } : {}),
     wire_origins: wires,
     labels: labelOrigins,
   } : undefined;
@@ -75,6 +108,8 @@ export function pointInSelectionBounds(args: {
   views: Array<{ component: { id: string }; instanceKey: string; layout: SheetSymbol }>;
   componentPositions: Record<string, SchematicPoint>;
   componentRotations: Record<string, number>;
+  moduleInstances?: ModuleInstanceBounds[];
+  instancePositions?: Record<string, ModuleInstancePlacementDto>;
   margin?: number;
 }): boolean {
   if (args.selectedComponentIds.length === 0) {
@@ -85,6 +120,19 @@ export function pointInSelectionBounds(args: {
   let maxX = Number.NEGATIVE_INFINITY;
   let maxY = Number.NEGATIVE_INFINITY;
   for (const id of args.selectedComponentIds) {
+    const instanceId = moduleInstanceIdFromSelectionKey(id);
+    if (instanceId !== null) {
+      const rendered = args.moduleInstances?.find((item) => item.id === instanceId);
+      const inst = rendered ?? args.instancePositions?.[instanceId];
+      if (!inst) {
+        continue;
+      }
+      minX = Math.min(minX, inst.x);
+      minY = Math.min(minY, inst.y);
+      maxX = Math.max(maxX, inst.x + (inst.width ?? 180));
+      maxY = Math.max(maxY, inst.y + (inst.height ?? 80));
+      continue;
+    }
     const view = args.views.find((item) => item.instanceKey === id || item.component.id === physicalComponentId(id));
     const pos = args.componentPositions[id] ?? args.componentPositions[physicalComponentId(id)];
     if (!view || !pos) {

@@ -133,23 +133,12 @@ export function SchematicWorkspace(props: Props) {
   const insideModule = Boolean(
     props.activeModuleId && props.hierarchy && props.activeModuleId !== props.hierarchy.top_module_id,
   );
-  const [instanceDrag, setInstanceDrag] = useState<{ id: string; offsetX: number; offsetY: number } | null>(null);
   // Every design edit hands down a new project object; that is the cue to
   // re-netlist and to mark an earlier result stale.
   const simulation = useCircuitSimulation(props.projectId, showSimulation, props.project);
   const operatingPoint = showSimulation && !insideModule && simulation.outcome?.settings.analysis.kind === 'operating_point'
     ? simulation.outcome.processed.voltages
     : null;
-
-  /// Dragging a module instance writes back through the same debounced layout
-  /// post as a symbol drag, so releasing it flushes for the same reason.
-  function endInstanceDrag() {
-    if (!instanceDrag) {
-      return;
-    }
-    setInstanceDrag(null);
-    props.onEndComponentDrag();
-  }
 
   /// How the sheet is presented — grid, tint, and how the next rectangle or
   /// note will be drawn. Browser-local: none of it is part of the design.
@@ -260,6 +249,11 @@ export function SchematicWorkspace(props: Props) {
     [labelPositions, groupPreview],
   );
 
+  const liveInstancePositions = useMemo(
+    () => (groupPreview?.instances ? { ...props.instancePositions, ...groupPreview.instances } : props.instancePositions),
+    [props.instancePositions, groupPreview],
+  );
+
   const hierarchyCanvas = useMemo<HierarchyCanvasModel>(() => {
     // The server is the only hierarchy layout authority. Until its sheet has
     // arrived, show no hierarchy geometry rather than inventing a fallback
@@ -267,13 +261,13 @@ export function SchematicWorkspace(props: Props) {
     if (!props.hierarchySheet) {
       return { instances: [], terminals: [], labels: [], netLabels: [], boxes: [] };
     }
-    const placed = applyLiveInstancePositions(props.hierarchySheet, props.instancePositions);
+    const placed = applyLiveInstancePositions(props.hierarchySheet, liveInstancePositions);
     const ported = applyLiveInstancePortPlacements(placed, liveLabelPositions);
     const terminalled = applyLiveTerminalPlacements(ported, liveLabelPositions);
     const pinLabelled = applyLivePinLabelPlacements(terminalled, liveLabelPositions);
     const base = applyLiveNetLabelPlacements(pinLabelled, liveLabelPositions);
     return { ...base, labels: base.pin_labels ?? [], netLabels: base.net_labels ?? [] };
-  }, [props.instancePositions, liveLabelPositions, props.hierarchySheet]);
+  }, [liveInstancePositions, liveLabelPositions, props.hierarchySheet]);
 
   // Wire paths are the saved geometry. A local drag draft is the only
   // short-lived exception, and it becomes one polyline update on release.
@@ -381,6 +375,8 @@ export function SchematicWorkspace(props: Props) {
     gridStepPx,
     project: props.project,
     componentViews: selectionFilter.components ? componentRenderEntries : [],
+    moduleInstances: selectionFilter.instances ? hierarchyCanvas.instances : [],
+    instancePositions: props.instancePositions,
     componentPositions: props.componentPositions,
     componentRotations: props.componentRotations,
     symbolGraphics: props.symbolGraphics,
@@ -488,6 +484,7 @@ export function SchematicWorkspace(props: Props) {
       props.onSelectNetLine(key);
     },
     onMoveComponent: props.onMoveComponent,
+    onMoveModuleInstance: props.onMoveModuleInstance,
   });
 
   /// Semantic data for a non-pin source — module terminal, free-standing
@@ -798,6 +795,11 @@ export function SchematicWorkspace(props: Props) {
     onPinMouseClick, resetWireInteraction, clearLabelPlacement, rawCanvasPoint, canvasPoint,
     beginLabelPlacementDrag, resolveWireTarget, closeWireAt, beginWireAt, selectNetLine, setLabelTarget,
     setLabelDraft, commitHierLabelPlacement,
+    canStartGroupDrag: (labelKey) => (
+      sheetSelection.isSelected(labelKey)
+      && (props.selectedComponentIds.length > 0 || selectedWireKeys.length > 0 || sheetSelection.selectedLabelKeys.length > 1)
+    ),
+    onStartGroupDrag: (event) => onStartDrag(null, event),
   });
 
   return (
@@ -1015,7 +1017,7 @@ export function SchematicWorkspace(props: Props) {
               onClickCapture={(event) => {
                 if (consumeGroupClick()) {
                   event.stopPropagation();
-                } else if (!event.shiftKey && (event.target as Element).closest('.comp-box, [data-route-key], .schematic-annotation')) {
+                } else if (!event.shiftKey && (event.target as Element).closest('.comp-box, .module-instance-symbol, [data-route-key], .schematic-annotation')) {
                   clearWireGroup();
                 }
               }}
@@ -1095,10 +1097,6 @@ export function SchematicWorkspace(props: Props) {
                 moveDraggedLabel(event);
                 moveDraggedInstancePort(event);
                 moveDraggedAnnotation(event);
-                if (instanceDrag) {
-                  const point = canvasPoint(event);
-                  if (point) props.onMoveModuleInstance(instanceDrag.id, point.x - instanceDrag.offsetX, point.y - instanceDrag.offsetY);
-                }
               }}
               onMouseUp={(event) => {
                 if (event.button === 1) {
@@ -1107,7 +1105,6 @@ export function SchematicWorkspace(props: Props) {
                   return;
                 }
                 onCanvasMouseUp(event);
-                endInstanceDrag();
                 finishDraggedLabel();
                 finishDraggedInstancePort();
                 finishDraggedAnnotation();
@@ -1115,7 +1112,6 @@ export function SchematicWorkspace(props: Props) {
               onMouseLeave={() => {
                 endPan();
                 onCanvasMouseLeave();
-                endInstanceDrag();
                 finishDraggedLabel();
                 finishDraggedInstancePort();
                 finishDraggedAnnotation();
@@ -1187,15 +1183,15 @@ export function SchematicWorkspace(props: Props) {
                 selectedComponentIds={props.selectedComponentIds}
                 onSelectComponents={props.onSelectComponents}
                 onSelectComponent={props.onSelectComponent}
+                onDeleteComponent={props.onDeleteComponent}
+                onSelectNetLine={props.onSelectNetLine}
                 activeModule={props.activeModule}
                 onSelectModule={props.onSelectModule}
-                canEditLayout={props.canEditLayout}
-                onBeginComponentDrag={props.onBeginComponentDrag}
                 instances={hierarchyCanvas.instances}
                 toolMode={toolMode}
+                dragState={dragState}
+                onStartDrag={onStartDrag}
                 selectionFilter={selectionFilter}
-                canvasPoint={canvasPoint}
-                setInstanceDrag={setInstanceDrag}
                 sheetSelection={sheetSelection}
                 beginInstancePortConnection={beginInstancePortConnection}
                 beginInstancePortDrag={beginInstancePortDrag}

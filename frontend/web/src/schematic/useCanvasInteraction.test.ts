@@ -50,6 +50,72 @@ describe('schematic multi-select move helpers', () => {
     });
   });
 
+  it('includes module instances in origins and group move payloads alongside labels and components', () => {
+    const moduleInstances = [{ id: 'inst-power', x: 300, y: 120, width: 180, height: 100 }];
+    const payload = buildSchematicMovePayload({
+      movingIds: ['r1#0', 'module-instance:inst-power'],
+      includeGroupExtras: true,
+      componentPositions: { 'r1#0': { x: 100, y: 200 } },
+      componentRotations: { 'r1#0': 0 },
+      moduleInstances,
+      selectedWireKeys: [],
+      selectableWires: () => [],
+      selectedLabelOrigins: { 'netlabel:0:VIN': { x: 260, y: 140 } },
+    });
+
+    expect(payload.origins).toEqual({
+      'r1#0': { x: 100, y: 200 },
+      'module-instance:inst-power': { x: 300, y: 120 },
+    });
+    expect(payload.group).toEqual({
+      components: { r1: { x: 100, y: 200, rotation: 0 } },
+      instances: { 'inst-power': { x: 300, y: 120, width: 180, height: 100 } },
+      wire_origins: {},
+      loose_wire_origins: {},
+      labels: { 'netlabel:0:VIN': { x: 260, y: 140 } },
+    });
+  });
+
+  it('collects module instance origins without a group payload when no wires or labels are selected', () => {
+    const payload = buildSchematicMovePayload({
+      movingIds: ['module-instance:inst-power', 'r1#0'],
+      includeGroupExtras: true,
+      componentPositions: { 'r1#0': { x: 100, y: 200 } },
+      componentRotations: { 'r1#0': 0 },
+      moduleInstances: [{ id: 'inst-power', x: 300, y: 120, width: 180, height: 100 }],
+      selectedWireKeys: [],
+      selectableWires: () => [],
+      selectedLabelOrigins: {},
+    });
+
+    expect(payload.origins).toEqual({
+      'module-instance:inst-power': { x: 300, y: 120 },
+      'r1#0': { x: 100, y: 200 },
+    });
+    expect(payload.group).toBeUndefined();
+  });
+
+  it('includes selected module instances in selection bounding box checks', () => {
+    const moduleInstances = [{ id: 'inst-power', x: 300, y: 120, width: 180, height: 100 }];
+    expect(pointInSelectionBounds({
+      point: { x: 390, y: 170 },
+      selectedComponentIds: ['module-instance:inst-power'],
+      views: [],
+      componentPositions: {},
+      componentRotations: {},
+      moduleInstances,
+    })).toBe(true);
+
+    expect(pointInSelectionBounds({
+      point: { x: 20, y: 20 },
+      selectedComponentIds: ['module-instance:inst-power'],
+      views: [],
+      componentPositions: {},
+      componentRotations: {},
+      moduleInstances,
+    })).toBe(false);
+  });
+
   it('recognizes points inside the combined bounding box of selected components', () => {
     const views = [
       { component: { id: 'r1' }, instanceKey: 'r1#0', layout: sym },

@@ -22,6 +22,8 @@ type Params = Pick<ReturnType<typeof useCanvasInteraction>,
     beginLabelPlacementDrag: ReturnType<typeof useSheetLabelPlacements>['beginLabelDrag'];
     rawCanvasPoint: (event: MouseEvent<SVGElement>) => SchematicPoint | null;
     canvasPoint: (event: MouseEvent<SVGElement>) => SchematicPoint | null;
+    canStartGroupDrag?: (labelKey: string) => boolean;
+    onStartGroupDrag?: (event: MouseEvent<SVGElement>) => void;
   };
 
 /** Routes a sheet press to the active tool while coordinating wire and label selection. */
@@ -29,7 +31,7 @@ export function createSchematicConnectionInteractions({
   props, toolMode, wireStartPin, wireStartPoint, heldConnection, sheetSelection, selectionFilter,
   onPinMouseClick, resetWireInteraction, clearLabelPlacement, rawCanvasPoint, canvasPoint,
   beginLabelPlacementDrag, resolveWireTarget, closeWireAt, beginWireAt, selectNetLine, setLabelTarget,
-  setLabelDraft, commitHierLabelPlacement,
+  setLabelDraft, commitHierLabelPlacement, canStartGroupDrag, onStartGroupDrag,
 }: Params) {
   function beginLabelDrag(
     label: { key: string; x: number; y: number; name?: string; pin?: string; connected?: boolean },
@@ -65,6 +67,10 @@ export function createSchematicConnectionInteractions({
       return;
     }
     if (!props.canEditLayout || !selectionFilter.labels || (toolMode !== 'select' && toolMode !== 'move')) return;
+    if (!event.shiftKey && canStartGroupDrag?.(label.key) && onStartGroupDrag) {
+      onStartGroupDrag(event);
+      return;
+    }
     const point = rawCanvasPoint(event);
     if (!point) return;
     event.preventDefault();

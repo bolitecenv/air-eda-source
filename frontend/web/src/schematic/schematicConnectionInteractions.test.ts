@@ -64,4 +64,20 @@ describe('schematic tool coordination', () => {
     expect(params.props.onSelectComponents).toHaveBeenCalledWith([]);
     expect(params.props.onSelectNetLine).toHaveBeenCalledWith(null);
   });
+
+  it('delegates dragging a label inside a multi-selection to group drag without clearing selection', () => {
+    const { params, event } = fixture();
+    const onStartGroupDrag = vi.fn();
+    const label = { key: 'netlabel:0:VIN', x: 20, y: 30 };
+    createSchematicConnectionInteractions({
+      ...params,
+      toolMode: 'select',
+      canStartGroupDrag: (key) => key === 'netlabel:0:VIN',
+      onStartGroupDrag,
+    }).beginLabelDrag(label, event);
+
+    expect(onStartGroupDrag).toHaveBeenCalledOnce();
+    expect(params.beginLabelPlacementDrag).not.toHaveBeenCalled();
+    expect(params.props.onSelectComponents).not.toHaveBeenCalled();
+  });
 });

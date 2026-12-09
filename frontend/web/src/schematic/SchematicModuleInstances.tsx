@@ -1,22 +1,23 @@
 import type { MouseEvent } from 'react';
 import { instancePortPlacementKey, type HierarchyCanvasModel } from './hierarchyCanvas';
 import { modulePortMarkerPath, truncateLabel } from './schematicHelpers';
-import type { SchematicPoint } from './types';
-import type { ToolMode } from './schematicInteractionHelpers';
+import type { useCanvasInteraction } from './useCanvasInteraction';
 import type { useInstancePortPlacementDrag } from './useInstancePortPlacementDrag';
 import type { useSheetSelection } from './useSheetSelection';
 import type { SchematicSelectionFilter, SchematicWorkspaceProps } from './workspaceTypes';
 
+type Interaction = ReturnType<typeof useCanvasInteraction>;
 type Props = Pick<SchematicWorkspaceProps,
   | 'selectedComponentIds' | 'onSelectComponents' | 'onSelectComponent'
-  | 'activeModule' | 'onSelectModule' | 'canEditLayout' | 'onBeginComponentDrag'
+  | 'onDeleteComponent' | 'onSelectNetLine'
+  | 'activeModule' | 'onSelectModule'
 > & {
   instances: HierarchyCanvasModel['instances'];
-  toolMode: ToolMode;
+  toolMode: Interaction['toolMode'];
+  dragState: Interaction['dragState'];
+  onStartDrag: Interaction['onStartDrag'];
   selectionFilter: Pick<SchematicSelectionFilter, 'instances' | 'labels'>;
-  canvasPoint: (event: MouseEvent<SVGElement>) => SchematicPoint | null;
-  setInstanceDrag: (drag: { id: string; offsetX: number; offsetY: number }) => void;
-  sheetSelection: Pick<ReturnType<typeof useSheetSelection>, 'isSelected' | 'select'>;
+  sheetSelection: Pick<ReturnType<typeof useSheetSelection>, 'isSelected' | 'select' | 'clear'>;
   beginInstancePortConnection: (
     instance: { id: string },
     port: { id: string; name: string; x: number; y: number },
@@ -27,19 +28,31 @@ type Props = Pick<SchematicWorkspaceProps,
 
 export function SchematicModuleInstances(props: Props) {
   const {
-    instances, toolMode, selectionFilter, canvasPoint, setInstanceDrag,
+    instances, toolMode, dragState, onStartDrag, selectionFilter,
     sheetSelection, beginInstancePortConnection, beginInstancePortDrag,
   } = props;
   return <>
-    {instances.map((instance) => (
+    {instances.map((instance) => {
+      const moduleKey = `module-instance:${instance.id}`;
+      return (
       <g
         key={instance.id}
-        className={`module-instance-symbol ${props.selectedComponentIds.includes(`module-instance:${instance.id}`) ? 'comp-box-selected' : ''}`}
+        className={`module-instance-symbol ${props.selectedComponentIds.includes(moduleKey) ? 'comp-box-selected' : ''} ${dragState?.mode === 'move' && dragState.ids.includes(moduleKey) ? 'comp-box-dragging' : ''}`}
         pointerEvents={selectionFilter.instances ? 'auto' : 'none'}
         onClick={(event) => {
           event.stopPropagation();
-          props.onSelectComponents([`module-instance:${instance.id}`]);
-          props.onSelectComponent(`module-instance:${instance.id}`);
+          if (toolMode === 'delete') {
+            props.onDeleteComponent(moduleKey);
+            return;
+          }
+          // Shift-click toggled the module instance on the press already.
+          if (event.shiftKey) {
+            return;
+          }
+          props.onSelectNetLine(null);
+          sheetSelection.clear();
+          props.onSelectComponents([moduleKey]);
+          props.onSelectComponent(moduleKey);
         }}
         onDoubleClick={(event) => {
           event.stopPropagation();
@@ -48,18 +61,7 @@ export function SchematicModuleInstances(props: Props) {
             props.onSelectModule(moduleId);
           }
         }}
-        onMouseDown={(event) => {
-          if (event.button !== 0) return;
-          if (!props.canEditLayout || (toolMode !== 'select' && toolMode !== 'move')) return;
-          const point = canvasPoint(event);
-          if (!point) return;
-          event.preventDefault();
-          event.stopPropagation();
-          props.onBeginComponentDrag();
-          props.onSelectComponents([`module-instance:${instance.id}`]);
-          props.onSelectComponent(`module-instance:${instance.id}`);
-          setInstanceDrag({ id: instance.id, offsetX: point.x - instance.x, offsetY: point.y - instance.y });
-        }}
+        onMouseDown={(event) => onStartDrag(moduleKey, event)}
       >
         <rect x={instance.x} y={instance.y} width={instance.width} height={instance.height} rx="4" />
         <text x={instance.x + 10} y={instance.y + 18} className="module-instance-ref">
@@ -127,8 +129,7 @@ export function SchematicModuleInstances(props: Props) {
           );
         })}
       </g>
-    ))}
-
-
+      );
+    })}
   </>;
 }

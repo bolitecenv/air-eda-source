@@ -254,6 +254,7 @@ export type SymbolPlacementDto = {
 
 export type SchematicGroupMove = {
   components: Record<string, SymbolPlacementDto>;
+  instances?: Record<string, ModuleInstancePlacementDto>;
   loose_wire_origins: Record<string, SchematicPoint>;
   wire_origins: Record<string, SchematicPoint>;
   labels: Record<string, SchematicPoint>;

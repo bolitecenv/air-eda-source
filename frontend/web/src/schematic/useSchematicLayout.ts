@@ -456,15 +456,32 @@ export function useSchematicLayout(params: Params) {
     });
   }
 
-  function moveModuleInstanceTo(instanceId: string, x: number, y: number) {
+  function moveModuleInstanceTo(
+    instanceId: string,
+    x: number,
+    y: number,
+    size?: { width: number; height: number },
+  ) {
     dirtyRef.current = true;
     setInstancePositions((previous) => {
-      const current = previous[instanceId] ?? { width: 180, height: 80 };
+      const current = previous[instanceId] ?? size ?? { width: 180, height: 80 };
       return { ...previous, [instanceId]: { ...current, x, y } };
     });
   }
 
   function nudgeComponent(rawId: string, dx: number, dy: number) {
+    if (rawId.startsWith('module-instance:')) {
+      const instanceId = rawId.slice('module-instance:'.length);
+      dirtyRef.current = true;
+      setInstancePositions((previous) => {
+        const current = previous[instanceId];
+        if (!current) {
+          return previous;
+        }
+        return { ...previous, [instanceId]: { ...current, x: current.x + dx, y: current.y + dy } };
+      });
+      return;
+    }
     const componentId = layoutKey(rawId);
     dirtyRef.current = true;
     setComponentPositions((previous) => {

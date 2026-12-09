@@ -134,7 +134,7 @@ export type SchematicWorkspaceProps = {
   onNudgeSelected: (dx: number, dy: number) => void;
   onMoveGroup: (move: SchematicGroupMove) => Promise<void>;
   onMoveComponent: (id: string, x: number, y: number) => void;
-  onMoveModuleInstance: (id: string, x: number, y: number) => void;
+  onMoveModuleInstance: (id: string, x: number, y: number, size?: { width: number; height: number }) => void;
   onBeginComponentDrag: () => void;
   /// The drag is over: post the pending layout now rather than waiting out the
   /// debounce that was throttling it.
