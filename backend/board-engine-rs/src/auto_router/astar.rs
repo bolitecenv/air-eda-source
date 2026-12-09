@@ -1419,17 +1419,34 @@ fn attach_copper_to_run(points: &mut Vec<(f64, f64)>, tap: SteinerTap, cell: f64
         points.insert(0, tap.point);
         return;
     }
-    // Emit a tiny orthogonal elbow rather than an arbitrary-angle micro-segment.
+    // Emit an octilinear 45° elbow rather than an arbitrary-angle micro-segment
+    // or a sharp 90° corner.
+    let d = dx.min(dy);
+    let sx = (p0.0 - tap.point.0).signum();
+    let sy = (p0.1 - tap.point.1).signum();
     let elbow = if points.len() >= 2 && (points[1].0 - p0.0).abs() < 1e-6 {
-        (p0.0, tap.point.1)
+        if dy > dx {
+            (p0.0, tap.point.1 + sy * d)
+        } else {
+            (tap.point.0 + sx * (dx - d), tap.point.1)
+        }
+    } else if points.len() >= 2 && (points[1].1 - p0.1).abs() < 1e-6 {
+        if dx > dy {
+            (tap.point.0 + sx * d, p0.1)
+        } else {
+            (tap.point.0, tap.point.1 + sy * (dy - d))
+        }
+    } else if dx >= dy {
+        (p0.0 - sx * d, tap.point.1)
     } else {
-        (tap.point.0, p0.1)
+        (tap.point.0, p0.1 - sy * d)
     };
     points.splice(..0, [tap.point, elbow]);
 }
 
 /// Attach at the start of a layer run. A sub-cell correction may shift a
-/// straight prefix up to a bend, but a via or attached pad fixes its far end.
+/// straight prefix onto the pad centreline without warping any following 45°
+/// diagonal segment off octilinear angles.
 fn attach_pad_to_run(
     points: &mut Vec<(f64, f64)>,
     pad: (f64, f64),
@@ -1455,12 +1472,82 @@ fn attach_pad_to_run(
                 }
             })
             .count();
-        if prefix < points.len() || !fixed_far_end {
-            for pt in &mut points[..prefix] {
-                if snap_x {
-                    pt.0 = pad.0;
+        if prefix == points.len() {
+            if !fixed_far_end {
+                for pt in points.iter_mut() {
+                    if snap_x {
+                        pt.0 = pad.0;
+                    } else {
+                        pt.1 = pad.1;
+                    }
+                }
+            }
+        } else {
+            // Preserve the exact heading (0°, 45°, or 90°) of the segment
+            // leaving the snapped prefix (`p_bend -> p_next`). Shifting only
+            // one coordinate of a 45° diagonal endpoint would warp it into an
+            // arbitrary non-octilinear angle (e.g. 53.1°).
+            let p_bend = points[prefix - 1];
+            let p_next = points[prefix];
+            let vx = p_next.0 - p_bend.0;
+            let vy = p_next.1 - p_bend.1;
+            if snap_x {
+                if vy.abs() < 1e-6 && vx.abs() > 1e-6 {
+                    let t = (pad.0 - p_bend.0) / vx;
+                    if t < 1.0 - 1e-6 {
+                        for pt in &mut points[..prefix] {
+                            pt.0 = pad.0;
+                        }
+                    }
+                } else if vx.abs() > 1e-6
+                    && vy.abs() > 1e-6
+                    && (vx.abs() - vy.abs()).abs() < 1e-6
+                {
+                    let t = (pad.0 - p_bend.0) / vx;
+                    let qy = p_bend.1 + t * vy;
+                    let ref_y = if prefix >= 2 {
+                        points[prefix - 2].1
+                    } else {
+                        pad.1
+                    };
+                    if t > -1.0
+                        && t < 1.0 - 1e-6
+                        && (qy - ref_y) * (p_bend.1 - ref_y) > 1e-6
+                        && (qy - ref_y) * (p_next.1 - qy) > -1e-6
+                    {
+                        for pt in &mut points[..prefix - 1] {
+                            pt.0 = pad.0;
+                        }
+                        points[prefix - 1] = (pad.0, qy);
+                    }
+                }
+            } else if vx.abs() < 1e-6 && vy.abs() > 1e-6 {
+                let t = (pad.1 - p_bend.1) / vy;
+                if t < 1.0 - 1e-6 {
+                    for pt in &mut points[..prefix] {
+                        pt.1 = pad.1;
+                    }
+                }
+            } else if vx.abs() > 1e-6
+                && vy.abs() > 1e-6
+                && (vx.abs() - vy.abs()).abs() < 1e-6
+            {
+                let t = (pad.1 - p_bend.1) / vy;
+                let qx = p_bend.0 + t * vx;
+                let ref_x = if prefix >= 2 {
+                    points[prefix - 2].0
                 } else {
-                    pt.1 = pad.1;
+                    pad.0
+                };
+                if t > -1.0
+                    && t < 1.0 - 1e-6
+                    && (qx - ref_x) * (p_bend.0 - ref_x) > 1e-6
+                    && (qx - ref_x) * (p_next.0 - qx) > -1e-6
+                {
+                    for pt in &mut points[..prefix - 1] {
+                        pt.1 = pad.1;
+                    }
+                    points[prefix - 1] = (qx, pad.1);
                 }
             }
         }
@@ -1469,11 +1556,15 @@ fn attach_pad_to_run(
 }
 
 /// Points joining a pad centre to the first routed grid point, ordered
-/// pad → grid. Preserve the centreline through a fine-pitch row, then correct
-/// the grid offset outside it. Collinear/duplicate points are merged later.
+/// pad → grid. Preserve the centreline through a fine-pitch row, then miter
+/// onto the grid point at 45° once clear of the pad body. Collinear/duplicate
+/// points are merged later.
 pub fn pad_attach(pad: (f64, f64), half: (f64, f64), grid_pt: (f64, f64)) -> Vec<(f64, f64)> {
     let dx = grid_pt.0 - pad.0;
     let dy = grid_pt.1 - pad.1;
+    if dx.abs() < 1e-6 || dy.abs() < 1e-6 {
+        return vec![pad];
+    }
     // A 45-degree dogbone from an equal-axis land needs no axis dogleg.
     // Rectangular fine-pitch rows retain their pad-axis escape below.
     if (half.0 - half.1).abs() < 1e-9 && (dx.abs() - dy.abs()).abs() < 1e-6 {
@@ -1481,8 +1572,17 @@ pub fn pad_attach(pad: (f64, f64), half: (f64, f64), grid_pt: (f64, f64)) -> Vec
     }
     if dx.abs() >= dy.abs() {
         // Leave the fine-pitch row along the pad axis before correcting the
-        // grid offset; correcting it at the pad crosses the adjacent pin.
+        // grid offset; once clear of the pad body, miter at 45° instead of
+        // emitting a 90° corner.
+        let straight = dx.abs() - dy.abs();
+        if straight >= half.0 + 1.5 {
+            return vec![pad, (pad.0 + dx.signum() * straight, pad.1)];
+        }
         return vec![pad, (grid_pt.0, pad.1)];
+    }
+    let straight = dy.abs() - dx.abs();
+    if straight >= half.1 + 1.5 {
+        return vec![pad, (pad.0, pad.1 + dy.signum() * straight)];
     }
     vec![pad, (pad.0, grid_pt.1)]
 }
@@ -1804,24 +1904,63 @@ mod pad_escape_tests {
             .all(|w| segment_rect_distance(w[0], w[1], 173.375, 97.75, 4.375, 1.0) >= 2.25));
         assert_eq!(
             points,
-            &vec![(100.0, 100.0), (160.0, 100.0), (160.0, 101.75), b]
+            &vec![(100.0, 100.0), (160.0, 100.0), (161.75, 101.75), b]
         );
     }
 
     #[test]
     fn fine_pitch_escape_clears_neighbor_before_grid_offset() {
         // RP2040 left-row pad: pitch 4, pad 8.75 x 2, track 1.5,
-        // clearance 1.5. The old dogleg moved upward inside the pad row.
+        // clearance 1.5. Leave along the pad axis past the row, then miter 45°.
         let pad = (173.375, 101.75);
         let grid = (160.0, 100.0);
         let mut points = pad_attach(pad, (4.375, 1.0), grid);
         points.push(grid);
-        assert_eq!(points[1], (160.0, 101.75));
+        assert_eq!(points[1], (161.75, 101.75));
         for pair in points.windows(2) {
             assert!(segment_rect_distance(pair[0], pair[1], 173.375, 97.75, 4.375, 1.0) >= 2.25);
         }
-        // Same geometry rotated 90 degrees must escape vertically first.
+        // Same geometry rotated 90 degrees must escape vertically first, then miter 45°.
         let vertical = pad_attach((101.75, 173.375), (1.0, 4.375), (100.0, 160.0));
-        assert_eq!(vertical, vec![(101.75, 173.375), (101.75, 160.0)]);
+        assert_eq!(vertical, vec![(101.75, 173.375), (101.75, 161.75)]);
+    }
+
+    #[test]
+    fn off_grid_pad_attach_preserves_exact_45_degree_diagonal_heading() {
+        // Reproduces MCU_RST_OUT entering off-grid pad U12.2 at x = 552.5 from a
+        // 45° diagonal grid run ending at (554, 317.55) -> (552, 315.55).
+        // Previously shifting only points[0].x warped the diagonal to 53.1°.
+        let hard = vec![RouteGrid::new(500.0, 280.0, 580.0, 340.0, 2.0)];
+        let grid = LayerGrid::from_hard(&hard);
+        // grid centers: col 25 = 550, col 27 = 554, col 26 = 552; row 21 = 322, row 19 = 318, row 18 = 316.
+        let path = vec![
+            (10, 21, 0),
+            (25, 21, 0),
+            (27, 19, 0),
+            (26, 18, 0),
+        ];
+        let (segments, _, _, _) = rrr_path_geometry(
+            &grid,
+            &path,
+            (520.0, 322.0),
+            (1.0, 1.0),
+            (552.5, 298.25),
+            (1.0, 2.0),
+            &[],
+            0,
+        );
+        let pts = &segments[0].0;
+        assert_eq!(pts.last(), Some(&(552.5, 298.25)));
+        for w in pts.windows(2) {
+            let dx = (w[1].0 - w[0].0).abs();
+            let dy = (w[1].1 - w[0].1).abs();
+            assert!(
+                dx < 1e-6 || dy < 1e-6 || (dx - dy).abs() < 1e-6,
+                "non-octilinear segment {:?} -> {:?} in {:?}",
+                w[0],
+                w[1],
+                pts
+            );
+        }
     }
 }

@@ -12,16 +12,24 @@ pub const RRR_HIST_CAP: u32 = 25;
 
 pub const RRR_VIA_COST: i64 = 200; // cost of a layer change (lower = more layer usage)
 
-/// Extra cost for changing heading. Tracks then prefer a few long straight/45°
-/// runs over a staircase of one-cell zig-zags (which A* would otherwise treat
-/// as equal cost, since 10+14 == 14+10).
-pub const RRR_TURN_COST: i64 = 20;
+/// Extra cost for a 45° heading change. Tracks then prefer a few long
+/// straight/45° runs over a staircase of one-cell zig-zags (which A* would
+/// otherwise treat as equal cost, since 10+14 == 14+10).
+pub const RRR_TURN_COST: i64 = 12;
 
-/// Extra cost (on top of the bend penalty) for a heading reversal of more than
-/// 90° — the trace doubling back on itself, which forms sharp "V" notches that
-/// are impedance discontinuities and small radiators. Charged both for in-layer
-/// zig-zags and for the first move after a via (which carries the pre-via
-/// heading), so vias don't exit back the way the trace came.
+/// Extra cost for a 90° heading change (both pure H↔V right angles and
+/// 45°↔135° V-notch triangles, i.e. `dot == 0`). Priced above two 45° turns
+/// plus one straight cell (`2 * 12 + 10 = 34`) so A* prefers 45° chamfers and
+/// smooth trapezoid detours, while staying tight enough to keep A* search
+/// expansion fast and well below `RRR_VIA_COST` (`200`).
+pub const RRR_RIGHT_ANGLE_COST: i64 = 42;
+
+/// Extra cost (on top of `RRR_RIGHT_ANGLE_COST`) for a heading reversal of
+/// more than 90° (`dot < 0`, 135°/180° hairpin) — the trace doubling back on
+/// itself, which forms sharp acute notches that act as impedance
+/// discontinuities and small radiators. Charged both for in-layer zig-zags
+/// and for the first move after a via (which carries the pre-via heading),
+/// so vias don't exit back the way the trace came.
 pub const RRR_REVERSAL_COST: i64 = 60;
 
 /// Edge-to-edge spacing required between two via barrels (canvas units).

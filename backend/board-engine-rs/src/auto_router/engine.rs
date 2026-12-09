@@ -106,14 +106,31 @@ pub fn autoroute_project(
                 super::cleanup::cleanup_routes(&scratch, library, &eligible, &length_nets);
             scratch.board.traces = cleaned;
             let kept_ids: BTreeSet<_> = kept_traces.iter().map(|t| t.id.as_str()).collect();
-            let eligible = scratch
+            let mut eligible: BTreeSet<String> = scratch
                 .board
                 .traces
                 .iter()
                 .filter(|t| !kept_ids.contains(t.id.as_str()))
                 .map(|t| t.id.clone())
                 .collect();
-            let eligible_vias = cand.vias.iter().map(|v| v.id.clone()).collect();
+            let eligible_vias: BTreeSet<String> = cand.vias.iter().map(|v| v.id.clone()).collect();
+            if super::cleanup::collapse_redundant_vias(
+                &mut scratch,
+                library,
+                &mut eligible,
+                &eligible_vias,
+                &length_nets,
+            ) {
+                scratch.board.traces =
+                    super::cleanup::cleanup_routes(&scratch, library, &eligible, &length_nets);
+                eligible = scratch
+                    .board
+                    .traces
+                    .iter()
+                    .filter(|t| !kept_ids.contains(t.id.as_str()))
+                    .map(|t| t.id.clone())
+                    .collect();
+            }
             super::terminal_opt::optimize_terminals(
                 &mut scratch,
                 library,

@@ -222,32 +222,29 @@ pub fn rrr_astar_targets(
                 continue;
             }
             let step: u32 = if dc != 0 && dr != 0 { 14 } else { 10 };
-            // Bend penalty: changing heading costs extra, so the cheapest path is
-            // a few long runs rather than a staircase of one-cell zig-zags.
-            let bend: u32 = if dir != NO_DIR && dir != ni {
-                RRR_TURN_COST as u32
-            } else {
-                0
-            };
-            // Reversal penalty: heading back more than 90° (dot < 0) doubles the
-            // trace back on itself, creating the sharp "V" re-entrant corners that
-            // act as impedance discontinuities and small radiators. Charging extra
-            // for these keeps the route monotonic unless the channels force it.
-            let reversal_extra: u32 = if dir != NO_DIR && dir != ni {
+            // Heading-change cost: distinguish gentle 45° turns (dot > 0),
+            // sharp 90° corners / 45°+45° V-notches (dot == 0), and acute
+            // >90° hairpins (dot < 0). Pricing 90° bends well above two 45°
+            // turns causes A* to prefer 45° chamfered turns and smooth
+            // 45°-ortho-45° trapezoid detours instead of right angles and
+            // triangular V-notches.
+            let bend_cost: u32 = if dir != NO_DIR && dir != ni {
                 let (vx1, vy1) = neighbors[dir];
                 let (vx2, vy2) = neighbors[ni];
-                if vx1 * vx2 + vy1 * vy2 < 0 {
-                    RRR_REVERSAL_COST as u32
+                let dot = vx1 * vx2 + vy1 * vy2;
+                if dot > 0 {
+                    RRR_TURN_COST as u32
+                } else if dot == 0 {
+                    RRR_RIGHT_ANGLE_COST as u32
                 } else {
-                    0
+                    (RRR_RIGHT_ANGLE_COST + RRR_REVERSAL_COST) as u32
                 }
             } else {
                 0
             };
             let tentative = g_score[current]
                 .saturating_add(step)
-                .saturating_add(bend)
-                .saturating_add(reversal_extra)
+                .saturating_add(bend_cost)
                 .saturating_add(enter_cost(nc, nr, l));
             let neighbor = sidx(nc, nr, l, ni);
             if tentative < g_score[neighbor] {
@@ -346,5 +343,52 @@ mod tests {
         assert_eq!(*path.first().unwrap(), (10, 5, 0));
         assert_eq!(*path.last().unwrap(), (10, 12, 0));
         assert_eq!(path.len(), 8);
+    }
+
+    #[test]
+    fn detour_avoids_90_degree_v_notch_triangle_in_favor_of_45_trapezoid() {
+        let mut g = RouteGrid::new(0.0, 0.0, 40.0, 40.0, 2.0);
+        // Single hard obstacle right on the direct horizontal corridor y = 10 (row 5).
+        g.set(10, 5, true);
+        let grid = LayerGrid::from_hard(&[g]);
+        let path = rrr_astar(&grid, &[(4, 5, 0)], (16, 5), &[true], 0, &[], &[], 6.0).unwrap();
+        let cells: Vec<(usize, usize)> = path.iter().map(|&(c, r, _)| (c, r)).collect();
+        let simp = simplify_cells(&cells);
+        for w in simp.windows(3) {
+            let v1 = (w[1].0 as i64 - w[0].0 as i64, w[1].1 as i64 - w[0].1 as i64);
+            let v2 = (w[2].0 as i64 - w[1].0 as i64, w[2].1 as i64 - w[1].1 as i64);
+            assert!(
+                v1.0 * v2.0 + v1.1 * v2.1 > 0,
+                "expected only 45° bends around obstacle, got 90°/acute corner in {:?}",
+                simp
+            );
+        }
+    }
+
+    #[test]
+    fn corner_turn_uses_45_degree_chamfer_instead_of_pure_90_degree_bend() {
+        let mut g = RouteGrid::new(0.0, 0.0, 40.0, 40.0, 2.0);
+        // Force the path to leave horizontally from (2, 10) and approach (12, 2) vertically
+        // by blocking the diagonal corridor except near the corner (12, 10).
+        for c in 2..11 {
+            for r in 2..10 {
+                if !(c >= 10 && r >= 8) {
+                    g.set(c, r, true);
+                }
+            }
+        }
+        let grid = LayerGrid::from_hard(&[g]);
+        let path = rrr_astar(&grid, &[(2, 10, 0)], (12, 2), &[true], 0, &[], &[], 6.0).unwrap();
+        let cells: Vec<(usize, usize)> = path.iter().map(|&(c, r, _)| (c, r)).collect();
+        let simp = simplify_cells(&cells);
+        for w in simp.windows(3) {
+            let v1 = (w[1].0 as i64 - w[0].0 as i64, w[1].1 as i64 - w[0].1 as i64);
+            let v2 = (w[2].0 as i64 - w[1].0 as i64, w[2].1 as i64 - w[1].1 as i64);
+            assert!(
+                v1.0 * v2.0 + v1.1 * v2.1 > 0,
+                "expected 45° chamfered turn instead of 90° corner: {:?}",
+                simp
+            );
+        }
     }
 }

@@ -171,19 +171,11 @@ pub fn build_route_grid(
         .iter()
         .map(|r| r.width)
         .fold(project.design_rules.min_track_width, f64::max);
-    // Resolve narrow signal escape wedges at 0.10 mm; wider runs can use
-    // a coarser grid. Geometry guards still enforce the same clearances.
-    let cell = (max_w / 2.0).clamp(1.0, 2.0);
-    // Explicit offline experiments may resolve a narrow, physically legal
-    // diagonal corridor at finer pitch. Production routing is unchanged.
-    #[cfg(test)]
-    let cell = std::env::var("AIR_EDA_EXPERIMENT_GRID_CELL")
-        .ok()
-        .map(|v| v.parse::<f64>().expect("offline grid cell"))
-        .inspect(|v| {
-            assert!((0.25..=2.0).contains(v));
-        })
-        .unwrap_or(cell);
+    let min_w = routes
+        .iter()
+        .map(|r| r.width)
+        .reduce(f64::min)
+        .unwrap_or(project.design_rules.min_track_width);
     // A fine BGA's legal interstitial via window can be narrower than a grid
     // cell. Preserve its pad-centre phase instead of letting an unrelated
     // connector's bounding box shift every possible layer-change site.
@@ -197,6 +189,29 @@ pub fn build_route_grid(
                 .then(a.x.total_cmp(&b.x))
                 .then(a.y.total_cmp(&b.y))
         });
+    // Pick grid resolution from the finest signal width rather than letting a
+    // single wide power rail coarsen compact boards to 0.20 mm, while keeping
+    // the total cell count L3-cache-friendly on larger multi-layer boards.
+    // Stick to clean divisors (1.0 or 2.0) so standard pitches stay phase-aligned.
+    let desired_cell = (min_w / 2.0).clamp(1.0, 2.0);
+    let span_x = (bounds.max_x - bounds.min_x + 2.0 * margin).max(1.0);
+    let span_y = (bounds.max_y - bounds.min_y + 2.0 * margin).max(1.0);
+    const MAX_FINE_GRID_CELLS: f64 = 120_000.0;
+    let cell = if phase.is_some() || span_x * span_y <= MAX_FINE_GRID_CELLS {
+        desired_cell
+    } else {
+        2.0
+    };
+    // Explicit offline experiments may resolve a narrow, physically legal
+    // diagonal corridor at finer pitch. Production routing is unchanged.
+    #[cfg(test)]
+    let cell = std::env::var("AIR_EDA_EXPERIMENT_GRID_CELL")
+        .ok()
+        .map(|v| v.parse::<f64>().expect("offline grid cell"))
+        .inspect(|v| {
+            assert!((0.25..=2.0).contains(v));
+        })
+        .unwrap_or(cell);
     #[cfg(test)]
     let phase = if std::env::var_os("AIR_EDA_EXPERIMENT_GRID_CELL").is_some() {
         // An offline functional-via override still belongs to the physical

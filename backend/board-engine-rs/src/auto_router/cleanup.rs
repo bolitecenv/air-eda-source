@@ -33,8 +33,8 @@ fn pad_on(p: &BoardPad, layer: &str) -> bool {
         || (p.side == "back" && layer == "back_copper")
 }
 
-/// Both orders of the shortest octilinear connection, plus orthogonal detours.
-/// No arbitrary-angle line-of-sight shortcut is ever emitted.
+/// Both orders of the shortest octilinear (0°/45°/90°) connection.
+/// Never emits arbitrary-angle shortcuts or gratuitous 90° H+V elbows.
 pub(super) fn shortcuts(a: Point, b: Point) -> Vec<Vec<Point>> {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     if dx.abs() < EPS || dy.abs() < EPS || (dx.abs() - dy.abs()).abs() < EPS {
@@ -44,9 +44,233 @@ pub(super) fn shortcuts(a: Point, b: Point) -> Vec<Vec<Point>> {
     vec![
         vec![a, (a.0 + dx.signum() * d, a.1 + dy.signum() * d), b],
         vec![a, (b.0 - dx.signum() * d, b.1 - dy.signum() * d), b],
-        vec![a, (b.0, a.1), b],
-        vec![a, (a.0, b.1), b],
     ]
+}
+
+fn merge_collinear_points(pts: Vec<Point>) -> Vec<Point> {
+    let mut out: Vec<Point> = Vec::with_capacity(pts.len());
+    for p in pts {
+        if let Some(&last) = out.last() {
+            if (p.0 - last.0).hypot(p.1 - last.1) < EPS {
+                continue;
+            }
+        }
+        out.push(p);
+    }
+    let mut i = 1;
+    while i + 1 < out.len() {
+        let (px, py) = out[i - 1];
+        let (cx, cy) = out[i];
+        let (nx, ny) = out[i + 1];
+        if (nx - px).hypot(ny - py) < EPS {
+            out.remove(i + 1);
+            out.remove(i);
+            i = i.saturating_sub(1).max(1);
+            continue;
+        }
+        let cross = (cx - px) * (ny - cy) - (cy - py) * (nx - cx);
+        let scale = (cx - px).hypot(cy - py) * (nx - cx).hypot(ny - cy);
+        if scale < EPS || cross.abs() < EPS * scale.max(1.0) {
+            out.remove(i);
+            i = i.saturating_sub(1).max(1);
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn has_self_contact(pts: &[Point]) -> bool {
+    if pts.len() < 4 {
+        return false;
+    }
+    for i in 0..pts.len() - 1 {
+        for j in i + 2..pts.len() - 1 {
+            if segment_segment_distance(pts[i], pts[i + 1], pts[j], pts[j + 1]) < EPS {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Replace sharp 90° corners (both pure H+V bends and 45°+45° V-notch
+/// triangles) and acute (<85°) hairpins with clearance-checked 45° chamfers,
+/// flat bypasses, or smooth 45°-ortho-45° trapezoids. Always preserves exact
+/// endpoints and octilinear headings.
+fn chamfer_right_angles(
+    points: &[Point],
+    trace_width: f64,
+    clear: impl Fn(Point, Point) -> bool,
+) -> Vec<Point> {
+    let mut pts = merge_collinear_points(points.to_vec());
+    if pts.len() < 3 {
+        return pts;
+    }
+    let max_bevel = (trace_width * 2.5).max(4.0);
+    for _pass in 0..4 {
+        let mut changed = false;
+        let mut i = 1;
+        while i + 1 < pts.len() {
+            let prev = pts[i - 1];
+            let curr = pts[i];
+            let next = pts[i + 1];
+            let (ux, uy) = (curr.0 - prev.0, curr.1 - prev.1);
+            let (vx, vy) = (next.0 - curr.0, next.1 - curr.1);
+            let lu = ux.hypot(uy);
+            let lv = vx.hypot(vy);
+            if lu < EPS || lv < EPS {
+                i += 1;
+                continue;
+            }
+            let cos_turn = (ux * vx + uy * vy) / (lu * lv);
+            // Gentle bends (<= 85° heading change, e.g. 45° miters) are already clean.
+            if cos_turn > 0.09 {
+                i += 1;
+                continue;
+            }
+            let min_leg = lu.min(lv);
+            let mut applied = false;
+
+            if cos_turn >= -0.09 {
+                // ~90° bend: either a 45°+45° V-notch or a pure H+V corner.
+                let u_diag = ux.abs() > EPS
+                    && uy.abs() > EPS
+                    && (ux.abs() - uy.abs()).abs() < 1e-3 * lu.max(1.0);
+                let v_diag = vx.abs() > EPS
+                    && vy.abs() > EPS
+                    && (vx.abs() - vy.abs()).abs() < 1e-3 * lv.max(1.0);
+                let u_ortho = ux.abs() < 1e-3 * lu.max(1.0) || uy.abs() < 1e-3 * lu.max(1.0);
+                let v_ortho = vx.abs() < 1e-3 * lv.max(1.0) || vy.abs() < 1e-3 * lv.max(1.0);
+
+                if (u_diag && v_diag) || (u_ortho && v_ortho) {
+                    let mut candidates: Vec<f64> = Vec::new();
+                    if u_diag && v_diag {
+                        // V-notch triangle: try full flattening first, then
+                        // progressively shallower 45°-ortho-45° trapezoids.
+                        for &frac in &[1.0, 0.75, 0.5, 0.35, 0.25] {
+                            candidates.push(min_leg * frac);
+                        }
+                    } else if min_leg <= max_bevel {
+                        // Tiny H+V jog: collapsing the full short leg removes
+                        // the 90° corner with zero extra segments.
+                        for &frac in &[1.0, 0.75, 0.5] {
+                            candidates.push(min_leg * frac);
+                        }
+                        for &fixed in &[1.5, 1.0, 0.5] {
+                            if fixed < min_leg - 0.1 {
+                                candidates.push(fixed);
+                            }
+                        }
+                    } else {
+                        let target = max_bevel.min(min_leg * 0.45);
+                        for &frac in &[1.0, 0.75, 0.5] {
+                            candidates.push(target * frac);
+                        }
+                        for &fixed in &[2.0, 1.5, 1.0, 0.5] {
+                            if fixed < target - 0.1 {
+                                candidates.push(fixed);
+                            }
+                        }
+                    }
+
+                    for d in candidates {
+                        if d < 0.25 || d > min_leg + EPS {
+                            continue;
+                        }
+                        let q1 = if (d - lu).abs() < EPS {
+                            prev
+                        } else {
+                            (curr.0 - ux / lu * d, curr.1 - uy / lu * d)
+                        };
+                        let q2 = if (d - lv).abs() < EPS {
+                            next
+                        } else {
+                            (curr.0 + vx / lv * d, curr.1 + vy / lv * d)
+                        };
+                        if (q2.0 - q1.0).hypot(q2.1 - q1.1) < 0.25 || !clear(q1, q2) {
+                            continue;
+                        }
+                        let mut cand = Vec::with_capacity(pts.len() + 1);
+                        cand.extend_from_slice(&pts[..i]);
+                        if (q1.0 - prev.0).hypot(q1.1 - prev.1) >= EPS {
+                            cand.push(q1);
+                        }
+                        if (q2.0 - next.0).hypot(q2.1 - next.1) >= EPS {
+                            cand.push(q2);
+                        }
+                        cand.extend_from_slice(&pts[i + 1..]);
+                        let cand = merge_collinear_points(cand);
+                        if !has_self_contact(&cand) && cand != pts {
+                            pts = cand;
+                            changed = true;
+                            applied = true;
+                            break;
+                        }
+                    }
+                }
+            } else {
+                // Acute hairpin (<85° interior angle): try octilinear shortcut
+                // from prev -> next, then truncated chords across the apex.
+                let old_pair_len = lu + lv;
+                'hairpin: for &frac in &[1.0, 0.75, 0.5, 0.35] {
+                    let d = min_leg * frac;
+                    if d < 0.25 {
+                        continue;
+                    }
+                    let q1 = if (d - lu).abs() < EPS {
+                        prev
+                    } else {
+                        (curr.0 - ux / lu * d, curr.1 - uy / lu * d)
+                    };
+                    let q2 = if (d - lv).abs() < EPS {
+                        next
+                    } else {
+                        (curr.0 + vx / lv * d, curr.1 + vy / lv * d)
+                    };
+                    for path in shortcuts(q1, q2) {
+                        if path.windows(2).any(|w| {
+                            (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1) < 0.25 || !clear(w[0], w[1])
+                        }) {
+                            continue;
+                        }
+                        let mut cand = Vec::with_capacity(pts.len() + 2);
+                        cand.extend_from_slice(&pts[..i]);
+                        if (q1.0 - prev.0).hypot(q1.1 - prev.1) >= EPS {
+                            cand.push(q1);
+                        }
+                        for &mid in &path[1..path.len() - 1] {
+                            cand.push(mid);
+                        }
+                        if (q2.0 - next.0).hypot(q2.1 - next.1) >= EPS {
+                            cand.push(q2);
+                        }
+                        cand.extend_from_slice(&pts[i + 1..]);
+                        let cand = merge_collinear_points(cand);
+                        let new_len = length(&cand);
+                        if new_len < length(&pts) - EPS
+                            && length(&path) < old_pair_len - EPS
+                            && !has_self_contact(&cand)
+                            && cand != pts
+                        {
+                            pts = cand;
+                            changed = true;
+                            applied = true;
+                            break 'hairpin;
+                        }
+                    }
+                }
+            }
+
+            if !applied {
+                i += 1;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    pts
 }
 
 fn pull(points: &[Point], clear: impl Fn(Point, Point) -> bool) -> Vec<Point> {
@@ -214,6 +438,7 @@ pub fn cleanup_routes(
     }
     let mut visited = BTreeSet::new();
     let mut removed = BTreeSet::new();
+    let mut chain_edits: Vec<(Vec<String>, Vec<BoardTrace>)> = Vec::new();
     let mut used_ids: BTreeSet<_> = original
         .iter()
         .map(|t| t.id.clone())
@@ -281,10 +506,16 @@ pub fn cleanup_routes(
             })
         };
         let pulled = pull(&points, clear);
-        if pulled == points {
+        let chamfered = chamfer_right_angles(&pulled, t.width, clear);
+        let cleaned_pts = if chamfered != pulled {
+            pull(&chamfered, clear)
+        } else {
+            chamfered
+        };
+        if cleaned_pts == points {
             continue;
         }
-        let replacement: Vec<_> = pulled
+        let replacement: Vec<_> = cleaned_pts
             .windows(2)
             .map(|w| BoardTrace {
                 x1: w[0].0,
@@ -376,10 +607,12 @@ pub fn cleanup_routes(
         }) {
             continue;
         }
-        for i in chain {
-            removed.insert(original[i].id.clone());
+        let old_ids: Vec<String> = chain.iter().map(|&i| original[i].id.clone()).collect();
+        for id in &old_ids {
+            removed.insert(id.clone());
         }
-        traces.extend(replacement);
+        traces.extend(replacement.clone());
+        chain_edits.push((old_ids, replacement));
     }
     if !removed.is_empty() {
         traces.retain(|t| !removed.contains(&t.id));
@@ -389,10 +622,9 @@ pub fn cleanup_routes(
         // issue must not be mistaken for an improvement elsewhere on the board.
         let before = routing_issue_fingerprints(project, library);
         let after_issues = routing_issue_fingerprints(&candidate, library);
-        let connectivity_ok = after_issues.is_subset(&before) && {
-            let before_conn = board_connectivity(project, library);
+        let batch_ok = after_issues.is_subset(&before) && {
             let after_conn = board_connectivity(&candidate, library);
-            !before_conn.nets.iter().any(|n| {
+            !baseline_connectivity.nets.iter().any(|n| {
                 !after_conn.nets.iter().any(|m| {
                     m.net_name == n.net_name
                         && m.required_segments == n.required_segments
@@ -400,14 +632,78 @@ pub fn cleanup_routes(
                 })
             })
         };
-        if !connectivity_ok {
-            #[cfg(test)]
-            eprintln!(
-                "cleanup rejected {} -> {} traces",
-                original.len(),
-                candidate.board.traces.len()
+        if !batch_ok {
+            // Do not discard every cleaned chain across the whole board because
+            // a single chain altered an issue fingerprint or pour spoke. Use
+            // binary-split commit to isolate offending chains in O(k log N)
+            // exact DRC + connectivity checks instead of O(N).
+            let mut accepted = original.clone();
+            let mut current_issues = before;
+            fn commit_slice(
+                project: &Project,
+                library: &HashMap<String, ComponentFootprint>,
+                baseline_connectivity: &crate::common::connectivity::BoardConnectivity,
+                edits: &[(Vec<String>, Vec<BoardTrace>)],
+                accepted: &mut Vec<BoardTrace>,
+                current_issues: &mut BTreeSet<String>,
+            ) {
+                if edits.is_empty() {
+                    return;
+                }
+                let old_set: BTreeSet<&str> = edits
+                    .iter()
+                    .flat_map(|(ids, _)| ids.iter().map(String::as_str))
+                    .collect();
+                let mut trial = project.clone();
+                trial.board.traces = accepted
+                    .iter()
+                    .filter(|t| !old_set.contains(t.id.as_str()))
+                    .cloned()
+                    .chain(edits.iter().flat_map(|(_, rep)| rep.iter().cloned()))
+                    .collect();
+                let trial_issues = routing_issue_fingerprints(&trial, library);
+                let ok = trial_issues.is_subset(current_issues) && {
+                    let trial_conn = board_connectivity(&trial, library);
+                    !baseline_connectivity.nets.iter().any(|n| {
+                        !trial_conn.nets.iter().any(|m| {
+                            m.net_name == n.net_name
+                                && m.required_segments == n.required_segments
+                                && m.connected_segments >= n.connected_segments
+                        })
+                    })
+                };
+                if ok {
+                    *accepted = trial.board.traces;
+                    *current_issues = trial_issues;
+                } else if edits.len() > 1 {
+                    let mid = edits.len() / 2;
+                    commit_slice(
+                        project,
+                        library,
+                        baseline_connectivity,
+                        &edits[..mid],
+                        accepted,
+                        current_issues,
+                    );
+                    commit_slice(
+                        project,
+                        library,
+                        baseline_connectivity,
+                        &edits[mid..],
+                        accepted,
+                        current_issues,
+                    );
+                }
+            }
+            commit_slice(
+                project,
+                library,
+                &baseline_connectivity,
+                &chain_edits,
+                &mut accepted,
+                &mut current_issues,
             );
-            traces = original.clone();
+            traces = accepted;
         }
     }
     let mut after_pull = project.clone();
@@ -426,7 +722,7 @@ fn prune_redundant_same_net_traces(
     excluded: &BTreeSet<String>,
     eligible: &BTreeSet<String>,
 ) -> Vec<BoardTrace> {
-    let mut traces = project.board.traces.clone();
+    let traces = project.board.traces.clone();
     let poured_nets: BTreeSet<&str> = project
         .board
         .zones
@@ -588,22 +884,370 @@ fn prune_redundant_same_net_traces(
         .collect();
     let before_issues = routing_issue_fingerprints(project, library);
     let after_issues = routing_issue_fingerprints(&candidate, library);
-    if !after_issues.is_subset(&before_issues) {
-        return traces;
-    }
     let before_conn = board_connectivity(project, library);
-    let after_conn = board_connectivity(&candidate, library);
-    if before_conn.nets.iter().any(|n| {
-        !after_conn.nets.iter().any(|m| {
-            m.net_name == n.net_name
-                && m.required_segments == n.required_segments
-                && m.connected_segments >= n.connected_segments
+    let conn_preserved = |cand: &Project| {
+        let after_conn = board_connectivity(cand, library);
+        !before_conn.nets.iter().any(|n| {
+            !after_conn.nets.iter().any(|m| {
+                m.net_name == n.net_name
+                    && m.required_segments == n.required_segments
+                    && m.connected_segments >= n.connected_segments
+            })
         })
-    }) {
-        return traces;
+    };
+    if after_issues.is_subset(&before_issues) && conn_preserved(&candidate) {
+        return candidate.board.traces;
     }
-    traces = candidate.board.traces;
-    traces
+    // Per-net fallback: keep redundant-trace pruning for every net whose
+    // removal preserves exact DRC and connectivity.
+    let mut by_net: HashMap<String, BTreeSet<String>> = HashMap::new();
+    for t in &traces {
+        if to_remove.contains(&t.id) {
+            if let Some(net) = &t.net_name {
+                by_net.entry(net.clone()).or_default().insert(t.id.clone());
+            }
+        }
+    }
+    let mut accepted = traces;
+    let mut current_issues = before_issues;
+    for (_, ids) in by_net {
+        let mut trial = project.clone();
+        trial.board.traces = accepted
+            .iter()
+            .filter(|t| !ids.contains(&t.id))
+            .cloned()
+            .collect();
+        let trial_issues = routing_issue_fingerprints(&trial, library);
+        if trial_issues.is_subset(&current_issues) && conn_preserved(&trial) {
+            accepted = trial.board.traces;
+            current_issues = trial_issues;
+        }
+    }
+    accepted
+}
+
+/// Remove gratuitous layer-hop via pairs (`L_home -> v1 -> L_hop -> v2 -> L_home`)
+/// on newly autorouted nets when `v1` and `v2` can be joined directly on `L_home`
+/// with exact clearance, connectivity, and DRC preservation.
+pub fn collapse_redundant_vias(
+    project: &mut Project,
+    library: &HashMap<String, ComponentFootprint>,
+    eligible_traces: &mut BTreeSet<String>,
+    eligible_vias: &BTreeSet<String>,
+    length_nets: &BTreeSet<String>,
+) -> bool {
+    if project
+        .board
+        .parts
+        .iter()
+        .any(|p| resolve_part_geometry(&p.footprint_ref, library).is_none())
+    {
+        return false;
+    }
+    let pads = resolve_board_pads(project, library);
+    let graphics = crate::common::copper_graphics::resolved(project, library);
+    let outline = board_outline_polygon(&project.board);
+    let mut excluded = length_nets.clone();
+    for pair in &project.board.diff_pair_constraints {
+        excluded.insert(pair.plus_net.clone());
+        excluded.insert(pair.minus_net.clone());
+    }
+    for pp in &project.board.power_paths {
+        for n in &pp.nets {
+            excluded.insert(n.clone());
+        }
+    }
+    for z in &project.board.zones {
+        excluded.insert(z.net_name.clone());
+    }
+
+    let mut used_ids: BTreeSet<String> = project
+        .board
+        .traces
+        .iter()
+        .map(|t| t.id.clone())
+        .chain(project.board.vias.iter().map(|v| v.id.clone()))
+        .chain(project.board.zones.iter().map(|z| z.id.clone()))
+        .chain(project.board.parts.iter().map(|p| p.id.clone()))
+        .chain(project.board.copper_graphics.iter().map(|g| g.id.clone()))
+        .collect();
+    let mut serial = 0usize;
+    let mut any_collapsed = false;
+
+    for _pass in 0..8 {
+        let mut collapsed_this_pass = false;
+        let nets: BTreeSet<String> = project
+            .board
+            .vias
+            .iter()
+            .filter(|v| eligible_vias.contains(&v.id))
+            .filter_map(|v| v.net_name.clone())
+            .filter(|n| !excluded.contains(n))
+            .collect();
+
+        for net in nets {
+            let net_vias: Vec<core_rs::BoardVia> = project
+                .board
+                .vias
+                .iter()
+                .filter(|v| v.net_name.as_deref() == Some(net.as_str()))
+                .cloned()
+                .collect();
+            if net_vias.len() < 2 {
+                continue;
+            }
+            let net_traces: Vec<BoardTrace> = project
+                .board
+                .traces
+                .iter()
+                .filter(|t| copper(&t.layer) && t.net_name.as_deref() == Some(net.as_str()))
+                .cloned()
+                .collect();
+            // Map each eligible via to the exact set of incident traces by layer.
+            let touches_pad = |v: &core_rs::BoardVia| {
+                pads.iter().any(|p| {
+                    p.net.as_deref() == Some(net.as_str())
+                        && p.land().point_sdf(v.x, v.y) <= v.diameter / 2.0 + EPS
+                })
+            };
+            let via_incident = |v: &core_rs::BoardVia| -> HashMap<String, Vec<usize>> {
+                let mut by_layer: HashMap<String, Vec<usize>> = HashMap::new();
+                for (ti, t) in net_traces.iter().enumerate() {
+                    if point_segment_distance(v.x, v.y, t.x1, t.y1, t.x2, t.y2)
+                        <= (v.diameter + t.width) / 2.0 + EPS
+                    {
+                        by_layer.entry(t.layer.clone()).or_default().push(ti);
+                    }
+                }
+                by_layer
+            };
+
+            let mut adj: HashMap<(String, Key), Vec<usize>> = HashMap::new();
+            for (ti, t) in net_traces.iter().enumerate() {
+                for p in ends(t) {
+                    adj.entry((t.layer.clone(), key(p))).or_default().push(ti);
+                }
+            }
+            let via_at: HashMap<Key, usize> = net_vias
+                .iter()
+                .enumerate()
+                .map(|(vi, v)| (key((v.x, v.y)), vi))
+                .collect();
+
+            let mut found_collapse = None;
+            'via_search: for (vi1, v1) in net_vias.iter().enumerate() {
+                if !eligible_vias.contains(&v1.id) || touches_pad(v1) {
+                    continue;
+                }
+                let inc1 = via_incident(v1);
+                if inc1.len() != 2 {
+                    continue;
+                }
+                let layers1: Vec<(&String, &Vec<usize>)> = inc1.iter().collect();
+                for &(hop_layer, hop_indices) in &layers1 {
+                    if hop_indices.len() != 1 {
+                        continue;
+                    }
+                    let home_layer = layers1
+                        .iter()
+                        .find(|&&(l, _)| l != hop_layer)
+                        .unwrap()
+                        .0
+                        .clone();
+                    let start_ti = hop_indices[0];
+                    let start_t = &net_traces[start_ti];
+                    if !eligible_traces.contains(&start_t.id) {
+                        continue;
+                    }
+                    let width = start_t.width;
+                    let v1_pt = (v1.x, v1.y);
+                    // Trace endpoints must start right at v1.
+                    let mut curr_pt = if (start_t.x1 - v1_pt.0).hypot(start_t.y1 - v1_pt.1) < EPS {
+                        (start_t.x2, start_t.y2)
+                    } else if (start_t.x2 - v1_pt.0).hypot(start_t.y2 - v1_pt.1) < EPS {
+                        (start_t.x1, start_t.y1)
+                    } else {
+                        continue;
+                    };
+                    let mut bridge_ids = vec![start_t.id.clone()];
+                    let mut curr_ti = start_ti;
+                    let mut seen_ti = BTreeSet::from([start_ti]);
+                    let mut target_vi: Option<usize> = None;
+                    let mut valid_chain = true;
+                    loop {
+                        // Reject chains that contact any pad on the hop layer.
+                        let curr_t = &net_traces[curr_ti];
+                        if pads.iter().any(|p| {
+                            p.net.as_deref() == Some(net.as_str())
+                                && pad_on(p, hop_layer)
+                                && p.land().line_gap(
+                                    [curr_t.x1, curr_t.y1],
+                                    [curr_t.x2, curr_t.y2],
+                                    curr_t.width,
+                                ) <= EPS
+                        }) {
+                            valid_chain = false;
+                            break;
+                        }
+                        if let Some(&vi2) = via_at.get(&key(curr_pt)) {
+                            if vi2 != vi1 {
+                                target_vi = Some(vi2);
+                                break;
+                            }
+                            valid_chain = false;
+                            break;
+                        }
+                        let Some(inc) = adj.get(&(hop_layer.clone(), key(curr_pt))) else {
+                            valid_chain = false;
+                            break;
+                        };
+                        if inc.len() != 2 {
+                            valid_chain = false;
+                            break;
+                        }
+                        let next_ti = *inc.iter().find(|&&j| j != curr_ti).unwrap();
+                        if !seen_ti.insert(next_ti) {
+                            valid_chain = false;
+                            break;
+                        }
+                        let next_t = &net_traces[next_ti];
+                        if !eligible_traces.contains(&next_t.id)
+                            || (next_t.width - width).abs() > EPS
+                        {
+                            valid_chain = false;
+                            break;
+                        }
+                        bridge_ids.push(next_t.id.clone());
+                        curr_pt = if key((next_t.x1, next_t.y1)) == key(curr_pt) {
+                            (next_t.x2, next_t.y2)
+                        } else {
+                            (next_t.x1, next_t.y1)
+                        };
+                        curr_ti = next_ti;
+                    }
+                    let Some(vi2) = target_vi else {
+                        continue;
+                    };
+                    if !valid_chain {
+                        continue;
+                    }
+                    let v2 = &net_vias[vi2];
+                    if !eligible_vias.contains(&v2.id) || touches_pad(v2) {
+                        continue;
+                    }
+                    let inc2 = via_incident(v2);
+                    if inc2.len() != 2
+                        || !inc2.contains_key(&home_layer)
+                        || inc2.get(hop_layer).map(Vec::len) != Some(1)
+                    {
+                        continue;
+                    }
+
+                    // Try connecting v1 -> v2 directly on home_layer with an octilinear path.
+                    let rules = &project.design_rules;
+                    let clear_home = |a: Point, b: Point| {
+                        !pads.iter().any(|p| {
+                            p.net.as_deref() != Some(net.as_str())
+                                && pad_on(p, &home_layer)
+                                && p.land().line_gap([a.0, a.1], [b.0, b.1], width)
+                                    < rules.min_clearance - EPS
+                        }) && !project.board.traces.iter().chain(graphics.iter()).any(|u| {
+                            u.layer == home_layer
+                                && u.net_name.as_deref() != Some(net.as_str())
+                                && segment_segment_distance(a, b, ends(u)[0], ends(u)[1])
+                                    < width / 2.0 + u.width / 2.0 + rules.min_clearance - EPS
+                        }) && !project.board.vias.iter().any(|v| {
+                            v.net_name.as_deref() != Some(net.as_str())
+                                && point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1)
+                                    < width / 2.0
+                                        + v.diameter / 2.0
+                                        + rules.min_via_track_clearance
+                                        - EPS
+                        }) && outline.as_ref().is_none_or(|o| {
+                            point_in_polygon(a.0, a.1, o)
+                                && point_in_polygon(b.0, b.1, o)
+                                && segment_polygon_boundary_distance(a, b, o)
+                                    >= width / 2.0 + rules.min_edge_clearance - EPS
+                        })
+                    };
+                    let v2_pt = (v2.x, v2.y);
+                    for path in shortcuts(v1_pt, v2_pt) {
+                        if path.windows(2).any(|w| {
+                            (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1) < EPS || !clear_home(w[0], w[1])
+                        }) {
+                            continue;
+                        }
+                        found_collapse = Some((
+                            v1.id.clone(),
+                            v2.id.clone(),
+                            bridge_ids,
+                            home_layer.clone(),
+                            width,
+                            path,
+                        ));
+                        break 'via_search;
+                    }
+                }
+            }
+
+            if let Some((v1_id, v2_id, bridge_ids, home_layer, width, path)) = found_collapse {
+                let bridge_set: BTreeSet<&str> = bridge_ids.iter().map(String::as_str).collect();
+                let mut replacement = Vec::new();
+                for w in path.windows(2) {
+                    let id = loop {
+                        serial += 1;
+                        let id = format!("ar-clean-via-{serial}");
+                        if used_ids.insert(id.clone()) {
+                            break id;
+                        }
+                    };
+                    replacement.push(BoardTrace {
+                        id,
+                        net_name: Some(net.clone()),
+                        layer: home_layer.clone(),
+                        width,
+                        x1: w[0].0,
+                        y1: w[0].1,
+                        x2: w[1].0,
+                        y2: w[1].1,
+                    });
+                }
+                let before_issues = routing_issue_fingerprints(project, library);
+                let before_conn = board_connectivity(project, library);
+                let mut candidate = project.clone();
+                candidate
+                    .board
+                    .traces
+                    .retain(|t| !bridge_set.contains(t.id.as_str()));
+                candidate
+                    .board
+                    .vias
+                    .retain(|v| v.id != v1_id && v.id != v2_id);
+                candidate.board.traces.extend(replacement.iter().cloned());
+                let after_conn = board_connectivity(&candidate, library);
+                let conn_ok = !before_conn.nets.iter().any(|n| {
+                    !after_conn.nets.iter().any(|m| {
+                        m.net_name == n.net_name
+                            && m.required_segments == n.required_segments
+                            && m.connected_segments >= n.connected_segments
+                    })
+                });
+                if conn_ok && routing_issue_fingerprints(&candidate, library).is_subset(&before_issues)
+                {
+                    for t in &replacement {
+                        eligible_traces.insert(t.id.clone());
+                    }
+                    *project = candidate;
+                    collapsed_this_pass = true;
+                    any_collapsed = true;
+                }
+            }
+        }
+        if !collapsed_this_pass {
+            break;
+        }
+    }
+    any_collapsed
 }
 
 pub(super) fn routing_issue_fingerprints(
@@ -998,5 +1642,139 @@ mod tests {
         );
         let len = (vbus[0].x2 - vbus[0].x1).hypot(vbus[0].y2 - vbus[0].y1);
         assert!((len - 60.0).abs() < 1e-6, "expected 60.0 length, got {len}");
+    }
+
+    #[test]
+    fn flattens_unnecessary_v_notch_triangle_and_chamfers_90_degree_corners() {
+        // Unnecessary 45°+45° V-notch (reproduces MCU_RST_OUT-175/176):
+        // via at (485.25, 316.0), radius 2.5, track width 1.6, clearance 1.5 ->
+        // direct horizontal line y = 321.55 has distance 5.55 > 4.8.
+        let mut p = board(&[
+            (452.0, 321.55),
+            (478.0, 321.55),
+            (482.0, 325.55),
+            (486.0, 321.55),
+            (550.0, 321.55),
+        ]);
+        for t in &mut p.board.traces {
+            t.width = 1.6;
+        }
+        p.board.vias.push(core_rs::BoardVia {
+            id: "other-via".into(),
+            x: 485.25,
+            y: 316.0,
+            diameter: 5.0,
+            drill: 2.5,
+            net_name: Some("OTHER".into()),
+            stack: None,
+        });
+        let out = clean(&p);
+        assert_eq!(
+            out.len(),
+            1,
+            "unnecessary V-notch should flatten into a single straight trace: {:?}",
+            out
+        );
+
+        // Pure 90° H+V L-corner with an obstacle inside the bend cannot collapse
+        // to a single 45° diagonal; it must instead be chamfered at 45° into
+        // H -> 45° -> V with no 90° bends remaining.
+        let mut p90 = board(&[(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)]);
+        p90.board.vias.push(core_rs::BoardVia {
+            id: "inner-via".into(),
+            x: 8.0,
+            y: 8.0,
+            diameter: 6.0,
+            drill: 3.0,
+            net_name: Some("OTHER".into()),
+            stack: None,
+        });
+        let out90 = clean(&p90);
+        assert_eq!(
+            out90.len(),
+            3,
+            "obstacle-guarded 90° corner should chamfer to H -> 45° -> V: {:?}",
+            out90
+        );
+        for w in out90.windows(2) {
+            let u = (w[0].x2 - w[0].x1, w[0].y2 - w[0].y1);
+            let v = (w[1].x2 - w[1].x1, w[1].y2 - w[1].y1);
+            let cos = (u.0 * v.0 + u.1 * v.1) / (u.0.hypot(u.1) * v.0.hypot(v.1));
+            assert!(
+                cos > 0.5,
+                "expected 45° chamfered bend (cos > 0.5), got cos={cos:.3} in {:?}",
+                out90
+            );
+        }
+    }
+
+    #[test]
+    fn chamfers_obstacle_forced_v_notch_into_45_trapezoid() {
+        // Obstacle genuinely prevents flattening y = 0 completely, so the
+        // 45°+45° V-notch apex at (10, 6) should be chamfered into a smooth
+        // 45°-horizontal-45° trapezoid without any 90° corner.
+        let pts = [(4.0, 0.0), (10.0, 6.0), (16.0, 0.0)];
+        let out = chamfer_right_angles(&pts, 1.6, |a, b| {
+            point_segment_distance(10.0, -1.0, a.0, a.1, b.0, b.1) >= 4.0
+        });
+        assert_eq!(out.len(), 4, "expected 45°-horizontal-45° trapezoid: {:?}", out);
+        for w in out.windows(3) {
+            let u = (w[1].0 - w[0].0, w[1].1 - w[0].1);
+            let v = (w[2].0 - w[1].0, w[2].1 - w[1].1);
+            let cos = (u.0 * v.0 + u.1 * v.1) / (u.0.hypot(u.1) * v.0.hypot(v.1));
+            assert!(cos > 0.5, "trapezoid should have no 90° bends: {:?}", out);
+        }
+    }
+
+    #[test]
+    fn collapses_redundant_layer_hop_via_pair_when_home_layer_is_clear() {
+        let mut p = Project::default();
+        p.board.traces = vec![
+            trace("ar-1", (0.0, 0.0), (20.0, 0.0), "SIG"),
+            BoardTrace {
+                id: "ar-2".into(),
+                x1: 20.0,
+                y1: 0.0,
+                x2: 40.0,
+                y2: 0.0,
+                width: 1.5,
+                layer: "back_copper".into(),
+                net_name: Some("SIG".into()),
+            },
+            trace("ar-3", (40.0, 0.0), (60.0, 0.0), "SIG"),
+        ];
+        p.board.vias = vec![
+            core_rs::BoardVia {
+                id: "arv-1".into(),
+                x: 20.0,
+                y: 0.0,
+                diameter: 5.0,
+                drill: 2.5,
+                net_name: Some("SIG".into()),
+                stack: None,
+            },
+            core_rs::BoardVia {
+                id: "arv-2".into(),
+                x: 40.0,
+                y: 0.0,
+                diameter: 5.0,
+                drill: 2.5,
+                net_name: Some("SIG".into()),
+                stack: None,
+            },
+        ];
+        let mut eligible_traces: BTreeSet<String> =
+            p.board.traces.iter().map(|t| t.id.clone()).collect();
+        let eligible_vias: BTreeSet<String> = p.board.vias.iter().map(|v| v.id.clone()).collect();
+        let collapsed = collapse_redundant_vias(
+            &mut p,
+            &HashMap::new(),
+            &mut eligible_traces,
+            &eligible_vias,
+            &BTreeSet::new(),
+        );
+        assert!(collapsed, "clear home-layer hop should collapse");
+        assert!(p.board.vias.is_empty(), "both redundant vias should be removed");
+        assert!(p.board.traces.iter().all(|t| t.layer == "front_copper"));
     }
 }
