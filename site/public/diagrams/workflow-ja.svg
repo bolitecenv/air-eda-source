@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 220" width="1000" height="220" role="img" aria-label="AI駆動のECAD・MCAD協調設計ループ">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Noto Sans JP', 'Segoe UI', sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .step-num { font-size: 10px; font-weight: 700; fill: #1b4d3e; letter-spacing: 0.06em; }
+      .step-title { font-size: 13px; font-weight: 700; fill: #141917; }
+      .step-desc { font-size: 11px; fill: #55615b; }
+      .tool { font-size: 9.6px; font-weight: 600; fill: #1b4d3e; }
+      .loop-txt { font-size: 11px; font-weight: 600; fill: #9a4b19; }
+    </style>
+    <marker id="a1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#1b4d3e" />
+    </marker>
+    <marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#b4622a" />
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="999" height="219" rx="4" fill="#fafaf8" stroke="#d5dbd6" />
+  <text x="24" y="28" class="mono step-num">AI 駆動ハードウェア設計ループ（AIR-eda MCP + SolidCraft MCP）</text>
+
+  <!-- Step 1 -->
+  <rect x="24" y="44" width="214" height="114" rx="3" fill="#ffffff" stroke="#c8cfc9" />
+  <text x="38" y="66" class="mono step-num">01 · 回路図 ＆ SPICE</text>
+  <text x="38" y="87" class="sans step-title">回路作成・シミュレーション</text>
+  <text x="38" y="106" class="sans step-desc">階層結線、ERC チェック、</text>
+  <text x="38" y="121" class="sans step-desc">DC / AC / 過渡解析を実行。</text>
+  <rect x="38" y="131" width="186" height="18" rx="2" fill="#e7f1ec" />
+  <text x="45" y="143.5" class="mono tool">run_circuit_simulation</text>
+
+  <line x1="238" y1="101" x2="266" y2="101" stroke="#1b4d3e" stroke-width="1.6" marker-end="url(#a1)" />
+
+  <!-- Step 2 -->
+  <rect x="270" y="44" width="214" height="114" rx="3" fill="#ffffff" stroke="#c8cfc9" />
+  <text x="284" y="66" class="mono step-num">02 · PCB ＆ 物理解析</text>
+  <text x="284" y="87" class="sans step-title">配線・物理ソルバー検証</text>
+  <text x="284" y="106" class="sans step-desc">配置・自動配線、DC 降下・</text>
+  <text x="284" y="121" class="sans step-desc">熱・3D FDTD 電磁界を解析。</text>
+  <rect x="284" y="131" width="186" height="18" rx="2" fill="#e7f1ec" />
+  <text x="291" y="143.5" class="mono tool">auto_route · run_analysis</text>
+
+  <line x1="484" y1="101" x2="512" y2="101" stroke="#1b4d3e" stroke-width="1.6" marker-end="url(#a1)" />
+
+  <!-- Step 3 -->
+  <rect x="516" y="44" width="214" height="114" rx="3" fill="#ffffff" stroke="#c8cfc9" />
+  <text x="530" y="66" class="mono step-num">03 · DRC ＆ JLCDFM</text>
+  <text x="530" y="87" class="sans step-title">製造検証・データ出力</text>
+  <text x="530" y="106" class="sans step-desc">DRC / JLCDFM を確認し、</text>
+  <text x="530" y="121" class="sans step-desc">Gerber・BOM・STEP を出力。</text>
+  <rect x="530" y="131" width="186" height="18" rx="2" fill="#e7f1ec" />
+  <text x="537" y="143.5" class="mono tool">compare_jlcdfm · export_3d</text>
+
+  <line x1="730" y1="101" x2="758" y2="101" stroke="#b4622a" stroke-width="1.6" marker-end="url(#a2)" />
+
+  <!-- Step 4 -->
+  <rect x="762" y="44" width="214" height="114" rx="3" fill="#ffffff" stroke="#e8c8ad" stroke-width="1.3" />
+  <text x="776" y="66" class="mono" font-size="10" font-weight="700" fill="#9a4b19" letter-spacing="0.06em">04 · メカ CAD（SOLIDCRAFT）</text>
+  <text x="776" y="87" class="sans step-title">筐体・干渉の協調設計</text>
+  <text x="776" y="106" class="sans step-desc">STEP ＋ .mech.json を読込、</text>
+  <text x="776" y="121" class="sans step-desc">開口部・クリアランスを検証。</text>
+  <rect x="776" y="131" width="186" height="18" rx="2" fill="#fdf3eb" />
+  <text x="783" y="143.5" class="mono" font-size="9.6" font-weight="600" fill="#9a4b19">STEP + .mech.json</text>
+
+  <!-- Feedback Loop Arrow -->
+  <path d="M 869 158 L 869 188 L 377 188 L 377 162" fill="none" stroke="#b4622a" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a2)" />
+  <rect x="466" y="177" width="314" height="22" rx="2" fill="#fafaf8" />
+  <text x="623" y="191.5" text-anchor="middle" class="sans loop-txt">干渉・コネクタ位置の調整を MCP 経由で基板へ反映</text>
+</svg>
