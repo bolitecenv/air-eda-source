@@ -5,9 +5,47 @@
 use super::parallel::*;
 use super::*;
 use crate::common::footprint::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 pub use route_preview_rs::astar::simplify_cells;
+
+/// An exact copper point on an already-committed connection of the same net
+/// that another branch may T-junction onto.
+#[derive(Debug, Clone, Copy)]
+pub struct SteinerTap {
+    pub dep_conn: usize,
+    /// Closest exact point on the existing copper segment or via centre.
+    pub point: (f64, f64),
+    /// Emitted segment endpoints when tapping a trace (so a 90°/45° approach
+    /// snaps cleanly onto the trunk without a sub-grid jog), or `None` for a via.
+    pub segment: Option<((f64, f64), (f64, f64))>,
+}
+
+/// How an A* cell path terminates at one end: either a physical pad (attached
+/// via pad-axis escape rules) or existing same-net copper (Steiner T-junction).
+#[derive(Debug, Clone, Copy)]
+pub enum PathEndpoint {
+    Pad { xy: (f64, f64), half: (f64, f64) },
+    Copper(SteinerTap),
+}
+
+/// Winning Steiner candidate returned by `best_steiner_attempt`.
+pub struct SteinerCandidate {
+    pub rank: (usize, usize, usize),
+    pub end_a: PathEndpoint,
+    pub end_b: PathEndpoint,
+    pub via_in_pad: Vec<(f64, f64)>,
+    pub path: CellPath,
+}
+
+pub type SteinerTapMap = HashMap<(usize, usize, usize), SteinerTap>;
+pub type PathGeometry = (
+    Vec<(Vec<(f64, f64)>, String)>,
+    Vec<(f64, f64)>,
+    BTreeSet<usize>,
+    f64,
+);
+type PadEscapeTarget = (Vec<(usize, usize, usize)>, Vec<(f64, f64)>);
 
 #[derive(Clone)]
 pub struct RouteAttempt {
@@ -29,7 +67,7 @@ fn opposite_pad_layer(layer: PadLayer, layer_count: usize) -> Option<usize> {
 }
 
 /// The copper layer index for each side of a pad, given the stackup size.
-fn pad_layer_indexes(layer: PadLayer, layer_count: usize) -> Vec<usize> {
+pub(super) fn pad_layer_indexes(layer: PadLayer, layer_count: usize) -> Vec<usize> {
     match layer {
         PadLayer::Front => vec![0],
         PadLayer::Back => vec![layer_count.saturating_sub(1)],
@@ -106,6 +144,63 @@ fn build_local_pad_points(
 /// (column, row, layer).
 pub type CellPath = Vec<(usize, usize, usize)>;
 
+pub(super) fn pad_escape_cells(
+    grid: &LayerGrid,
+    anchor: &RouteAnchor,
+    via: ViaSpec,
+) -> Vec<(usize, usize)> {
+    let layer_count = grid.layer_count;
+    let normal = grid.cell_of(anchor.ex, anchor.ey);
+    let points = [
+        (anchor.x - anchor.pw / 2.0 - 12.0, anchor.y),
+        (anchor.x + anchor.pw / 2.0 + 12.0, anchor.y),
+        (anchor.x, anchor.y - anchor.ph / 2.0 - 12.0),
+        (anchor.x, anchor.y + anchor.ph / 2.0 + 12.0),
+    ];
+    let pad_layers = pad_layer_indexes(anchor.layer, layer_count);
+    let mut cells = vec![normal];
+    for point in points {
+        let cell = grid.cell_of(point.0, point.1);
+        if cells.contains(&cell)
+            || !pad_layers
+                .iter()
+                .any(|&layer| !grid.is_hard(layer, cell.0, cell.1))
+        {
+            continue;
+        }
+        cells.push(cell);
+    }
+    // Compact equal-axis lands can escape diagonally to an interstitial
+    // via. Long cardinal stubs cross the next BGA ball before reaching
+    // the old 12-unit escape point. Offer only free via sites; exact
+    // endpoint-stub checks reject crossings before the A* search.
+    if !grid.via_blocked.is_empty()
+        && (anchor.pw - anchor.ph).abs() < 1e-9
+        && anchor.pw < via.pad_diameter
+    {
+        let steps = ((anchor.pw / 2.0 + 12.0) / grid.cell).ceil() as usize;
+        for step in 1..=steps {
+            let distance = step as f64 * grid.cell;
+            for (sx, sy) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+                let cell = grid.cell_of(anchor.x + sx * distance, anchor.y + sy * distance);
+                if !cells.contains(&cell)
+                    && !grid
+                        .via_blocked
+                        .get(grid.idx(cell.0, cell.1))
+                        .copied()
+                        .unwrap_or(false)
+                    && pad_layers
+                        .iter()
+                        .any(|&layer| !grid.is_hard(layer, cell.0, cell.1))
+                {
+                    cells.push(cell);
+                }
+            }
+        }
+    }
+    cells
+}
+
 /// Normal escape first, then progressively try a microvia in one or both pads.
 /// A via-in-pad is only offered when the pad is large enough to hold one.
 /// When `force_layer` is Some(l), only attempts that route on layer `l` are
@@ -154,58 +249,8 @@ pub fn connection_attempts(
         None
     };
 
-    let escape_cells = |anchor: &RouteAnchor, normal: (usize, usize)| {
-        let points = [
-            (anchor.x - anchor.pw / 2.0 - 12.0, anchor.y),
-            (anchor.x + anchor.pw / 2.0 + 12.0, anchor.y),
-            (anchor.x, anchor.y - anchor.ph / 2.0 - 12.0),
-            (anchor.x, anchor.y + anchor.ph / 2.0 + 12.0),
-        ];
-        let pad_layers = pad_layer_indexes(anchor.layer, layer_count);
-        let mut cells = vec![normal];
-        for point in points {
-            let cell = grid.cell_of(point.0, point.1);
-            if cells.contains(&cell)
-                || !pad_layers
-                    .iter()
-                    .any(|&layer| !grid.is_hard(layer, cell.0, cell.1))
-            {
-                continue;
-            }
-            cells.push(cell);
-        }
-        // Compact equal-axis lands can escape diagonally to an interstitial
-        // via. Long cardinal stubs cross the next BGA ball before reaching
-        // the old 12-unit escape point. Offer only free via sites; exact
-        // endpoint-stub checks reject crossings before the A* search.
-        if !grid.via_blocked.is_empty()
-            && (anchor.pw - anchor.ph).abs() < 1e-9
-            && anchor.pw < via.pad_diameter
-        {
-            let steps = ((anchor.pw / 2.0 + 12.0) / grid.cell).ceil() as usize;
-            for step in 1..=steps {
-                let distance = step as f64 * grid.cell;
-                for (sx, sy) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
-                    let cell = grid.cell_of(anchor.x + sx * distance, anchor.y + sy * distance);
-                    if !cells.contains(&cell)
-                        && !grid
-                            .via_blocked
-                            .get(grid.idx(cell.0, cell.1))
-                            .copied()
-                            .unwrap_or(false)
-                        && pad_layers
-                            .iter()
-                            .any(|&layer| !grid.is_hard(layer, cell.0, cell.1))
-                    {
-                        cells.push(cell);
-                    }
-                }
-            }
-        }
-        cells
-    };
-    let escapes_a = escape_cells(anchor_a, normal_a);
-    let escapes_b = escape_cells(anchor_b, normal_b);
+    let escapes_a = pad_escape_cells(grid, anchor_a, via);
+    let escapes_b = pad_escape_cells(grid, anchor_b, via);
 
     let make =
         |a_cell: (usize, usize), b_cell: (usize, usize), use_via_a: bool, use_via_b: bool| {
@@ -320,7 +365,146 @@ pub fn best_connection_attempt(
     if grid.is_cancelled() {
         return None;
     }
-    connection_attempts(grid, anchor_a, anchor_b, conn_index, force_layer, via)
+    // Fast path: when unrestricted and without a length target, one multi-source
+    // multi-target search across all via-free escape cells of both pads explores
+    // every (escape_a, escape_b) pair in a single A* run instead of 25-36.
+    // If the cheapest multi-escape path is crossing-free and passes the exact
+    // endpoint/outline clearance check, no via-in-pad or crossed attempt can
+    // beat it; otherwise fall back to the full per-attempt parallel search.
+    let mut fast_via_free: Option<(
+        usize,
+        usize,
+        usize,
+        RouteAttempt,
+        Vec<(usize, usize, usize)>,
+    )> = None;
+    if min_length.is_none() && force_layer.is_none() {
+        let escapes_a = pad_escape_cells(grid, anchor_a, via);
+        let escapes_b = pad_escape_cells(grid, anchor_b, via);
+        // Pre-filter escape cells so blocked fine-pitch cardinal stubs (e.g. QFN/BGA)
+        // never pollute the single-shot multi-escape search and force a 36x fallback.
+        let mut valid_a: Vec<(usize, usize, usize)> = Vec::new();
+        let mut valid_b: Vec<(usize, usize, usize)> = Vec::new();
+        let mut seen_a: BTreeSet<(usize, usize, usize)> = BTreeSet::new();
+        let mut seen_b: BTreeSet<(usize, usize, usize)> = BTreeSet::new();
+        for &a_cell in &escapes_a {
+            let starts_a = pad_layer_states(a_cell, anchor_a.layer, grid.layer_count);
+            for &b_cell in &escapes_b {
+                let mut goal_layers = vec![false; grid.layer_count];
+                for l in pad_layer_indexes(anchor_b.layer, grid.layer_count) {
+                    goal_layers[l] = true;
+                }
+                let probe = RouteAttempt {
+                    a_cell,
+                    b_cell,
+                    starts: starts_a.clone(),
+                    goal_layers,
+                    via_in_pad: Vec::new(),
+                };
+                for &st in &starts_a {
+                    for (gl, &on) in probe.goal_layers.iter().enumerate() {
+                        if on && path_is_clear(&probe, &vec![st, (b_cell.0, b_cell.1, gl)]) {
+                            if seen_a.insert(st) {
+                                valid_a.push(st);
+                            }
+                            let g = (b_cell.0, b_cell.1, gl);
+                            if seen_b.insert(g) {
+                                valid_b.push(g);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(path) = rrr_astar_targets(
+            grid,
+            &valid_a,
+            &valid_b,
+            net,
+            conn_net,
+            via_keepout,
+            via,
+        ) {
+            if let (Some(&(sc, sr, sl)), Some(&(ec, er, el))) = (path.first(), path.last()) {
+                let mut goal_layers = vec![false; grid.layer_count];
+                goal_layers[el] = true;
+                let attempt = RouteAttempt {
+                    a_cell: (sc, sr),
+                    b_cell: (ec, er),
+                    starts: vec![(sc, sr, sl)],
+                    goal_layers,
+                    via_in_pad: Vec::new(),
+                };
+                if path_is_clear(&attempt, &path) {
+                    let mut crossed = BTreeSet::new();
+                    for &(cc, rr, layer) in &path {
+                        let owner = grid.owner(layer, cc, rr);
+                        if owner >= 0 && conn_net[owner as usize] != net {
+                            crossed.insert(owner as usize);
+                        }
+                    }
+                    let a_escape = grid.center(sc, sr);
+                    let b_escape = grid.center(ec, er);
+                    for (cc, rr, layer) in grid
+                        .seg_cells(anchor_a.x, anchor_a.y, a_escape.0, a_escape.1)
+                        .into_iter()
+                        .map(|(cc, rr)| (cc, rr, sl))
+                        .chain(
+                            grid.seg_cells(b_escape.0, b_escape.1, anchor_b.x, anchor_b.y)
+                                .into_iter()
+                                .map(|(cc, rr)| (cc, rr, el)),
+                        )
+                    {
+                        let owner = grid.owner(layer, cc, rr);
+                        if owner >= 0 && conn_net[owner as usize] != net {
+                            crossed.insert(owner as usize);
+                        }
+                    }
+                    let path_vias = path
+                        .windows(2)
+                        .filter(|pair| pair[0].2 != pair[1].2)
+                        .count();
+                    let layer_bias = conn_index % grid.layer_count;
+                    let diversity_penalty = if crossed.is_empty() {
+                        usize::from((layer_bias > 0) == (sl == 0))
+                    } else {
+                        0
+                    };
+                    let (_, _, _, wire) = rrr_path_geometry(
+                        grid,
+                        &path,
+                        (anchor_a.x, anchor_a.y),
+                        (anchor_a.pw / 2.0, anchor_a.ph / 2.0),
+                        (anchor_b.x, anchor_b.y),
+                        (anchor_b.pw / 2.0, anchor_b.ph / 2.0),
+                        conn_net,
+                        net,
+                    );
+                    let wire_cost = (wire * 10.0).round() as usize + path_vias * 200;
+                    if crossed.is_empty() {
+                        return Some((
+                            0usize,
+                            0usize,
+                            wire_cost + diversity_penalty * 50,
+                            attempt,
+                            path,
+                        ));
+                    }
+                    // The multi-escape search already found the globally cheapest
+                    // via-free path across all valid escape pairs; keep it and only
+                    // evaluate via-in-pad alternatives below instead of re-running
+                    // all 25 individual via-free escape pairs.
+                    fast_via_free = Some((crossed.len(), path_vias, wire_cost, attempt, path));
+                }
+            }
+        }
+    }
+    let attempts: Vec<RouteAttempt> =
+        connection_attempts(grid, anchor_a, anchor_b, conn_index, force_layer, via)
+            .into_iter()
+            .filter(|attempt| fast_via_free.is_none() || !attempt.via_in_pad.is_empty())
+            .collect();
+    let fallback = attempts
         .par_iter()
         .filter_map(|attempt| {
             if grid.is_cancelled() {
@@ -485,7 +669,318 @@ pub fn best_connection_attempt(
             };
             Some((rank.0, rank.1, rank.2, attempt.clone(), path))
         })
-        .min_by_key(|(a, b, c, _, _)| (*a, *b, *c))
+        .min_by_key(|(a, b, c, _, _)| (*a, *b, *c));
+    match (fast_via_free, fallback) {
+        (Some(a), Some(b)) => {
+            if (a.0, a.1, a.2) <= (b.0, b.1, b.2) {
+                Some(a)
+            } else {
+                Some(b)
+            }
+        }
+        (a, b) => a.or(b),
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn best_steiner_attempt(
+    grid: &LayerGrid,
+    anchor_a: &RouteAnchor,
+    anchor_b: &RouteAnchor,
+    comp_a_copper: &SteinerTapMap,
+    comp_b_copper: &SteinerTapMap,
+    net: i32,
+    conn_net: &[i32],
+    via_keepout: &[(f64, f64, f64)],
+    via: ViaSpec,
+    path_is_clear: &(dyn Fn(PathEndpoint, PathEndpoint, &[(f64, f64)], &CellPath) -> bool + Sync),
+) -> Option<SteinerCandidate> {
+    if grid.is_cancelled() || (comp_a_copper.is_empty() && comp_b_copper.is_empty()) {
+        return None;
+    }
+
+    let score_candidate = |end_a: PathEndpoint,
+                           end_b: PathEndpoint,
+                           via_in_pad: Vec<(f64, f64)>,
+                           path: CellPath|
+     -> Option<SteinerCandidate> {
+        if path.is_empty() || !path_is_clear(end_a, end_b, &via_in_pad, &path) {
+            return None;
+        }
+        let path_vias = path.windows(2).filter(|pair| pair[0].2 != pair[1].2).count();
+        let mut crossed = BTreeSet::new();
+        for &(cc, rr, layer) in &path {
+            let owner = grid.owner(layer, cc, rr);
+            if owner >= 0 && conn_net[owner as usize] != net {
+                crossed.insert(owner as usize);
+            }
+        }
+        for &(vx, vy) in &via_in_pad {
+            let (vc, vr) = grid.cell_of(vx, vy);
+            for layer in 0..grid.layer_count {
+                let owner = grid.owner(layer, vc, vr);
+                if owner >= 0 && conn_net[owner as usize] != net {
+                    crossed.insert(owner as usize);
+                }
+            }
+        }
+        let start_cell = path.first().copied().unwrap();
+        let end_cell = path.last().copied().unwrap();
+        let start_pt = match end_a {
+            PathEndpoint::Pad { xy, .. } => xy,
+            PathEndpoint::Copper(tap) => tap.point,
+        };
+        let end_pt = match end_b {
+            PathEndpoint::Pad { xy, .. } => xy,
+            PathEndpoint::Copper(tap) => tap.point,
+        };
+        let start_world = grid.center(start_cell.0, start_cell.1);
+        let end_world = grid.center(end_cell.0, end_cell.1);
+        for (cc, rr, layer) in grid
+            .seg_cells(start_pt.0, start_pt.1, start_world.0, start_world.1)
+            .into_iter()
+            .map(|(cc, rr)| (cc, rr, start_cell.2))
+            .chain(
+                grid.seg_cells(end_world.0, end_world.1, end_pt.0, end_pt.1)
+                    .into_iter()
+                    .map(|(cc, rr)| (cc, rr, end_cell.2)),
+            )
+        {
+            let owner = grid.owner(layer, cc, rr);
+            if owner >= 0 && conn_net[owner as usize] != net {
+                crossed.insert(owner as usize);
+            }
+        }
+        let (_, _, _, wire) =
+            rrr_path_geometry_endpoints(grid, &path, end_a, end_b, conn_net, net);
+        let wire_cost =
+            (wire * 10.0).round() as usize + path_vias * 200 + via_in_pad.len() * 50;
+        let rank = if crossed.is_empty() {
+            (0usize, via_in_pad.len(), wire_cost)
+        } else {
+            (
+                crossed.len(),
+                path_vias,
+                via_in_pad.len() * 100_000 + wire_cost,
+            )
+        };
+        Some(SteinerCandidate {
+            rank,
+            end_a,
+            end_b,
+            via_in_pad,
+            path,
+        })
+    };
+
+    let pad_endpoint = |anchor: &RouteAnchor| PathEndpoint::Pad {
+        xy: (anchor.x, anchor.y),
+        half: (anchor.pw / 2.0, anchor.ph / 2.0),
+    };
+
+    let pad_targets = |anchor: &RouteAnchor| -> Vec<PadEscapeTarget> {
+        let mut items: Vec<PadEscapeTarget> = Vec::new();
+        for cell in pad_escape_cells(grid, anchor, via) {
+            let states = pad_layer_states(cell, anchor.layer, grid.layer_count);
+            if !states.is_empty() {
+                items.push((states, Vec::new()));
+            }
+        }
+        if let Some(opp) = opposite_pad_layer(anchor.layer, grid.layer_count) {
+            if anchor.pw.min(anchor.ph) >= via.pad_diameter {
+                let via_clear = via_keepout.iter().all(|&(vx, vy, diameter)| {
+                    (anchor.x - vx).hypot(anchor.y - vy)
+                        >= via.pad_diameter / 2.0 + diameter / 2.0 + RRR_VIA_GAP
+                });
+                if via_clear {
+                    let pc = grid.cell_of(anchor.x, anchor.y);
+                    items.push((vec![(pc.0, pc.1, opp)], vec![(anchor.x, anchor.y)]));
+                }
+            }
+        }
+        items
+    };
+
+    match (!comp_a_copper.is_empty(), !comp_b_copper.is_empty()) {
+        // Both components already have committed copper: find the shortest bridge
+        // between any cell of Comp(a)'s copper and any cell of Comp(b)'s copper.
+        (true, true) => {
+            let mut starts: Vec<(usize, usize, usize)> = comp_a_copper.keys().copied().collect();
+            let mut goals: Vec<(usize, usize, usize)> = comp_b_copper.keys().copied().collect();
+            starts.sort_unstable();
+            goals.sort_unstable();
+            let path = rrr_astar_targets(grid, &starts, &goals, net, conn_net, via_keepout, via)?;
+            let start_tap = *comp_a_copper.get(path.first()?)?;
+            let end_tap = *comp_b_copper.get(path.last()?)?;
+            score_candidate(
+                PathEndpoint::Copper(start_tap),
+                PathEndpoint::Copper(end_tap),
+                Vec::new(),
+                path,
+            )
+        }
+        // Pad A -> Copper B: search FROM Copper B TO Pad A so the heuristic is an
+        // exact point octile distance to Pad A, then reverse the path.
+        (false, true) => {
+            let mut copper_starts: Vec<(usize, usize, usize)> =
+                comp_b_copper.keys().copied().collect();
+            copper_starts.sort_unstable();
+            let pad_a_ep = pad_endpoint(anchor_a);
+            let targets = pad_targets(anchor_a);
+            // Fast path: try all clear via-free escapes of Pad A in a single search.
+            let mut free_goals: Vec<(usize, usize, usize)> = Vec::new();
+            for (states, vip) in &targets {
+                if vip.is_empty() {
+                    for &st in states {
+                        let dummy_tap = PathEndpoint::Copper(SteinerTap {
+                            dep_conn: 0,
+                            point: grid.center(st.0, st.1),
+                            segment: None,
+                        });
+                        if path_is_clear(pad_a_ep, dummy_tap, &[], &vec![st]) {
+                            free_goals.push(st);
+                        }
+                    }
+                }
+            }
+            let mut fast_cand: Option<SteinerCandidate> = None;
+            if !free_goals.is_empty() {
+                if let Some(mut path) = rrr_astar_targets(
+                    grid,
+                    &copper_starts,
+                    &free_goals,
+                    net,
+                    conn_net,
+                    via_keepout,
+                    via,
+                ) {
+                    if let Some(&end_tap) = path.first().and_then(|k| comp_b_copper.get(k)) {
+                        path.reverse();
+                        if let Some(cand) = score_candidate(
+                            pad_a_ep,
+                            PathEndpoint::Copper(end_tap),
+                            Vec::new(),
+                            path,
+                        ) {
+                            if cand.rank.0 == 0 {
+                                return Some(cand);
+                            }
+                            fast_cand = Some(cand);
+                        }
+                    }
+                }
+            }
+            let fallback = targets
+                .par_iter()
+                .filter(|(_, vip)| fast_cand.is_none() || !vip.is_empty())
+                .filter_map(|(pad_goals, via_in_pad)| {
+                    if grid.is_cancelled() {
+                        return None;
+                    }
+                    let mut path = rrr_astar_targets(
+                        grid,
+                        &copper_starts,
+                        pad_goals,
+                        net,
+                        conn_net,
+                        via_keepout,
+                        via,
+                    )?;
+                    let end_tap = *comp_b_copper.get(path.first()?)?;
+                    path.reverse();
+                    score_candidate(
+                        pad_a_ep,
+                        PathEndpoint::Copper(end_tap),
+                        via_in_pad.clone(),
+                        path,
+                    )
+                })
+                .min_by_key(|cand| cand.rank);
+            match (fast_cand, fallback) {
+                (Some(a), Some(b)) => Some(if a.rank <= b.rank { a } else { b }),
+                (a, b) => a.or(b),
+            }
+        }
+        // Copper A -> Pad B: search FROM Copper A TO Pad B (exact point heuristic).
+        (true, false) => {
+            let mut copper_starts: Vec<(usize, usize, usize)> =
+                comp_a_copper.keys().copied().collect();
+            copper_starts.sort_unstable();
+            let pad_b_ep = pad_endpoint(anchor_b);
+            let targets = pad_targets(anchor_b);
+            let mut free_goals: Vec<(usize, usize, usize)> = Vec::new();
+            for (states, vip) in &targets {
+                if vip.is_empty() {
+                    for &st in states {
+                        let dummy_tap = PathEndpoint::Copper(SteinerTap {
+                            dep_conn: 0,
+                            point: grid.center(st.0, st.1),
+                            segment: None,
+                        });
+                        if path_is_clear(dummy_tap, pad_b_ep, &[], &vec![st]) {
+                            free_goals.push(st);
+                        }
+                    }
+                }
+            }
+            let mut fast_cand: Option<SteinerCandidate> = None;
+            if !free_goals.is_empty() {
+                if let Some(path) = rrr_astar_targets(
+                    grid,
+                    &copper_starts,
+                    &free_goals,
+                    net,
+                    conn_net,
+                    via_keepout,
+                    via,
+                ) {
+                    if let Some(&start_tap) = path.first().and_then(|k| comp_a_copper.get(k)) {
+                        if let Some(cand) = score_candidate(
+                            PathEndpoint::Copper(start_tap),
+                            pad_b_ep,
+                            Vec::new(),
+                            path,
+                        ) {
+                            if cand.rank.0 == 0 {
+                                return Some(cand);
+                            }
+                            fast_cand = Some(cand);
+                        }
+                    }
+                }
+            }
+            let fallback = targets
+                .par_iter()
+                .filter(|(_, vip)| fast_cand.is_none() || !vip.is_empty())
+                .filter_map(|(pad_goals, via_in_pad)| {
+                    if grid.is_cancelled() {
+                        return None;
+                    }
+                    let path = rrr_astar_targets(
+                        grid,
+                        &copper_starts,
+                        pad_goals,
+                        net,
+                        conn_net,
+                        via_keepout,
+                        via,
+                    )?;
+                    let start_tap = *comp_a_copper.get(path.first()?)?;
+                    score_candidate(
+                        PathEndpoint::Copper(start_tap),
+                        pad_b_ep,
+                        via_in_pad.clone(),
+                        path,
+                    )
+                })
+                .min_by_key(|cand| cand.rank);
+            match (fast_cand, fallback) {
+                (Some(a), Some(b)) => Some(if a.rank <= b.rank { a } else { b }),
+                (a, b) => a.or(b),
+            }
+        }
+        (false, false) => None,
+    }
 }
 
 pub fn pad_layer_states(
@@ -523,6 +1018,27 @@ pub fn rrr_astar(
         starts,
         goal_cr,
         goal_layers,
+        my_net,
+        conn_net,
+        via_keepout,
+        via.diameter,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn rrr_astar_targets(
+    grid: &LayerGrid,
+    starts: &[(usize, usize, usize)],
+    goals: &[(usize, usize, usize)],
+    my_net: i32,
+    conn_net: &[i32],
+    via_keepout: &[(f64, f64, f64)],
+    via: ViaSpec,
+) -> Option<Vec<(usize, usize, usize)>> {
+    route_preview_rs::astar::rrr_astar_targets(
+        grid,
+        starts,
+        goals,
         my_net,
         conn_net,
         via_keepout,
@@ -747,12 +1263,26 @@ pub fn rrr_path_geometry(
     b_half: (f64, f64),
     conn_net: &[i32],
     my_net: i32,
-) -> (
-    Vec<(Vec<(f64, f64)>, String)>,
-    Vec<(f64, f64)>,
-    BTreeSet<usize>,
-    f64,
-) {
+) -> PathGeometry {
+    rrr_path_geometry_endpoints(
+        grid,
+        path,
+        PathEndpoint::Pad { xy: a, half: a_half },
+        PathEndpoint::Pad { xy: b, half: b_half },
+        conn_net,
+        my_net,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn rrr_path_geometry_endpoints(
+    grid: &LayerGrid,
+    path: &[(usize, usize, usize)],
+    end_a: PathEndpoint,
+    end_b: PathEndpoint,
+    conn_net: &[i32],
+    my_net: i32,
+) -> PathGeometry {
     let layer_name = |l: usize| {
         if l == 0 {
             "front_copper".to_string()
@@ -791,27 +1321,48 @@ pub fn rrr_path_geometry(
     // When both pads are aligned horizontally or vertically and the single-layer
     // grid path stays in that single column/row, connect the pads directly
     // without a sub-grid quantization jog to the cell centre and back.
-    let direct_aligned = segments.len() == 1 && {
-        let pts = &segments[0].0;
-        let same_x = (a.0 - b.0).abs() < 1e-6
-            && pts.iter().all(|p| (p.0 - a.0).abs() <= grid.cell)
-            && pts.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-6);
-        let same_y = (a.1 - b.1).abs() < 1e-6
-            && pts.iter().all(|p| (p.1 - a.1).abs() <= grid.cell)
-            && pts.windows(2).all(|w| (w[0].1 - w[1].1).abs() < 1e-6);
-        same_x || same_y
+    let direct_aligned = match (end_a, end_b) {
+        (PathEndpoint::Pad { xy: a, .. }, PathEndpoint::Pad { xy: b, .. })
+            if segments.len() == 1 =>
+        {
+            let pts = &segments[0].0;
+            let same_x = (a.0 - b.0).abs() < 1e-6
+                && pts.iter().all(|p| (p.0 - a.0).abs() <= grid.cell)
+                && pts.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-6);
+            let same_y = (a.1 - b.1).abs() < 1e-6
+                && pts.iter().all(|p| (p.1 - a.1).abs() <= grid.cell)
+                && pts.windows(2).all(|w| (w[0].1 - w[1].1).abs() < 1e-6);
+            same_x || same_y
+        }
+        _ => false,
     };
     if direct_aligned {
-        segments[0].0 = vec![a, b];
+        if let (PathEndpoint::Pad { xy: a, .. }, PathEndpoint::Pad { xy: b, .. }) = (end_a, end_b) {
+            segments[0].0 = vec![a, b];
+        }
     } else {
         let first_ends_at_via = segments.len() > 1;
         if let Some((points, _)) = segments.first_mut() {
-            attach_pad_to_run(points, a, a_half, grid.cell, first_ends_at_via);
+            match end_a {
+                PathEndpoint::Pad { xy, half } => {
+                    attach_pad_to_run(points, xy, half, grid.cell, first_ends_at_via);
+                }
+                PathEndpoint::Copper(tap) => {
+                    attach_copper_to_run(points, tap, grid.cell);
+                }
+            }
         }
         if let Some((points, _)) = segments.last_mut() {
             points.reverse();
-            // The far end is now either the last via or the source pad.
-            attach_pad_to_run(points, b, b_half, grid.cell, true);
+            // The far end is now either the last via or the source endpoint.
+            match end_b {
+                PathEndpoint::Pad { xy, half } => {
+                    attach_pad_to_run(points, xy, half, grid.cell, true);
+                }
+                PathEndpoint::Copper(tap) => {
+                    attach_copper_to_run(points, tap, grid.cell);
+                }
+            }
             points.reverse();
         }
     }
@@ -828,6 +1379,53 @@ pub fn rrr_path_geometry(
         }
     }
     (segments, vias, crossed, wire)
+}
+
+/// Attach the start of a routed layer run cleanly to an existing same-net
+/// copper segment or via (Steiner T-junction). Preserves octilinear (0°/45°/90°)
+/// headings without sub-grid kinks.
+fn attach_copper_to_run(points: &mut Vec<(f64, f64)>, tap: SteinerTap, cell: f64) {
+    let Some(&p0) = points.first() else {
+        points.push(tap.point);
+        return;
+    };
+    if points.len() >= 2 {
+        let p1 = points[1];
+        if let Some((s0, s1)) = tap.segment {
+            let r = (p1.0 - p0.0, p1.1 - p0.1);
+            let s = (s1.0 - s0.0, s1.1 - s0.1);
+            let denom = r.0 * s.1 - r.1 * s.0;
+            let r_len_sq = r.0 * r.0 + r.1 * r.1;
+            if denom.abs() > 1e-6 && r_len_sq > 1e-9 {
+                let u = ((s0.0 - p0.0) * r.1 - (s0.1 - p0.1) * r.0) / denom;
+                if (-1e-6..=1.0 + 1e-6).contains(&u) {
+                    let u_clamped = u.clamp(0.0, 1.0);
+                    let ix = (s0.0 + u_clamped * s.0, s0.1 + u_clamped * s.1);
+                    let t = ((ix.0 - p0.0) * r.0 + (ix.1 - p0.1) * r.1) / r_len_sq;
+                    if (ix.0 - p0.0).hypot(ix.1 - p0.1) <= cell * 1.15 && t < 0.99 {
+                        points[0] = ix;
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    let dx = (p0.0 - tap.point.0).abs();
+    let dy = (p0.1 - tap.point.1).abs();
+    if dx < 1e-6 && dy < 1e-6 {
+        return;
+    }
+    if dx < 1e-6 || dy < 1e-6 || (dx - dy).abs() < 1e-6 {
+        points.insert(0, tap.point);
+        return;
+    }
+    // Emit a tiny orthogonal elbow rather than an arbitrary-angle micro-segment.
+    let elbow = if points.len() >= 2 && (points[1].0 - p0.0).abs() < 1e-6 {
+        (p0.0, tap.point.1)
+    } else {
+        (tap.point.0, p0.1)
+    };
+    points.splice(..0, [tap.point, elbow]);
 }
 
 /// Attach at the start of a layer run. A sub-cell correction may shift a

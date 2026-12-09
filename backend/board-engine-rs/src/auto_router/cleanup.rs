@@ -381,43 +381,229 @@ pub fn cleanup_routes(
         }
         traces.extend(replacement);
     }
-    if removed.is_empty() {
+    if !removed.is_empty() {
+        traces.retain(|t| !removed.contains(&t.id));
+        let mut candidate = project.clone();
+        candidate.board.traces = traces.clone();
+        // Uncapped exact fingerprints, not counts: a hidden replacement clearance
+        // issue must not be mistaken for an improvement elsewhere on the board.
+        let before = routing_issue_fingerprints(project, library);
+        let after_issues = routing_issue_fingerprints(&candidate, library);
+        let connectivity_ok = after_issues.is_subset(&before) && {
+            let before_conn = board_connectivity(project, library);
+            let after_conn = board_connectivity(&candidate, library);
+            !before_conn.nets.iter().any(|n| {
+                !after_conn.nets.iter().any(|m| {
+                    m.net_name == n.net_name
+                        && m.required_segments == n.required_segments
+                        && m.connected_segments >= n.connected_segments
+                })
+            })
+        };
+        if !connectivity_ok {
+            #[cfg(test)]
+            eprintln!(
+                "cleanup rejected {} -> {} traces",
+                original.len(),
+                candidate.board.traces.len()
+            );
+            traces = original.clone();
+        }
+    }
+    let mut after_pull = project.clone();
+    after_pull.board.traces = traces;
+    prune_redundant_same_net_traces(&after_pull, library, &pads, &excluded, eligible)
+}
+
+/// Remove redundant cycle traces and dangling dead-end stubs among newly
+/// autorouted (`eligible`) traces on multi-pad nets, verified by exact
+/// connectivity and uncapped DRC. Never touches kept/manual copper, poured
+/// nets, length-matched nets, or diff pairs.
+fn prune_redundant_same_net_traces(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    pads: &[BoardPad],
+    excluded: &BTreeSet<String>,
+    eligible: &BTreeSet<String>,
+) -> Vec<BoardTrace> {
+    let mut traces = project.board.traces.clone();
+    let poured_nets: BTreeSet<&str> = project
+        .board
+        .zones
+        .iter()
+        .map(|z| z.net_name.as_str())
+        .collect();
+    let candidate_nets: BTreeSet<String> = traces
+        .iter()
+        .filter(|t| {
+            copper(&t.layer)
+                && (eligible.contains(&t.id) || t.id.starts_with("ar-clean-"))
+                && t.net_name.as_deref().is_some_and(|n| {
+                    !excluded.contains(n) && !poured_nets.contains(n)
+                })
+        })
+        .filter_map(|t| t.net_name.clone())
+        .collect();
+    if candidate_nets.is_empty() {
         return traces;
     }
-    traces.retain(|t| !removed.contains(&t.id));
-    let mut candidate = project.clone();
-    candidate.board.traces = traces;
-    // Uncapped exact fingerprints, not counts: a hidden replacement clearance
-    // issue must not be mistaken for an improvement elsewhere on the board.
-    let before = routing_issue_fingerprints(project, library);
-    let after_issues = routing_issue_fingerprints(&candidate, library);
-    if !after_issues.is_subset(&before) {
-        #[cfg(test)]
-        eprintln!(
-            "cleanup rejected {} -> {} traces: {:?}",
-            original.len(),
-            candidate.board.traces.len(),
-            after_issues.difference(&before).collect::<Vec<_>>()
-        );
-        return original.clone();
+
+    let mut to_remove: BTreeSet<String> = BTreeSet::new();
+    for net in candidate_nets {
+        let net_pads: Vec<&BoardPad> = pads
+            .iter()
+            .filter(|p| p.net.as_deref() == Some(net.as_str()))
+            .collect();
+        if net_pads.len() < 2 {
+            continue;
+        }
+        let net_vias: Vec<&core_rs::BoardVia> = project
+            .board
+            .vias
+            .iter()
+            .filter(|v| v.net_name.as_deref() == Some(net.as_str()))
+            .collect();
+        let net_trace_indices: Vec<usize> = traces
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| copper(&t.layer) && t.net_name.as_deref() == Some(net.as_str()))
+            .map(|(i, _)| i)
+            .collect();
+        if net_trace_indices.len() < 2 {
+            continue;
+        }
+        let n_pads = net_pads.len();
+        let n_vias = net_vias.len();
+        let n_tr = net_trace_indices.len();
+        let total = n_pads + n_vias + n_tr;
+        let pad_node = |i: usize| i;
+        let via_node = |i: usize| n_pads + i;
+        let tr_node = |i: usize| n_pads + n_vias + i;
+
+        let mut adj: Vec<Vec<usize>> = vec![Vec::new(); total];
+        let mut add_edge = |u: usize, v: usize| {
+            adj[u].push(v);
+            adj[v].push(u);
+        };
+        for (vi, via) in net_vias.iter().enumerate() {
+            for (pi, pad) in net_pads.iter().enumerate() {
+                if pad.land().point_sdf(via.x, via.y) <= via.diameter / 2.0 + EPS {
+                    add_edge(via_node(vi), pad_node(pi));
+                }
+            }
+        }
+        for (ti, &idx) in net_trace_indices.iter().enumerate() {
+            let t = &traces[idx];
+            for (pi, pad) in net_pads.iter().enumerate() {
+                if pad_on(pad, &t.layer)
+                    && pad.land().line_gap([t.x1, t.y1], [t.x2, t.y2], t.width) <= EPS
+                {
+                    add_edge(tr_node(ti), pad_node(pi));
+                }
+            }
+            for (vi, via) in net_vias.iter().enumerate() {
+                if point_segment_distance(via.x, via.y, t.x1, t.y1, t.x2, t.y2)
+                    <= (via.diameter + t.width) / 2.0 + EPS
+                {
+                    add_edge(tr_node(ti), via_node(vi));
+                }
+            }
+            for (tj, &jdx) in net_trace_indices.iter().enumerate().skip(ti + 1) {
+                let u = &traces[jdx];
+                if u.layer == t.layer
+                    && segment_segment_distance(
+                        (t.x1, t.y1),
+                        (t.x2, t.y2),
+                        (u.x1, u.y1),
+                        (u.x2, u.y2),
+                    ) <= (t.width + u.width) / 2.0 + EPS
+                {
+                    add_edge(tr_node(ti), tr_node(tj));
+                }
+            }
+        }
+
+        let pad_components = |disabled: &[bool]| -> Vec<usize> {
+            let mut comp = vec![usize::MAX; total];
+            let mut cid = 0;
+            let mut stack = Vec::new();
+            for start in 0..n_pads {
+                if comp[start] != usize::MAX {
+                    continue;
+                }
+                comp[start] = cid;
+                stack.push(start);
+                while let Some(u) = stack.pop() {
+                    for &v in &adj[u] {
+                        if v >= n_pads + n_vias && disabled[v - (n_pads + n_vias)] {
+                            continue;
+                        }
+                        if comp[v] == usize::MAX {
+                            comp[v] = cid;
+                            stack.push(v);
+                        }
+                    }
+                }
+                cid += 1;
+            }
+            comp.truncate(n_pads);
+            comp
+        };
+
+        let mut disabled = vec![false; n_tr];
+        let baseline_comp = pad_components(&disabled);
+        let mut removable: Vec<usize> = (0..n_tr)
+            .filter(|&ti| {
+                let t = &traces[net_trace_indices[ti]];
+                eligible.contains(&t.id) || t.id.starts_with("ar-clean-")
+            })
+            .collect();
+        // Prune longest redundant cycle/stub traces first.
+        removable.sort_by(|&a, &b| {
+            let ta = &traces[net_trace_indices[a]];
+            let tb = &traces[net_trace_indices[b]];
+            let la = (ta.x2 - ta.x1).hypot(ta.y2 - ta.y1);
+            let lb = (tb.x2 - tb.x1).hypot(tb.y2 - tb.y1);
+            lb.total_cmp(&la)
+        });
+        for ti in removable {
+            disabled[ti] = true;
+            if pad_components(&disabled) == baseline_comp {
+                to_remove.insert(traces[net_trace_indices[ti]].id.clone());
+            } else {
+                disabled[ti] = false;
+            }
+        }
     }
-    let before = board_connectivity(project, library);
-    let after = board_connectivity(&candidate, library);
-    if before.nets.iter().any(|n| {
-        !after.nets.iter().any(|m| {
+
+    if to_remove.is_empty() {
+        return traces;
+    }
+
+    let mut candidate = project.clone();
+    candidate.board.traces = traces
+        .iter()
+        .filter(|t| !to_remove.contains(&t.id))
+        .cloned()
+        .collect();
+    let before_issues = routing_issue_fingerprints(project, library);
+    let after_issues = routing_issue_fingerprints(&candidate, library);
+    if !after_issues.is_subset(&before_issues) {
+        return traces;
+    }
+    let before_conn = board_connectivity(project, library);
+    let after_conn = board_connectivity(&candidate, library);
+    if before_conn.nets.iter().any(|n| {
+        !after_conn.nets.iter().any(|m| {
             m.net_name == n.net_name
                 && m.required_segments == n.required_segments
                 && m.connected_segments >= n.connected_segments
         })
     }) {
-        #[cfg(test)]
-        eprintln!(
-            "cleanup rejected connectivity: before={:?}, after={:?}",
-            before.nets, after.nets
-        );
-        return original.clone();
+        return traces;
     }
-    candidate.board.traces
+    traces = candidate.board.traces;
+    traces
 }
 
 pub(super) fn routing_issue_fingerprints(
@@ -678,5 +864,139 @@ mod tests {
             serde_json::to_value(clean(&p)).unwrap(),
             serde_json::to_value(&p.board.traces).unwrap()
         );
+    }
+
+    #[test]
+    fn prunes_redundant_parallel_loop_trace_between_connected_pads() {
+        let mut p = Project::default();
+        p.schematic.components.push(
+            serde_json::from_value(serde_json::json!({
+                "id": "r1",
+                "refdes": "R1",
+                "value": "10k",
+                "footprint_ref": "FP_2P"
+            }))
+            .unwrap(),
+        );
+        p.schematic.nets.push(
+            serde_json::from_value(serde_json::json!({
+                "name": "VBUS",
+                "pins": ["r1:1", "r1:2"]
+            }))
+            .unwrap(),
+        );
+        p.board.parts.push(core_rs::BoardPart {
+            id: "bp1".into(),
+            component_id: "r1".into(),
+            component_path: None,
+            source_key: None,
+            refdes: "R1".into(),
+            footprint_ref: "FP_2P".into(),
+            x: 10.0,
+            y: 40.0,
+            layer: "front".into(),
+            rotation: 0.0,
+            flipped: false,
+            lock: None,
+        });
+        let fp = ComponentFootprint {
+            id: "fp-2p".into(),
+            supplier: String::new(),
+            supplier_part_number: String::new(),
+            manufacturer: None,
+            mpn: None,
+            symbol_ref: None,
+            footprint_ref: Some("FP_2P".into()),
+            model_3d_ref: None,
+            origin: None,
+            model_3d: None,
+            source_footprint: None,
+            footprint_model: Some(crate::FootprintModel {
+                width: 80.0,
+                height: 20.0,
+                body: crate::FootprintBody {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 80.0,
+                    height: 20.0,
+                    round: None,
+                },
+                pads: vec![
+                    crate::FootprintPad {
+                        pin: "1".into(),
+                        x: 7.0,
+                        y: 7.0,
+                        width: 6.0,
+                        height: 6.0,
+                        round: None,
+                        shape: None,
+                        angle: None,
+                        roundrect_rratio: None,
+                        plated_through: None,
+                        hole_diameter: None,
+                        hole_shape: None,
+                        hole_width: None,
+                        hole_height: None,
+                        opposite_side: None,
+                    },
+                    crate::FootprintPad {
+                        pin: "2".into(),
+                        x: 67.0,
+                        y: 7.0,
+                        width: 6.0,
+                        height: 6.0,
+                        round: None,
+                        shape: None,
+                        angle: None,
+                        roundrect_rratio: None,
+                        plated_through: None,
+                        hole_diameter: None,
+                        hole_shape: None,
+                        hole_width: None,
+                        hole_height: None,
+                        opposite_side: None,
+                    },
+                ],
+                silk: vec![],
+            }),
+            pins: vec![],
+            added_at: String::new(),
+        };
+        let library = HashMap::from([("fp-2p".to_string(), fp)]);
+        // Pad 1 centre = (10 + 7 + 3, 40 + 7 + 3) = (20, 50)
+        // Pad 2 centre = (10 + 67 + 3, 40 + 7 + 3) = (80, 50)
+        // Two parallel tracks connecting pad 1 (20,50) to pad 2 (80,50):
+        // direct horizontal track (length 60) + a wider loop around the outside
+        // whose top segment is longer (length 80), separated by a foreign pad
+        // at (50, 35) so string-pulling cannot collapse the loop.
+        p.board.traces = vec![
+            trace("ar-direct", (20., 50.), (80., 50.), "VBUS"),
+            trace("ar-dup-l1", (20., 50.), (10., 50.), "VBUS"),
+            trace("ar-dup-l2", (10., 50.), (10., 20.), "VBUS"),
+            trace("ar-dup-top", (10., 20.), (90., 20.), "VBUS"),
+            trace("ar-dup-r2", (90., 20.), (90., 50.), "VBUS"),
+            trace("ar-dup-r1", (90., 50.), (80., 50.), "VBUS"),
+            trace("foreign-block", (45., 35.), (55., 35.), "OTHER"),
+        ];
+        let eligible: BTreeSet<_> = p
+            .board
+            .traces
+            .iter()
+            .filter(|t| t.net_name.as_deref() == Some("VBUS"))
+            .map(|t| t.id.clone())
+            .collect();
+        let out = cleanup_routes(&p, &library, &eligible, &BTreeSet::new());
+        let vbus: Vec<_> = out
+            .iter()
+            .filter(|t| t.net_name.as_deref() == Some("VBUS"))
+            .collect();
+        assert_eq!(
+            vbus.len(),
+            1,
+            "redundant parallel detour should be pruned, leaving only a single direct track: {:?}",
+            vbus
+        );
+        let len = (vbus[0].x2 - vbus[0].x1).hypot(vbus[0].y2 - vbus[0].y1);
+        assert!((len - 60.0).abs() < 1e-6, "expected 60.0 length, got {len}");
     }
 }

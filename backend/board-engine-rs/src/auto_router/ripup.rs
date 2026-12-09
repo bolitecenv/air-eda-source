@@ -246,6 +246,10 @@ pub struct RoutedConn {
     pub width: f64,
     pub owned: Vec<(u8, usize)>,
     pub wirelength: f64,
+    /// Committed connections of the same net whose copper this connection
+    /// physically tapped into (Steiner T-junction). Ripping up any dependency
+    /// cascades to rip up this connection too so no floating stub remains.
+    pub deps: Vec<usize>,
 }
 
 pub const RRR_VIA_DIAMETER: f64 = 6.0;
@@ -401,6 +405,25 @@ impl PadUF {
     }
 }
 
+/// Build the union-find over a net's pads from all currently committed copper.
+fn net_pad_uf(
+    net: usize,
+    conns: &[Conn],
+    routes: &[NetRoute],
+    routed: &[Option<RoutedConn>],
+) -> PadUF {
+    let mut uf = PadUF::new(routes[net].anchors.len());
+    for (c, slot) in routed.iter().enumerate() {
+        if conns[c].net != net {
+            continue;
+        }
+        if let Some(rc) = slot {
+            uf.unite(rc.a, rc.b);
+        }
+    }
+    uf
+}
+
 /// Are pads `a` and `b` of net `net` already joined by committed copper?
 /// A candidate (a,b) is redundant — and must be rejected — when the pads are
 /// already reachable through other committed connections of the same net.
@@ -414,16 +437,168 @@ fn pads_already_connected(
     routes: &[NetRoute],
     routed: &[Option<RoutedConn>],
 ) -> bool {
-    let mut uf = PadUF::new(routes[net].anchors.len());
-    for (c, slot) in routed.iter().enumerate() {
-        if conns[c].net != net {
+    let mut uf = net_pad_uf(net, conns, routes, routed);
+    uf.connected(a, b)
+}
+
+fn closest_point_on_segment(
+    px: f64,
+    py: f64,
+    ax: f64,
+    ay: f64,
+    bx: f64,
+    by: f64,
+) -> (f64, f64) {
+    let dx = bx - ax;
+    let dy = by - ay;
+    let len_sq = dx * dx + dy * dy;
+    if len_sq < 1e-12 {
+        return (ax, ay);
+    }
+    let t = (((px - ax) * dx + (py - ay) * dy) / len_sq).clamp(0.0, 1.0);
+    (ax + t * dx, ay + t * dy)
+}
+
+/// Collect grid cells sitting directly on already-committed copper (tracks and
+/// vias) belonging to `target_root`'s connected component of `net`, so another
+/// branch of the same net can T-junction straight into existing copper instead
+/// of laying a parallel redundant track back to a pad.
+#[allow(clippy::too_many_arguments)]
+fn collect_component_copper(
+    net: usize,
+    target_root: usize,
+    exclude_conn: usize,
+    min_width: f64,
+    uf: &mut PadUF,
+    conns: &[Conn],
+    routed: &[Option<RoutedConn>],
+    grid: &LayerGrid,
+    layer_names: &[String],
+    net_name: &str,
+    stub_obstacles: &StubObstacles<'_>,
+) -> HashMap<(usize, usize, usize), SteinerTap> {
+    let mut out: HashMap<(usize, usize, usize), (f64, SteinerTap)> = HashMap::new();
+    let max_dist = grid.cell * 0.75 + 1e-6;
+    for (k, slot) in routed.iter().enumerate() {
+        if k == exclude_conn || conns[k].net != net {
             continue;
         }
-        if let Some(rc) = slot {
-            uf.unite(rc.a, rc.b);
+        let Some(rc) = slot else {
+            continue;
+        };
+        if rc.width + 1e-6 < min_width || uf.find(rc.a) != target_root {
+            continue;
+        }
+        for (pts, layer_name) in &rc.segments {
+            let l = layer_index(layer_name, layer_names.len());
+            for w in pts.windows(2) {
+                let (s0, s1) = (w[0], w[1]);
+                if (s1.0 - s0.0).hypot(s1.1 - s0.1) < 1e-6 {
+                    continue;
+                }
+                for (cc, rr) in grid.seg_cells(s0.0, s0.1, s1.0, s1.1) {
+                    if grid.is_hard(l, cc, rr) {
+                        continue;
+                    }
+                    let center = grid.center(cc, rr);
+                    let pt = closest_point_on_segment(center.0, center.1, s0.0, s0.1, s1.0, s1.1);
+                    let dist = (center.0 - pt.0).hypot(center.1 - pt.1);
+                    if dist > max_dist {
+                        continue;
+                    }
+                    if !stub_obstacles.clear(l, layer_name, net_name, min_width, center, pt) {
+                        continue;
+                    }
+                    let key = (cc, rr, l);
+                    let tap = SteinerTap {
+                        dep_conn: k,
+                        point: pt,
+                        segment: Some((s0, s1)),
+                    };
+                    match out.get(&key) {
+                        Some(&(prev_dist, _)) if prev_dist <= dist => {}
+                        _ => {
+                            out.insert(key, (dist, tap));
+                        }
+                    }
+                }
+            }
+        }
+        for &(vx, vy) in &rc.vias {
+            let (vc, vr) = grid.cell_of(vx, vy);
+            let center = grid.center(vc, vr);
+            let dist = (center.0 - vx).hypot(center.1 - vy);
+            if dist > max_dist {
+                continue;
+            }
+            for (l, layer_name) in layer_names.iter().enumerate() {
+                if grid.is_hard(l, vc, vr) {
+                    continue;
+                }
+                if !stub_obstacles.clear(l, layer_name, net_name, min_width, center, (vx, vy)) {
+                    continue;
+                }
+                let key = (vc, vr, l);
+                let tap = SteinerTap {
+                    dep_conn: k,
+                    point: (vx, vy),
+                    segment: None,
+                };
+                match out.get(&key) {
+                    Some(&(prev_dist, _)) if prev_dist <= dist => {}
+                    _ => {
+                        out.insert(key, (dist, tap));
+                    }
+                }
+            }
         }
     }
-    uf.connected(a, b)
+    out.into_iter().map(|(k, (_, tap))| (k, tap)).collect()
+}
+
+struct SelectedRoute {
+    rank: (usize, usize, usize),
+    a: usize,
+    b: usize,
+    end_a: PathEndpoint,
+    end_b: PathEndpoint,
+    via_in_pad: Vec<(f64, f64)>,
+    path: CellPath,
+}
+
+/// Rip up `roots` and transitively rip up any committed connection whose
+/// Steiner T-junction physically depended on them, releasing their grid cells
+/// and returning every ripped connection index (only committed ones unless
+/// `include_uncommitted` is true).
+fn rip_up_cascade(
+    roots: impl IntoIterator<Item = usize>,
+    routed: &mut [Option<RoutedConn>],
+    grid: &mut LayerGrid,
+    include_uncommitted: bool,
+) -> Vec<usize> {
+    let mut stack: Vec<usize> = roots.into_iter().collect();
+    let mut seen: BTreeSet<usize> = stack.iter().copied().collect();
+    let mut ripped: Vec<usize> = Vec::new();
+    while let Some(k) = stack.pop() {
+        let was_routed = if let Some(rc) = routed[k].take() {
+            grid.release(k as i32, &rc.owned);
+            true
+        } else {
+            false
+        };
+        if was_routed || include_uncommitted {
+            ripped.push(k);
+        }
+        if was_routed {
+            for (d, slot) in routed.iter().enumerate() {
+                if !seen.contains(&d) && slot.as_ref().is_some_and(|rc| rc.deps.contains(&k)) {
+                    seen.insert(d);
+                    stack.push(d);
+                }
+            }
+        }
+    }
+    ripped
 }
 
 /// Exact-geometry verification of committed connections: reports copper that is
@@ -1183,6 +1358,7 @@ pub fn rip_up_retry_route(
                                     width: conn.width,
                                     owned,
                                     wirelength,
+                                    deps: Vec::new(),
                                 });
                                 linked = true;
                                 break;
@@ -1239,6 +1415,7 @@ pub fn rip_up_retry_route(
                         width: conn.width,
                         owned: Vec::new(),
                         wirelength: 0.0,
+                        deps: Vec::new(),
                     });
                     continue;
                 }
@@ -1253,90 +1430,117 @@ pub fn rip_up_retry_route(
                         direct * target / net_direct_total[conn.net]
                     })
                 });
-                let selected = candidate_pairs
-                    .into_iter()
-                    .filter_map(|(a, b)| {
-                        if progress.is_cancelled() {
-                            return None;
+                let mut uf = net_pad_uf(conn.net, &conns, routes, &routed);
+                let mut copper_cache: HashMap<(usize, u64), SteinerTapMap> = HashMap::new();
+                let mut tested_copper_bridges: BTreeSet<(usize, usize, u64)> = BTreeSet::new();
+                let mut selected: Option<SelectedRoute> = None;
+                for (a, b) in candidate_pairs {
+                    if progress.is_cancelled() {
+                        break;
+                    }
+                    let width = legal_connection_width(route, a, b, minimum_width);
+                    let path_is_clear = |attempt: &RouteAttempt, path: &CellPath| {
+                        if !attempt.via_in_pad.iter().all(|&(x, y)| {
+                            stub_obstacles.via_clear(&route.name, x, y, via_spec.pad_diameter)
+                                && pad_via_keepouts.iter().all(|&(vx, vy, spacing)| {
+                                    (x - vx).hypot(y - vy) >= spacing - 1e-6
+                                })
+                        }) {
+                            return false;
                         }
-                        let path_is_clear = |attempt: &RouteAttempt, path: &CellPath| {
-                            if !attempt.via_in_pad.iter().all(|&(x, y)| {
-                                stub_obstacles.via_clear(&route.name, x, y, via_spec.pad_diameter)
-                                    && pad_via_keepouts.iter().all(|&(vx, vy, spacing)| {
-                                        (x - vx).hypot(y - vy) >= spacing - 1e-6
-                                    })
+                        let (aex, aey) = grid.center(attempt.a_cell.0, attempt.a_cell.1);
+                        let (bex, bey) = grid.center(attempt.b_cell.0, attempt.b_cell.1);
+                        let sl = path.first().map(|p| p.2).unwrap_or(0);
+                        let el = path.last().map(|p| p.2).unwrap_or(0);
+                        if let Some(outline) = stub_obstacles.outline {
+                            // Pad-axis snapping can move emitted copper off the cell centreline.
+                            let source = &route.anchors[a];
+                            let dest = &route.anchors[b];
+                            let (segments, _, _, _) = rrr_path_geometry(
+                                &grid,
+                                path,
+                                (source.x, source.y),
+                                (source.pw / 2., source.ph / 2.),
+                                (dest.x, dest.y),
+                                (dest.pw / 2., dest.ph / 2.),
+                                &conn_net,
+                                conn.net as i32,
+                            );
+                            if !segments.iter().all(|(points, _)| {
+                                points.windows(2).all(|leg| {
+                                    track_inside_outline(
+                                        leg[0],
+                                        leg[1],
+                                        outline,
+                                        rules.min_edge_clearance + width / 2.0,
+                                    )
+                                })
                             }) {
                                 return false;
                             }
-                            let (aex, aey) = grid.center(attempt.a_cell.0, attempt.a_cell.1);
-                            let (bex, bey) = grid.center(attempt.b_cell.0, attempt.b_cell.1);
-                            let sl = path.first().map(|p| p.2).unwrap_or(0);
-                            let el = path.last().map(|p| p.2).unwrap_or(0);
-                            let width = legal_connection_width(route, a, b, minimum_width);
-                            if let Some(outline) = stub_obstacles.outline {
-                                // Pad-axis snapping can move emitted copper off the cell centreline.
-                                let source = &route.anchors[a];
-                                let dest = &route.anchors[b];
-                                let (segments, _, _, _) = rrr_path_geometry(
-                                    &grid,
-                                    path,
-                                    (source.x, source.y),
-                                    (source.pw / 2., source.ph / 2.),
-                                    (dest.x, dest.y),
-                                    (dest.pw / 2., dest.ph / 2.),
-                                    &conn_net,
-                                    conn.net as i32,
-                                );
-                                if !segments.iter().all(|(points, _)| {
-                                    points.windows(2).all(|leg| {
-                                        track_inside_outline(
-                                            leg[0],
-                                            leg[1],
-                                            outline,
-                                            rules.min_edge_clearance + width / 2.0,
-                                        )
-                                    })
-                                }) {
-                                    return false;
-                                }
-                            }
-                            let clear = |anchor: &RouteAnchor, end, layer: usize| {
-                                let mut points = pad_attach(
-                                    (anchor.x, anchor.y),
-                                    (anchor.pw / 2.0, anchor.ph / 2.0),
-                                    end,
-                                );
-                                points.push(end);
-                                points.windows(2).all(|w| {
-                                    stub_obstacles.clear(
-                                        layer,
-                                        &layer_names[layer],
-                                        &route.name,
-                                        width,
-                                        w[0],
-                                        w[1],
-                                    )
-                                })
-                            };
-                            clear(&route.anchors[a], (aex, aey), sl)
-                                && clear(&route.anchors[b], (bex, bey), el)
+                        }
+                        let clear = |anchor: &RouteAnchor, end, layer: usize| {
+                            let mut points = pad_attach(
+                                (anchor.x, anchor.y),
+                                (anchor.pw / 2.0, anchor.ph / 2.0),
+                                end,
+                            );
+                            points.push(end);
+                            points.windows(2).all(|w| {
+                                stub_obstacles.clear(
+                                    layer,
+                                    &layer_names[layer],
+                                    &route.name,
+                                    width,
+                                    w[0],
+                                    w[1],
+                                )
+                            })
                         };
-                        let pref_layer = preferred_connection_layer(
-                            c,
-                            layer_count,
-                            &route.name,
-                            &route.anchors[a],
-                            &route.anchors[b],
-                            &fixed_vias,
-                        );
-                        let initial_force_layer = if layer_count > 2
-                            || cfg!(test)
-                                && std::env::var("AIR_EDA_EXPERIMENT_PREFERRED_LAYER").is_ok()
-                        {
-                            Some(pref_layer)
-                        } else {
-                            None
-                        };
+                        clear(&route.anchors[a], (aex, aey), sl)
+                            && clear(&route.anchors[b], (bex, bey), el)
+                    };
+                    let pref_layer = preferred_connection_layer(
+                        c,
+                        layer_count,
+                        &route.name,
+                        &route.anchors[a],
+                        &route.anchors[b],
+                        &fixed_vias,
+                    );
+                    // Only force an inner/alternate layer on multi-layer boards when both
+                    // endpoints already reach that layer (through-hole pads / retained fanout
+                    // vias). Forcing SMD pads onto another layer adds two gratuitous vias and
+                    // prevents same-net branches from sharing a surface trunk.
+                    let pads_reach_pref_without_via =
+                        pad_layer_indexes(route.anchors[a].layer, layer_count)
+                            .contains(&pref_layer)
+                            && pad_layer_indexes(route.anchors[b].layer, layer_count)
+                                .contains(&pref_layer);
+                    let initial_force_layer = if (layer_count > 2 && pads_reach_pref_without_via)
+                        || (cfg!(test)
+                            && std::env::var("AIR_EDA_EXPERIMENT_PREFERRED_LAYER").is_ok())
+                    {
+                        Some(pref_layer)
+                    } else {
+                        None
+                    };
+                    let pad_candidate = best_connection_attempt(
+                        &grid,
+                        &route.anchors[a],
+                        &route.anchors[b],
+                        conn.net as i32,
+                        &conn_net,
+                        &via_keepout,
+                        min_length,
+                        c,
+                        initial_force_layer,
+                        via_spec,
+                        &path_is_clear,
+                    )
+                    // Fall back to unrestricted routing if force_layer fails.
+                    .or_else(|| {
+                        initial_force_layer?;
                         best_connection_attempt(
                             &grid,
                             &route.anchors[a],
@@ -1346,37 +1550,194 @@ pub fn rip_up_retry_route(
                             &via_keepout,
                             min_length,
                             c,
-                            initial_force_layer,
+                            None,
                             via_spec,
                             &path_is_clear,
                         )
-                        // Fall back to unrestricted routing if force_layer fails.
-                        .or_else(|| {
-                            initial_force_layer?;
-                            best_connection_attempt(
+                    });
+                    if let Some((crossings, diversity, wire_cost, attempt, path)) = pad_candidate {
+                        let rank = (crossings, diversity, wire_cost);
+                        if selected.as_ref().is_none_or(|best| rank < best.rank) {
+                            selected = Some(SelectedRoute {
+                                rank,
+                                a,
+                                b,
+                                end_a: PathEndpoint::Pad {
+                                    xy: (route.anchors[a].x, route.anchors[a].y),
+                                    half: (route.anchors[a].pw / 2.0, route.anchors[a].ph / 2.0),
+                                },
+                                end_b: PathEndpoint::Pad {
+                                    xy: (route.anchors[b].x, route.anchors[b].y),
+                                    half: (route.anchors[b].pw / 2.0, route.anchors[b].ph / 2.0),
+                                },
+                                via_in_pad: attempt.via_in_pad,
+                                path,
+                            });
+                        }
+                    }
+
+                    // Steiner T-junction / trunk-sharing search: when either side of (a, b)
+                    // already has committed copper of this net, allow tapping directly into
+                    // the closest copper cell rather than running a parallel track all the
+                    // way back to a pad.
+                    if min_length.is_none() && !progress.is_cancelled() {
+                        let root_a = uf.find(a);
+                        let root_b = uf.find(b);
+                        let w_bits = width.to_bits();
+                        copper_cache.entry((root_a, w_bits)).or_insert_with(|| {
+                            collect_component_copper(
+                                conn.net,
+                                root_a,
+                                c,
+                                width,
+                                &mut uf,
+                                &conns,
+                                &routed,
+                                &grid,
+                                &layer_names,
+                                &route.name,
+                                &stub_obstacles,
+                            )
+                        });
+                        copper_cache.entry((root_b, w_bits)).or_insert_with(|| {
+                            collect_component_copper(
+                                conn.net,
+                                root_b,
+                                c,
+                                width,
+                                &mut uf,
+                                &conns,
+                                &routed,
+                                &grid,
+                                &layer_names,
+                                &route.name,
+                                &stub_obstacles,
+                            )
+                        });
+                        let comp_a_copper = &copper_cache[&(root_a, w_bits)];
+                        let comp_b_copper = &copper_cache[&(root_b, w_bits)];
+                        let both_have_copper =
+                            !comp_a_copper.is_empty() && !comp_b_copper.is_empty();
+                        let bridge_key = (root_a.min(root_b), root_a.max(root_b), w_bits);
+                        let should_try_steiner = (!comp_a_copper.is_empty()
+                            || !comp_b_copper.is_empty())
+                            && (!both_have_copper || tested_copper_bridges.insert(bridge_key));
+                        if should_try_steiner {
+                            let steiner_clear =
+                                |end_a: PathEndpoint,
+                                 end_b: PathEndpoint,
+                                 via_in_pad: &[(f64, f64)],
+                                 path: &CellPath| {
+                                    if !via_in_pad.iter().all(|&(x, y)| {
+                                        stub_obstacles.via_clear(
+                                            &route.name,
+                                            x,
+                                            y,
+                                            via_spec.pad_diameter,
+                                        ) && pad_via_keepouts.iter().all(|&(vx, vy, spacing)| {
+                                            (x - vx).hypot(y - vy) >= spacing - 1e-6
+                                        })
+                                    }) {
+                                        return false;
+                                    }
+                                    let (segments, _, _, _) = rrr_path_geometry_endpoints(
+                                        &grid,
+                                        path,
+                                        end_a,
+                                        end_b,
+                                        &conn_net,
+                                        conn.net as i32,
+                                    );
+                                    for (seg_idx, (points, layer_name)) in
+                                        segments.iter().enumerate()
+                                    {
+                                        let l = layer_index(layer_name, layer_names.len());
+                                        let leg_count = points.len().saturating_sub(1);
+                                        for (leg_idx, leg) in points.windows(2).enumerate() {
+                                            if let Some(outline) = stub_obstacles.outline {
+                                                if !track_inside_outline(
+                                                    leg[0],
+                                                    leg[1],
+                                                    outline,
+                                                    rules.min_edge_clearance + width / 2.0,
+                                                ) {
+                                                    return false;
+                                                }
+                                            }
+                                            // Verify endpoint attach/T-junction legs against
+                                            // exact sub-cell obstacles.
+                                            let is_endpoint_leg = (seg_idx == 0 && leg_idx <= 1)
+                                                || (seg_idx + 1 == segments.len()
+                                                    && leg_idx + 2 >= leg_count);
+                                            if is_endpoint_leg
+                                                && !stub_obstacles.clear(
+                                                    l,
+                                                    layer_name,
+                                                    &route.name,
+                                                    width,
+                                                    leg[0],
+                                                    leg[1],
+                                                )
+                                            {
+                                                return false;
+                                            }
+                                        }
+                                    }
+                                    true
+                                };
+                            if let Some(cand) = best_steiner_attempt(
                                 &grid,
                                 &route.anchors[a],
                                 &route.anchors[b],
+                                comp_a_copper,
+                                comp_b_copper,
                                 conn.net as i32,
                                 &conn_net,
                                 &via_keepout,
-                                min_length,
-                                c,
-                                None,
                                 via_spec,
-                                &path_is_clear,
-                            )
-                        })
-                        .map(
-                            |(crossings, diversity, path_vias, attempt, path)| {
-                                (crossings, diversity, path_vias, a, b, attempt, path)
-                            },
-                        )
-                    })
-                    .min_by_key(|(crossings, diversity, path_vias, _, _, _, _)| {
-                        (*crossings, *diversity, *path_vias)
-                    });
-                let Some((_, _, _, selected_a, selected_b, attempt, path)) = selected else {
+                                &steiner_clear,
+                            ) {
+                                if selected.as_ref().is_none_or(|best| cand.rank < best.rank) {
+                                    selected = Some(SelectedRoute {
+                                        rank: cand.rank,
+                                        a,
+                                        b,
+                                        end_a: cand.end_a,
+                                        end_b: cand.end_b,
+                                        via_in_pad: cand.via_in_pad,
+                                        path: cand.path,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    // Once the primary MST edge (or Steiner copper bridge) finds a clean
+                    // 0-crossing, 0-via-in-pad route with either 0 vias or a Steiner tap,
+                    // skip testing further (longer) alternative pad pairs.
+                    if let Some(ref best) = selected {
+                        let used_steiner = matches!(best.end_a, PathEndpoint::Copper(_))
+                            || matches!(best.end_b, PathEndpoint::Copper(_));
+                        let path_vias = best
+                            .path
+                            .windows(2)
+                            .filter(|pair| pair[0].2 != pair[1].2)
+                            .count();
+                        if best.rank.0 == 0 && best.rank.1 == 0 && (used_steiner || path_vias == 0)
+                        {
+                            break;
+                        }
+                    }
+                }
+                let Some(SelectedRoute {
+                    a: selected_a,
+                    b: selected_b,
+                    end_a,
+                    end_b,
+                    via_in_pad,
+                    path,
+                    ..
+                }) = selected
+                else {
                     failed[c] = true;
                     info!(
                         "rrr: FAIL no-path net={} {} -> {}",
@@ -1386,23 +1747,19 @@ pub fn rip_up_retry_route(
                     );
                     continue;
                 };
-                let anchor_a = &route.anchors[selected_a];
-                let anchor_b = &route.anchors[selected_b];
                 let selected_width =
                     legal_connection_width(route, selected_a, selected_b, minimum_width);
-                let (segments, mut vias, mut crossed, wire) = rrr_path_geometry(
+                let (segments, mut vias, mut crossed, wire) = rrr_path_geometry_endpoints(
                     &grid,
                     &path,
-                    (anchor_a.x, anchor_a.y),
-                    (anchor_a.pw / 2.0, anchor_a.ph / 2.0),
-                    (anchor_b.x, anchor_b.y),
-                    (anchor_b.pw / 2.0, anchor_b.ph / 2.0),
+                    end_a,
+                    end_b,
                     &conn_net,
                     conn.net as i32,
                 );
-                vias.extend(attempt.via_in_pad.iter().copied());
+                vias.extend(via_in_pad.iter().copied());
 
-                for &(vx, vy) in &attempt.via_in_pad {
+                for &(vx, vy) in &via_in_pad {
                     let (vc, vr) = grid.cell_of(vx, vy);
                     for layer in 0..=1 {
                         let owner = grid.owner(layer, vc, vr);
@@ -1412,19 +1769,29 @@ pub fn rip_up_retry_route(
                     }
                 }
 
-                // The pad→escape stubs are not part of the A* path, but they occupy
+                // The endpoint→grid stubs are not part of the A* path, but they occupy
                 // copper too — check them for crossings and reserve them on commit so
                 // they can't short against neighbouring nets.
-                let sl = path.first().map(|p| p.2).unwrap_or(0);
-                let el = path.last().map(|p| p.2).unwrap_or(0);
-                let (aex, aey) = grid.center(attempt.a_cell.0, attempt.a_cell.1);
-                let (bex, bey) = grid.center(attempt.b_cell.0, attempt.b_cell.1);
+                let first_cell = path.first().copied().unwrap_or((0, 0, 0));
+                let last_cell = path.last().copied().unwrap_or((0, 0, 0));
+                let sl = first_cell.2;
+                let el = last_cell.2;
+                let (aex, aey) = grid.center(first_cell.0, first_cell.1);
+                let (bex, bey) = grid.center(last_cell.0, last_cell.1);
+                let start_pt = match end_a {
+                    PathEndpoint::Pad { xy, .. } => xy,
+                    PathEndpoint::Copper(tap) => tap.point,
+                };
+                let end_pt = match end_b {
+                    PathEndpoint::Pad { xy, .. } => xy,
+                    PathEndpoint::Copper(tap) => tap.point,
+                };
                 let stub_cells: Vec<(usize, usize, usize)> = grid
-                    .seg_cells(anchor_a.x, anchor_a.y, aex, aey)
+                    .seg_cells(start_pt.0, start_pt.1, aex, aey)
                     .into_iter()
                     .map(|(c, r)| (c, r, sl))
                     .chain(
-                        grid.seg_cells(bex, bey, anchor_b.x, anchor_b.y)
+                        grid.seg_cells(bex, bey, end_pt.0, end_pt.1)
                             .into_iter()
                             .map(|(c, r)| (c, r, el)),
                     )
@@ -1456,15 +1823,25 @@ pub fn rip_up_retry_route(
                         grid.mark(0, vc, vr, hr_via, c as i32, &mut owned);
                         grid.mark(1, vc, vr, hr_via, c as i32, &mut owned);
                     }
+                    let mut deps = Vec::new();
+                    if let PathEndpoint::Copper(tap) = end_a {
+                        deps.push(tap.dep_conn);
+                    }
+                    if let PathEndpoint::Copper(tap) = end_b {
+                        if !deps.contains(&tap.dep_conn) {
+                            deps.push(tap.dep_conn);
+                        }
+                    }
                     routed[c] = Some(RoutedConn {
                         a: selected_a,
                         b: selected_b,
                         segments,
                         vias,
-                        via_in_pad: attempt.via_in_pad,
+                        via_in_pad,
                         width: selected_width,
                         owned,
                         wirelength: wire,
+                        deps,
                     });
                 } else if ripups[c] >= RRR_MAX_RIPUP {
                     // Out of rip-up budget for this connection: leave it unrouted,
@@ -1490,12 +1867,10 @@ pub fn rip_up_retry_route(
                     for &(cc, rr, ll) in path.iter().chain(stub_cells.iter()) {
                         grid.bump_hist(ll, cc, rr, 1, 1);
                     }
-                    // Rip up the blockers, re-queue them, and retry this connection.
-                    for &b in &crossed {
-                        if let Some(rc) = routed[b].take() {
-                            grid.release(b as i32, &rc.owned);
-                            queue.push_back(b);
-                        }
+                    // Rip up the blockers (and any Steiner branches tapping them),
+                    // re-queue them, and retry this connection.
+                    for b in rip_up_cascade(crossed, &mut routed, &mut grid, false) {
+                        queue.push_back(b);
                     }
                     ripups[c] += 1;
                     queue.push_front(c);
@@ -1522,6 +1897,13 @@ pub fn rip_up_retry_route(
             if violations.is_empty() {
                 break;
             }
+            info!(
+                "rrr: repair_round={} steps={} violations={} elapsed={:.2}s",
+                repair_round,
+                steps,
+                violations.len(),
+                rrr_start.elapsed().as_secs_f64(),
+            );
             halo_bonus += 1;
             let mut victims: BTreeSet<usize> = BTreeSet::new();
             for v in violations {
@@ -1553,10 +1935,7 @@ pub fn rip_up_retry_route(
                     }
                 }
             }
-            for v in victims {
-                if let Some(rc) = routed[v].take() {
-                    grid.release(v as i32, &rc.owned);
-                }
+            for v in rip_up_cascade(victims, &mut routed, &mut grid, true) {
                 failed[v] = false;
                 ripups[v] = 0;
                 queue.push_back(v);
@@ -1586,9 +1965,9 @@ pub fn rip_up_retry_route(
                     Violation::ConnConn(x, _) => x,
                     Violation::ConnPad { victim, .. } => victim,
                 };
-                if routed[victim].take().is_some() {
+                for dropped in rip_up_cascade([victim], &mut routed, &mut grid, false) {
                     removed = true;
-                    let conn = &conns[victim];
+                    let conn = &conns[dropped];
                     info!(
                         "rrr: FAIL dropped-final-guard net={} {} -> {}",
                         routes[conn.net].name,
@@ -1995,6 +2374,7 @@ mod tests {
             width: 1.27,
             owned: vec![],
             wirelength: 0.0,
+            deps: vec![],
         })];
         let spec = ViaSpec {
             diameter: 3.27,
@@ -2114,6 +2494,7 @@ mod tests {
             width: 1.5,
             owned: vec![],
             wirelength: 0.0,
+            deps: vec![],
         })];
         let pads = vec![PadObstacle {
             net: Some("OTHER".into()),
@@ -2249,6 +2630,7 @@ mod tests {
             width: 2.4,
             owned: Vec::new(),
             wirelength: 0.0,
+            deps: Vec::new(),
         })];
         let via = ViaSpec {
             diameter: 12.0,
@@ -2310,6 +2692,7 @@ mod tests {
                     via_in_pad: if a == 0 { vec![point] } else { vec![] },
                     owned: vec![],
                     wirelength: 0.,
+                    deps: vec![],
                 })
             });
             rrr_find_violations(&routed, &conns, &routes, &[], 2, spec, &rules)
@@ -2350,6 +2733,7 @@ mod tests {
             width: 2.0,
             owned: Vec::new(),
             wirelength: 0.0,
+            deps: Vec::new(),
         };
         // SIG drops from F.Cu to In1.Cu at (50, 0); OTHER runs on B.Cu through
         // that point, and a back-only GND pad sits under the via too.
@@ -2388,5 +2772,133 @@ mod tests {
         assert!(violations
             .iter()
             .any(|v| matches!(v, Violation::ConnPad { victim: 0, .. })));
+    }
+
+    #[test]
+    fn steiner_t_junction_taps_existing_trunk_instead_of_parallel_return() {
+        let mut project = Project::default();
+        project.board.outline = Some(core_rs::BoardOutline::rectangle(
+            0.0,
+            0.0,
+            160.0,
+            80.0,
+            Default::default(),
+        ));
+        // Horizontal trunk pads P0=(15, 20) and P1=(135, 20), plus a branch pad
+        // P2=(90, 50) directly below the trunk (MST edge is P1->P2 length 54,
+        // whereas tapping straight up onto P0-P1 trunk is only 30 units).
+        let routes = vec![NetRoute {
+            name: "VBUS_5V".into(),
+            width: 4.0,
+            anchors: vec![anchor(15.0, 20.0), anchor(135.0, 20.0), anchor(90.0, 50.0)],
+        }];
+        let result = rip_up_retry_route(
+            &project,
+            &HashMap::new(),
+            &routes,
+            None,
+            RetryOptions {
+                optimize: false,
+                max_trials: 1,
+                layer_count: 4,
+            },
+            None,
+            &ProgressReporter::new(None, "steiner".into()),
+        );
+        assert_eq!(result.fallbacks, 0);
+        // Without Steiner T-junction, wirelength is ~177+ (120 + 57).
+        // With Steiner T-junction, wirelength is ~150 (120 + 30).
+        assert!(
+            result.wirelength < 160.0,
+            "expected Steiner T-junction wirelength < 160, got {:.1} ({:?})",
+            result.wirelength,
+            result.traces
+        );
+        assert!(
+            result.vias.is_empty(),
+            "front SMD pads on open 4-layer board should not drop gratuitous vias: {:?}",
+            result.vias
+        );
+    }
+
+    #[test]
+    fn four_layer_smd_pads_avoid_gratuitous_via_in_pad_splits() {
+        let mut project = Project::default();
+        project.board.outline = Some(core_rs::BoardOutline::rectangle(
+            0.0,
+            0.0,
+            200.0,
+            80.0,
+            Default::default(),
+        ));
+        let routes = vec![NetRoute {
+            name: "VBUS_5V".into(),
+            width: 4.0,
+            anchors: vec![
+                anchor(20.0, 40.0),
+                anchor(75.0, 40.0),
+                anchor(130.0, 40.0),
+                anchor(180.0, 40.0),
+            ],
+        }];
+        let result = rip_up_retry_route(
+            &project,
+            &HashMap::new(),
+            &routes,
+            None,
+            RetryOptions {
+                optimize: false,
+                max_trials: 1,
+                layer_count: 4,
+            },
+            None,
+            &ProgressReporter::new(None, "four-layer-smd".into()),
+        );
+        assert_eq!(result.fallbacks, 0);
+        assert!(
+            result.vias.is_empty(),
+            "collinear front SMD pads should stay on front_copper with 0 vias, got {}",
+            result.vias.len()
+        );
+        assert!(result
+            .traces
+            .iter()
+            .all(|t| t.layer == "front_copper"));
+    }
+
+    #[test]
+    fn rip_up_cascade_releases_transitive_steiner_dependents() {
+        let g = RouteGrid::new(0.0, 0.0, 20.0, 20.0, 2.0);
+        let mut grid = LayerGrid::from_hard(&[g]);
+        let mut owned0 = Vec::new();
+        let mut owned1 = Vec::new();
+        let mut owned2 = Vec::new();
+        grid.mark(0, 1, 1, 0, 0, &mut owned0);
+        grid.mark(0, 3, 3, 0, 1, &mut owned1);
+        grid.mark(0, 5, 5, 0, 2, &mut owned2);
+        let mk = |a, b, owned, deps| {
+            Some(RoutedConn {
+                a,
+                b,
+                segments: Vec::new(),
+                vias: Vec::new(),
+                via_in_pad: Vec::new(),
+                width: 2.0,
+                owned,
+                wirelength: 0.0,
+                deps,
+            })
+        };
+        let mut routed = vec![
+            mk(0, 1, owned0, vec![]),
+            mk(1, 2, owned1, vec![0]),
+            mk(2, 3, owned2, vec![1]),
+        ];
+        let ripped = rip_up_cascade([0], &mut routed, &mut grid, false);
+        assert_eq!(ripped.len(), 3);
+        assert!(routed.iter().all(Option::is_none));
+        assert_eq!(grid.owner(0, 1, 1), -1);
+        assert_eq!(grid.owner(0, 3, 3), -1);
+        assert_eq!(grid.owner(0, 5, 5), -1);
     }
 }

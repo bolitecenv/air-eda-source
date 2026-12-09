@@ -37,10 +37,40 @@ pub fn rrr_astar(
     // barrel clear of the ones already there.
     via_diameter: f64,
 ) -> Option<Vec<(usize, usize, usize)>> {
+    let goals: Vec<(usize, usize, usize)> = goal_layers
+        .iter()
+        .enumerate()
+        .filter_map(|(l, &on)| on.then_some((goal_cr.0, goal_cr.1, l)))
+        .collect();
+    rrr_astar_targets(
+        grid,
+        starts,
+        &goals,
+        my_net,
+        conn_net,
+        via_keepout,
+        via_diameter,
+    )
+}
+
+/// Multi-source, multi-target negotiated A*: searches from any cell in `starts`
+/// to any cell in `goals` (e.g. a pad escape to any already-routed same-net
+/// copper cell for a Steiner T-junction, or between two routed subtrees of the
+/// same net). Uses an admissible O(1) octile heuristic to the goal bounding box.
+#[allow(clippy::too_many_arguments)]
+pub fn rrr_astar_targets(
+    grid: &LayerGrid,
+    starts: &[(usize, usize, usize)],
+    goals: &[(usize, usize, usize)],
+    my_net: i32,
+    conn_net: &[i32],
+    via_keepout: &[(f64, f64, f64)],
+    via_diameter: f64,
+) -> Option<Vec<(usize, usize, usize)>> {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
 
-    if grid.is_cancelled() {
+    if grid.is_cancelled() || starts.is_empty() || goals.is_empty() {
         return None;
     }
 
@@ -48,28 +78,77 @@ pub fn rrr_astar(
     let rows = grid.rows;
     let layer_count = grid.layer_count;
     let plane = cols * rows;
+    let total_cells = plane * layer_count;
+
+    let mut start_mask = vec![false; total_cells];
+    let mut has_start = false;
+    for &(c, r, l) in starts {
+        if c < cols && r < rows && l < layer_count {
+            start_mask[l * plane + r * cols + c] = true;
+            has_start = true;
+        }
+    }
+    let mut goal_mask = vec![false; total_cells];
+    let mut min_gc = usize::MAX;
+    let mut max_gc = 0usize;
+    let mut min_gr = usize::MAX;
+    let mut max_gr = 0usize;
+    let mut has_goal = false;
+    for &(c, r, l) in goals {
+        if c < cols && r < rows && l < layer_count {
+            goal_mask[l * plane + r * cols + c] = true;
+            min_gc = min_gc.min(c);
+            max_gc = max_gc.max(c);
+            min_gr = min_gr.min(r);
+            max_gr = max_gr.max(r);
+            has_goal = true;
+        }
+    }
+    if !has_start || !has_goal {
+        return None;
+    }
+
     // A state is (cell, layer, incoming direction). Carrying the direction lets
     // us charge a bend penalty, which is what keeps tracks as long straight or
     // 45-degree runs instead of equal-cost staircases.
     const NO_DIR: usize = 8;
-    let n = plane * layer_count * (NO_DIR + 1);
+    let n = total_cells * (NO_DIR + 1);
+    if n >= u32::MAX as usize {
+        return None;
+    }
     let sidx =
         |c: usize, r: usize, l: usize, d: usize| ((d * layer_count + l) * plane) + r * cols + c;
-    let is_start = |c: usize, r: usize, l: usize| starts.contains(&(c, r, l));
-    let heuristic = |c: usize, r: usize| -> i64 {
-        let dx = (c as i64 - goal_cr.0 as i64).abs();
-        let dy = (r as i64 - goal_cr.1 as i64).abs();
+    let is_start = |c: usize, r: usize, l: usize| start_mask[l * plane + r * cols + c];
+    let is_goal = |c: usize, r: usize, l: usize| goal_mask[l * plane + r * cols + c];
+    let heuristic = |c: usize, r: usize| -> u32 {
+        let dx = if c < min_gc {
+            (min_gc - c) as u32
+        } else if c > max_gc {
+            (c - max_gc) as u32
+        } else {
+            0
+        };
+        let dy = if r < min_gr {
+            (min_gr - r) as u32
+        } else if r > max_gr {
+            (r - max_gr) as u32
+        } else {
+            0
+        };
         10 * (dx + dy) - 6 * dx.min(dy)
     };
 
-    let mut g_score = vec![i64::MAX; n];
-    let mut came_from = vec![usize::MAX; n];
-    let mut heap: BinaryHeap<Reverse<(i64, usize)>> = BinaryHeap::new();
+    let mut g_score = vec![u32::MAX; n];
+    let mut came_from = vec![u32::MAX; n];
+    let mut heap: BinaryHeap<Reverse<(u32, u32)>> = BinaryHeap::new();
     for &(c, r, l) in starts {
+        if c >= cols || r >= rows || l >= layer_count {
+            continue;
+        }
         let s = sidx(c, r, l, NO_DIR);
         if g_score[s] != 0 {
             g_score[s] = 0;
-            heap.push(Reverse((heuristic(c, r), s)));
+            heap.push(Reverse((heuristic(c, r), s as u32)));
         }
     }
 
@@ -87,17 +166,16 @@ pub fn rrr_astar(
     // Cost to be on a cell (penalty for crossing another net, plus the
     // negotiated-congestion history term). Hard cells are rejected before this
     // is called (except start/goal).
-    let enter_cost = |c: usize, r: usize, l: usize| -> i64 {
+    let enter_cost = |c: usize, r: usize, l: usize| -> u32 {
         let o = grid.owner(l, c, r);
-        let mut cost = 0i64;
+        let mut cost = 0u32;
         if o >= 0 && conn_net[o as usize] != my_net {
-            cost += RRR_PENALTY;
+            cost = cost.saturating_add(RRR_PENALTY as u32);
         }
         // Cells that kept getting ripped up accumulate a small history penalty,
         // so later attempts detour around the congested channel instead of
         // crossing it again (negotiated congestion).
-        cost += grid.hist[l][grid.idx(c, r)] as i64 * RRR_HIST_WEIGHT;
-        cost
+        cost.saturating_add(grid.hist[l][grid.idx(c, r)].saturating_mul(RRR_HIST_WEIGHT as u32))
     };
 
     let decode = |state: usize| -> (usize, usize, usize, usize) {
@@ -108,16 +186,20 @@ pub fn rrr_astar(
         (cell % cols, cell / cols, l, d)
     };
 
-    while let Some(Reverse((_f, current))) = heap.pop() {
+    while let Some(Reverse((f, current_u32))) = heap.pop() {
         if grid.is_cancelled() {
             return None;
         }
+        let current = current_u32 as usize;
         let (c, r, l, dir) = decode(current);
-        if (c, r) == goal_cr && goal_layers[l] {
+        if f > g_score[current].saturating_add(heuristic(c, r)) {
+            continue;
+        }
+        if is_goal(c, r, l) {
             let mut path = vec![(c, r, l)];
             let mut node = current;
-            while came_from[node] != usize::MAX {
-                node = came_from[node];
+            while came_from[node] != u32::MAX {
+                node = came_from[node] as usize;
                 let (pc, pr, pl, _) = decode(node);
                 path.push((pc, pr, pl));
             }
@@ -135,15 +217,15 @@ pub fn rrr_astar(
                 continue;
             }
             let (nc, nr) = (nc as usize, nr as usize);
-            let is_goal = (nc, nr) == goal_cr && goal_layers[l];
-            if grid.is_hard(l, nc, nr) && !is_goal && !is_start(nc, nr, l) {
+            let goal_hit = is_goal(nc, nr, l);
+            if grid.is_hard(l, nc, nr) && !goal_hit && !is_start(nc, nr, l) {
                 continue;
             }
-            let step = if dc != 0 && dr != 0 { 14 } else { 10 };
+            let step: u32 = if dc != 0 && dr != 0 { 14 } else { 10 };
             // Bend penalty: changing heading costs extra, so the cheapest path is
             // a few long runs rather than a staircase of one-cell zig-zags.
-            let bend = if dir != NO_DIR && dir != ni {
-                RRR_TURN_COST
+            let bend: u32 = if dir != NO_DIR && dir != ni {
+                RRR_TURN_COST as u32
             } else {
                 0
             };
@@ -151,11 +233,11 @@ pub fn rrr_astar(
             // trace back on itself, creating the sharp "V" re-entrant corners that
             // act as impedance discontinuities and small radiators. Charging extra
             // for these keeps the route monotonic unless the channels force it.
-            let reversal_extra = if dir != NO_DIR && dir != ni {
+            let reversal_extra: u32 = if dir != NO_DIR && dir != ni {
                 let (vx1, vy1) = neighbors[dir];
                 let (vx2, vy2) = neighbors[ni];
                 if vx1 * vx2 + vy1 * vy2 < 0 {
-                    RRR_REVERSAL_COST
+                    RRR_REVERSAL_COST as u32
                 } else {
                     0
                 }
@@ -170,8 +252,11 @@ pub fn rrr_astar(
             let neighbor = sidx(nc, nr, l, ni);
             if tentative < g_score[neighbor] {
                 g_score[neighbor] = tentative;
-                came_from[neighbor] = current;
-                heap.push(Reverse((tentative + heuristic(nc, nr), neighbor)));
+                came_from[neighbor] = current_u32;
+                heap.push(Reverse((
+                    tentative.saturating_add(heuristic(nc, nr)),
+                    neighbor as u32,
+                )));
             }
         }
 
@@ -205,47 +290,61 @@ pub fn rrr_astar(
         // refuse a via on a hard cell (a pad or kept copper) of any layer, and
         // price crossing another net's cell on any layer like a planar crossing.
         let via_hits_hard = (0..layer_count).any(|vl| {
-            vl != l
-                && grid.is_hard(vl, c, r)
-                && !is_start(c, r, vl)
-                && !((c, r) == goal_cr && goal_layers[vl])
+            vl != l && grid.is_hard(vl, c, r) && !is_start(c, r, vl) && !is_goal(c, r, vl)
         });
         if via_hits_hard {
             continue;
         }
-        let via_cross_cost = if (0..layer_count).any(|vl| {
+        let via_cross_cost: u32 = if (0..layer_count).any(|vl| {
             let o = grid.owner(vl, c, r);
             vl != l && o >= 0 && conn_net[o as usize] != my_net
         }) {
-            RRR_PENALTY
+            RRR_PENALTY as u32
         } else {
             0
         };
-        // Iterating layers, not `goal_layers`: `ol` addresses the grid, the
-        // start set and the cost function as well, and `goal_layers` is only
-        // one of the per-layer facts consulted. (It is built as
-        // `vec![false; layer_count]`, so the index is in range.)
-        #[allow(clippy::needless_range_loop)]
         for ol in 0..layer_count {
             if ol == l {
                 continue;
             }
-            let is_goal = (c, r) == goal_cr && goal_layers[ol];
-            if grid.is_hard(ol, c, r) && !is_goal && !is_start(c, r, ol) {
+            let goal_hit = is_goal(c, r, ol);
+            if grid.is_hard(ol, c, r) && !goal_hit && !is_start(c, r, ol) {
                 continue;
             }
             let tentative = g_score[current]
-                .saturating_add(RRR_VIA_COST)
+                .saturating_add(RRR_VIA_COST as u32)
                 .saturating_add(via_cross_cost)
                 .saturating_add(enter_cost(c, r, ol));
             let neighbor = sidx(c, r, ol, dir);
             if tentative < g_score[neighbor] {
                 g_score[neighbor] = tentative;
-                came_from[neighbor] = current;
-                heap.push(Reverse((tentative + heuristic(c, r), neighbor)));
+                came_from[neighbor] = current_u32;
+                heap.push(Reverse((
+                    tentative.saturating_add(heuristic(c, r)),
+                    neighbor as u32,
+                )));
             }
         }
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steiner_multi_target_taps_nearest_point_on_trunk() {
+        let g = RouteGrid::new(0.0, 0.0, 40.0, 40.0, 2.0);
+        let grid = LayerGrid::from_hard(&[g]);
+        // Horizontal trunk along y = 10 (row 5), x = 4..36 (cols 2..=18).
+        let trunk: Vec<(usize, usize, usize)> = (2..=18).map(|c| (c, 5, 0)).collect();
+        // Pad below the middle of the trunk at (20, 24) -> (col 10, row 12).
+        let pad = [(10usize, 12usize, 0usize)];
+        let path = rrr_astar_targets(&grid, &trunk, &pad, 0, &[], &[], 6.0).unwrap();
+        assert_eq!(*path.first().unwrap(), (10, 5, 0));
+        assert_eq!(*path.last().unwrap(), (10, 12, 0));
+        assert_eq!(path.len(), 8);
+    }
 }
