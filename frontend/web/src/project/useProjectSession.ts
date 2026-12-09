@@ -1,4 +1,5 @@
 import { useLocalizedMessage } from '../common/language';
+import { useLiveSyncPreference } from '../common/workspaceTheme';
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectDto } from './projectModel';
 import { readProjectSnapshot } from './boardSnapshot';
@@ -9,7 +10,7 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
   const [project, setProject] = useState<ProjectDto | null>(null);
   const current = useRef(project);
   current.current = project;
-  const [liveSync, setLiveSync] = useState(true);
+  const [liveSync, setLiveSync] = useLiveSyncPreference();
   const [status, setStatus] = useLocalizedMessage(['プロジェクトを読み込んでいます…', 'Loading project…']);
   const [busy, setBusy] = useState(false);
 

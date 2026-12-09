@@ -5,8 +5,8 @@ import { ProjectApp } from '../ProjectApp';
 import { LocalDashboard } from './LocalDashboard';
 import { OpenProjectDialog } from './OpenProjectDialog';
 import { importProject } from '../common/projectTransfer';
+import { useWorkspaceTheme } from '../common/workspaceTheme';
 import { openProjectFolder } from './projectFolders';
-import type { HomeTheme } from './cloudWorkspace';
 
 function currentProjectId(): string | null {
   const id = new URLSearchParams(window.location.search).get('project');
@@ -14,7 +14,7 @@ function currentProjectId(): string | null {
 }
 
 function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
-  const [theme, setTheme] = useState<HomeTheme>('porcelain');
+  const { theme } = useWorkspaceTheme();
   const [toast, setToast] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -37,7 +37,6 @@ function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
   useEffect(() => {
     const desktop = window.airDesktop;
     if (!desktop) return;
-    let active = true;
     let toastTimer: number | undefined;
     const showToast = (msg: string) => {
       setToast(msg);
@@ -45,11 +44,6 @@ function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
       toastTimer = window.setTimeout(() => setToast(''), 3200);
     };
 
-    void desktop.homeTheme?.().then((stored) => {
-      if (active) setTheme(stored === 'graphite' ? 'graphite' : 'porcelain');
-    }).catch(() => {});
-
-    const offTheme = desktop.onHomeThemeChange?.((next) => setTheme(next === 'graphite' ? 'graphite' : 'porcelain'));
     const offToast = desktop.onToast?.((msg) => showToast(msg));
     const offMenu = desktop.onMenuAction?.((action) => {
       if (action === 'new-project') {
@@ -101,9 +95,7 @@ function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
     });
 
     return () => {
-      active = false;
       window.clearTimeout(toastTimer);
-      offTheme?.();
       offToast?.();
       offMenu?.();
       offZip?.();

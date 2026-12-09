@@ -273,6 +273,14 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
     }
     const status = () => ({ connected: !!session, accountName: session?.displayName, origin: cloud, links: Object.fromEntries(entries), sources: Object.fromEntries(sources) });
     if (['status', 'login', 'logout'].includes(action)) return status();
+    if (action === 'unlink-local') {
+      if (typeof id === 'string' && id) {
+        entries.delete(id);
+        sources.delete(id);
+        await persist();
+      }
+      return status();
+    }
     if (!session && action !== 'web') throw new Error('ログインしてください。');
     if (action === 'teams') return (await request(cloud, '/api/v1/workspace/project-teams')).json();
     if (action === 'team-projects') return (await request(cloud, '/api/v1/projects?' + teamQuery())).json();
@@ -285,6 +293,14 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
     if (action === 'preview') {
       const res = await request(cloud, projectPath(id) + '/thumbnail.svg');
       return res.text();
+    }
+    if (action === 'delete-remote') {
+      await request(cloud, projectPath(id), { method: 'DELETE' });
+      for (const [localId, entry] of [...entries.entries()]) {
+        if (entry.remote === id) entries.delete(localId);
+      }
+      await persist();
+      return status();
     }
     const currentHash = async (origin, id) => {
       const { current_hash } = await (await request(origin, projectPath(id) + '/versions')).json();

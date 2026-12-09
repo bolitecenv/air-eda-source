@@ -131,35 +131,35 @@
 .activity-node:hover {
   transform: translateY(-2px);
   border-color: var(--copper);
-  background: #eff5ff;
+  background: var(--active-bg, #eff5ff);
   color: var(--copper);
-  box-shadow: 0 3px 8px rgba(36, 93, 190, 0.16);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16);
 }
 .activity-node.is-selected {
   border-color: var(--copper);
   background: var(--copper);
-  color: #fff;
-  box-shadow: 0 0 0 2px rgba(36, 93, 190, 0.24);
+  color: var(--on-copper, #fff);
+  box-shadow: 0 0 0 2px var(--active-bg, rgba(36, 93, 190, 0.24));
 }
 .activity-node.is-ai {
-  border-color: #93b4f0;
-  background: #edf4ff;
-  color: #1d4ed8;
+  border-color: var(--copper);
+  background: var(--active-bg, #edf4ff);
+  color: var(--copper);
 }
 .activity-node.is-ai.is-selected {
-  background: #1d4ed8;
-  color: #fff;
+  background: var(--copper);
+  color: var(--on-copper, #fff);
 }
 .activity-node.is-system {
-  border-color: #9dd4b5;
-  background: #edf9f2;
-  color: #166534;
+  border-color: var(--color-ok);
+  background: var(--ok-bg, #edf9f2);
+  color: var(--color-ok);
 }
 .activity-node.is-state-failed,
 .activity-node.is-state-interrupted {
-  border-color: #f0b469;
-  background: #fff7eb;
-  color: #946100;
+  border-color: var(--color-warning);
+  background: var(--warn-bg, #fff7eb);
+  color: var(--color-warning);
 }
 .activity-node-badge {
   position: absolute;
@@ -170,7 +170,7 @@
   padding: 0 3px;
   border-radius: 999px;
   background: var(--ink);
-  color: #fff;
+  color: var(--panel);
   font-size: 8px;
   font-weight: 700;
   line-height: 13px;
@@ -179,7 +179,7 @@
   pointer-events: none;
 }
 .activity-node.is-selected .activity-node-badge {
-  background: #fff;
+  background: var(--panel);
   color: var(--copper);
   box-shadow: 0 0 0 1px var(--copper);
 }
@@ -191,7 +191,7 @@
   height: 7px;
   border-radius: 50%;
   background: #f59e0b;
-  box-shadow: 0 0 0 2px #fff;
+  box-shadow: 0 0 0 2px var(--panel);
 }
 
 /* Fusion 360-style vertical end-of-timeline marker */
@@ -233,7 +233,7 @@
 .activity-icon-btn:hover { border-color: var(--line-strong); color: var(--ink); }
 .activity-icon-btn.is-active {
   border-color: var(--copper);
-  background: #eaf1fc;
+  background: var(--active-bg, #eaf1fc);
   color: var(--copper);
   font-weight: 600;
 }
@@ -316,7 +316,7 @@
 .activity-popover-actions button:hover:not(:disabled),
 .activity-entry-actions button:hover:not(:disabled) {
   border-color: var(--copper);
-  background: #eaf1fc;
+  background: var(--active-bg, #eaf1fc);
 }
 .activity-popover-actions button:disabled,
 .activity-entry-actions button:disabled { opacity: 0.45; cursor: default; }
@@ -366,7 +366,7 @@
 .activity-reopen-pill:hover {
   color: var(--copper, #245dbe);
   border-color: var(--copper, #245dbe);
-  background: #f6f9fe;
+  background: var(--surface-hover, #f6f9fe);
 }
 
 @media (max-width: 850px) {

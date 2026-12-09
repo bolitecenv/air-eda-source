@@ -15,7 +15,7 @@
 .version-history-section { margin-top: 20px; }
 .version-list { margin: 0; padding: 0; list-style: none; max-height: 360px; overflow: auto; border-top: 1px solid var(--line); }
 .version-list li { padding: 12px 6px; border-bottom: 1px solid var(--line); justify-content: space-between; }
-.version-list li.is-selected { background: #f6f9fe; }
+.version-list li.is-selected { background: var(--surface-hover, #f6f9fe); }
 .version-item-meta { flex: 1; min-width: 180px; overflow-wrap: anywhere; }
 .version-item-meta span { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-muted); }
 .version-item-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }

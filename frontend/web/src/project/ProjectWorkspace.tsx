@@ -1,4 +1,5 @@
 import { useText } from '../common/language';
+import { useActivityTimelinePreference, useWorkspaceTheme } from '../common/workspaceTheme';
 import { useModuleOperations } from './useModuleOperations';
 import { physicalComponentId } from '../schematic/symbolUnits';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -38,13 +39,14 @@ type ProjectWorkspaceProps = {
 };
 
 export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWorkspaceProps) {
+  useWorkspaceTheme();
   const uiText = useText();
   const hierarchyNavigation = useHierarchyNavigation(projectId);
   const { project, setProject, liveSync, setLiveSync, status, setStatus, busy, setBusy, ensureProjectExists, reloadProject } = useProjectSession(projectId, hierarchyNavigation.refresh);
   const { summary, error: summaryError, reload: reloadSummary } = useProjectSummary(projectId);
   const readOnly = summary?.can_edit !== true;
   const [sidebarCompact, setSidebarCompact] = useState(false);
-  const [activityExpanded, setActivityExpanded] = useState(true);
+  const [activityExpanded, setActivityExpanded] = useActivityTimelinePreference();
   const [activePage, setActivePage] = useState<NavPage>(() => {
     const view = new URLSearchParams(window.location.search).get('view');
     return view && Object.prototype.hasOwnProperty.call(PAGE_TITLES, view) ? view as NavPage : 'main';
@@ -565,13 +567,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
       <ProjectActivity readOnly={readOnly} projectId={projectId} onProjectChanged={reloadProject} onFocus={focusActivity} expanded={activityExpanded} onExpandedChange={setActivityExpanded} />
       {showSettings ? (
         <EditorSettingsModal
-          activityExpanded={activityExpanded}
-          onActivityExpandedChange={setActivityExpanded}
-          liveSync={liveSync}
-          onLiveSyncChange={setLiveSync}
-          status={status}
-          busy={busy}
-          onReload={handleReloadAll}
+          projectSync={{ status, busy, onReload: handleReloadAll }}
           onClose={() => setShowSettings(false)}
         />
       ) : null}

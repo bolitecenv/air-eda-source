@@ -12,19 +12,20 @@
 }
 .ws-primary {
   background: var(--ws-blue);
-  color: #fff;
+  color: var(--ws-on-action, #fff);
   border: 1px solid var(--ws-blue);
 }
 .ws-primary:hover:not(:disabled) {
-  background: #194da4;
+  filter: brightness(1.08);
 }
 .ws-secondary {
-  background: #fff;
-  color: #40536b;
-  border: 1px solid #ccd5e0;
+  background: var(--ws-paper, #fff);
+  color: var(--ws-ink, #40536b);
+  border: 1px solid var(--ws-line, #ccd5e0);
 }
 .ws-secondary:hover:not(:disabled) {
-  background: #f1f5fa;
+  background: var(--ws-blue-tint, #f1f5fa);
+  border-color: var(--ws-blue);
 }
 .ws-icon-button {
   display: inline-flex;
@@ -35,12 +36,14 @@
   padding: 0;
   border: 0;
   border-radius: 4px;
-  color: #66758a;
+  color: var(--ws-muted, #66758a);
   background: transparent;
   font-size: 24px !important;
+  cursor: pointer;
 }
 .ws-icon-button:hover {
-  background: #edf1f6;
+  background: var(--ws-blue-tint, #edf1f6);
+  color: var(--ws-ink);
 }
 .ws-alert {
   color: #9b3434;
@@ -67,16 +70,39 @@
   --ws-muted: #66758a;
   --ws-blue: #245dbe;
   --ws-blue-tint: #eaf1fc;
+  --ws-on-action: #fff;
   color-scheme: light;
   color: var(--ws-ink);
-  background: #fff;
+  background: var(--ws-paper);
   width: min(560px, calc(100vw - 32px));
-  border: 1px solid #dce2eb;
+  border: 1px solid var(--ws-line);
   border-radius: 9px;
   padding: 24px;
   max-height: calc(100dvh - 48px);
   overflow: auto;
   box-shadow: 0 20px 80px #152a4930;
+}
+:root[data-workspace-theme="porcelain"] .workspace-dialog {
+  --ws-bg: #fafbfa;
+  --ws-paper: #fff;
+  --ws-line: #d0d8d2;
+  --ws-ink: #202b27;
+  --ws-muted: #53635b;
+  --ws-blue: #235c49;
+  --ws-blue-tint: #dce8e1;
+  --ws-on-action: #fff;
+}
+:root[data-workspace-theme="graphite"] .workspace-dialog {
+  --ws-bg: #242628;
+  --ws-paper: #2c2e30;
+  --ws-line: #494a4b;
+  --ws-ink: #f3f2ee;
+  --ws-muted: #c5c3be;
+  --ws-blue: #e4ad83;
+  --ws-blue-tint: #3d3936;
+  --ws-on-action: #33271e;
+  color-scheme: dark;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
 }
 .workspace-dialog-wide {
   width: min(920px, calc(100vw - 32px));

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useText } from '../common/language';
 import { WorkspaceDialog } from '../project/WorkspaceDialog';
 import { WorkspaceIcon } from '../project/WorkspaceIcon';
+import '../styles/project-workspace.css';
 import {
   browseLocalFolders,
   createLocalSubfolder,
