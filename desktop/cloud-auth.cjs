@@ -252,6 +252,22 @@ const CALLBACK_HEADERS = {
   'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
 };
 
+function resolveDisplayName(identity, fallback = '') {
+  const display = typeof identity?.display_name === 'string' ? identity.display_name.trim() : '';
+  if (display) return display;
+  const userId = typeof identity?.user_id === 'string' ? identity.user_id.trim() : '';
+  return userId || fallback;
+}
+
+async function fetchIdentity(origin, token, timeoutMs = 20000) {
+  const headers = { authorization: 'Bearer ' + token };
+  return (await checked(await fetch(origin + '/api/v1/mcp/identity', {
+    headers,
+    redirect: 'error',
+    signal: AbortSignal.timeout(timeoutMs),
+  }))).json();
+}
+
 // The system browser owns the login session. The one-time code is bound to
 // this loopback listener and its verifier. Credentials stay in the main process.
 async function signIn(origin, openBrowser) {
@@ -289,15 +305,18 @@ async function signIn(origin, openBrowser) {
     if (!value) throw new Error('ログインをキャンセルしたか、有効時間を過ぎました。');
     const tokens = await post('/oauth/token', new URLSearchParams({ client_id, resource, grant_type: 'authorization_code',
       redirect_uri: redirect, code: value, code_verifier: verifier }));
-    const headers = { authorization: 'Bearer ' + tokens.access_token };
-    const identity = await (await checked(await fetch(origin + '/api/v1/mcp/identity',
-      { headers, redirect: 'error', signal: AbortSignal.timeout(20000) }))).json();
+    const identity = await fetchIdentity(origin, tokens.access_token);
     if (!identity.user_id) throw new Error('アカウントを確認できませんでした。');
-    return { token: tokens.access_token, account: identity.user_id, displayName: identity.display_name || identity.user_id, client: client_id };
+    return {
+      token: tokens.access_token,
+      account: identity.user_id,
+      displayName: resolveDisplayName(identity, identity.user_id),
+      client: client_id,
+    };
   } finally {
     clearTimeout(timer);
     server.close();
     server.closeAllConnections();
   }
 }
-module.exports = { signIn, checked, renderCallbackPage };
+module.exports = { signIn, checked, renderCallbackPage, fetchIdentity, resolveDisplayName };

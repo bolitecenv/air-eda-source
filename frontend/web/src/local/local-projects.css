@@ -293,8 +293,8 @@
   .desktop-home .ws-sidebar nav button { flex: none; width: auto; margin: 0; padding: 7px 9px; white-space: nowrap; }
   .desktop-home .ws-sidebar nav button:last-child { margin: 0; }
   .home-sidebar-footer { margin-top: 8px; padding-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .home-settings-btn { width: auto; padding: 7px 10px; }
-  .home-account-panel { border-top: 0; padding: 0; }
+  .home-settings-btn { flex: none; width: auto; padding: 7px 10px; }
+  .home-account-panel { border-top: 0; padding: 0; min-width: 0; }
   .desktop-home .ws-topbar { padding: 6px 12px; min-height: 36px; flex-wrap: wrap; }
   .desktop-home .ws-main { overflow: visible; padding: 20px 14px 32px; }
   .desktop-home .ws-page-heading,.home-tools { flex-wrap: wrap; gap: 10px; }
@@ -942,7 +942,9 @@
 .home-sidebar-footer {
   margin-top: auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+  min-width: 0;
   padding-top: 12px;
   border-top: 1px solid var(--ws-line);
 }
@@ -969,9 +971,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 .home-account-panel > svg { flex: none; color: var(--ws-muted); }
-.home-account-panel > div { min-width: 0; }
+.home-account-panel > div { flex: 1; min-width: 0; }
 .home-account-panel strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-account-panel button {
   display: block; padding: 3px 0; border: 0; background: transparent;

@@ -1,7 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { checked, signIn } = require('./cloud-auth.cjs');
+const { checked, fetchIdentity, resolveDisplayName, signIn } = require('./cloud-auth.cjs');
 
 async function getSafeStorage() {
   // Unsigned macOS builds (Electron 45 preview installers) block the main
@@ -26,12 +26,16 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
   const plainSessionFile = path.join(directory, 'cloud-session.json');
   let session;
   let sessionLoaded = false;
+  let identityCheckedToken = null;
   let busy = false;
   const projectPath = id => '/api/v1/projects/' + encodeURIComponent(id);
 
   function adoptParsedSession(parsed) {
     if (parsed && parsed.cloud === cloud && typeof parsed.token === 'string' && parsed.token && typeof parsed.account === 'string') {
-      session = { token: parsed.token, account: parsed.account, displayName: parsed.displayName || parsed.account, client: parsed.client || '' };
+      const displayName = typeof parsed.displayName === 'string' && parsed.displayName.trim()
+        ? parsed.displayName.trim()
+        : parsed.account;
+      session = { token: parsed.token, account: parsed.account, displayName, client: parsed.client || '' };
       return true;
     }
     return false;
@@ -77,6 +81,7 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
     session = next;
     sessionLoaded = true;
     if (!next) {
+      identityCheckedToken = null;
       await fs.unlink(sessionFile).catch(() => {});
       await fs.unlink(plainSessionFile).catch(() => {});
       return;
@@ -100,6 +105,24 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       await fs.rename(tmp, sessionFile);
     } catch {
       // Fall back to in-memory session if keychain write fails.
+    }
+  }
+
+  async function refreshDisplayNameIfNeeded() {
+    if (!session) return;
+    if (session.displayName && session.displayName !== session.account) return;
+    if (identityCheckedToken === session.token) return;
+    identityCheckedToken = session.token;
+    try {
+      const identity = await fetchIdentity(cloud, session.token, 4000);
+      const nextName = resolveDisplayName(identity, session.account);
+      if (nextName && nextName !== session.displayName) {
+        await saveSession({ ...session, displayName: nextName });
+      }
+    } catch (e) {
+      if (e && e.status === 401) {
+        await saveSession(undefined);
+      }
     }
   }
 
@@ -241,6 +264,7 @@ function createCloudWorkspace({ local, cloud, directory, openBrowser }) {
       const route = action === 'library-symbol' ? '/api/v1/components/' : '/api/v1/footprints/geometry?ref=';
       return (await request(cloud, route + encodeURIComponent(id))).json();
     }
+    if (action === 'status') await refreshDisplayNameIfNeeded();
     let all;
     try { all = JSON.parse(await fs.readFile(index, 'utf8')); }
     catch (e) { if (e.code !== 'ENOENT') throw e; all = {}; }
