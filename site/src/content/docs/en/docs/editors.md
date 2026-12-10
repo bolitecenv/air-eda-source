@@ -17,7 +17,7 @@ Organize larger boards into hierarchical modules under `Top` (for example `Contr
 
 Supports 4+ layer stackups with layer visibility and active-layer selection (`F.Cu`, `In1.Cu`, `In2.Cu`, `B.Cu`) in the board panel.
 
-![4-layer, 107-part, 1,376-trace PCB layout](/air-eda-source/images/hero-pcb-2d.webp)
+![4-layer, 107-part, 1,108-trace PCB layout](/air-eda-source/images/hero-pcb-2d.webp)
 
 - 45° off-grid pad attach and A* autorouter (Steiner T-junctions, 90°/V-notch avoidance, chamfer cleanup, via collapse)
 - Differential pair routing, length matching, copper pours, and via stitching

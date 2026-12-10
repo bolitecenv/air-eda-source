@@ -17,7 +17,7 @@ description: 階層回路図、多層 PCB 編集、自動配線、製造プレ�
 
 4層以上の多層基板に対応しています。基板パネルから `F.Cu` / `In1.Cu` / `In2.Cu` / `B.Cu` の作業層と表示を切り替えます。
 
-![4層・107部品・1,376配線の PCB 画面](/air-eda-source/images/hero-pcb-2d.webp)
+![4層・107部品・1,108配線の PCB 画面](/air-eda-source/images/hero-pcb-2d.webp)
 
 - 45° オフグリッド対応の手動配線と A* 自動配線（Steiner T 字分岐、90°/Vノッチ回避、クリーンアップ、ビア統合）
 - 差動ペア配線、等長配線、ベタ銅箔（Pour）とビアステッチ
