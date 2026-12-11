@@ -148,16 +148,17 @@ where
         (end.0, start.1),
         (start.0, end.1),
     ];
-    leg_through_candidates_with_exempt(
-        scene,
-        start,
-        end,
-        corners
-            .iter()
-            .map(|corner| vec![start, *corner, end])
-            .collect(),
-        terminal_exempt,
-    )
+    let mut candidates: Vec<Vec<(f64, f64)>> = corners
+        .iter()
+        .map(|corner| vec![start, *corner, end])
+        .collect();
+    let residual = dx.abs().min(dy.abs()).min((dx.abs() - dy.abs()).abs());
+    let angle = dy.atan2(dx).to_degrees().rem_euclid(45.0);
+    let dev = angle.min(45.0 - angle);
+    if residual > 1e-6 && residual <= 0.1 + 1e-9 && dev <= 0.25 {
+        candidates.push(vec![start, end]);
+    }
+    leg_through_candidates_with_exempt(scene, start, end, candidates, terminal_exempt)
 }
 
 pub fn leg_through(
@@ -248,14 +249,15 @@ where
                     let db = point_segment_distance(
                         b.0, b.1, other_a.0, other_a.1, other_b.0, other_b.1,
                     );
-                    let a_touches = from > 0.0 && da <= radius + 1e-6;
-                    let b_touches = to > 0.0 && db <= radius + 1e-6;
-                    let clean_departure = match (a_touches, b_touches) {
-                        (true, false) => db >= length - da - 1e-3,
-                        (false, true) => da >= length - db - 1e-3,
-                        _ => false,
-                    };
-                    if !clean_departure {
+                    let a_departs_cleanly = from > 0.0
+                        && da <= radius + 1e-6
+                        && db >= length - da - 1e-3
+                        && db > da + 1e-6;
+                    let b_departs_cleanly = to > 0.0
+                        && db <= radius + 1e-6
+                        && da >= length - db - 1e-3
+                        && da > db + 1e-6;
+                    if !(a_departs_cleanly ^ b_departs_cleanly) {
                         return false;
                     }
                     continue;

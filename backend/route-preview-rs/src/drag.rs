@@ -663,6 +663,39 @@ pub fn drag_sliding_chain(
     })
 }
 
+/// True when `t` contacts the interior `inner_a..inner_b` of segment `near..far`,
+/// ignoring clean `>= 90°` endpoint continuations attached at `near` or `far`.
+fn touches_segment_interior(
+    near: (f64, f64),
+    far: (f64, f64),
+    inner_a: (f64, f64),
+    inner_b: (f64, f64),
+    other_width: f64,
+    t: &BoardTrace,
+) -> bool {
+    let tol = (t.width + other_width) / 2.0;
+    let p1 = (t.x1, t.y1);
+    let p2 = (t.x2, t.y2);
+    let clean_at = |end_pt: (f64, f64), inward: (f64, f64)| -> bool {
+        let d1 = (p1.0 - end_pt.0).hypot(p1.1 - end_pt.1);
+        let d2 = (p2.0 - end_pt.0).hypot(p2.1 - end_pt.1);
+        let (attached, away) = if d1 <= tol + 1e-6 && d1 <= d2 {
+            (p1, p2)
+        } else if d2 <= tol + 1e-6 {
+            (p2, p1)
+        } else {
+            return false;
+        };
+        unit_vec(away.0 - attached.0, away.1 - attached.1)
+            .zip(unit_vec(inward.0 - end_pt.0, inward.1 - end_pt.1))
+            .is_some_and(|(vt, vo)| vt.0 * vo.0 + vt.1 * vo.1 <= 1e-3)
+    };
+    if clean_at(far, near) || clean_at(near, far) {
+        return false;
+    }
+    segment_segment_distance(inner_a, inner_b, p1, p2) < tol - 1e-6
+}
+
 /// Follow and retract chained same-net terminal-interior stubs (wholly inside
 /// pad/via copper) starting at `cur`, returning the retracted anchor point.
 fn retract_terminal_stubs(
@@ -738,10 +771,7 @@ fn retract_terminal_stubs(
                     && t.layer == layer
                     && t.net_name.as_deref() == Some(net)
             })
-            .any(|t| {
-                segment_segment_distance(inner_a, inner_b, (t.x1, t.y1), (t.x2, t.y2))
-                    < (t.width + stub.width) / 2.0 - 1e-6
-            });
+            .any(|t| touches_segment_interior(near, far, inner_a, inner_b, stub.width, t));
         if interior_touched {
             break;
         }
@@ -843,10 +873,7 @@ fn endpoint_drag(
                             && t.layer == trace.layer
                             && t.net_name.as_deref() == Some(net)
                     })
-                    .any(|t| {
-                        segment_segment_distance(a, b, (t.x1, t.y1), (t.x2, t.y2))
-                            < (t.width + other.width) / 2.0 - 1e-6
-                    });
+                    .any(|t| touches_segment_interior(near, far, a, b, other.width, t));
                 let via_contact = project.board.vias.iter().any(|v| {
                     v.net_name.as_deref() == Some(net)
                         && (v.x - far.0).hypot(v.y - far.1) > v.diameter / 2.0 + other.width
@@ -1020,6 +1047,95 @@ fn endpoint_drag(
                     ut.is_some_and(|u| uf.0 * u.0 + uf.1 * u.1 > 1e-3)
                 })
         };
+    let can_merge_at_target = |w0: f64,
+                               c0: &[InteractiveRouteSegment],
+                               w1: f64,
+                               c1: &[InteractiveRouteSegment]|
+     -> bool {
+        if (w0 - w1).abs() >= 1e-6 {
+            return false;
+        }
+        let (Some(s0), Some(s1)) = (c0.last(), c1.last()) else {
+            return false;
+        };
+        let Some(dot_target) = unit_vec(s0.x1 - s0.x2, s0.y1 - s0.y2)
+            .zip(unit_vec(s1.x1 - s1.x2, s1.y1 - s1.y2))
+            .map(|(a, b)| a.0 * b.0 + a.1 * b.1)
+        else {
+            return false;
+        };
+        if dot_target >= -1.0 + 1e-4 {
+            return false;
+        }
+        let (mdx, mdy) = (s1.x1 - s0.x1, s1.y1 - s0.y1);
+        if mdx.hypot(mdy) < 1e-6 {
+            return false;
+        }
+        let m_angle = mdy.atan2(mdx).to_degrees().rem_euclid(45.0);
+        if m_angle.min(45.0 - m_angle) > 0.4 {
+            return false;
+        }
+        let (start0, _) = active_legs[0];
+        let (start1, _) = active_legs[1];
+        if point_inside_terminal_copper(&working, pads, net, &trace.layer, target)
+            && !same_terminal_anchor(start0, target)
+            && !same_terminal_anchor(start1, target)
+        {
+            return false;
+        }
+        !working.board.traces.iter().any(|t| {
+            if t.layer != trace.layer || t.net_name.as_deref() != Some(net) {
+                return false;
+            }
+            let dist = point_segment_distance(target.0, target.1, t);
+            if dist > (w0 + t.width) / 2.0 + 1e-6 {
+                return false;
+            }
+            let (vx, vy) = (t.x2 - t.x1, t.y2 - t.y1);
+            let l2 = vx * vx + vy * vy;
+            let closest = if l2 <= f64::EPSILON {
+                (t.x1, t.y1)
+            } else {
+                let s = (((target.0 - t.x1) * vx + (target.1 - t.y1) * vy) / l2).clamp(0.0, 1.0);
+                (t.x1 + s * vx, t.y1 + s * vy)
+            };
+            let is_leg_origin = (closest.0 - start0.0).hypot(closest.1 - start0.1) < 1e-6
+                || (closest.0 - start1.0).hypot(closest.1 - start1.1) < 1e-6;
+            !is_leg_origin
+        })
+    };
+    let assemble_dual_leg_segments = |w0: f64,
+                                      c0: &[InteractiveRouteSegment],
+                                      w1: f64,
+                                      c1: &[InteractiveRouteSegment]|
+     -> Vec<(f64, InteractiveRouteSegment)> {
+        if can_merge_at_target(w0, c0, w1, c1) {
+            let s0 = c0.last().unwrap();
+            let s1 = c1.last().unwrap();
+            let mut out = Vec::with_capacity(c0.len() + c1.len() - 1);
+            for s in &c0[..c0.len() - 1] {
+                out.push((w0, s.clone()));
+            }
+            out.push((
+                w0,
+                InteractiveRouteSegment {
+                    x1: s0.x1,
+                    y1: s0.y1,
+                    x2: s1.x1,
+                    y2: s1.y1,
+                },
+            ));
+            for s in &c1[..c1.len() - 1] {
+                out.push((w1, s.clone()));
+            }
+            out
+        } else {
+            c0.iter()
+                .map(|s| (w0, s.clone()))
+                .chain(c1.iter().map(|s| (w1, s.clone())))
+                .collect()
+        }
+    };
     let pair_conflicts = |w0: f64,
                           c0: &[InteractiveRouteSegment],
                           w1: f64,
@@ -1034,36 +1150,78 @@ fn endpoint_drag(
         let acute_at_target = dot_target.is_none_or(|d| d > 1e-3);
         let target_90 = dot_target.is_some_and(|d| d.abs() < 1e-3);
         let min_sep = (w0 + w1) / 2.0 + working.design_rules.min_clearance - 1e-6;
-        let mutual_spacing_violation = c0.iter().enumerate().any(|(i, a)| {
-            c1.iter().enumerate().any(|(j, b)| {
-                if segments_collinear_overlap(a, w0, b, w1) {
-                    return true;
-                }
-                !(i + 1 == c0.len() && j + 1 == c1.len())
-                    && segment_segment_distance(
-                        (a.x1, a.y1),
-                        (a.x2, a.y2),
-                        (b.x1, b.y1),
-                        (b.x2, b.y2),
-                    ) < min_sep
-                    && !segment_inside_terminal_copper(
-                        &working,
-                        pads,
-                        net,
-                        &trace.layer,
-                        (a.x1, a.y1),
-                        (a.x2, a.y2),
-                    )
-                    && !segment_inside_terminal_copper(
-                        &working,
-                        pads,
-                        net,
-                        &trace.layer,
-                        (b.x1, b.y1),
-                        (b.x2, b.y2),
-                    )
+        let mutual_spacing_violation = if can_merge_at_target(w0, c0, w1, c1) {
+            let mut chain: Vec<InteractiveRouteSegment> = Vec::with_capacity(c0.len() + c1.len() - 1);
+            chain.extend_from_slice(&c0[..c0.len() - 1]);
+            chain.push(InteractiveRouteSegment {
+                x1: s0.x1,
+                y1: s0.y1,
+                x2: s1.x1,
+                y2: s1.y1,
+            });
+            chain.extend(c1[..c1.len() - 1].iter().rev().cloned());
+            chain.iter().enumerate().any(|(i, a)| {
+                chain.iter().enumerate().skip(i + 1).any(|(j, b)| {
+                    if segments_collinear_overlap(a, w0, b, w1) {
+                        return true;
+                    }
+                    j > i + 1
+                        && segment_segment_distance(
+                            (a.x1, a.y1),
+                            (a.x2, a.y2),
+                            (b.x1, b.y1),
+                            (b.x2, b.y2),
+                        ) < min_sep
+                        && !segment_inside_terminal_copper(
+                            &working,
+                            pads,
+                            net,
+                            &trace.layer,
+                            (a.x1, a.y1),
+                            (a.x2, a.y2),
+                        )
+                        && !segment_inside_terminal_copper(
+                            &working,
+                            pads,
+                            net,
+                            &trace.layer,
+                            (b.x1, b.y1),
+                            (b.x2, b.y2),
+                        )
+                })
             })
-        });
+        } else {
+            c0.iter().enumerate().any(|(i, a)| {
+                c1.iter().enumerate().any(|(j, b)| {
+                    if segments_collinear_overlap(a, w0, b, w1) {
+                        return true;
+                    }
+                    !(i + 1 == c0.len() && j + 1 == c1.len())
+                        && segment_segment_distance(
+                            (a.x1, a.y1),
+                            (a.x2, a.y2),
+                            (b.x1, b.y1),
+                            (b.x2, b.y2),
+                        ) < min_sep
+                        && !segment_inside_terminal_copper(
+                            &working,
+                            pads,
+                            net,
+                            &trace.layer,
+                            (a.x1, a.y1),
+                            (a.x2, a.y2),
+                        )
+                        && !segment_inside_terminal_copper(
+                            &working,
+                            pads,
+                            net,
+                            &trace.layer,
+                            (b.x1, b.y1),
+                            (b.x2, b.y2),
+                        )
+                })
+            })
+        };
         (mutual_spacing_violation, acute_at_target, target_90)
     };
     let score_pair = |c0: &[InteractiveRouteSegment],
@@ -1072,16 +1230,28 @@ fn endpoint_drag(
      -> (usize, usize, usize, usize, i64) {
         let (start0, w0) = active_legs[0];
         let (start1, w1) = active_legs[1];
+        let assembled = assemble_dual_leg_segments(w0, c0, w1, c1);
         let acute_fixed = usize::from(acute_at_fixed(&working, start0, w0, c0))
             + usize::from(acute_at_fixed(&working, start1, w1, c1));
-        let short_outside = outside_short_segments(&working, pads, net, &trace.layer, c0)
-            + outside_short_segments(&working, pads, net, &trace.layer, c1);
-        let bends_90 = internal_90_bends(c0) + internal_90_bends(c1) + usize::from(target_90);
-        let total_segs = c0.len() + c1.len();
-        let total_len: f64 = c0
+        let short_outside = assembled
             .iter()
-            .chain(c1.iter())
-            .map(|s| (s.x2 - s.x1).hypot(s.y2 - s.y1))
+            .filter(|(_, s)| {
+                (s.x2 - s.x1).hypot(s.y2 - s.y1) < SHORT_SEGMENT - 1e-6
+                    && !segment_inside_terminal_copper(
+                        &working,
+                        pads,
+                        net,
+                        &trace.layer,
+                        (s.x1, s.y1),
+                        (s.x2, s.y2),
+                    )
+            })
+            .count();
+        let bends_90 = internal_90_bends(c0) + internal_90_bends(c1) + usize::from(target_90);
+        let total_segs = assembled.len();
+        let total_len: f64 = assembled
+            .iter()
+            .map(|(_, s)| (s.x2 - s.x1).hypot(s.y2 - s.y1))
             .sum();
         (
             acute_fixed,
@@ -1362,25 +1532,31 @@ fn endpoint_drag(
         };
         vec![(width, segments)]
     };
+    let emitted: Vec<(f64, InteractiveRouteSegment)> = if chosen.len() == 2 {
+        assemble_dual_leg_segments(chosen[0].0, &chosen[0].1, chosen[1].0, &chosen[1].1)
+    } else {
+        chosen
+            .into_iter()
+            .flat_map(|(width, segments)| segments.into_iter().map(move |s| (width, s)))
+            .collect()
+    };
     let mut output = Vec::new();
-    for (width, segments) in chosen {
-        for segment in segments {
-            let replacement = BoardTrace {
-                id: next_board_id(&working.board, "drag-trace"),
-                layer: trace.layer.clone(),
-                width,
-                net_name: trace.net_name.clone(),
-                x1: segment.x1,
-                y1: segment.y1,
-                x2: segment.x2,
-                y2: segment.y2,
-            };
-            working.board.traces.push(replacement.clone());
-            operations.push(ChangeSetOperation::AddTrace {
-                trace: replacement.clone(),
-            });
-            output.push(replacement);
-        }
+    for (width, segment) in emitted {
+        let replacement = BoardTrace {
+            id: next_board_id(&working.board, "drag-trace"),
+            layer: trace.layer.clone(),
+            width,
+            net_name: trace.net_name.clone(),
+            x1: segment.x1,
+            y1: segment.y1,
+            x2: segment.x2,
+            y2: segment.y2,
+        };
+        working.board.traces.push(replacement.clone());
+        operations.push(ChangeSetOperation::AddTrace {
+            trace: replacement.clone(),
+        });
+        output.push(replacement);
     }
     if output.is_empty() {
         return Err("endpoint route is empty".into());

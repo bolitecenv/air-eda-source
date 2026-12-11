@@ -837,6 +837,168 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
             "{label}: {body}"
         );
     }
+
+    for (label, cx, cy) in [
+        ("merge-80-179", 80.0, 179.0),
+        ("merge-mid", 80.25322513967896, 179.33174245351367),
+        ("merge-near-corner", 81.8, 180.88),
+    ] {
+        let request = DragRouteRequest {
+            traces: vec![seg2.clone()],
+            picked_id: "drag-trace-2".into(),
+            grab_x: seg2.x2,
+            grab_y: seg2.y2,
+            cursor_x: cx,
+            cursor_y: cy,
+            drag_endpoint: Some("end".into()),
+        };
+        let response = preview_drag_route(
+            Path("chained-terminal-stubs".into()),
+            State(state.clone()),
+            Json(request),
+        )
+        .await
+        .into_response();
+        let status = response.status();
+        let body: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(status, StatusCode::OK, "{label}: {body}");
+        assert_eq!(body["preview"]["safe_to_apply"], true, "{label}: {body}");
+        assert_eq!(
+            body["preview"]["regression_issue_count"], 0,
+            "{label}: {body}"
+        );
+        let traces = body["traces"].as_array().unwrap();
+        assert_eq!(traces.len(), 3, "collinear split should merge: {label}: {body}");
+        let has_target_vertex = traces.iter().any(|t| {
+            let x1 = t["x1"].as_f64().unwrap();
+            let y1 = t["y1"].as_f64().unwrap();
+            let x2 = t["x2"].as_f64().unwrap();
+            let y2 = t["y2"].as_f64().unwrap();
+            (x1 - cx).hypot(y1 - cy) < 1e-3 || (x2 - cx).hypot(y2 - cy) < 1e-3
+        });
+        assert!(
+            !has_target_vertex,
+            "merged diagonal must not retain an intermediate vertex at target: {label}: {body}"
+        );
+    }
+
+    // Also verify dragging an already-split short (< 4.8-unit) diagonal corner
+    // merges cleanly without falsely treating the continuation at `far` as a T-junction.
+    {
+        let split_1 = BoardTrace {
+            id: "drag-trace-1".into(),
+            layer: "front_copper".into(),
+            width: 1.6,
+            net_name: Some("USB_CC1".into()),
+            x1: 90.05,
+            y1: 181.6,
+            x2: 82.52148268616529,
+            y2: 181.6,
+        };
+        let split_2 = BoardTrace {
+            id: "drag-trace-2".into(),
+            layer: "front_copper".into(),
+            width: 1.6,
+            net_name: Some("USB_CC1".into()),
+            x1: 82.52148268616529,
+            y1: 181.6,
+            x2: 80.25322513967896,
+            y2: 179.33174245351367,
+        };
+        let split_3 = BoardTrace {
+            id: "drag-trace-3".into(),
+            layer: "front_copper".into(),
+            width: 1.6,
+            net_name: Some("USB_CC1".into()),
+            x1: 77.75,
+            y1: 175.5,
+            x2: 77.75,
+            y2: 176.8285173138347,
+        };
+        let split_4 = BoardTrace {
+            id: "drag-trace-4".into(),
+            layer: "front_copper".into(),
+            width: 1.6,
+            net_name: Some("USB_CC1".into()),
+            x1: 77.75,
+            y1: 176.8285173138347,
+            x2: 80.25322513967896,
+            y2: 179.33174245351367,
+        };
+        let mut p = state.projects.write().await;
+        let proj = p.get_mut("chained-terminal-stubs").unwrap();
+        proj.board
+            .traces
+            .retain(|t| !t.id.starts_with("drag-trace-"));
+        proj.board
+            .traces
+            .extend([split_1, split_2.clone(), split_3, split_4]);
+    }
+    for (label, cx, cy) in [
+        ("already-split-mid", 80.0, 179.08),
+        ("already-split-near-corner", 81.8, 180.88),
+    ] {
+        let request = DragRouteRequest {
+            traces: vec![BoardTrace {
+                id: "drag-trace-2".into(),
+                layer: "front_copper".into(),
+                width: 1.6,
+                net_name: Some("USB_CC1".into()),
+                x1: 82.52148268616529,
+                y1: 181.6,
+                x2: 80.25322513967896,
+                y2: 179.33174245351367,
+            }],
+            picked_id: "drag-trace-2".into(),
+            grab_x: 80.25322513967896,
+            grab_y: 179.33174245351367,
+            cursor_x: cx,
+            cursor_y: cy,
+            drag_endpoint: Some("end".into()),
+        };
+        let response = preview_drag_route(
+            Path("chained-terminal-stubs".into()),
+            State(state.clone()),
+            Json(request),
+        )
+        .await
+        .into_response();
+        let status = response.status();
+        let body: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(status, StatusCode::OK, "{label}: {body}");
+        assert_eq!(body["preview"]["safe_to_apply"], true, "{label}: {body}");
+        assert_eq!(
+            body["preview"]["regression_issue_count"], 0,
+            "{label}: {body}"
+        );
+        let removed = body["removed_trace_ids"].as_array().unwrap();
+        for expected in ["drag-trace-2", "drag-trace-4", "drag-trace-3"] {
+            assert!(
+                removed.iter().any(|id| id == expected),
+                "missing {expected} in {label}: {body}"
+            );
+        }
+        let traces = body["traces"].as_array().unwrap();
+        assert_eq!(traces.len(), 2, "{label}: {body}");
+        let has_target_vertex = traces.iter().any(|t| {
+            let x1 = t["x1"].as_f64().unwrap();
+            let y1 = t["y1"].as_f64().unwrap();
+            let x2 = t["x2"].as_f64().unwrap();
+            let y2 = t["y2"].as_f64().unwrap();
+            (x1 - cx).hypot(y1 - cy) < 1e-3 || (x2 - cx).hypot(y2 - cy) < 1e-3
+        });
+        assert!(!has_target_vertex, "{label}: {body}");
+    }
 }
 
 #[tokio::test]
