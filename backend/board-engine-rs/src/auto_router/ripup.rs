@@ -1981,6 +1981,260 @@ pub fn rip_up_retry_route(
             }
         }
 
+        // Zero-history polish pass: negotiated-congestion history (`grid.hist`)
+        // accumulates along channels that had temporary blockers during earlier
+        // rip-up iterations, causing A* to weave in unnecessary sawtooths around
+        // empty copper. Re-route complex non-branching segments once with `hist`
+        // cleared, accepting any replacement that reduces via count, bends, or
+        // wirelength with zero crossings and zero new DRC violations.
+        if !progress.is_cancelled() && routed.iter().any(Option::is_some) {
+            grid.clear_hist();
+            let mut has_dependent = vec![false; conns.len()];
+            for rc in routed.iter().flatten() {
+                for &dep in &rc.deps {
+                    if dep < has_dependent.len() {
+                        has_dependent[dep] = true;
+                    }
+                }
+            }
+            for c in 0..conns.len() {
+                if progress.is_cancelled() {
+                    break;
+                }
+                if has_dependent[c] {
+                    continue;
+                }
+                let Some(old_ref) = routed[c].as_ref() else {
+                    continue;
+                };
+                if !old_ref.deps.is_empty() {
+                    continue;
+                }
+                let conn = &conns[c];
+                let route = &routes[conn.net];
+                if length_targets.and_then(|t| t.get(&route.name)).is_some() {
+                    continue;
+                }
+                let old_legs: usize = old_ref
+                    .segments
+                    .iter()
+                    .map(|(pts, _)| pts.len().saturating_sub(1))
+                    .sum();
+                if old_legs <= 2 && old_ref.vias.is_empty() {
+                    continue;
+                }
+
+                let old = routed[c].take().unwrap();
+                grid.release(c as i32, &old.owned);
+
+                let via_keepout: Vec<(f64, f64, f64)> = routed
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != c)
+                    .filter_map(|(_, slot)| slot.as_ref())
+                    .flat_map(|rc| {
+                        rc.vias.iter().map(|&(x, y)| {
+                            let diameter = if rc
+                                .via_in_pad
+                                .iter()
+                                .any(|&(px, py)| (px - x).hypot(py - y) < 0.01)
+                            {
+                                via_spec.pad_diameter
+                            } else {
+                                via_spec.diameter
+                            };
+                            (x, y, diameter)
+                        })
+                    })
+                    .collect();
+
+                let a = old.a;
+                let b = old.b;
+                let width = old.width;
+                let path_is_clear = |attempt: &RouteAttempt, path: &CellPath| {
+                    if !attempt.via_in_pad.iter().all(|&(x, y)| {
+                        stub_obstacles.via_clear(&route.name, x, y, via_spec.pad_diameter)
+                            && pad_via_keepouts.iter().all(|&(vx, vy, spacing)| {
+                                (x - vx).hypot(y - vy) >= spacing - 1e-6
+                            })
+                    }) {
+                        return false;
+                    }
+                    let (aex, aey) = grid.center(attempt.a_cell.0, attempt.a_cell.1);
+                    let (bex, bey) = grid.center(attempt.b_cell.0, attempt.b_cell.1);
+                    let sl = path.first().map(|p| p.2).unwrap_or(0);
+                    let el = path.last().map(|p| p.2).unwrap_or(0);
+                    if let Some(outline) = stub_obstacles.outline {
+                        let source = &route.anchors[a];
+                        let dest = &route.anchors[b];
+                        let (segments, _, _, _) = rrr_path_geometry(
+                            &grid,
+                            path,
+                            (source.x, source.y),
+                            (source.pw / 2., source.ph / 2.),
+                            (dest.x, dest.y),
+                            (dest.pw / 2., dest.ph / 2.),
+                            &conn_net,
+                            conn.net as i32,
+                        );
+                        if !segments.iter().all(|(points, _)| {
+                            points.windows(2).all(|leg| {
+                                track_inside_outline(
+                                    leg[0],
+                                    leg[1],
+                                    outline,
+                                    rules.min_edge_clearance + width / 2.0,
+                                )
+                            })
+                        }) {
+                            return false;
+                        }
+                    }
+                    let clear = |anchor: &RouteAnchor, end, layer: usize| {
+                        let mut points = pad_attach(
+                            (anchor.x, anchor.y),
+                            (anchor.pw / 2.0, anchor.ph / 2.0),
+                            end,
+                        );
+                        points.push(end);
+                        points.windows(2).all(|w| {
+                            stub_obstacles.clear(
+                                layer,
+                                &layer_names[layer],
+                                &route.name,
+                                width,
+                                w[0],
+                                w[1],
+                            )
+                        })
+                    };
+                    clear(&route.anchors[a], (aex, aey), sl)
+                        && clear(&route.anchors[b], (bex, bey), el)
+                };
+
+                let mut accepted_new = false;
+                if let Some((0, _, _, attempt, path)) = best_connection_attempt(
+                    &grid,
+                    &route.anchors[a],
+                    &route.anchors[b],
+                    conn.net as i32,
+                    &conn_net,
+                    &via_keepout,
+                    None,
+                    c,
+                    None,
+                    via_spec,
+                    &path_is_clear,
+                ) {
+                    let end_a = PathEndpoint::Pad {
+                        xy: (route.anchors[a].x, route.anchors[a].y),
+                        half: (route.anchors[a].pw / 2.0, route.anchors[a].ph / 2.0),
+                    };
+                    let end_b = PathEndpoint::Pad {
+                        xy: (route.anchors[b].x, route.anchors[b].y),
+                        half: (route.anchors[b].pw / 2.0, route.anchors[b].ph / 2.0),
+                    };
+                    let (segments, mut vias, mut crossed, wire) = rrr_path_geometry_endpoints(
+                        &grid,
+                        &path,
+                        end_a,
+                        end_b,
+                        &conn_net,
+                        conn.net as i32,
+                    );
+                    vias.extend(attempt.via_in_pad.iter().copied());
+                    for &(vx, vy) in &attempt.via_in_pad {
+                        let (vc, vr) = grid.cell_of(vx, vy);
+                        for layer in 0..=1 {
+                            let owner = grid.owner(layer, vc, vr);
+                            if owner >= 0 && conn_net[owner as usize] != conn.net as i32 {
+                                crossed.insert(owner as usize);
+                            }
+                        }
+                    }
+                    let first_cell = path.first().copied().unwrap_or((0, 0, 0));
+                    let last_cell = path.last().copied().unwrap_or((0, 0, 0));
+                    let (aex, aey) = grid.center(first_cell.0, first_cell.1);
+                    let (bex, bey) = grid.center(last_cell.0, last_cell.1);
+                    let stub_cells: Vec<(usize, usize, usize)> = grid
+                        .seg_cells(route.anchors[a].x, route.anchors[a].y, aex, aey)
+                        .into_iter()
+                        .map(|(cc, rr)| (cc, rr, first_cell.2))
+                        .chain(
+                            grid.seg_cells(bex, bey, route.anchors[b].x, route.anchors[b].y)
+                                .into_iter()
+                                .map(|(cc, rr)| (cc, rr, last_cell.2)),
+                        )
+                        .collect();
+                    for &(cc, rr, ll) in &stub_cells {
+                        let o = grid.owner(ll, cc, rr);
+                        if o >= 0 && conn_net[o as usize] != conn.net as i32 {
+                            crossed.insert(o as usize);
+                        }
+                    }
+
+                    let new_legs: usize = segments
+                        .iter()
+                        .map(|(pts, _)| pts.len().saturating_sub(1))
+                        .sum();
+                    let improved = crossed.is_empty()
+                        && vias.len() <= old.vias.len()
+                        && (vias.len(), new_legs, (wire * 2.0).round() as i64)
+                            < (old.vias.len(), old_legs, (old.wirelength * 2.0).round() as i64);
+
+                    if improved {
+                        let hr = (((width / 2.0 + 3.0) / grid.cell).ceil() as i64).max(2)
+                            + halo_bonus;
+                        let hr_via = hr + 1;
+                        let mut new_owned: Vec<(u8, usize)> = Vec::new();
+                        for &(cc, rr, ll) in &path {
+                            grid.mark(ll, cc, rr, hr, c as i32, &mut new_owned);
+                        }
+                        for &(cc, rr, ll) in &stub_cells {
+                            grid.mark(ll, cc, rr, hr, c as i32, &mut new_owned);
+                        }
+                        for &(vx, vy) in &vias {
+                            let (vc, vr) = grid.cell_of(vx, vy);
+                            grid.mark(0, vc, vr, hr_via, c as i32, &mut new_owned);
+                            grid.mark(1, vc, vr, hr_via, c as i32, &mut new_owned);
+                        }
+                        let verify_owned = new_owned.clone();
+                        routed[c] = Some(RoutedConn {
+                            a,
+                            b,
+                            segments,
+                            vias,
+                            via_in_pad: attempt.via_in_pad,
+                            width,
+                            owned: new_owned,
+                            wirelength: wire,
+                            deps: Vec::new(),
+                        });
+                        if rrr_find_violations(
+                            &routed,
+                            &conns,
+                            routes,
+                            &pad_obstacles,
+                            layer_names.len(),
+                            via_spec,
+                            &project.design_rules,
+                        )
+                        .is_empty()
+                        {
+                            accepted_new = true;
+                        } else {
+                            routed[c] = None;
+                            grid.release(c as i32, &verify_owned);
+                        }
+                    }
+                }
+                if !accepted_new {
+                    grid.restore(c as i32, &old.owned);
+                    routed[c] = Some(old);
+                }
+            }
+        }
+
         // Assemble the candidate from committed connections (also used for the
         // live partial rendering shipped during routing).
         let candidate = assemble_candidate(&routed, &conns, routes, nets_routed, via_spec);
@@ -2900,5 +3154,71 @@ mod tests {
         assert_eq!(grid.owner(0, 1, 1), -1);
         assert_eq!(grid.owner(0, 3, 3), -1);
         assert_eq!(grid.owner(0, 5, 5), -1);
+    }
+
+    #[test]
+    fn layer_grid_clear_hist_and_restore() {
+        let mut grid = LayerGrid::from_hard(&[
+            RouteGrid::new(0.0, 0.0, 20.0, 20.0, 2.0),
+            RouteGrid::new(0.0, 0.0, 20.0, 20.0, 2.0),
+        ]);
+        let mut owned = Vec::new();
+        grid.mark(0, 2, 2, 1, 7, &mut owned);
+        grid.bump_hist(0, 2, 2, 2, 4);
+        assert!(grid.hist[0][grid.idx(2, 2)] > 0);
+        grid.clear_hist();
+        assert!(grid.hist.iter().all(|layer| layer.iter().all(|&h| h == 0)));
+        grid.release(7, &owned);
+        assert_eq!(grid.owner(0, 2, 2), -1);
+        grid.restore(7, &owned);
+        assert_eq!(grid.owner(0, 2, 2), 7);
+    }
+
+    #[test]
+    fn zero_history_polish_produces_clean_routes_under_crossings() {
+        let mut project = Project::default();
+        project.board.layer_count = 2;
+        let routes = vec![
+            NetRoute {
+                name: "N_H".into(),
+                width: 1.6,
+                anchors: vec![anchor(10.0, 50.0), anchor(90.0, 50.0)],
+            },
+            NetRoute {
+                name: "N_V1".into(),
+                width: 1.6,
+                anchors: vec![anchor(40.0, 10.0), anchor(40.0, 90.0)],
+            },
+            NetRoute {
+                name: "N_V2".into(),
+                width: 1.6,
+                anchors: vec![anchor(60.0, 10.0), anchor(60.0, 90.0)],
+            },
+        ];
+        let result = rip_up_retry_route(
+            &project,
+            &HashMap::new(),
+            &routes,
+            None,
+            RetryOptions {
+                optimize: false,
+                max_trials: 1,
+                layer_count: 2,
+            },
+            None,
+            &ProgressReporter::new(None, "polish-crossing".into()),
+        );
+        assert!(result.unrouted_connections.is_empty());
+        let h_traces: Vec<_> = result
+            .traces
+            .iter()
+            .filter(|t| t.net_name.as_deref() == Some("N_H"))
+            .collect();
+        assert!(
+            h_traces.len() <= 3,
+            "crossing route should stay clean after polish pass, got {} segments: {:?}",
+            h_traces.len(),
+            h_traces
+        );
     }
 }

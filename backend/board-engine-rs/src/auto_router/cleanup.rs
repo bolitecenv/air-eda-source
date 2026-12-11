@@ -94,6 +94,35 @@ fn has_self_contact(pts: &[Point]) -> bool {
     false
 }
 
+fn project_onto_segment(p: Point, a: Point, b: Point) -> (f64, Point) {
+    let dx = b.0 - a.0;
+    let dy = b.1 - a.1;
+    let len2 = dx * dx + dy * dy;
+    if len2 <= EPS * EPS {
+        return (0.0, a);
+    }
+    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0);
+    (t, (a.0 + t * dx, a.1 + t * dy))
+}
+
+fn segment_intersection_point(a: Point, b: Point, c: Point, d: Point) -> Option<Point> {
+    let r = (b.0 - a.0, b.1 - a.1);
+    let s = (d.0 - c.0, d.1 - c.1);
+    let denom = r.0 * s.1 - r.1 * s.0;
+    if denom.abs() <= EPS * (r.0.hypot(r.1) * s.0.hypot(s.1)).max(1.0) {
+        return None;
+    }
+    let ca = (c.0 - a.0, c.1 - a.1);
+    let t = (ca.0 * s.1 - ca.1 * s.0) / denom;
+    let u = (ca.0 * r.1 - ca.1 * r.0) / denom;
+    if (-EPS..=1.0 + EPS).contains(&t) && (-EPS..=1.0 + EPS).contains(&u) {
+        let t = t.clamp(0.0, 1.0);
+        Some((a.0 + t * r.0, a.1 + t * r.1))
+    } else {
+        None
+    }
+}
+
 /// Replace sharp 90° corners (both pure H+V bends and 45°+45° V-notch
 /// triangles) and acute (<85°) hairpins with clearance-checked 45° chamfers,
 /// flat bypasses, or smooth 45°-ortho-45° trapezoids. Always preserves exact
@@ -188,7 +217,19 @@ fn chamfer_right_angles(
                         } else {
                             (curr.0 + vx / lv * d, curr.1 + vy / lv * d)
                         };
-                        if (q2.0 - q1.0).hypot(q2.1 - q1.1) < 0.25 || !clear(q1, q2) {
+                        let bevel_len = (q2.0 - q1.0).hypot(q2.1 - q1.1);
+                        let rem1 = (q1.0 - prev.0).hypot(q1.1 - prev.1);
+                        let rem2 = (next.0 - q2.0).hypot(next.1 - q2.1);
+                        // Avoid introducing new sub-0.3 mm segments (DFM_SHORT_SEGMENT)
+                        // unless collapsing an already-short two-leg V-notch.
+                        if (rem1 >= EPS && rem1 < 3.0 - EPS)
+                            || (rem2 >= EPS && rem2 < 3.0 - EPS)
+                            || (bevel_len < 3.0 - EPS
+                                && !(rem1 < EPS && rem2 < EPS && lu < 3.0 - EPS && lv < 3.0 - EPS))
+                        {
+                            continue;
+                        }
+                        if bevel_len < 0.25 || !clear(q1, q2) {
                             continue;
                         }
                         let mut cand = Vec::with_capacity(pts.len() + 1);
@@ -505,78 +546,312 @@ pub fn cleanup_routes(
                         >= t.width / 2.0 + rules.min_edge_clearance - EPS
             })
         };
-        let pulled = pull(&points, clear);
-        let chamfered = chamfer_right_angles(&pulled, t.width, clear);
-        let cleaned_pts = if chamfered != pulled {
-            pull(&chamfered, clear)
-        } else {
-            chamfered
-        };
-        if cleaned_pts == points {
-            continue;
-        }
-        let replacement: Vec<_> = cleaned_pts
-            .windows(2)
-            .map(|w| BoardTrace {
-                x1: w[0].0,
-                y1: w[0].1,
-                x2: w[1].0,
-                y2: w[1].1,
-                ..t.clone()
-            })
-            .collect();
         let old: Vec<_> = chain.iter().map(|&i| &original[i]).collect();
-        // Degree-two endpoints alone do not describe a poured net: a trace
-        // body can be the only bridge to a land, barrel, other track or island.
-        // Preserve every such contact witness before shortening this chain.
-        let loses_contact = |touch: &dyn Fn(&BoardTrace) -> bool| {
-            old.iter().any(|t| touch(t)) && !replacement.iter().any(touch)
-        };
-        let loses_pad = pads
-            .iter()
-            .filter(|p| p.net == t.net_name && pad_on(p, &t.layer))
-            .any(|p| {
-                loses_contact(&|u| p.land().line_gap([u.x1, u.y1], [u.x2, u.y2], u.width) <= EPS)
-            });
-        let loses_via = project
-            .board
-            .vias
-            .iter()
-            .filter(|v| v.net_name == t.net_name)
-            .any(|v| {
-                loses_contact(&|u| {
-                    point_segment_distance(v.x, v.y, u.x1, u.y1, u.x2, u.y2)
-                        <= (v.diameter + u.width) / 2.0 + EPS
-                        && (u.x1 - v.x)
-                            .hypot(u.y1 - v.y)
-                            .max((u.x2 - v.x).hypot(u.y2 - v.y))
-                            + u.width / 2.0
-                            >= v.drill / 2.0 - EPS
-                })
-            });
-        let changes_branch = traces
-            .iter()
-            .filter(|u| {
-                u.net_name == t.net_name
-                    && u.layer == t.layer
-                    && !removed.contains(&u.id)
-                    && !old.iter().any(|t| t.id == u.id)
-            })
-            .any(|u| {
-                let touch = |v: &BoardTrace| {
-                    segment_segment_distance(ends(u)[0], ends(u)[1], ends(v)[0], ends(v)[1])
-                        <= (u.width + v.width) / 2.0 + EPS
-                };
-                old.iter().any(|v| touch(v)) != replacement.iter().any(touch)
-            });
-        let loses_plane = regions
-            .iter()
-            .filter(|r| Some(&r.net_name) == t.net_name.as_ref() && r.layer == t.layer)
-            .any(|r| loses_contact(&|u| r.contacts_trace(u)));
-        if loses_pad || loses_via || changes_branch || loses_plane {
-            continue;
+        let old_id_set: BTreeSet<&str> = old.iter().map(|u| u.id.as_str()).collect();
+        let first_pt = points[0];
+        let last_pt = *points.last().unwrap();
+        // Pin any mid-segment contact with a same-net via, branch trace, or pad so
+        // pulling simplifies the sawtooth sub-spans on either side instead of
+        // pulling straight off the interior junction and failing loses_via/changes_branch.
+        let mut pins_per_seg: Vec<Vec<(f64, Point)>> = vec![Vec::new(); points.len() - 1];
+        for v in &project.board.vias {
+            if v.net_name != t.net_name {
+                continue;
+            }
+            let via_reach = v.diameter / 2.0 + t.width / 2.0 + EPS;
+            if (v.x - first_pt.0).hypot(v.y - first_pt.1) <= via_reach
+                || (v.x - last_pt.0).hypot(v.y - last_pt.1) <= via_reach
+            {
+                continue;
+            }
+            let mut best: Option<(usize, f64, f64, Point)> = None;
+            for (seg_idx, seg) in points.windows(2).enumerate() {
+                let (a, b) = (seg[0], seg[1]);
+                let d = point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1);
+                if d <= via_reach
+                    && (a.0 - v.x)
+                        .hypot(a.1 - v.y)
+                        .max((b.0 - v.x).hypot(b.1 - v.y))
+                        + t.width / 2.0
+                        >= v.drill / 2.0 - EPS
+                    && best.is_none_or(|(_, bd, _, _)| d < bd)
+                {
+                    let (tp, proj) = project_onto_segment((v.x, v.y), a, b);
+                    best = Some((seg_idx, d, tp, proj));
+                }
+            }
+            if let Some((seg_idx, _, tp, proj)) = best {
+                pins_per_seg[seg_idx].push((tp, proj));
+            }
         }
-        let mut replacement = replacement;
+        for pad in &pads {
+            if pad.net != t.net_name || !pad_on(pad, &t.layer) {
+                continue;
+            }
+            if pad.land().point_sdf(first_pt.0, first_pt.1) <= t.width / 2.0 + 0.6
+                || pad.land().point_sdf(last_pt.0, last_pt.1) <= t.width / 2.0 + 0.6
+            {
+                continue;
+            }
+            let mut best: Option<(usize, f64, f64, Point)> = None;
+            for (seg_idx, seg) in points.windows(2).enumerate() {
+                let (a, b) = (seg[0], seg[1]);
+                if pad.land().line_gap([a.0, a.1], [b.0, b.1], t.width) <= EPS {
+                    let d = point_segment_distance(pad.cx, pad.cy, a.0, a.1, b.0, b.1);
+                    if best.is_none_or(|(_, bd, _, _)| d < bd) {
+                        let (tp, proj) = project_onto_segment((pad.cx, pad.cy), a, b);
+                        best = Some((seg_idx, d, tp, proj));
+                    }
+                }
+            }
+            if let Some((seg_idx, _, tp, proj)) = best {
+                pins_per_seg[seg_idx].push((tp, proj));
+            }
+        }
+        for u in &traces {
+            if removed.contains(&u.id)
+                || old_id_set.contains(u.id.as_str())
+                || u.net_name != t.net_name
+                || u.layer != t.layer
+            {
+                continue;
+            }
+            let [u0, u1] = ends(u);
+            let tol = (u.width + t.width) / 2.0 + EPS;
+            for &ue in &[u0, u1] {
+                if (ue.0 - first_pt.0).hypot(ue.1 - first_pt.1) <= EPS
+                    || (ue.0 - last_pt.0).hypot(ue.1 - last_pt.1) <= EPS
+                {
+                    continue;
+                }
+                let mut best: Option<(usize, f64, f64, Point)> = None;
+                for (seg_idx, seg) in points.windows(2).enumerate() {
+                    let (a, b) = (seg[0], seg[1]);
+                    let d = point_segment_distance(ue.0, ue.1, a.0, a.1, b.0, b.1);
+                    if d <= tol && best.is_none_or(|(_, bd, _, _)| d < bd) {
+                        let (tp, proj) = project_onto_segment(ue, a, b);
+                        best = Some((seg_idx, d, tp, proj));
+                    }
+                }
+                if let Some((seg_idx, _, tp, proj)) = best {
+                    pins_per_seg[seg_idx].push((tp, proj));
+                }
+            }
+            for (seg_idx, seg) in points.windows(2).enumerate() {
+                let (a, b) = (seg[0], seg[1]);
+                let u0_at_end =
+                    (u0.0 - a.0).hypot(u0.1 - a.1) <= EPS || (u0.0 - b.0).hypot(u0.1 - b.1) <= EPS;
+                let u1_at_end =
+                    (u1.0 - a.0).hypot(u1.1 - a.1) <= EPS || (u1.0 - b.0).hypot(u1.1 - b.1) <= EPS;
+                if !u0_at_end && !u1_at_end {
+                    if let Some(ix) = segment_intersection_point(a, b, u0, u1) {
+                        pins_per_seg[seg_idx].push(project_onto_segment(ix, a, b));
+                    }
+                }
+            }
+        }
+        let mut expanded_pts: Vec<Point> = vec![points[0]];
+        let mut pinned_indices: Vec<usize> = vec![0];
+        for (seg_idx, seg) in points.windows(2).enumerate() {
+            let (a, b) = (seg[0], seg[1]);
+            let a_idx = expanded_pts.len() - 1;
+            let interior_pins = &mut pins_per_seg[seg_idx];
+            interior_pins
+                .sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(std::cmp::Ordering::Equal));
+            let mut pin_b = false;
+            for &(_, proj) in interior_pins.iter() {
+                if (proj.0 - a.0).hypot(proj.1 - a.1) <= EPS {
+                    pinned_indices.push(a_idx);
+                } else if (proj.0 - b.0).hypot(proj.1 - b.1) <= EPS {
+                    pin_b = true;
+                } else if expanded_pts
+                    .last()
+                    .is_some_and(|last| (proj.0 - last.0).hypot(proj.1 - last.1) > EPS)
+                {
+                    expanded_pts.push(proj);
+                    pinned_indices.push(expanded_pts.len() - 1);
+                }
+            }
+            expanded_pts.push(b);
+            if pin_b {
+                pinned_indices.push(expanded_pts.len() - 1);
+            }
+        }
+        pinned_indices.push(expanded_pts.len() - 1);
+        pinned_indices.sort_unstable();
+        pinned_indices.dedup();
+
+        let validate_pts = |cand_pts: &[Point]| -> Option<Vec<BoardTrace>> {
+            if cand_pts.len() < 2 || has_self_contact(cand_pts) {
+                return None;
+            }
+            let replacement: Vec<_> = cand_pts
+                .windows(2)
+                .map(|w| BoardTrace {
+                    x1: w[0].0,
+                    y1: w[0].1,
+                    x2: w[1].0,
+                    y2: w[1].1,
+                    ..t.clone()
+                })
+                .collect();
+            // Degree-two endpoints alone do not describe a poured net: a trace
+            // body can be the only bridge to a land, barrel, other track or island.
+            // Preserve every such contact witness before shortening this chain.
+            let loses_contact = |touch: &dyn Fn(&BoardTrace) -> bool| {
+                old.iter().any(|u| touch(u)) && !replacement.iter().any(touch)
+            };
+            let loses_pad = pads
+                .iter()
+                .filter(|p| p.net == t.net_name && pad_on(p, &t.layer))
+                .any(|p| {
+                    loses_contact(&|u| p.land().line_gap([u.x1, u.y1], [u.x2, u.y2], u.width) <= EPS)
+                });
+            let loses_via = project
+                .board
+                .vias
+                .iter()
+                .filter(|v| v.net_name == t.net_name)
+                .any(|v| {
+                    loses_contact(&|u| {
+                        point_segment_distance(v.x, v.y, u.x1, u.y1, u.x2, u.y2)
+                            <= (v.diameter + u.width) / 2.0 + EPS
+                            && (u.x1 - v.x)
+                                .hypot(u.y1 - v.y)
+                                .max((u.x2 - v.x).hypot(u.y2 - v.y))
+                                + u.width / 2.0
+                                >= v.drill / 2.0 - EPS
+                    })
+                });
+            let changes_branch = traces
+                .iter()
+                .filter(|u| {
+                    u.net_name == t.net_name
+                        && u.layer == t.layer
+                        && !removed.contains(&u.id)
+                        && !old_id_set.contains(u.id.as_str())
+                })
+                .any(|u| {
+                    let touch = |v: &BoardTrace| {
+                        segment_segment_distance(ends(u)[0], ends(u)[1], ends(v)[0], ends(v)[1])
+                            <= (u.width + v.width) / 2.0 + EPS
+                    };
+                    old.iter().any(|v| touch(v)) != replacement.iter().any(touch)
+                });
+            let loses_plane = regions
+                .iter()
+                .filter(|r| Some(&r.net_name) == t.net_name.as_ref() && r.layer == t.layer)
+                .any(|r| loses_contact(&|u| r.contacts_trace(u)));
+            if loses_pad || loses_via || changes_branch || loses_plane {
+                return None;
+            }
+            // Refill-aware connectivity is authoritative. Even shortening a foreign
+            // track can alter a thermal spoke/island when pours are regenerated;
+            // cached contact witnesses cannot prove those resulting connections.
+            let mut scratch = project.clone();
+            scratch.board.traces = traces
+                .iter()
+                .filter(|u| !removed.contains(&u.id) && !old_id_set.contains(u.id.as_str()))
+                .cloned()
+                .chain(replacement.iter().cloned())
+                .collect();
+            let progress = board_connectivity(&scratch, library);
+            if baseline_connectivity.nets.iter().any(|n| {
+                !progress.nets.iter().any(|m| {
+                    m.net_name == n.net_name
+                        && m.required_segments == n.required_segments
+                        && m.connected_segments >= n.connected_segments
+                })
+            }) {
+                return None;
+            }
+            Some(replacement)
+        };
+
+        let clean_span = |sub: &[Point]| -> Vec<Point> {
+            let pulled = pull(sub, &clear);
+            let chamfered = chamfer_right_angles(&pulled, t.width, &clear);
+            if chamfered != pulled {
+                pull(&chamfered, &clear)
+            } else {
+                chamfered
+            }
+        };
+
+        let accepted_replacement = if pinned_indices.len() == 2 {
+            let cleaned_pts = clean_span(&points);
+            if cleaned_pts == points {
+                None
+            } else {
+                validate_pts(&cleaned_pts)
+            }
+        } else {
+            let num_subs = pinned_indices.len() - 1;
+            let orig_subs: Vec<&[Point]> = pinned_indices
+                .windows(2)
+                .map(|w| &expanded_pts[w[0]..=w[1]])
+                .collect();
+            let cleaned_subs: Vec<Vec<Point>> = orig_subs
+                .iter()
+                .map(|sub| {
+                    let has_short = sub
+                        .windows(2)
+                        .any(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1) < 3.0 - EPS);
+                    if sub.len() >= 4 || has_short {
+                        clean_span(sub)
+                    } else {
+                        sub.to_vec()
+                    }
+                })
+                .collect();
+            let assemble = |mask: &[bool]| -> Vec<Point> {
+                let mut joined: Vec<Point> = Vec::new();
+                for (r, &use_cleaned) in mask.iter().enumerate() {
+                    let slice: &[Point] = if use_cleaned {
+                        &cleaned_subs[r]
+                    } else {
+                        orig_subs[r]
+                    };
+                    if joined.is_empty() {
+                        joined.extend_from_slice(slice);
+                    } else if slice.len() > 1 {
+                        joined.extend_from_slice(&slice[1..]);
+                    }
+                }
+                merge_collinear_points(joined)
+            };
+            let all_mask = vec![true; num_subs];
+            let all_pts = assemble(&all_mask);
+            if all_pts != points {
+                if let Some(rep) = validate_pts(&all_pts) {
+                    Some(rep)
+                } else {
+                    let mut best_mask = vec![false; num_subs];
+                    let mut best_rep = None;
+                    for r in 0..num_subs {
+                        if cleaned_subs[r] == orig_subs[r] {
+                            continue;
+                        }
+                        let mut trial_mask = best_mask.clone();
+                        trial_mask[r] = true;
+                        let trial_pts = assemble(&trial_mask);
+                        if trial_pts != points {
+                            if let Some(rep) = validate_pts(&trial_pts) {
+                                best_mask = trial_mask;
+                                best_rep = Some(rep);
+                            }
+                        }
+                    }
+                    best_rep
+                }
+            } else {
+                None
+            }
+        };
+
+        let Some(mut replacement) = accepted_replacement else {
+            continue;
+        };
         for trace in &mut replacement {
             let id = loop {
                 serial += 1;
@@ -586,26 +861,6 @@ pub fn cleanup_routes(
                 }
             };
             trace.id = id;
-        }
-        // Refill-aware connectivity is authoritative. Even shortening a foreign
-        // track can alter a thermal spoke/island when pours are regenerated;
-        // cached contact witnesses cannot prove those resulting connections.
-        let mut scratch = project.clone();
-        scratch.board.traces = traces
-            .iter()
-            .filter(|u| !removed.contains(&u.id) && !old.iter().any(|v| v.id == u.id))
-            .cloned()
-            .chain(replacement.iter().cloned())
-            .collect();
-        let progress = board_connectivity(&scratch, library);
-        if baseline_connectivity.nets.iter().any(|n| {
-            !progress.nets.iter().any(|m| {
-                m.net_name == n.net_name
-                    && m.required_segments == n.required_segments
-                    && m.connected_segments >= n.connected_segments
-            })
-        }) {
-            continue;
         }
         let old_ids: Vec<String> = chain.iter().map(|&i| original[i].id.clone()).collect();
         for id in &old_ids {
@@ -1250,6 +1505,71 @@ pub fn collapse_redundant_vias(
     any_collapsed
 }
 
+fn canonicalize_ar_ids_in_str(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let boundary = i == 0 || {
+            let prev = bytes[i - 1];
+            !prev.is_ascii_alphanumeric() && prev != b'_' && prev != b'-'
+        };
+        if boundary && bytes[i..].starts_with(b"ar-") {
+            let mut j = i + 3;
+            while j < bytes.len()
+                && (bytes[j].is_ascii_alphanumeric()
+                    || matches!(bytes[j], b'_' | b'-' | b'+' | b'.'))
+            {
+                j += 1;
+            }
+            if j > i + 3 {
+                out.push_str("<ar>");
+                i = j;
+                continue;
+            }
+        }
+        let ch = text[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn canonicalize_json_value(val: &mut serde_json::Value) {
+    match val {
+        serde_json::Value::String(s) => {
+            *s = canonicalize_ar_ids_in_str(s);
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                canonicalize_json_value(item);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for v in map.values_mut() {
+                canonicalize_json_value(v);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn canonicalize_issue_fingerprint(mut issue: core_rs::ValidationIssue) -> String {
+    if let Some(loc) = issue.location.as_mut() {
+        if let Some(tid) = loc.trace_id.as_mut() {
+            if tid.starts_with("ar-") {
+                *tid = "<ar>".to_string();
+            }
+        }
+    }
+    issue.message = canonicalize_ar_ids_in_str(&issue.message);
+    let mut val = serde_json::to_value(&issue).unwrap();
+    if let Some(detail) = val.get_mut("detail") {
+        canonicalize_json_value(detail);
+    }
+    serde_json::to_string(&val).unwrap()
+}
+
 pub(super) fn routing_issue_fingerprints(
     p: &Project,
     library: &HashMap<String, ComponentFootprint>,
@@ -1263,7 +1583,7 @@ pub(super) fn routing_issue_fingerprints(
         .chain(crate::common::reference_plane::reference_plane_issues(
             p, library,
         ))
-        .map(|i| serde_json::to_string(&i).unwrap())
+        .map(canonicalize_issue_fingerprint)
         .collect()
 }
 
@@ -1776,5 +2096,265 @@ mod tests {
         assert!(collapsed, "clear home-layer hop should collapse");
         assert!(p.board.vias.is_empty(), "both redundant vias should be removed");
         assert!(p.board.traces.iter().all(|t| t.layer == "front_copper"));
+    }
+
+    #[test]
+    fn cleanup_flattens_led2_style_sawtooth() {
+        let p = board(&[
+            (491.75, 357.5),
+            (493.75, 355.5),
+            (497.75, 355.5),
+            (499.75, 353.5),
+            (501.75, 355.5),
+            (507.75, 355.5),
+            (511.75, 351.5),
+            (515.75, 351.5),
+        ]);
+        let out = clean(&p);
+        assert!(
+            out.len() <= 2,
+            "sawtooth chain should flatten to <= 2 clean segments, got {}: {:?}",
+            out.len(),
+            out
+        );
+        let short_count = out
+            .iter()
+            .filter(|t| (t.x2 - t.x1).hypot(t.y2 - t.y1) < 3.0)
+            .count();
+        assert_eq!(short_count, 0, "unexpected short segments: {:?}", out);
+    }
+
+    #[test]
+    fn cleanup_simplifies_jagged_chain_despite_unchanged_short_pad_escape() {
+        // Mirror PMOD_IO7: an unavoidable 1.7-unit (< 3.0) first segment that stays as-is
+        // (renamed ar-PMOD_IO7-549 -> ar-clean-*), followed by a sawtooth tail.
+        // Previously raw ar-* IDs in DFM_SHORT_SEGMENT caused after_issues.is_subset(&before)
+        // to reject cleaning the entire chain.
+        let p = board(&[
+            (614.55, 212.7),
+            (615.75, 211.5), // ~1.697 units (< 3.0)
+            (609.75, 205.5),
+            (609.75, 203.5), // 2.0 units (< 3.0)
+            (611.75, 201.5), // 2.828 units (< 3.0)
+            (617.75, 201.5),
+            (619.75, 199.5), // 2.828 units (< 3.0)
+            (621.75, 199.5), // 2.0 units (< 3.0)
+            (629.75, 207.5),
+            (629.75, 349.5),
+        ]);
+        let before_short = p
+            .board
+            .traces
+            .iter()
+            .filter(|t| (t.x2 - t.x1).hypot(t.y2 - t.y1) < 3.0)
+            .count();
+        assert_eq!(before_short, 5);
+        let out = clean(&p);
+        let after_short = out
+            .iter()
+            .filter(|t| (t.x2 - t.x1).hypot(t.y2 - t.y1) < 3.0)
+            .count();
+        assert!(
+            out.len() < p.board.traces.len() && after_short < before_short,
+            "chain should simplify despite unchanged short escape leg: before={} traces/{} short, after={} traces/{} short ({:?})",
+            p.board.traces.len(),
+            before_short,
+            out.len(),
+            after_short,
+            out
+        );
+        // Also verify canonicalize_ar_ids_in_str ignores non-ID prose containing "ar-".
+        assert_eq!(
+            canonicalize_ar_ids_in_str("near-linear trace ar-LED2-297 and ar-clean-12 failed"),
+            "near-linear trace <ar> and <ar> failed"
+        );
+    }
+
+    #[test]
+    fn chamfer_right_angles_never_introduces_sub_3mm_fragments() {
+        let pts = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)];
+        let out = chamfer_right_angles(&pts, 1.6, |_, _| true);
+        for w in out.windows(2) {
+            let len = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+            assert!(
+                len >= 3.0 - EPS,
+                "chamfer should not introduce sub-3.0mm segment (len={len:.3}): {:?}",
+                out
+            );
+        }
+    }
+
+    #[test]
+    fn cleanup_flattens_sawtooth_with_mid_segment_via() {
+        // Reproduces LED2 ar-LED2-266..280 on back_copper with mid-segment via
+        // arv-LED2-27 at (499.75, 335.50) and branch ar-clean-85 on front_copper.
+        let pts = [
+            (464.25, 376.00),
+            (464.25, 356.00),
+            (461.75, 353.50),
+            (461.75, 351.50),
+            (475.75, 337.50),
+            (475.75, 333.50),
+            (481.75, 327.50),
+            (487.75, 333.50),
+            (489.75, 333.50),
+            (495.75, 339.50),
+            (501.75, 333.50),
+            (503.75, 333.50),
+            (505.75, 331.50),
+            (515.75, 341.50),
+            (517.75, 341.50),
+            (537.75, 361.50),
+        ];
+        let mut p = Project::default();
+        p.board.traces = pts
+            .windows(2)
+            .enumerate()
+            .map(|(i, w)| BoardTrace {
+                id: format!("ar-LED2-{}", 266 + i),
+                x1: w[0].0,
+                y1: w[0].1,
+                x2: w[1].0,
+                y2: w[1].1,
+                width: 1.6,
+                layer: "back_copper".into(),
+                net_name: Some("LED2".into()),
+            })
+            .collect();
+        p.board.traces.push(BoardTrace {
+            id: "ar-clean-85".into(),
+            x1: 499.75,
+            y1: 335.50,
+            x2: 499.75,
+            y2: 315.50,
+            width: 1.6,
+            layer: "front_copper".into(),
+            net_name: Some("LED2".into()),
+        });
+        p.board.vias.push(core_rs::BoardVia {
+            id: "arv-LED2-27".into(),
+            x: 499.75,
+            y: 335.50,
+            diameter: 6.0,
+            drill: 3.0,
+            net_name: Some("LED2".into()),
+            stack: None,
+        });
+
+        let eligible: BTreeSet<String> = p.board.traces.iter().map(|t| t.id.clone()).collect();
+        let out = cleanup_routes(&p, &HashMap::new(), &eligible, &BTreeSet::new());
+        let back: Vec<_> = out.iter().filter(|t| t.layer == "back_copper").collect();
+        assert!(
+            back.len() <= 6,
+            "sawtooth spans around mid-segment via should flatten (got {} back traces: {:?})",
+            back.len(),
+            back
+        );
+        assert!(
+            back.iter().all(|t| (t.x2 - t.x1).hypot(t.y2 - t.y1) >= 3.0 - EPS),
+            "expected zero < 3.0 segments on back_copper, got: {:?}",
+            back
+        );
+        assert!(
+            back.iter().any(|t| {
+                point_segment_distance(499.75, 335.50, t.x1, t.y1, t.x2, t.y2) <= 3.0 + 0.8 + EPS
+            }),
+            "cleaned chain must remain connected to mid-segment via arv-LED2-27"
+        );
+    }
+
+    #[test]
+    fn cleanup_flattens_sawtooth_with_mid_segment_branch_trace() {
+        // Reproduces NRST ar-NRST-300..309 on back_copper with mid-segment branch
+        // traces touching at (415.75, 219.50) and (379.75, 199.50).
+        let pts = [
+            (428.25, 210.00),
+            (428.25, 209.50),
+            (425.75, 209.50),
+            (411.75, 223.50),
+            (401.75, 213.50),
+            (399.75, 215.50),
+            (387.75, 203.50),
+            (385.75, 205.50),
+            (373.75, 193.50),
+            (369.75, 193.50),
+            (363.75, 199.50),
+        ];
+        let mut p = Project::default();
+        p.board.traces = pts
+            .windows(2)
+            .enumerate()
+            .map(|(i, w)| BoardTrace {
+                id: format!("ar-NRST-{}", 300 + i),
+                x1: w[0].0,
+                y1: w[0].1,
+                x2: w[1].0,
+                y2: w[1].1,
+                width: 1.6,
+                layer: "back_copper".into(),
+                net_name: Some("NRST".into()),
+            })
+            .collect();
+        p.board.traces.push(BoardTrace {
+            id: "ar-clean-94".into(),
+            x1: 415.75,
+            y1: 219.50,
+            x2: 467.75,
+            y2: 271.50,
+            width: 1.6,
+            layer: "back_copper".into(),
+            net_name: Some("NRST".into()),
+        });
+        p.board.traces.push(BoardTrace {
+            id: "ar-NRST-319".into(),
+            x1: 377.75,
+            y1: 201.50,
+            x2: 379.75,
+            y2: 199.50,
+            width: 1.6,
+            layer: "back_copper".into(),
+            net_name: Some("NRST".into()),
+        });
+        p.board.vias.push(core_rs::BoardVia {
+            id: "arv-NRST-31".into(),
+            x: 428.25,
+            y: 210.00,
+            diameter: 6.0,
+            drill: 3.0,
+            net_name: Some("NRST".into()),
+            stack: None,
+        });
+        p.board.vias.push(core_rs::BoardVia {
+            id: "arv-NRST-30".into(),
+            x: 363.75,
+            y: 199.50,
+            diameter: 6.0,
+            drill: 3.0,
+            net_name: Some("NRST".into()),
+            stack: None,
+        });
+
+        let eligible: BTreeSet<String> = p.board.traces.iter().map(|t| t.id.clone()).collect();
+        let out = cleanup_routes(&p, &HashMap::new(), &eligible, &BTreeSet::new());
+        let trunk: Vec<_> = out
+            .iter()
+            .filter(|t| t.id != "ar-clean-94" && t.id != "ar-NRST-319")
+            .collect();
+        assert!(
+            trunk.len() <= 6,
+            "sawtooth between mid-segment branches should simplify (got {} trunk segs: {:?})",
+            trunk.len(),
+            trunk
+        );
+        // Both branch points must remain connected to the simplified trunk.
+        for &(bx, by) in &[(415.75, 219.50), (379.75, 199.50)] {
+            assert!(
+                trunk
+                    .iter()
+                    .any(|t| point_segment_distance(bx, by, t.x1, t.y1, t.x2, t.y2) <= 1.6 + EPS),
+                "branch at ({bx}, {by}) lost contact: {:?}",
+                trunk
+            );
+        }
     }
 }

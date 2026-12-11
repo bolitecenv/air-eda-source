@@ -268,6 +268,18 @@ impl LayerGrid {
             }
         }
     }
+    pub fn restore(&mut self, conn: i32, owned: &[(u8, usize)]) {
+        for &(l, idx) in owned {
+            if self.own[l as usize][idx] == -1 {
+                self.own[l as usize][idx] = conn;
+            }
+        }
+    }
+    pub fn clear_hist(&mut self) {
+        for layer in &mut self.hist {
+            layer.fill(0);
+        }
+    }
     /// Force an axis-aligned world rectangle to hard-blocked on one layer (used
     /// to add extra clearance around a foreign pad during geometric repair).
     pub fn block_hard_rect(&mut self, l: usize, cx: f64, cy: f64, hw: f64, hh: f64) {
