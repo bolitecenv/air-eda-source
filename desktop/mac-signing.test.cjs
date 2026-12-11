@@ -8,6 +8,7 @@ const {
   assertCodesignDetails,
   getSigningConfig,
   isMachOFile,
+  notarizeArtifact,
   parseNotarySubmissionOutput,
   stripElectronBuilderPrefix,
 } = require('./mac-signing.cjs');
@@ -151,4 +152,110 @@ test('parseNotarySubmissionOutput parses valid JSON and ignores non-JSON errors'
   );
   assert.equal(parseNotarySubmissionOutput('Error: HTTP 401 unauthorized'), null);
   assert.equal(parseNotarySubmissionOutput(''), null);
+});
+
+test('notarizeArtifact submits with --no-wait and survives transient poll network drops', async () => {
+  const calls = [];
+  let infoCalls = 0;
+  const mockConfig = {
+    notaryKeyPath: '/tmp/AuthKey.p8',
+    notaryKeyId: 'KEY1234567',
+    notaryIssuerId: '00000000-0000-0000-0000-000000000000',
+  };
+  const mockExec = async (cmd, args) => {
+    calls.push([cmd, ...args]);
+    if (args[1] === 'submit') {
+      assert.ok(args.includes('--no-wait'));
+      assert.ok(!args.includes('--wait'));
+      return { stdout: JSON.stringify({ id: 'sub-001', message: 'Successfully uploaded file.' }), stderr: '' };
+    }
+    if (args[1] === 'info') {
+      infoCalls += 1;
+      if (infoCalls === 1) {
+        return { stdout: JSON.stringify({ id: 'sub-001', status: 'In Progress' }), stderr: '' };
+      }
+      if (infoCalls === 2) {
+        const err = new Error('NSURLErrorDomain Code=-1009');
+        err.stderr = 'The Internet connection appears to be offline.';
+        throw err;
+      }
+      return { stdout: JSON.stringify({ id: 'sub-001', status: 'Accepted' }), stderr: '' };
+    }
+    throw new Error(`Unexpected notarytool call: ${args.join(' ')}`);
+  };
+
+  const result = await notarizeArtifact('/tmp/AIR-eda.app.zip', mockConfig, {
+    exec: mockExec,
+    sleep: async () => {},
+    pollIntervalMs: 1,
+    maxWaitMs: 10000,
+  });
+  assert.deepEqual(result, { id: 'sub-001', status: 'Accepted' });
+  assert.equal(calls.length, 4);
+});
+
+test('notarizeArtifact retries transient upload failures and succeeds', async () => {
+  let submitAttempts = 0;
+  const mockConfig = {
+    notaryKeyPath: '/tmp/AuthKey.p8',
+    notaryKeyId: 'KEY1234567',
+    notaryIssuerId: '00000000-0000-0000-0000-000000000000',
+  };
+  const mockExec = async (cmd, args) => {
+    if (args[1] === 'submit') {
+      submitAttempts += 1;
+      if (submitAttempts === 1) {
+        const err = new Error('upload reset');
+        err.stderr = 'Connection reset by peer';
+        throw err;
+      }
+      return { stdout: JSON.stringify({ id: 'sub-002' }), stderr: '' };
+    }
+    if (args[1] === 'info') {
+      return { stdout: JSON.stringify({ id: 'sub-002', status: 'Accepted' }), stderr: '' };
+    }
+    throw new Error(`Unexpected notarytool call: ${args.join(' ')}`);
+  };
+
+  const result = await notarizeArtifact('/tmp/app.dmg', mockConfig, {
+    exec: mockExec,
+    sleep: async () => {},
+    pollIntervalMs: 1,
+    maxWaitMs: 10000,
+  });
+  assert.equal(submitAttempts, 2);
+  assert.deepEqual(result, { id: 'sub-002', status: 'Accepted' });
+});
+
+test('notarizeArtifact fetches notarytool log on Invalid status and throws', async () => {
+  let fetchedLogFor = null;
+  const mockConfig = {
+    notaryKeyPath: '/tmp/AuthKey.p8',
+    notaryKeyId: 'KEY1234567',
+    notaryIssuerId: '00000000-0000-0000-0000-000000000000',
+  };
+  const mockExec = async (cmd, args) => {
+    if (args[1] === 'submit') {
+      return { stdout: JSON.stringify({ id: 'sub-003' }), stderr: '' };
+    }
+    if (args[1] === 'info') {
+      return { stdout: JSON.stringify({ id: 'sub-003', status: 'Invalid' }), stderr: '' };
+    }
+    if (args[1] === 'log') {
+      fetchedLogFor = args[2];
+      return { stdout: JSON.stringify({ status: 'Invalid', issues: [] }), stderr: '' };
+    }
+    throw new Error(`Unexpected notarytool call: ${args.join(' ')}`);
+  };
+
+  await assert.rejects(
+    () => notarizeArtifact('/tmp/bad.pkg', mockConfig, {
+      exec: mockExec,
+      sleep: async () => {},
+      pollIntervalMs: 1,
+      maxWaitMs: 10000,
+    }),
+    /Notarization failed for \/tmp\/bad\.pkg: status=Invalid id=sub-003/,
+  );
+  assert.equal(fetchedLogFor, 'sub-003');
 });

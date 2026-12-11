@@ -234,72 +234,138 @@ function parseNotarySubmissionOutput(stdout, stderr = '') {
   return null;
 }
 
-/**
- * Submit an artifact to Apple notarytool and wait for acceptance, printing the notary log on failure.
- */
-async function notarizeArtifact(filePath, config) {
-  let stdout = '';
-  let stderr = '';
-  let submitError = null;
-  try {
-    ({ stdout, stderr } = await execFileAsync(
-      '/usr/bin/xcrun',
-      [
-        'notarytool',
-        'submit',
-        filePath,
-        '--key',
-        config.notaryKeyPath,
-        '--key-id',
-        config.notaryKeyId,
-        '--issuer',
-        config.notaryIssuerId,
-        '--wait',
-        '--output-format',
-        'json',
-      ],
-      { maxBuffer: 16 * 1024 * 1024 },
-    ));
-  } catch (error) {
-    submitError = error;
-    stdout = error.stdout || '';
-    stderr = error.stderr || '';
-  }
+function notaryAuthArgs(config) {
+  return ['--key', config.notaryKeyPath, '--key-id', config.notaryKeyId, '--issuer', config.notaryIssuerId];
+}
 
-  const result = parseNotarySubmissionOutput(stdout, stderr);
-  if (submitError || !result || result.status !== 'Accepted') {
-    if (result?.id) {
-      try {
-        const logResult = await runTool('/usr/bin/xcrun', [
-          'notarytool',
-          'log',
-          result.id,
-          '--key',
-          config.notaryKeyPath,
-          '--key-id',
-          config.notaryKeyId,
-          '--issuer',
-          config.notaryIssuerId,
-        ]);
-        process.stderr.write(`notarytool log (${result.id}):\n${logResult.stdout}\n${logResult.stderr}\n`);
-      } catch (logError) {
-        process.stderr.write(`Failed to fetch notarytool log (${result.id}): ${logError.message}\n`);
-      }
-    }
-    if (result) {
-      throw new Error(
-        `Notarization failed for ${filePath}: status=${result.status || 'unknown'} id=${result.id || 'unknown'}`,
-        submitError ? { cause: submitError } : undefined,
+async function fetchNotaryLog(submissionId, authArgs, { exec = execFileAsync, sleep = delay } = {}) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const logResult = await exec(
+        '/usr/bin/xcrun',
+        ['notarytool', 'log', submissionId, ...authArgs],
+        { maxBuffer: 16 * 1024 * 1024 },
       );
+      process.stderr.write(`notarytool log (${submissionId}):\n${logResult.stdout || ''}\n${logResult.stderr || ''}\n`);
+      return;
+    } catch (logError) {
+      if (attempt === 2) {
+        process.stderr.write(`Failed to fetch notarytool log (${submissionId}): ${logError.message}\n`);
+        return;
+      }
+      await sleep(5000);
     }
+  }
+}
+
+/**
+ * Submit an artifact to Apple notarytool (--no-wait) and poll `notarytool info` with network retry tolerance.
+ */
+async function notarizeArtifact(
+  filePath,
+  config,
+  {
+    exec = execFileAsync,
+    sleep = delay,
+    pollIntervalMs = 15000,
+    maxWaitMs = 45 * 60 * 1000,
+    maxUploadAttempts = 3,
+    maxConsecutivePollErrors = 10,
+  } = {},
+) {
+  const authArgs = notaryAuthArgs(config);
+  const uploadRetryDelaysMs = [10000, 20000];
+  let submissionId = null;
+  let lastSubmitFailure = null;
+
+  for (let attempt = 0; attempt < maxUploadAttempts; attempt += 1) {
+    let stdout = '';
+    let stderr = '';
+    let submitError = null;
+    try {
+      ({ stdout, stderr } = await exec(
+        '/usr/bin/xcrun',
+        ['notarytool', 'submit', filePath, ...authArgs, '--no-wait', '--output-format', 'json'],
+        { maxBuffer: 16 * 1024 * 1024 },
+      ));
+    } catch (error) {
+      submitError = error;
+      stdout = error.stdout || '';
+      stderr = error.stderr || '';
+    }
+
+    const result = parseNotarySubmissionOutput(stdout, stderr);
+    if (result?.id) {
+      submissionId = result.id;
+      break;
+    }
+
     const details = [stdout, stderr].filter(Boolean).join('\n').trim() || (submitError ? submitError.message : 'empty output');
-    throw new Error(
-      `Unexpected notarytool output for ${filePath}: ${details}`,
+    lastSubmitFailure = new Error(
+      `Failed to submit ${filePath} for notarization: ${details}`,
       submitError ? { cause: submitError } : undefined,
     );
+    if (attempt < maxUploadAttempts - 1) {
+      process.stderr.write(`notarytool submit attempt ${attempt + 1}/${maxUploadAttempts} failed for ${filePath}; retrying...\n`);
+      await sleep(uploadRetryDelaysMs[attempt] ?? 20000);
+    }
   }
 
-  return result;
+  if (!submissionId) {
+    throw lastSubmitFailure || new Error(`Failed to submit ${filePath} for notarization.`);
+  }
+
+  const startTime = Date.now();
+  let consecutivePollErrors = 0;
+
+  while (Date.now() - startTime <= maxWaitMs) {
+    let info = null;
+    let pollError = null;
+    try {
+      const { stdout, stderr } = await exec(
+        '/usr/bin/xcrun',
+        ['notarytool', 'info', submissionId, ...authArgs, '--output-format', 'json'],
+        { maxBuffer: 16 * 1024 * 1024 },
+      );
+      info = parseNotarySubmissionOutput(stdout, stderr);
+      if (!info) {
+        pollError = new Error(`Unexpected notarytool info output for ${submissionId}: ${[stdout, stderr].filter(Boolean).join('\n').trim() || 'empty output'}`);
+      }
+    } catch (error) {
+      pollError = error;
+    }
+
+    if (pollError) {
+      consecutivePollErrors += 1;
+      process.stderr.write(
+        `notarytool info poll error (${consecutivePollErrors}/${maxConsecutivePollErrors}) for ${submissionId}: ${pollError.message}\n`,
+      );
+      if (consecutivePollErrors >= maxConsecutivePollErrors) {
+        throw new Error(
+          `Failed polling notarization status for ${filePath} (id=${submissionId}): ${pollError.message}`,
+          { cause: pollError },
+        );
+      }
+      await sleep(pollIntervalMs);
+      continue;
+    }
+
+    consecutivePollErrors = 0;
+
+    if (info.status === 'Accepted') {
+      return info;
+    }
+
+    if (!info.status || info.status === 'In Progress') {
+      await sleep(pollIntervalMs);
+      continue;
+    }
+
+    await fetchNotaryLog(submissionId, authArgs, { exec, sleep });
+    throw new Error(`Notarization failed for ${filePath}: status=${info.status} id=${submissionId}`);
+  }
+
+  throw new Error(`Notarization timed out for ${filePath} after ${maxWaitMs}ms (id=${submissionId})`);
 }
 
 async function stapleAndValidate(filePath) {
@@ -411,7 +477,7 @@ async function runCli(argv) {
 if (require.main === module) {
   runCli(process.argv.slice(2)).catch(error => {
     console.error(error);
-    process.exitCode = 1;
+    process.exit(1);
   });
 }
 
