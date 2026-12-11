@@ -816,9 +816,9 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   const previewSegments = useMemo(
     () => {
       if (activeTool === 'autoroute') return placementRepair.repairPreviewTraces;
+      if (routeDragPreview.length) return routeDragPreview;
       if (!snappedCursor) return [];
       if (activeTool === 'route') {
-        if (routeDragPreview.length) return routeDragPreview;
         if (busAnchors.length >= 2) return (busPreview?.traces ?? []).map(t=>({...t,netName:t.net_name}));
         return routeInteraction.routePreview();
       }
@@ -993,7 +993,16 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     rotateSelectedParts,
     flipSelectedParts,
     setSelectedPartLock,
-    startSegmentEndpointDrag: beginSegmentEndpointDrag,
+    startSegmentEndpointDrag: (target: { kind: 'trace' | 'drawing'; id: string; endpoint: 'start' | 'end' }) => {
+      if (target.kind === 'trace') {
+        const trace = traces.find((item) => item.id === target.id);
+        if (trace?.netName) {
+          routingGestures.startEndpointDrag(trace, target.endpoint);
+          return;
+        }
+      }
+      beginSegmentEndpointDrag(target);
+    },
     startPointerAction,
     movePointer,
     endPointerAction,

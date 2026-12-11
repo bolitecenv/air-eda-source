@@ -372,6 +372,86 @@ async fn drag_endpoint_recalculates_both_sides_of_a_corner() {
 }
 
 #[tokio::test]
+async fn drag_endpoint_recalculates_both_sides_of_sub_width_offset_corner() {
+    let state = via_command_test_state();
+    let mut project = Project::new("endpoint-offset-corner");
+    let selected = BoardTrace {
+        id: "selected".into(),
+        layer: "front_copper".into(),
+        width: 1.6,
+        net_name: Some("USB_CC1".into()),
+        x1: 90.05,
+        y1: 181.6,
+        x2: 71.85,
+        y2: 181.6,
+    };
+    let adjacent = BoardTrace {
+        id: "adjacent".into(),
+        layer: "front_copper".into(),
+        width: 1.6,
+        net_name: Some("USB_CC1".into()),
+        x1: 71.75,
+        y1: 181.5,
+        x2: 77.75,
+        y2: 175.5,
+    };
+    project.board.traces = vec![selected.clone(), adjacent];
+    state
+        .projects
+        .write()
+        .await
+        .insert(project.id.clone(), project);
+    let request = DragRouteRequest {
+        traces: vec![selected],
+        picked_id: "selected".into(),
+        grab_x: 71.85,
+        grab_y: 181.6,
+        cursor_x: 74.0,
+        cursor_y: 184.0,
+        drag_endpoint: Some("end".into()),
+    };
+    let response = preview_drag_route(
+        Path("endpoint-offset-corner".into()),
+        State(state.clone()),
+        Json(request),
+    )
+    .await
+    .into_response();
+    let status = response.status();
+    let body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["removed_trace_ids"],
+        serde_json::json!(["selected", "adjacent"])
+    );
+    let routes = body["traces"].as_array().unwrap();
+    assert!(
+        routes.iter().any(|t| t["x1"] == 90.05 && t["y1"] == 181.6),
+        "{body}"
+    );
+    assert!(
+        routes.iter().any(|t| t["x1"] == 77.75 && t["y1"] == 175.5),
+        "{body}"
+    );
+    assert_eq!(
+        routes
+            .iter()
+            .filter(|t| {
+                (t["x2"].as_f64().unwrap() - 74.0).abs() < 1e-6
+                    && (t["y2"].as_f64().unwrap() - 184.0).abs() < 1e-6
+            })
+            .count(),
+        2,
+        "{body}"
+    );
+}
+
+#[tokio::test]
 async fn drag_dangling_endpoint_detours_without_leaving_the_old_endpoint() {
     let state = via_command_test_state();
     let mut project = Project::new("endpoint-free");

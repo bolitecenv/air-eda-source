@@ -69,7 +69,7 @@ export function usePcbRoutingGestures({
     selectedItems, selectItems, routeInteraction, flushPendingWrite,
     applyServerBoard, setStatus,
 }: Params) {
-  const routeDragRef = useRef<{ trace: PcbSegment; group: PcbSegment[]; endpoint?: 'start' | 'end'; start: { x: number; y: number }; raw: { x: number; y: number }; slack: number; moved: boolean; last: { x: number; y: number } } | null>(null);
+  const routeDragRef = useRef<{ trace: PcbSegment; group: PcbSegment[]; endpoint?: 'start' | 'end'; start: { x: number; y: number }; raw: { x: number; y: number }; slack: number; moved: boolean; last: { x: number; y: number }; fromHandle?: boolean } | null>(null);
   const routeDragBusy = useRef(false);
   const [routeDragPreview, setRouteDragPreview] = useState<PcbSegment[]>([]);
   const [routeDragRemovedIds, setRouteDragRemovedIds] = useState<string[]>([]);
@@ -302,10 +302,38 @@ export function usePcbRoutingGestures({
       const result = await applied.json();
       if (!result.result?.project?.board) throw new Error('更新後の基板を取得できませんでした');
       applyServerBoard(result.result.project.board, '接続を保って配線を移動しました');
-      selectItems([]);
+      if (drag.fromHandle) {
+        const boardTraceIds = new Set((result.result.project.board.traces ?? []).map((t: { id: string }) => t.id));
+        const reselected = candidate.traces
+          .filter((t) => boardTraceIds.has(t.id))
+          .map((t) => ({ kind: 'trace' as const, id: t.id }));
+        selectItems(reselected);
+      } else {
+        selectItems([]);
+      }
     } catch (error) {
       setStatus(`配線を移動できませんでした: ${(error as Error).message}`);
     } finally { routeDragBusy.current = false; setRouteDragPreview([]); setRouteDragRemovedIds([]); }
+  }
+
+  /** Start dragging one endpoint/corner handle of a routed trace while keeping connections intact. */
+  function startEndpointDrag(trace: PcbSegment, endpoint: 'start' | 'end') {
+    if (routeDragBusy.current || busBusy.current || !trace.netName) return;
+    const join = endpoint === 'start' ? { x: trace.x1, y: trace.y1 } : { x: trace.x2, y: trace.y2 };
+    dragContext.current++;
+    localDrag.current?.invalidate();
+    routeDragQueue.current?.invalidate();
+    routeDragRef.current = {
+      trace,
+      group: [trace],
+      endpoint,
+      start: join,
+      raw: join,
+      slack: 0,
+      moved: true,
+      last: join,
+      fromHandle: true,
+    };
   }
 
   function start(point: Point, { x, y }: Point, unitsPerPixel: number, additive: boolean, clickCount = 1) {
@@ -376,7 +404,7 @@ export function usePcbRoutingGestures({
       routeDragRef.current = null;
       localDrag.current?.invalidate();
       routeDragQueue.current?.invalidate();
-      if (!drag.moved) {
+      if (!drag.moved && !drag.fromHandle) {
         setRouteDragPreview([]);
         setRouteDragRemovedIds([]);
         void routeInteraction.routeAt(drag.start, { point: drag.raw, slack: ROUTE_START_SLACK_PX * drag.slack / 3 });
@@ -402,5 +430,5 @@ export function usePcbRoutingGestures({
     return hadActive;
   }
 
-  return { start, move, finish, cancel, busLayerChange, routeDragPreview, routeDragRemovedIds, busAnchors, busPreview };
+  return { start, startEndpointDrag, move, finish, cancel, busLayerChange, routeDragPreview, routeDragRemovedIds, busAnchors, busPreview };
 }

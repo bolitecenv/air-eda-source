@@ -968,7 +968,11 @@ export function PcbWorkspace(props: Props) {
 
                 {pourEntryMarks}
 
-                {!viewOnly && controller.selectedSegmentEndpoints.map((handle, index) => (
+                {boardAboveHandles}
+
+                {!viewOnly && controller.selectedSegmentEndpoints
+                  .filter((handle) => !controller.routeDragRemovedIds.includes(handle.id))
+                  .map((handle, index) => (
                   <circle
                     key={`${handle.kind}-${handle.id}-${handle.endpoint}-${index}`}
                     cx={handle.x}
@@ -977,13 +981,12 @@ export function PcbWorkspace(props: Props) {
                     strokeWidth={handleStroke}
                     className="pcb-segment-handle"
                     onMouseDown={(event) => {
+                      if (event.button !== 0) return;
                       event.stopPropagation();
                       controller.startSegmentEndpointDrag({ kind: handle.kind, id: handle.id, endpoint: handle.endpoint as 'start' | 'end' });
                     }}
                   />
                 ))}
-
-                {boardAboveHandles}
 
                 {/* Cross-probe pulse around the parts the schematic pointed at. */}
                 {crossProbe ? (
@@ -1157,8 +1160,8 @@ export function PcbWorkspace(props: Props) {
                     x2={segment.x2}
                     y2={segment.y2}
                     stroke={layerColor('layer' in segment ? String(segment.layer) : controller.activeLayer)}
-                    strokeWidth={controller.activeTool === 'route' ? Math.max(1.25, controller.traceWidth) : 1.25}
-                    strokeOpacity={controller.activeTool === 'route' ? 0.92 : 0.62}
+                    strokeWidth={'width' in segment && typeof segment.width === 'number' ? Math.max(1.25, segment.width) : (controller.activeTool === 'route' ? Math.max(1.25, controller.traceWidth) : 1.25)}
+                    strokeOpacity={'netName' in segment && segment.netName ? 0.92 : (controller.activeTool === 'route' ? 0.92 : 0.62)}
                     strokeLinecap="round"
                   />
                 ))}

@@ -591,24 +591,27 @@ fn endpoint_drag(
     let mut neighbour: Option<(&BoardTrace, (f64, f64))> = None;
     if !anchored && touching.len() == 1 {
         let other = touching[0];
-        let far = if (other.x1 - join.0).hypot(other.y1 - join.1) < 1e-6 {
-            Some((other.x2, other.y2))
-        } else if (other.x2 - join.0).hypot(other.y2 - join.1) < 1e-6 {
-            Some((other.x1, other.y1))
+        let d1 = (other.x1 - join.0).hypot(other.y1 - join.1);
+        let d2 = (other.x2 - join.0).hypot(other.y2 - join.1);
+        let join_tol = (other.width + trace.width) / 2.0 + 1e-6;
+        let corner = if d1 <= join_tol && d1 < d2 {
+            Some(((other.x1, other.y1), (other.x2, other.y2)))
+        } else if d2 <= join_tol && d2 < d1 {
+            Some(((other.x2, other.y2), (other.x1, other.y1)))
         } else {
             None
         };
-        if let Some(far) = far {
-            let length = (far.0 - join.0).hypot(far.1 - join.1);
+        if let Some((near, far)) = corner {
+            let length = (far.0 - near.0).hypot(far.1 - near.1);
             if length > 1e-5 {
                 let trim = (2.0 * other.width + 1.0).min(length / 3.0);
                 let a = (
-                    join.0 + (far.0 - join.0) * trim / length,
-                    join.1 + (far.1 - join.1) * trim / length,
+                    near.0 + (far.0 - near.0) * trim / length,
+                    near.1 + (far.1 - near.1) * trim / length,
                 );
                 let b = (
-                    far.0 - (far.0 - join.0) * trim / length,
-                    far.1 - (far.1 - join.1) * trim / length,
+                    far.0 - (far.0 - near.0) * trim / length,
+                    far.1 - (far.1 - near.1) * trim / length,
                 );
                 let trace_contact = project
                     .board

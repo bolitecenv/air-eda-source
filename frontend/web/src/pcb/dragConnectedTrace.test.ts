@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { connectedTraceDrag, connectedTraceGroupDrag, hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace } from './dragConnectedTrace';
+import { collectSelectedSegmentEndpoints } from './usePcbSelectionDetails';
 import type { PcbSegment } from './types';
 
 const trace: PcbSegment = {id:'t',layer:'front_copper',netName:'N',width:2,x1:0,y1:0,x2:100,y2:0};
@@ -58,5 +59,31 @@ describe('connected trace dragging', () => {
     const pieces=connectedTraceGroupDrag(trace,[trace,bend],{x:0,y:10},[trace,bend],[],[]);
     expect(pieces).toHaveLength(4);
     expect([pieces[0].x2,pieces[0].y2]).toEqual([pieces[1].x1,pieces[1].y1]);
+  });
+});
+
+describe('collectSelectedSegmentEndpoints', () => {
+  it('shows deduplicated endpoint and corner handles for multi-selected traces in move mode only', () => {
+    const seg1: PcbSegment = { id: 'ar-USB_CC1-673', layer: 'front_copper', netName: 'USB_CC1', width: 1.6, x1: 90.05, y1: 181.6, x2: 71.85, y2: 181.6 };
+    const seg2: PcbSegment = { id: 'ar-USB_CC1-675', layer: 'front_copper', netName: 'USB_CC1', width: 1.6, x1: 71.75, y1: 181.5, x2: 77.75, y2: 175.5 };
+    const selectedItems = [{ kind: 'trace' as const, id: seg1.id }, { kind: 'trace' as const, id: seg2.id }];
+
+    const handles = collectSelectedSegmentEndpoints('move', null, selectedItems, [seg1, seg2], []);
+    expect(handles).toHaveLength(3);
+    expect(handles).toEqual([
+      { kind: 'trace', id: seg1.id, endpoint: 'start', x: 90.05, y: 181.6 },
+      { kind: 'trace', id: seg1.id, endpoint: 'end', x: 71.85, y: 181.6 },
+      { kind: 'trace', id: seg2.id, endpoint: 'end', x: 77.75, y: 175.5 },
+    ]);
+    expect(collectSelectedSegmentEndpoints('route', null, selectedItems, [seg1, seg2], [])).toEqual([]);
+  });
+
+  it('produces both start and end handles for a short single-selected trace', () => {
+    const short: PcbSegment = { ...trace, id: 'short-1', x1: 10, y1: 20, x2: 12, y2: 20 };
+    const handles = collectSelectedSegmentEndpoints('move', { kind: 'trace', id: 'short-1' }, [{ kind: 'trace', id: 'short-1' }], [short], []);
+    expect(handles).toEqual([
+      { kind: 'trace', id: 'short-1', endpoint: 'start', x: 10, y: 20 },
+      { kind: 'trace', id: 'short-1', endpoint: 'end', x: 12, y: 20 },
+    ]);
   });
 });

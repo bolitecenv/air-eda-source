@@ -2,11 +2,79 @@ import { useMemo, useRef } from 'react';
 import { connectedCopper, padsTouchedBy } from './routing/connectedCopper';
 import { getFootprintGeometry, transformFootprintPoint } from './footprints';
 import type { SegmentEndpoint } from '../common/routing';
-import type { PcbControllerParams, PcbTool } from './types';
+import type { PcbControllerParams, PcbSelected, PcbSegment, PcbTool } from './types';
 import type { usePcbBoardState } from './usePcbBoardState';
 import type { usePcbSelectionInteraction } from './usePcbSelectionInteraction';
 import type { usePcbConnectivityGeometry } from './usePcbConnectivityGeometry';
 import type { usePcbFootprintGeometry } from './usePcbFootprintGeometry';
+
+export type SegmentEndpointHandle = {
+  kind: 'trace' | 'drawing';
+  id: string;
+  endpoint: SegmentEndpoint;
+  x: number;
+  y: number;
+};
+
+/** Collect endpoint handles for all selected traces/drawings in non-route tools, deduplicating shared corners. */
+export function collectSelectedSegmentEndpoints(
+  activeTool: PcbTool,
+  selected: PcbSelected,
+  selectedItems: readonly Exclude<PcbSelected, null>[],
+  traces: readonly PcbSegment[],
+  drawings: readonly PcbSegment[],
+): SegmentEndpointHandle[] {
+  // The drag handles swallow the mouse-down. While routing, a click on a
+  // still-selected trace's end must start a route there, not drag it.
+  if (activeTool === 'route') {
+    return [];
+  }
+  const items = selectedItems.length > 0 ? selectedItems : selected ? [selected] : [];
+  if (items.length === 0) {
+    return [];
+  }
+  const traceMap = new Map(traces.map((t) => [t.id, t]));
+  const drawingMap = new Map(drawings.map((d) => [d.id, d]));
+  const collected: Array<SegmentEndpointHandle & { layer: string; netName?: string; width: number }> = [];
+  const seenSegmentIds = new Set<string>();
+
+  for (const item of items) {
+    if (item.kind !== 'trace' && item.kind !== 'drawing') continue;
+    const key = `${item.kind}:${item.id}`;
+    if (seenSegmentIds.has(key)) continue;
+    seenSegmentIds.add(key);
+    const segment = item.kind === 'trace' ? traceMap.get(item.id) : drawingMap.get(item.id);
+    if (!segment) continue;
+
+    for (const [endpoint, x, y] of [
+      ['start', segment.x1, segment.y1] as const,
+      ['end', segment.x2, segment.y2] as const,
+    ]) {
+      const duplicate = collected.some(
+        (existing) =>
+          existing.id !== segment.id
+          && existing.kind === item.kind
+          && existing.layer === segment.layer
+          && existing.netName === segment.netName
+          && Math.hypot(existing.x - x, existing.y - y) <= Math.max(1e-3, (existing.width + segment.width) / 2),
+      );
+      if (!duplicate) {
+        collected.push({
+          kind: item.kind,
+          id: segment.id,
+          endpoint,
+          x,
+          y,
+          layer: segment.layer,
+          netName: segment.netName,
+          width: segment.width,
+        });
+      }
+    }
+  }
+
+  return collected.map(({ kind, id, endpoint, x, y }) => ({ kind, id, endpoint, x, y }));
+}
 
 type Params = Pick<ReturnType<typeof usePcbSelectionInteraction>, 'selected' | 'selectedItems' | 'selectedPartIds' | 'selectItems'>
   & Pick<ReturnType<typeof usePcbBoardState>, 'parts' | 'traces' | 'drawings' | 'vias'>
@@ -76,24 +144,10 @@ export function usePcbSelectionDetails({
       : `Selected ${counts} on the net — Delete to remove`);
   }
 
-  const selectedSegmentEndpoints = useMemo(() => {
-    // The drag handles swallow the mouse-down. While routing, a click on a
-    // still-selected trace's end must start a route there, not drag it.
-    if (activeTool === 'route' || !selected || (selected.kind !== 'trace' && selected.kind !== 'drawing')) {
-      return [] as Array<{ kind: 'trace' | 'drawing'; id: string; endpoint: SegmentEndpoint; x: number; y: number }>;
-    }
-
-    const source = selected.kind === 'trace' ? traces : drawings;
-    const segment = source.find((item) => item.id === selected.id);
-    if (!segment) {
-      return [] as Array<{ kind: 'trace' | 'drawing'; id: string; endpoint: SegmentEndpoint; x: number; y: number }>;
-    }
-
-    return [
-      { kind: selected.kind, id: selected.id, endpoint: 'start', x: segment.x1, y: segment.y1 },
-      { kind: selected.kind, id: selected.id, endpoint: 'end', x: segment.x2, y: segment.y2 },
-    ];
-  }, [activeTool, selected, traces, drawings]);
+  const selectedSegmentEndpoints = useMemo(
+    () => collectSelectedSegmentEndpoints(activeTool, selected, selectedItems, traces, drawings),
+    [activeTool, selected, selectedItems, traces, drawings],
+  );
 
   const selectedPart = useMemo(() => {
     if (!selected || selected.kind !== 'part') {
