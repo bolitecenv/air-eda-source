@@ -138,6 +138,14 @@ pub(crate) struct PlacementRow {
     pub(crate) pin1_mm: Option<(String, f64, f64)>,
 }
 
+pub(crate) fn normalize_zero(value: f64) -> f64 {
+    if value.is_finite() && value.abs() < 1e-9 {
+        0.0
+    } else {
+        value
+    }
+}
+
 /// Footprint body centres in the exact Gerber coordinate frame (mm, Y up).
 /// Rotation is CCW in that frame; `mirrored` separately records local X flip.
 /// Bottom-side XY stays in the common top view: it is not reflected again.
@@ -145,6 +153,15 @@ pub(crate) fn placement_rows(
     project: &Project,
     library: &HashMap<String, ComponentFootprint>,
 ) -> Result<Vec<PlacementRow>, String> {
+    let (rows, _) = placement_rows_with_options(project, library, false)?;
+    Ok(rows)
+}
+
+pub(crate) fn placement_rows_with_options(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    allow_unresolved: bool,
+) -> Result<(Vec<PlacementRow>, Vec<String>), String> {
     use std::collections::BTreeMap;
 
     let project = hierarchy_export_view(project);
@@ -162,11 +179,12 @@ pub(crate) fn placement_rows(
     );
     let to_mm = |x: f64, y: f64| {
         (
-            (x - bounds.min_x + 50.0) / 10.0,
-            (bounds.max_y + 50.0 - y) / 10.0,
+            normalize_zero((x - bounds.min_x + 50.0) / 10.0),
+            normalize_zero((bounds.max_y + 50.0 - y) / 10.0),
         )
     };
     let mut rows = Vec::new();
+    let mut unresolved = Vec::new();
     for part in parts {
         let component_path = board_part_component_path(part).ok();
         let component = component_path
@@ -180,12 +198,17 @@ pub(crate) fn placement_rows(
             .map(occurrence_refdes_chain)
             .unwrap_or_else(|| part.refdes.clone());
         let is_bottom = part.layer == "back" || part.flipped;
-        let geometry = resolve_part_geometry(&part.footprint_ref, library).ok_or_else(|| {
-            format!(
+        let Some(geometry) = resolve_part_geometry(&part.footprint_ref, library) else {
+            let msg = format!(
                 "Unresolved placement footprint {} ({})",
                 part.footprint_ref, part.refdes
-            )
-        })?;
+            );
+            if allow_unresolved {
+                unresolved.push(msg);
+                continue;
+            }
+            return Err(msg);
+        };
         let body = &geometry.body;
         if ![
             part.x,
@@ -205,7 +228,12 @@ pub(crate) fn placement_rows(
             || body.width <= 0.0
             || body.height <= 0.0
         {
-            return Err(format!("Invalid placement geometry for {}", part.refdes));
+            let msg = format!("Invalid placement geometry for {}", part.refdes);
+            if allow_unresolved {
+                unresolved.push(msg);
+                continue;
+            }
+            return Err(msg);
         }
         let (cx, cy) = transform_footprint_point(
             geometry.width,
@@ -241,12 +269,12 @@ pub(crate) fn placement_rows(
             x_mm,
             y_mm,
             bottom: is_bottom,
-            rotation: (-part.rotation).rem_euclid(360.0),
+            rotation: normalize_zero((-part.rotation).rem_euclid(360.0)),
             mirrored: part.flipped,
             pin1_mm: pin1,
         });
     }
-    Ok(rows)
+    Ok((rows, unresolved))
 }
 
 /// Generic assembly-review CSV over `placement_rows`; not machine feeder data.
@@ -262,10 +290,10 @@ pub(crate) fn generate_placement_csv(
             csv_escape(&row.refdes),
             csv_escape(&row.value),
             csv_escape(&row.footprint_ref),
-            row.x_mm,
-            row.y_mm,
+            normalize_zero(row.x_mm),
+            normalize_zero(row.y_mm),
             if row.bottom { "bottom" } else { "top" },
-            row.rotation,
+            normalize_zero(row.rotation),
             csv_escape(
                 &row.component_path
                     .map(|path| path.to_string())
@@ -275,6 +303,89 @@ pub(crate) fn generate_placement_csv(
         ));
     }
     Ok(out)
+}
+
+/// JLCPCB Pick-and-Place CPL CSV with resolved package zero-angle offsets
+/// and flattened designators.
+pub(crate) fn generate_jlcpcb_cpl_csv(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    flatten_refdes: bool,
+) -> Result<String, String> {
+    let rows = placement_rows(project, library)?;
+    let expanded = expand_components(&hierarchy_export_view(project).schematic);
+    let physical: Vec<_> = expanded
+        .components
+        .into_iter()
+        .filter(|c| !c.refdes.starts_with('#'))
+        .collect();
+    let designators =
+        crate::routes::sourcing::resolve_assembly_designators(&physical, flatten_refdes, false)?;
+    let sourcing = project.sourcing.as_ref();
+    let reviews = sourcing
+        .map(|plan| plan.rotation_reviews.as_slice())
+        .unwrap_or(&[]);
+
+    let mut lines: Vec<(String, f64, f64, &'static str, f64)> = Vec::new();
+    for row in rows {
+        let selection = row
+            .component_path
+            .as_ref()
+            .and_then(|path| sourcing.and_then(|plan| plan.selections.get(path)));
+        if let Some(sel) = selection {
+            if matches!(
+                sel.method,
+                core_rs::model::AssemblyMethod::Hand
+                    | core_rs::model::AssemblyMethod::NotAssembled
+            ) {
+                continue;
+            }
+        }
+        let designator = row
+            .component_path
+            .as_ref()
+            .and_then(|path| designators.map.get(path).cloned())
+            .unwrap_or_else(|| row.refdes.clone());
+        let candidate_id = selection.and_then(|sel| sel.candidate_id.as_deref());
+        let geom = resolve_part_geometry(&row.footprint_ref, library);
+        let orient = crate::jlcpcb_orientation::resolve_orientation(
+            candidate_id,
+            &row.footprint_ref,
+            geom.as_ref(),
+            reviews,
+        );
+        let cpl_rot = normalize_zero((row.rotation + f64::from(orient.offset_deg)).rem_euclid(360.0));
+        let layer = if row.bottom { "Bottom" } else { "Top" };
+        lines.push((
+            designator,
+            normalize_zero(row.x_mm),
+            normalize_zero(row.y_mm),
+            layer,
+            cpl_rot,
+        ));
+    }
+    lines.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut out = String::from("Designator,Mid X,Mid Y,Layer,Rotation\r\n");
+    for (designator, x_mm, y_mm, layer, rot) in lines {
+        out.push_str(&format!(
+            "{},{:.4},{:.4},{},{:.2}\r\n",
+            csv_escape(&designator),
+            x_mm,
+            y_mm,
+            layer,
+            rot
+        ));
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct PlacementExportQuery {
+    #[serde(default)]
+    pub(crate) target: Option<String>,
+    #[serde(default)]
+    pub(crate) flatten_refdes: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -288,6 +399,7 @@ pub(crate) struct PlacementExportResponse {
 pub(crate) async fn export_placement(
     Path(id): Path<String>,
     State(state): State<AppState>,
+    Query(query): Query<PlacementExportQuery>,
 ) -> impl IntoResponse {
     let projects = state.projects.read().await;
     let Some(project) = projects.get(&id) else {
@@ -301,7 +413,16 @@ pub(crate) async fn export_placement(
     };
     let library = state.project_footprints(project).await;
 
-    let content = match generate_placement_csv(project, &library) {
+    let is_jlcpcb = query
+        .target
+        .as_deref()
+        .is_some_and(|t| t.eq_ignore_ascii_case("jlcpcb"));
+    let content = if is_jlcpcb {
+        generate_jlcpcb_cpl_csv(project, &library, query.flatten_refdes.unwrap_or(true))
+    } else {
+        generate_placement_csv(project, &library)
+    };
+    let content = match content {
         Ok(content) => content,
         Err(error) => {
             return (
@@ -315,20 +436,35 @@ pub(crate) async fn export_placement(
         &crate::common::copper_graphics::physical_board(project, &library),
         &collect_part_pad_flashes(project, &library),
     );
+    let (filename, rotation_note, machine_ready) = if is_jlcpcb {
+        (
+            format!("{}-CPL-JLCPCB.csv", project.id),
+            "CCW in common Gerber XY, plus verified/cached/heuristic JLCPCB zero-angle offset",
+            true,
+        )
+    } else {
+        (
+            format!("{}-placement.csv", project.id),
+            "CCW in common Gerber XY, -canvas_rotation modulo 360, on both sides",
+            false,
+        )
+    };
     (
         StatusCode::OK,
         Json(PlacementExportResponse {
-            filename: format!("{}-placement.csv", project.id),
+            filename,
             content,
             schema_version: 2,
             coordinate_system: serde_json::json!({
                 "units": "mm", "frame": "same as Gerber export", "x_axis": "right", "y_axis": "up",
                 "origin_canvas": [bounds.min_x-50.0, bounds.max_y+50.0],
                 "centre": "resolved footprint body centre after mirror and rotation",
-                "rotation": "CCW in common Gerber XY, -canvas_rotation modulo 360, on both sides",
+                "rotation": rotation_note,
                 "mirrored": "local X reflection before rotation; separately recorded in CSV",
                 "bottom_xy": "common top-view frame; not reflected a second time",
-                "machine_ready": false, "note": "Verify each package zero angle and machine/fabricator convention before assembly",
+                "target": if is_jlcpcb { "jlcpcb" } else { "generic" },
+                "machine_ready": machine_ready,
+                "note": "Verify each package zero angle and machine/fabricator convention before assembly",
             }),
         }),
     )
@@ -419,7 +555,7 @@ pub(crate) fn generate_assembly_svg(
     let view_w = (max_x - min_x).max(1.0) + margin * 2.0;
     let view_h = (max_y - min_y).max(1.0) + margin * 2.0 + 26.0;
     let mut svg = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{view_x:.2} {view_y:.2} {view_w:.2} {view_h:.2}\">\n<style>.outline{{fill:none;stroke:#111;stroke-width:2}}.top{{fill:#dbeafe;stroke:#2563eb;stroke-width:1}}.bottom{{fill:#ffedd5;stroke:#ea580c;stroke-width:1;stroke-dasharray:3 2}}text{{font-family:monospace;font-size:7px;fill:#111}}.legend{{font-size:8px}}</style>\n"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{view_x:.2} {view_y:.2} {view_w:.2} {view_h:.2}\">\n<style>.outline{{fill:none;stroke:#111;stroke-width:2}}.top{{fill:#dbeafe;stroke:#2563eb;stroke-width:1}}.bottom{{fill:#ffedd5;stroke:#ea580c;stroke-width:1;stroke-dasharray:3 2}}.pin1-board{{fill:#2563eb;stroke:#fff;stroke-width:0.4}}.pin1-jlcpcb{{fill:#dc2626;stroke:#fff;stroke-width:0.4}}.pin1-mismatch{{stroke:#dc2626;stroke-width:0.8;stroke-dasharray:2 1}}text{{font-family:monospace;font-size:7px;fill:#111}}.legend{{font-size:8px}}</style>\n"
     );
     svg.push_str("<g id=\"board-outline\">\n");
     if let Some(profile) = &project.board.outline {
@@ -442,13 +578,20 @@ pub(crate) fn generate_assembly_svg(
         ));
     }
     svg.push_str("</g>\n<g id=\"parts\">\n");
+    let sourcing = project.sourcing.as_ref();
+    let reviews = sourcing
+        .map(|plan| plan.rotation_reviews.as_slice())
+        .unwrap_or(&[]);
     for part in parts {
-        let path = board_part_component_path(part).ok();
-        let component = path.as_ref().and_then(|path| components.get(path));
+        let path_obj = board_part_component_path(part).ok();
+        let component = path_obj.as_ref().and_then(|path| components.get(path));
         let refdes = component
             .map(occurrence_refdes_chain)
             .unwrap_or_else(|| part.refdes.clone());
-        let path = path.map(|path| path.to_string()).unwrap_or_default();
+        let path = path_obj
+            .as_ref()
+            .map(|path| path.to_string())
+            .unwrap_or_default();
         let (x0, y0, x1, y1) = part_world_bbox(part, library).unwrap_or((
             part.x,
             part.y,
@@ -458,15 +601,115 @@ pub(crate) fn generate_assembly_svg(
         let (width, height) = (x1 - x0, y1 - y0);
         let bottom = part.layer == "back" || part.flipped;
         let side = if bottom { "bottom" } else { "top" };
+
+        let selection = path_obj
+            .as_ref()
+            .and_then(|p| sourcing.and_then(|plan| plan.selections.get(p)));
+        let candidate_id = selection.and_then(|s| s.candidate_id.as_deref());
+        let geom = resolve_part_geometry(&part.footprint_ref, library);
+        let orient = crate::jlcpcb_orientation::resolve_orientation(
+            candidate_id,
+            &part.footprint_ref,
+            geom.as_ref(),
+            reviews,
+        );
+        let mut pin1_overlay = String::new();
+        if let Some(geometry) = &geom {
+            if let Some(pad1) = geometry
+                .pads
+                .iter()
+                .find(|p| p.pin.trim() == "1")
+                .or_else(|| geometry.pads.first())
+            {
+                let (bcx, bcy) = transform_footprint_point(
+                    geometry.width,
+                    geometry.height,
+                    part.rotation,
+                    part.flipped,
+                    geometry.body.x + geometry.body.width / 2.0,
+                    geometry.body.y + geometry.body.height / 2.0,
+                );
+                let (px, py) = transform_footprint_point(
+                    geometry.width,
+                    geometry.height,
+                    part.rotation,
+                    part.flipped,
+                    pad1.cx,
+                    pad1.cy,
+                );
+                let board_p1x = part.x + px;
+                let board_p1y = part.y + py;
+                pin1_overlay.push_str(&format!(
+                    "<circle class=\"pin1-board\" cx=\"{board_p1x:.2}\" cy=\"{board_p1y:.2}\" r=\"1.4\"/>"
+                ));
+
+                // Compute predicted JLCPCB Pin 1 in canvas coordinates when EasyEDA
+                // geometry is cached (or when human-verified).
+                let predicted_jlc = candidate_id
+                    .and_then(crate::jlcpcb_orientation::load_cached_easyeda_footprint)
+                    .and_then(|cache| {
+                        let p1 = cache
+                            .pads
+                            .iter()
+                            .find(|p| p.pin.trim().eq_ignore_ascii_case("1"))
+                            .or_else(|| {
+                                cache
+                                    .pads
+                                    .iter()
+                                    .find(|p| p.pin.trim().eq_ignore_ascii_case("A1"))
+                            })
+                            .or_else(|| cache.pads.first())?;
+                        let n = cache.pads.len() as f64;
+                        let mx = cache.pads.iter().map(|p| p.x_mm).sum::<f64>() / n;
+                        let my = cache.pads.iter().map(|p| p.y_mm).sum::<f64>() / n;
+                        let (vx, vy) = (p1.x_mm - mx, p1.y_mm - my);
+                        let cpl_rot_rad = ((-part.rotation).rem_euclid(360.0)
+                            + f64::from(orient.offset_deg))
+                        .rem_euclid(360.0)
+                        .to_radians();
+                        let (s, c) = cpl_rot_rad.sin_cos();
+                        let rx_mm = vx * c - vy * s;
+                        let ry_mm = vx * s + vy * c;
+                        Some((part.x + bcx + rx_mm * 10.0, part.y + bcy - ry_mm * 10.0))
+                    })
+                    .or_else(|| {
+                        if orient.verified {
+                            Some((board_p1x, board_p1y))
+                        } else {
+                            None
+                        }
+                    });
+                if let Some((jx, jy)) = predicted_jlc {
+                    if (jx - board_p1x).hypot(jy - board_p1y) > 2.0 {
+                        pin1_overlay.push_str(&format!(
+                            "<line class=\"pin1-mismatch\" x1=\"{board_p1x:.2}\" y1=\"{board_p1y:.2}\" x2=\"{jx:.2}\" y2=\"{jy:.2}\"/>"
+                        ));
+                    }
+                    pin1_overlay.push_str(&format!(
+                        "<circle class=\"pin1-jlcpcb\" cx=\"{jx:.2}\" cy=\"{jy:.2}\" r=\"1.0\"/>"
+                    ));
+                }
+            }
+        }
+
         svg.push_str(&format!(
-            "<g class=\"{side}\" data-refdes=\"{}\" data-component-path=\"{}\" data-side=\"{side}\"><rect x=\"{:.2}\" y=\"{:.2}\" width=\"{width:.2}\" height=\"{height:.2}\"/><circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"1.5\"/><text x=\"{:.2}\" y=\"{:.2}\">{}</text></g>\n",
-            svg_escape(&refdes), svg_escape(&path), x0, y0, x0 + width / 2.0,
-            y0 + height / 2.0, x0, y0 - 2.0, svg_escape(&refdes)
+            "<g class=\"{side}\" data-refdes=\"{}\" data-component-path=\"{}\" data-side=\"{side}\" data-orientation-source=\"{}\" data-cpl-offset=\"{}\"><rect x=\"{:.2}\" y=\"{:.2}\" width=\"{width:.2}\" height=\"{height:.2}\"/><circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"1.5\"/>{pin1_overlay}<text x=\"{:.2}\" y=\"{:.2}\">{}</text></g>\n",
+            svg_escape(&refdes),
+            svg_escape(&path),
+            orient.source.as_str(),
+            orient.offset_deg,
+            x0,
+            y0,
+            x0 + width / 2.0,
+            y0 + height / 2.0,
+            x0,
+            y0 - 2.0,
+            svg_escape(&refdes)
         ));
     }
     svg.push_str("</g>\n");
     svg.push_str(&format!(
-        "<g id=\"legend\"><text class=\"legend\" x=\"{:.2}\" y=\"{:.2}\">Assembly review only — units: canvas (10 = 1 mm); X right, Y down; blue=top, orange dashed=bottom; labels are hierarchical refdes chains.</text></g>\n</svg>\n",
+        "<g id=\"legend\"><text class=\"legend\" x=\"{:.2}\" y=\"{:.2}\">Assembly review only — units: canvas (10 = 1 mm); X right, Y down; blue=top, orange dashed=bottom; blue dot=board Pin1, red dot=JLCPCB Pin1; labels are hierarchical refdes chains.</text></g>\n</svg>\n",
         view_x, max_y + margin + 16.0
     ));
     svg
@@ -878,6 +1121,88 @@ pub(crate) enum GerberViaProcess {
     EpoxyFilledCapped,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct PasteAperture {
+    pub(crate) cx: f64,
+    pub(crate) cy: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+    pub(crate) shape: String,
+    pub(crate) roundrect_rratio: f64,
+    pub(crate) angle: f64,
+}
+
+fn is_non_paste_refdes(refdes: &str) -> bool {
+    let leaf = refdes.rsplit('/').next().unwrap_or(refdes).trim().to_ascii_uppercase();
+    let matches_prefix = |prefix: &str| {
+        leaf == prefix
+            || (leaf.starts_with(prefix)
+                && leaf[prefix.len()..]
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || c == '_' || c == '-'))
+    };
+    matches_prefix("FID") || matches_prefix("TP")
+}
+
+/// Generate solder-paste stencil apertures for one pad flash.
+/// Excludes PTH/NPTH/mechanical holes, fiducials, and test points, and applies
+/// windowpane segmentation (50–65% coverage) to large exposed/thermal pads.
+pub(crate) fn paste_apertures_for_pad(flash: &GerberFlash) -> Vec<PasteAperture> {
+    if flash.plated || flash.npth || flash.mechanical || is_non_paste_refdes(&flash.refdes) {
+        return Vec::new();
+    }
+    let w_mm = flash.w / 10.0;
+    let h_mm = flash.h / 10.0;
+    if w_mm >= 2.0 && h_mm >= 2.0 && w_mm * h_mm >= 4.0 {
+        let nx = (w_mm / 1.8).ceil().clamp(2.0, 5.0) as usize;
+        let ny = (h_mm / 1.8).ceil().clamp(2.0, 5.0) as usize;
+        let web_mm = 0.30_f64.min(w_mm * 0.15).min(h_mm * 0.15);
+        let margin_mm = 0.10_f64.min(w_mm * 0.08).min(h_mm * 0.08);
+        let avail_w = (w_mm - 2.0 * margin_mm - (nx - 1) as f64 * web_mm).max(0.2);
+        let avail_h = (h_mm - 2.0 * margin_mm - (ny - 1) as f64 * web_mm).max(0.2);
+        let mut pane_w = avail_w / nx as f64;
+        let mut pane_h = avail_h / ny as f64;
+        let coverage = (nx * ny) as f64 * pane_w * pane_h / (w_mm * h_mm);
+        if coverage > 0.65 {
+            let scale = (0.62 / coverage).sqrt();
+            pane_w *= scale;
+            pane_h *= scale;
+        }
+        let span_x = (w_mm - 2.0 * margin_mm - pane_w).max(0.0);
+        let span_y = (h_mm - 2.0 * margin_mm - pane_h).max(0.0);
+        let (s, c) = flash.angle.to_radians().sin_cos();
+        let mut panes = Vec::with_capacity(nx * ny);
+        for ix in 0..nx {
+            let lx_mm = -span_x / 2.0 + span_x * (ix as f64 / (nx - 1).max(1) as f64);
+            for iy in 0..ny {
+                let ly_mm = -span_y / 2.0 + span_y * (iy as f64 / (ny - 1).max(1) as f64);
+                let lx = lx_mm * 10.0;
+                let ly = ly_mm * 10.0;
+                panes.push(PasteAperture {
+                    cx: flash.cx + lx * c - ly * s,
+                    cy: flash.cy + lx * s + ly * c,
+                    w: pane_w * 10.0,
+                    h: pane_h * 10.0,
+                    shape: "rect".into(),
+                    roundrect_rratio: 0.0,
+                    angle: flash.angle,
+                });
+            }
+        }
+        return panes;
+    }
+
+    vec![PasteAperture {
+        cx: flash.cx,
+        cy: flash.cy,
+        w: flash.w,
+        h: flash.h,
+        shape: flash.shape.clone(),
+        roundrect_rratio: flash.roundrect_rratio,
+        angle: flash.angle,
+    }]
+}
+
 pub(crate) fn gerber_coord(mm: f64) -> i64 {
     output_coord(mm)
 }
@@ -1167,6 +1492,28 @@ pub(crate) fn generate_gerber_files_with_process(
         ));
     };
 
+    let emit_arc = |layer: &mut GerberLayerBuilder,
+                    start: [f64; 2],
+                    end: [f64; 2],
+                    center: [f64; 2],
+                    clockwise: bool,
+                    width: f64| {
+        let width_mm = if width > 0.0 { mm(width) } else { 0.1 };
+        let code = layer.aperture(&format!("C,{:.4}", width_mm));
+        // `clockwise` is visual CW in the Y-down canvas; `ty` flips Y into Gerber
+        // Y-up, where visual CW stays CW (G02) and visual CCW stays CCW (G03).
+        let interpolation = if clockwise { "G02" } else { "G03" };
+        layer.body.push_str(&format!(
+            "D{code}*\nG75*\nX{}Y{}D02*\n{interpolation}X{}Y{}I{}J{}D01*\nG01*\n",
+            gerber_coord(tx(start[0])),
+            gerber_coord(ty(start[1])),
+            gerber_coord(tx(end[0])),
+            gerber_coord(ty(end[1])),
+            gerber_coord(mm(center[0] - start[0])),
+            gerber_coord(mm(start[1] - center[1]))
+        ));
+    };
+
     let emit_flash =
         |layer: &mut GerberLayerBuilder, cx: f64, cy: f64, w: f64, h: f64, round: bool| {
             let def = if round {
@@ -1233,6 +1580,8 @@ pub(crate) fn generate_gerber_files_with_process(
     let mut silk_back = GerberLayerBuilder::new();
     let mut mask_front = GerberLayerBuilder::new();
     let mut mask_back = GerberLayerBuilder::new();
+    let mut paste_front = GerberLayerBuilder::new();
+    let mut paste_back = GerberLayerBuilder::new();
 
     // Union adjoining/overlapping pieces of each net after resolving their
     // own knockouts. Emit larger enclosing shapes first so a subsequent copper
@@ -1322,6 +1671,29 @@ pub(crate) fn generate_gerber_files_with_process(
                     emit_pad(builder, pad, mask_expansion);
                 }
             }
+        }
+    }
+
+    // Solder paste stencils: positive SMD openings only, with thermal-pad
+    // windowpane segmentation. Never emits paste on PTH/NPTH/fiducials.
+    for (flash, is_back) in &pad_flashes {
+        let builder = if *is_back {
+            &mut paste_back
+        } else {
+            &mut paste_front
+        };
+        for ap in paste_apertures_for_pad(flash) {
+            let pane_flash = GerberFlash {
+                cx: ap.cx,
+                cy: ap.cy,
+                w: ap.w,
+                h: ap.h,
+                shape: ap.shape,
+                roundrect_rratio: ap.roundrect_rratio,
+                angle: ap.angle,
+                ..flash.clone()
+            };
+            emit_pad(builder, &pane_flash, 0.0);
         }
     }
 
@@ -1450,17 +1822,7 @@ pub(crate) fn generate_gerber_files_with_process(
                     center,
                     clockwise,
                 } => {
-                    let code = outline.aperture("C,0.1000");
-                    let interpolation = if clockwise { "G03" } else { "G02" };
-                    outline.body.push_str(&format!(
-                        "D{code}*\nG75*\nX{}Y{}D02*\n{interpolation}X{}Y{}I{}J{}D01*\nG01*\n",
-                        gerber_coord(tx(start[0])),
-                        gerber_coord(ty(start[1])),
-                        gerber_coord(tx(end[0])),
-                        gerber_coord(ty(end[1])),
-                        gerber_coord(mm(center[0] - start[0])),
-                        gerber_coord(mm(start[1] - center[1]))
-                    ));
+                    emit_arc(&mut outline, start, end, center, clockwise, 1.0);
                 }
             }
         }
@@ -1764,6 +2126,18 @@ pub(crate) fn generate_gerber_files_with_process(
             mask_back.render("B.Mask", "Soldermask,Bot", "Negative"),
         );
     }
+    if !paste_front.body.is_empty() {
+        files.insert(
+            format!("{}-F_Paste.gtp", project.id),
+            paste_front.render("F.Paste", "Paste,Top", "Positive"),
+        );
+    }
+    if !paste_back.body.is_empty() {
+        files.insert(
+            format!("{}-B_Paste.gbp", project.id),
+            paste_back.render("B.Paste", "Paste,Bot", "Positive"),
+        );
+    }
     files.insert(format!("{}.drl", project.id), drill);
     files.extend(pair_drills);
     if !npth_tools.is_empty() {
@@ -2001,6 +2375,398 @@ pub(crate) struct GerberExportQuery {
     via_process: Option<GerberViaProcess>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParsedGerberInterp {
+    Linear,
+    CwArc,
+    CcwArc,
+}
+
+#[derive(Debug, Clone)]
+struct ParsedGerberOutline {
+    polygon_mm: Vec<[f64; 2]>,
+    arc_sweeps_rad: Vec<f64>,
+}
+
+fn parse_gerber_signed_coord(rest: &str, key: char) -> Option<(i64, &str)> {
+    let rest = rest.strip_prefix(key)?;
+    let end = rest
+        .char_indices()
+        .find(|&(idx, ch)| !(ch.is_ascii_digit() || (idx == 0 && (ch == '-' || ch == '+'))))
+        .map(|(idx, _)| idx)
+        .unwrap_or(rest.len());
+    if end == 0 {
+        return None;
+    }
+    let val = rest[..end].parse::<i64>().ok()?;
+    Some((val, &rest[end..]))
+}
+
+fn signed_polygon_area(points: &[[f64; 2]]) -> f64 {
+    if points.len() < 3 {
+        return 0.0;
+    }
+    let sum: f64 = points
+        .iter()
+        .zip(points.iter().cycle().skip(1))
+        .take(points.len())
+        .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
+        .sum();
+    0.5 * sum
+}
+
+fn point_inside_or_near_polygon(x: f64, y: f64, polygon: &[[f64; 2]], tol: f64) -> bool {
+    if point_in_polygon(x, y, polygon) {
+        return true;
+    }
+    polygon
+        .iter()
+        .zip(polygon.iter().cycle().skip(1))
+        .take(polygon.len())
+        .any(|(a, b)| point_segment_distance(x, y, a[0], a[1], b[0], b[1]) <= tol)
+}
+
+/// Independently parse `Edge_Cuts.gm1` RS-274X linear/circular commands into a
+/// closed Y-up mm polygon and per-arc sweep angles.
+fn parse_gerber_edge_cuts(gerber: &str) -> Result<ParsedGerberOutline, String> {
+    let mut interp = ParsedGerberInterp::Linear;
+    let mut cur: Option<[f64; 2]> = None;
+    let mut polygon_mm: Vec<[f64; 2]> = Vec::new();
+    let mut arc_sweeps_rad: Vec<f64> = Vec::new();
+    let scale = 1.0 / 10_000.0;
+
+    for raw_line in gerber.lines() {
+        let mut line = raw_line.trim();
+        if line.is_empty() || line.starts_with('%') || line.starts_with("G04") {
+            continue;
+        }
+        line = line.trim_end_matches('*');
+        if line.is_empty() || line == "M02" || line == "G75" || line == "G74" || line.starts_with('D')
+        {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("G01") {
+            interp = ParsedGerberInterp::Linear;
+            line = rest;
+        } else if let Some(rest) = line.strip_prefix("G02") {
+            interp = ParsedGerberInterp::CwArc;
+            line = rest;
+        } else if let Some(rest) = line.strip_prefix("G03") {
+            interp = ParsedGerberInterp::CcwArc;
+            line = rest;
+        }
+        if line.is_empty() {
+            continue;
+        }
+        if !line.starts_with('X') {
+            continue;
+        }
+        let (xi, rest) = parse_gerber_signed_coord(line, 'X')
+            .ok_or_else(|| format!("malformed X coordinate in Edge_Cuts: {raw_line}"))?;
+        let (yi, mut rest) = parse_gerber_signed_coord(rest, 'Y')
+            .ok_or_else(|| format!("malformed Y coordinate in Edge_Cuts: {raw_line}"))?;
+        let mut i_off = 0.0;
+        let mut j_off = 0.0;
+        let mut has_ij = false;
+        if rest.starts_with('I') {
+            let (ii, r2) = parse_gerber_signed_coord(rest, 'I')
+                .ok_or_else(|| format!("malformed I offset in Edge_Cuts: {raw_line}"))?;
+            i_off = ii as f64 * scale;
+            rest = r2;
+            has_ij = true;
+        }
+        if rest.starts_with('J') {
+            let (ji, r2) = parse_gerber_signed_coord(rest, 'J')
+                .ok_or_else(|| format!("malformed J offset in Edge_Cuts: {raw_line}"))?;
+            j_off = ji as f64 * scale;
+            rest = r2;
+            has_ij = true;
+        }
+        let next = [xi as f64 * scale, yi as f64 * scale];
+        match rest {
+            "D02" => {
+                if polygon_mm
+                    .last()
+                    .is_none_or(|p| (p[0] - next[0]).abs() > 1e-6 || (p[1] - next[1]).abs() > 1e-6)
+                {
+                    polygon_mm.push(next);
+                }
+                cur = Some(next);
+            }
+            "D01" => {
+                let start = cur.unwrap_or(next);
+                match interp {
+                    ParsedGerberInterp::Linear => {
+                        polygon_mm.push(next);
+                    }
+                    ParsedGerberInterp::CwArc | ParsedGerberInterp::CcwArc => {
+                        if !has_ij {
+                            return Err(format!("circular Edge_Cuts segment missing I/J: {raw_line}"));
+                        }
+                        let center = [start[0] + i_off, start[1] + j_off];
+                        let r = (start[0] - center[0]).hypot(start[1] - center[1]);
+                        if r <= 1e-6 {
+                            return Err(format!("zero-radius Edge_Cuts arc: {raw_line}"));
+                        }
+                        let a0 = (start[1] - center[1]).atan2(start[0] - center[0]);
+                        let a1 = (next[1] - center[1]).atan2(next[0] - center[0]);
+                        let mut delta = a1 - a0;
+                        match interp {
+                            ParsedGerberInterp::CcwArc => {
+                                // Y-up CCW: angle increases.
+                                while delta <= 1e-7 {
+                                    delta += std::f64::consts::TAU;
+                                }
+                            }
+                            ParsedGerberInterp::CwArc => {
+                                // Y-up CW: angle decreases.
+                                while delta >= -1e-7 {
+                                    delta -= std::f64::consts::TAU;
+                                }
+                            }
+                            ParsedGerberInterp::Linear => unreachable!(),
+                        }
+                        arc_sweeps_rad.push(delta.abs());
+                        let step = (5.0_f64).to_radians();
+                        let count = (delta.abs() / step).ceil().max(4.0) as usize;
+                        for k in 1..=count {
+                            let theta = a0 + delta * (k as f64 / count as f64);
+                            let pt = if k == count {
+                                next
+                            } else {
+                                [center[0] + r * theta.cos(), center[1] + r * theta.sin()]
+                            };
+                            polygon_mm.push(pt);
+                        }
+                    }
+                }
+                cur = Some(next);
+            }
+            _ => {}
+        }
+    }
+    if polygon_mm.len() > 1 {
+        let first = polygon_mm[0];
+        let last = *polygon_mm.last().unwrap();
+        if (first[0] - last[0]).abs() < 1e-4 && (first[1] - last[1]).abs() < 1e-4 {
+            polygon_mm.pop();
+        }
+    }
+    if polygon_mm.len() < 3 {
+        return Err("parsed Edge_Cuts.gm1 does not form a closed polygon".into());
+    }
+    Ok(ParsedGerberOutline {
+        polygon_mm,
+        arc_sweeps_rad,
+    })
+}
+
+/// Self-verify the emitted `Edge_Cuts.gm1` against the project's native board
+/// outline: checks signed area (winding), bounding box, arc sweeps, and pad/drill containment.
+pub(crate) fn verify_gerber_outline(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    files: &std::collections::BTreeMap<String, String>,
+) -> Vec<ValidationIssue> {
+    let physical = crate::common::copper_graphics::physical_board(project, library);
+    let board = physical.as_ref();
+    let Some(profile) = &board.outline else {
+        return Vec::new();
+    };
+    let edge_cuts_name = format!("{}-Edge_Cuts.gm1", project.id);
+    let Some(edge_cuts) = files.get(&edge_cuts_name) else {
+        return vec![ValidationIssue {
+            code: "MFG_GERBER_OUTLINE_SELF_CHECK".into(),
+            severity: ValidationSeverity::Error,
+            message: format!("missing {edge_cuts_name} in generated Gerber output"),
+            hint: Some("Regenerate fabrication files".into()),
+            location: None,
+            detail: None,
+        }];
+    };
+
+    let mut issues = Vec::new();
+    let pad_flashes = collect_part_pad_flashes(project, library);
+    let bounds = export_bounds(board, &pad_flashes);
+    let margin = 50.0;
+    let min_x = bounds.min_x - margin;
+    let max_y = bounds.max_y + margin;
+    let tx = |x: f64| (x - min_x) / 10.0;
+    let ty = |y: f64| (max_y - y) / 10.0;
+
+    let parsed = match parse_gerber_edge_cuts(edge_cuts) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            issues.push(ValidationIssue {
+                code: "MFG_GERBER_OUTLINE_SELF_CHECK".into(),
+                severity: ValidationSeverity::Error,
+                message: format!("failed to parse generated {edge_cuts_name}: {error}"),
+                hint: Some("Check board outline geometry and Gerber arc output".into()),
+                location: None,
+                detail: None,
+            });
+            return issues;
+        }
+    };
+
+    let expected_poly_canvas = match profile.polygon() {
+        Ok(poly) => poly,
+        Err(error) => {
+            issues.push(ValidationIssue {
+                code: "MFG_GERBER_OUTLINE_SELF_CHECK".into(),
+                severity: ValidationSeverity::Error,
+                message: format!("invalid board outline during Gerber verification: {error}"),
+                hint: None,
+                location: None,
+                detail: None,
+            });
+            return issues;
+        }
+    };
+    let expected_poly_mm: Vec<[f64; 2]> = expected_poly_canvas
+        .iter()
+        .map(|p| [tx(p[0]), ty(p[1])])
+        .collect();
+
+    // 1. Signed area (both magnitude and winding sign).
+    let expected_area = signed_polygon_area(&expected_poly_mm);
+    let parsed_area = signed_polygon_area(&parsed.polygon_mm);
+    let area_tol = (expected_area.abs() * 0.005).max(0.05);
+    if expected_area.signum() != parsed_area.signum()
+        || (expected_area.abs() - parsed_area.abs()).abs() > area_tol
+    {
+        issues.push(ValidationIssue {
+            code: "MFG_GERBER_OUTLINE_SELF_CHECK".into(),
+            severity: ValidationSeverity::Error,
+            message: format!(
+                "{edge_cuts_name} signed area ({parsed_area:.3} mm^2) diverges from board outline ({expected_area:.3} mm^2); arc direction or closure is corrupted"
+            ),
+            hint: Some("Verify G02/G03 arc interpolation direction against Y-up Gerber coordinates".into()),
+            location: None,
+            detail: None,
+        });
+    }
+
+    // 2. Bounding box check.
+    let bbox = |pts: &[[f64; 2]]| -> (f64, f64, f64, f64) {
+        let mut b = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for p in pts {
+            b.0 = b.0.min(p[0]);
+            b.1 = b.1.min(p[1]);
+            b.2 = b.2.max(p[0]);
+            b.3 = b.3.max(p[1]);
+        }
+        b
+    };
+    let eb = bbox(&expected_poly_mm);
+    let pb = bbox(&parsed.polygon_mm);
+    if (eb.0 - pb.0).abs() > 0.05
+        || (eb.1 - pb.1).abs() > 0.05
+        || (eb.2 - pb.2).abs() > 0.05
+        || (eb.3 - pb.3).abs() > 0.05
+    {
+        issues.push(ValidationIssue {
+            code: "MFG_GERBER_OUTLINE_SELF_CHECK".into(),
+            severity: ValidationSeverity::Error,
+            message: format!(
+                "{edge_cuts_name} bounding box ({:.3},{:.3})..({:.3},{:.3}) mm does not match expected ({:.3},{:.3})..({:.3},{:.3}) mm",
+                pb.0, pb.1, pb.2, pb.3, eb.0, eb.1, eb.2, eb.3
+            ),
+            hint: Some("Check Edge_Cuts arc sweep and coordinates".into()),
+            location: None,
+            detail: None,
+        });
+    }
+
+    // 3. Per-arc sweep check (catches 90° corner fillets flipping into 270° cutouts).
+    if let Ok(edges) = profile.edges() {
+        let expected_sweeps: Vec<f64> = edges
+            .iter()
+            .filter_map(|edge| edge.arc_angles().map(|(_, _, sweep)| sweep.abs()))
+            .collect();
+        if expected_sweeps.len() != parsed.arc_sweeps_rad.len() {
+            issues.push(ValidationIssue {
+                code: "MFG_GERBER_OUTLINE_SELF_CHECK".into(),
+                severity: ValidationSeverity::Error,
+                message: format!(
+                    "{edge_cuts_name} arc count ({}) does not match board outline ({})",
+                    parsed.arc_sweeps_rad.len(),
+                    expected_sweeps.len()
+                ),
+                hint: None,
+                location: None,
+                detail: None,
+            });
+        } else {
+            let sweep_tol = (2.0_f64).to_radians();
+            for (idx, (exp, got)) in expected_sweeps
+                .iter()
+                .zip(&parsed.arc_sweeps_rad)
+                .enumerate()
+            {
+                if (exp - got).abs() > sweep_tol
+                    || (*exp <= std::f64::consts::PI + 1e-3 && *got > std::f64::consts::PI + 1e-3)
+                {
+                    issues.push(ValidationIssue {
+                        code: "MFG_GERBER_OUTLINE_SELF_CHECK".into(),
+                        severity: ValidationSeverity::Error,
+                        message: format!(
+                            "{edge_cuts_name} arc #{} sweep is {:.1}° (expected {:.1}°)",
+                            idx + 1,
+                            got.to_degrees(),
+                            exp.to_degrees()
+                        ),
+                        hint: Some("Arc direction (G02/G03) likely wrapped around the wrong side of the circle".into()),
+                        location: None,
+                        detail: None,
+                    });
+                }
+            }
+        }
+    }
+
+    // 4. Pad and drill containment check: any feature inside the expected
+    // board outline must remain inside the parsed Gerber Edge_Cuts polygon.
+    let mut check_point = |label: String, x_canvas: f64, y_canvas: f64, part_id: Option<&str>| {
+        let x_mm = tx(x_canvas);
+        let y_mm = ty(y_canvas);
+        if point_inside_or_near_polygon(x_mm, y_mm, &expected_poly_mm, 0.05)
+            && !point_inside_or_near_polygon(x_mm, y_mm, &parsed.polygon_mm, 0.05)
+        {
+            issues.push(ValidationIssue {
+                code: "MFG_GERBER_OUTLINE_SELF_CHECK".into(),
+                severity: ValidationSeverity::Error,
+                message: format!(
+                    "{label} at ({x_mm:.3}, {y_mm:.3}) mm falls outside parsed {edge_cuts_name} outline"
+                ),
+                hint: Some("Check corner fillet arc direction and board outline closure".into()),
+                location: part_id.map(|id| IssueLocation::default().with_part(id)),
+                detail: None,
+            });
+        }
+    };
+    for (flash, _) in &pad_flashes {
+        let kind = if flash.npth {
+            "NPTH drill"
+        } else if flash.plated {
+            "PTH pad/drill"
+        } else {
+            "SMD pad"
+        };
+        check_point(
+            format!("{kind} {}.{}", flash.refdes, flash.pin),
+            flash.cx,
+            flash.cy,
+            None,
+        );
+    }
+    for via in &board.vias {
+        check_point(format!("via {}", via.id), via.x, via.y, None);
+    }
+
+    issues
+}
+
 pub(crate) async fn export_gerber(
     Path(id): Path<String>,
     State(state): State<AppState>,
@@ -2034,7 +2800,7 @@ pub(crate) async fn export_gerber(
         .via_process
         .or_else(|| crate::common::fabrication_gate::recorded_via_process(&checked));
     let via_process_acceptance = crate::common::fabrication_gate::via_process_acceptance(&checked);
-    let issues: Vec<_> = checked
+    let mut issues: Vec<_> = checked
         .into_iter()
         .filter(crate::common::fabrication_gate::blocks_fabrication)
         .collect();
@@ -2050,6 +2816,20 @@ pub(crate) async fn export_gerber(
     }
 
     let files = generate_gerber_files_with_process(project, &library, via_process);
+    let self_check_issues = verify_gerber_outline(project, &library, &files);
+    if !self_check_issues.is_empty() {
+        issues.extend(self_check_issues);
+        if !query.preview {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({
+                    "error": "fabrication export blocked by Gerber outline self-verification failure",
+                    "issues": issues,
+                })),
+            )
+                .into_response();
+        }
+    }
     (
         StatusCode::OK,
         Json(GerberExportResponse {
@@ -2079,7 +2859,8 @@ mod tests {
         });
         let files = generate_gerber_files(&project, &HashMap::new());
         let profile = &files["native-profile-Edge_Cuts.gm1"];
-        assert_eq!(profile.matches("G03X").count(), 2, "{profile}");
+        assert_eq!(profile.matches("G02X").count(), 2, "{profile}");
+        assert_eq!(profile.matches("G03X").count(), 0, "{profile}");
         assert!(profile.contains("I-50000J0D01*"), "{profile}");
         assert!(profile.contains("I50000J0D01*"), "{profile}");
         assert!(profile.contains("%TF.FileFunction,Profile,NP*%"));
@@ -2089,6 +2870,8 @@ mod tests {
             2,
             "No rectangle fallback: {profile}"
         );
+        assert!(verify_gerber_outline(&project, &HashMap::new(), &files).is_empty());
+
         project.board.outline = Some(core_rs::BoardOutline::rectangle(
             0.,
             0.,
@@ -2098,18 +2881,78 @@ mod tests {
         ));
         let files = generate_gerber_files(&project, &HashMap::new());
         let profile = &files["native-profile-Edge_Cuts.gm1"];
-        assert_eq!(profile.matches("G03X").count(), 4, "{profile}");
+        assert_eq!(profile.matches("G02X").count(), 4, "{profile}");
+        assert_eq!(profile.matches("G03X").count(), 0, "{profile}");
         assert_eq!(profile.matches("D01*").count(), 8);
+        assert!(verify_gerber_outline(&project, &HashMap::new(), &files).is_empty());
+
         if let Some(core_rs::BoardOutline::Polygon { vertices }) = &mut project.board.outline {
             vertices.reverse();
         }
         let files = generate_gerber_files(&project, &HashMap::new());
         assert_eq!(
             files["native-profile-Edge_Cuts.gm1"]
-                .matches("G02X")
+                .matches("G03X")
                 .count(),
             4
         );
+        assert!(verify_gerber_outline(&project, &HashMap::new(), &files).is_empty());
+    }
+
+    #[test]
+    fn gerber_outline_self_check_catches_arc_inversion_and_passes_corner_mounting_holes() {
+        let mut project = Project::new("fillet-m2");
+        // 58.0 x 70.0 mm board (580 x 700 canvas units) with R=5.0 mm (50 canvas) fillets.
+        project.board.outline = Some(core_rs::BoardOutline::rectangle(
+            0.,
+            0.,
+            580.,
+            700.,
+            core_rs::OutlineCorner::Fillet { size: 50. },
+        ));
+        // M2 mounting hole near corner fillet center (5.5, 5.5 mm = 55, 55 canvas).
+        project
+            .board
+            .parts
+            .push(part("h1", "H1", 55.0, 55.0, "front", 0.0));
+        let mut hole = pth_pad("1", 0.0, Some(22.0), Some(22.0));
+        hole.width = 38.0;
+        hole.height = 38.0;
+        let library = HashMap::from([(
+            "m2".to_string(),
+            ComponentFootprint {
+                id: "m2".to_string(),
+                footprint_ref: Some("Package:Test".to_string()),
+                footprint_model: Some(FootprintModel {
+                    width: 38.0,
+                    height: 38.0,
+                    body: FootprintBody {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 38.0,
+                        height: 38.0,
+                        round: None,
+                    },
+                    pads: vec![hole],
+                    silk: vec![],
+                }),
+                ..Default::default()
+            },
+        )]);
+        // Note: part() in test helper uses "Package:Test" and pad is centered at (19,19) -> (74,74) canvas inside outline.
+        let mut files = generate_gerber_files(&project, &library);
+        let issues = verify_gerber_outline(&project, &library, &files);
+        assert!(issues.is_empty(), "{issues:?}");
+
+        // Inject the exact G02->G03 regression and verify the self-check catches both
+        // arc sweep/area corruption and the corner mounting hole falling outside.
+        let corrupted = files["fillet-m2-Edge_Cuts.gm1"].replace("G02X", "G03X");
+        files.insert("fillet-m2-Edge_Cuts.gm1".to_string(), corrupted);
+        let caught = verify_gerber_outline(&project, &library, &files);
+        assert!(!caught.is_empty(), "inverted G03 arcs must fail self-check");
+        assert!(caught.iter().all(|i| i.code == "MFG_GERBER_OUTLINE_SELF_CHECK"));
+        assert!(caught.iter().any(|i| i.message.contains("sweep") || i.message.contains("signed area")));
+        assert!(caught.iter().any(|i| i.message.contains("falls outside")));
     }
 
     #[test]
@@ -3177,5 +4020,126 @@ mod tests {
         assert!(assembly.contains("data-refdes=\"PORT_B/R1\""));
         assert!(assembly.contains("data-component-path=\"/top/i/port-a/c/r1\""));
         assert!(assembly.contains("blue=top, orange dashed=bottom"));
+    }
+
+    #[test]
+    fn jlcpcb_cpl_normalizes_negative_zero_and_assembly_svg_marks_pin1() {
+        let mut project = Project::new("cpl-pin1");
+        project.schematic.components.push(Component {
+            id: "u1".into(),
+            refdes: "U1".into(),
+            value: "USBLC6-2SC6".into(),
+            footprint_ref: Some("Package_TO_SOT_SMD:SOT-23-6".into()),
+            symbol_ref: None,
+        });
+        project.schematic.synchronize_top_module_from_legacy_view();
+        let mut p = part("u1-p", "U1", 100.0, 100.0, "front", -0.0);
+        p.component_id = "u1".into();
+        p.component_path = Some(ComponentInstancePath::parse("/top/c/u1").unwrap());
+        p.footprint_ref = "Package_TO_SOT_SMD:SOT-23-6".into();
+        project.board.parts.push(p);
+
+        let mut lib = placement_test_library();
+        let mut entry = lib.remove("test").unwrap();
+        entry.id = "sot".into();
+        entry.footprint_ref = Some("Package_TO_SOT_SMD:SOT-23-6".into());
+        let mut pad1 = pth_pad("1", 0.0, None, None);
+        pad1.plated_through = Some(false);
+        entry.footprint_model.as_mut().unwrap().pads = vec![pad1];
+        lib.insert("sot".into(), entry);
+
+        let generic = generate_placement_csv(&project, &lib).unwrap();
+        assert!(!generic.contains("-0.0000"), "{generic}");
+
+        let cpl = generate_jlcpcb_cpl_csv(&project, &lib, true).unwrap();
+        assert!(cpl.contains("U1,"), "{cpl}");
+        assert!(cpl.contains(",270.00\r\n"), "{cpl}");
+        assert!(!cpl.contains("-0.00"), "{cpl}");
+
+        let svg = generate_assembly_svg(&project, &lib);
+        assert!(svg.contains("class=\"pin1-board\""), "{svg}");
+        assert!(svg.contains("data-orientation-source=\"package_heuristic\""), "{svg}");
+        assert!(svg.contains("data-cpl-offset=\"270\""), "{svg}");
+    }
+
+    #[test]
+    fn solder_paste_gerber_segments_thermal_pads_and_excludes_fiducials_and_holes() {
+        let mut project = Project::new("paste-r1");
+        project
+            .board
+            .parts
+            .push(part("u1", "U1", 100.0, 100.0, "front", 0.0));
+        project
+            .board
+            .parts
+            .push(part("fid1", "FID1", 20.0, 20.0, "front", 0.0));
+        project
+            .board
+            .parts
+            .push(part("h1", "H1", 200.0, 200.0, "front", 0.0));
+
+        let mut smd = pth_pad("1", 0.0, None, None);
+        smd.plated_through = Some(false);
+        smd.width = 6.0;
+        smd.height = 12.0;
+
+        let mut thermal = pth_pad("9", 20.0, None, None);
+        thermal.plated_through = Some(false);
+        thermal.width = 40.0; // 4.0 x 4.0 mm exposed pad
+        thermal.height = 40.0;
+
+        let mut fid = pth_pad("1", 0.0, None, None);
+        fid.plated_through = Some(false);
+        fid.width = 10.0;
+        fid.height = 10.0;
+
+        let hole = pth_pad("1", 0.0, Some(22.0), Some(22.0));
+
+        let mut lib = HashMap::new();
+        let mut u1_fp = placement_test_library().remove("test").unwrap();
+        u1_fp.id = "qfn".into();
+        u1_fp.footprint_ref = Some("Package_DFN_QFN:QFN-8".into());
+        u1_fp.footprint_model.as_mut().unwrap().pads = vec![smd, thermal];
+        project.board.parts[0].footprint_ref = "Package_DFN_QFN:QFN-8".into();
+        lib.insert("qfn".into(), u1_fp);
+
+        let mut fid_fp = placement_test_library().remove("test").unwrap();
+        fid_fp.id = "fid".into();
+        fid_fp.footprint_ref = Some("Fiducial:Fiducial_1mm_Mask2mm".into());
+        fid_fp.footprint_model.as_mut().unwrap().pads = vec![fid];
+        project.board.parts[1].footprint_ref = "Fiducial:Fiducial_1mm_Mask2mm".into();
+        lib.insert("fid".into(), fid_fp);
+
+        let mut h_fp = placement_test_library().remove("test").unwrap();
+        h_fp.id = "mh".into();
+        h_fp.footprint_ref = Some("MountingHole:MountingHole_2.2mm_M2".into());
+        h_fp.footprint_model.as_mut().unwrap().pads = vec![hole];
+        project.board.parts[2].footprint_ref = "MountingHole:MountingHole_2.2mm_M2".into();
+        lib.insert("mh".into(), h_fp);
+
+        let files = generate_gerber_files(&project, &lib);
+        let f_paste = files
+            .get("paste-r1-F_Paste.gtp")
+            .expect("F_Paste.gtp should be emitted");
+        assert!(f_paste.contains("%TF.FileFunction,Paste,Top*%"));
+        assert!(!files.contains_key("paste-r1-B_Paste.gbp"));
+
+        // 1 normal SMD pad + 3x3=9 windowpane apertures = 10 flashes (fiducial and hole excluded).
+        assert_eq!(f_paste.matches("D03*").count(), 10, "{f_paste}");
+
+        // Verify windowpane coverage of the 4.0 x 4.0 mm thermal pad is in 50%..70%.
+        let thermal_flash = collect_part_pad_flashes(&project, &lib)
+            .into_iter()
+            .find(|(f, _)| f.refdes == "U1" && f.pin == "9")
+            .unwrap()
+            .0;
+        let panes = paste_apertures_for_pad(&thermal_flash);
+        assert!(panes.len() >= 4, "{panes:?}");
+        let coverage: f64 = panes.iter().map(|p| p.w * p.h).sum::<f64>()
+            / (thermal_flash.w * thermal_flash.h);
+        assert!(
+            (0.50..=0.70).contains(&coverage),
+            "unexpected thermal pad paste coverage {coverage:.3}"
+        );
     }
 }

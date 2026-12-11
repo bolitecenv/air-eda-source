@@ -354,6 +354,108 @@ fn sourcing_stages(sourcing: Result<Value, String>) -> [Stage; 3] {
     [bom, inventory, orientation]
 }
 
+fn pcba_assembly_stage(pcba: &crate::pcba_check::PcbaCheckReport) -> Stage {
+    if !pcba.applicable {
+        return Stage {
+            id: "pcba_assembly",
+            label: "PCBA assembly checks",
+            status: StageStatus::NotApplicable,
+            reason: "no assembled SMD/PCBA part on the board".to_string(),
+            evidence: json!({ "profile": pcba.profile, "summary": pcba.summary }),
+            next_action: None,
+        };
+    }
+    let error_codes = code_counts(
+        pcba.issues
+            .iter()
+            .filter(|issue| is_error(issue)),
+    );
+    let warning_codes = code_counts(
+        pcba.issues
+            .iter()
+            .filter(|issue| is_warning(issue)),
+    );
+    let info_codes = code_counts(
+        pcba.issues
+            .iter()
+            .filter(|issue| matches!(issue.severity, ValidationSeverity::Info)),
+    );
+    let (status, reason, next_action) = if pcba.summary.errors > 0 {
+        (
+            StageStatus::Fail,
+            format!("{} PCBA error(s) and {} warning(s) found", pcba.summary.errors, pcba.summary.warnings),
+            Some("Run run_pcba_check and resolve all PCBA errors before SMT ordering".to_string()),
+        )
+    } else if pcba.summary.warnings > 0 {
+        (
+            StageStatus::Unverified,
+            format!("no PCBA errors; {} PCBA warning(s) require assembly review", pcba.summary.warnings),
+            Some("Run run_pcba_check to inspect orientation, edge, mask dam, screw-head, or tombstone warnings".to_string()),
+        )
+    } else {
+        (
+            StageStatus::Pass,
+            format!(
+                "all {} assembled part(s) pass PCBA checks (recommended service: {})",
+                pcba.summary.assembled_count, pcba.summary.recommended_service
+            ),
+            None,
+        )
+    };
+    Stage {
+        id: "pcba_assembly",
+        label: "PCBA assembly checks",
+        status,
+        reason,
+        evidence: json!({
+            "profile": pcba.profile,
+            "summary": pcba.summary,
+            "errors": error_codes,
+            "warnings": warning_codes,
+            "info": info_codes,
+        }),
+        next_action,
+    }
+}
+
+fn refine_orientation_stage(stage: &mut Stage, pcba: &crate::pcba_check::PcbaCheckReport) {
+    if stage.id != "assembly_orientation"
+        || !pcba.applicable
+        || pcba.summary.assembled_count == 0
+        || stage.status == StageStatus::NotApplicable
+    {
+        return;
+    }
+    let verified = pcba.summary.verified_orientation_count;
+    let unverified = pcba.summary.unverified_orientation_count;
+    stage.evidence = json!({
+        "front_assembly": pcba.summary.front_smt,
+        "back_assembly": pcba.summary.back_smt,
+        "assembled": pcba.summary.assembled_count,
+        "verified": verified,
+        "unverified": unverified,
+        "polarized_unverified": pcba.summary.polarized_unverified_count,
+        "non_polarized_unverified": pcba.summary.non_polarized_unverified_count,
+    });
+    if unverified == 0 {
+        stage.status = StageStatus::Pass;
+        stage.reason = format!(
+            "all {} assembled part(s) carry verified JLCPCB/EasyEDA orientations",
+            pcba.summary.assembled_count
+        );
+        stage.next_action = None;
+    } else {
+        stage.status = StageStatus::Unverified;
+        stage.reason = format!(
+            "{unverified} of {} assembled part(s) lack verified JLCPCB orientation ({} polarized)",
+            pcba.summary.assembled_count, pcba.summary.polarized_unverified_count
+        );
+        stage.next_action = Some(
+            "Run resolve_jlcpcb_orientations or verify pin 1 in supplier placement preview and record rotation_reviews".to_string(),
+        );
+    }
+}
+
 fn electrical_stage(project: &Project, paths: &[Value]) -> Stage {
     let empty = project.board.parts.is_empty();
     let base = |status, reason: String, next: Option<&str>| Stage {
@@ -430,6 +532,11 @@ pub(crate) async fn manufacturing_status_from(
     let library = state.project_footprints(project).await;
     let pth = crate::export::pth_drill_gate(project, &library);
     let power_paths = crate::power_paths::analyze(project, &library);
+    let pcba = crate::pcba_check::run_pcba_check(
+        project,
+        &library,
+        crate::pcba_check::PcbaProfile::JlcpcbEconomic,
+    );
     drop(library);
     let (critical_count, critical_issues) = critical_part_review(project, &state.paths.root);
     let sourcing =
@@ -441,7 +548,11 @@ pub(crate) async fn manufacturing_status_from(
         fabrication_stage(pth, board),
     ];
     stages.extend(sourcing_stages(sourcing));
+    for stage in &mut stages {
+        refine_orientation_stage(stage, &pcba);
+    }
     stages.push(electrical_stage(project, &power_paths));
+    stages.push(pcba_assembly_stage(&pcba));
 
     let mut counts = BTreeMap::new();
     for stage in &stages {
@@ -603,5 +714,44 @@ mod tests {
             StageStatus::NotApplicable
         );
         assert_eq!(critical_parts_stage(2, &[]).status, StageStatus::Pass);
+    }
+
+    #[test]
+    fn pcba_stage_and_orientation_stage_reflect_pcba_report() {
+        let report = crate::pcba_check::PcbaCheckReport {
+            project_id: "p".into(),
+            profile: crate::pcba_check::PcbaProfile::JlcpcbEconomic,
+            applicable: true,
+            summary: crate::pcba_check::PcbaSummary {
+                errors: 0,
+                warnings: 0,
+                info: 0,
+                assembled_count: 3,
+                front_smt: 3,
+                back_smt: 0,
+                unplaced_count: 0,
+                verified_orientation_count: 3,
+                unverified_orientation_count: 0,
+                polarized_unverified_count: 0,
+                non_polarized_unverified_count: 0,
+                extended_unique_parts: 1,
+                recommended_service: "economic",
+            },
+            issues: vec![],
+        };
+        let stage = pcba_assembly_stage(&report);
+        assert_eq!(stage.status, StageStatus::Pass);
+
+        let mut orient = Stage {
+            id: "assembly_orientation",
+            label: "Assembly rotation and polarity",
+            status: StageStatus::Unverified,
+            reason: "unverified".into(),
+            evidence: Value::Null,
+            next_action: Some("verify".into()),
+        };
+        refine_orientation_stage(&mut orient, &report);
+        assert_eq!(orient.status, StageStatus::Pass);
+        assert!(orient.next_action.is_none());
     }
 }

@@ -47,14 +47,28 @@ fn builtin_catalog() -> Catalog {
         .expect("reviewed catalog must parse")
 }
 
-/// Where the reviewed catalog lives at run time. Defaults to the file the
-/// binary was built from, so a reviewed edit is picked up without a rebuild.
+/// Where the reviewed catalog lives at run time. Uses `AIR_EDA_CATALOG_PATH`
+/// when set; otherwise defaults to the user-writable app data directory so
+/// packaged desktop builds can update the catalog without touching read-only
+/// build or bundle directories.
 fn catalog_path() -> std::path::PathBuf {
     std::env::var_os("AIR_EDA_CATALOG_PATH")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/jlcpcb-catalog.json")
-        })
+        .unwrap_or_else(|| crate::data_dir().join("sourcing").join("jlcpcb-catalog.json"))
+}
+
+fn write_catalog_to_path(path: &std::path::Path, catalog: &Catalog) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(catalog).map_err(|e| e.to_string())?;
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("failed to create catalog directory: {e}"))?;
+        }
+    }
+    let staging = path.with_extension("json.tmp");
+    std::fs::write(&staging, text + "\n")
+        .and_then(|_| std::fs::rename(&staging, path))
+        .map_err(|e| format!("failed to write catalog: {e}"))
 }
 
 static CATALOG: std::sync::OnceLock<std::sync::RwLock<Catalog>> = std::sync::OnceLock::new();
@@ -213,19 +227,9 @@ pub async fn put_sourcing_catalog(
     }
     plan["selections_to_review"] = json!(impact);
     if request.apply {
-        let text = match serde_json::to_string_pretty(&request.catalog) {
-            Ok(text) => text,
-            Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
-        };
         let path = catalog_path();
-        let staging = path.with_extension("json.tmp");
-        if let Err(e) =
-            std::fs::write(&staging, text + "\n").and_then(|_| std::fs::rename(&staging, &path))
-        {
-            return error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("failed to write catalog: {e}"),
-            );
+        if let Err(message) = write_catalog_to_path(&path, &request.catalog) {
+            return error(StatusCode::INTERNAL_SERVER_ERROR, message);
         }
         if let Ok(mut cell) = catalog_cell().write() {
             *cell = request.catalog;
@@ -270,7 +274,10 @@ pub async fn search_sourcing_catalog(Query(q): Query<CatalogQuery>) -> Json<Valu
     result["content_hash"] = json!(content_hash);
     Json(result)
 }
-pub(crate) fn physical_components(project: &Project) -> Result<Vec<ExpandedComponent>, String> {
+pub(crate) fn physical_components_with_options(
+    project: &Project,
+    allow_missing_footprint: bool,
+) -> Result<Vec<ExpandedComponent>, String> {
     let expanded = expand_components(&project.schematic);
     if !expanded.issues.is_empty() {
         return Err(format!("hierarchy expansion failed: {:?}", expanded.issues));
@@ -282,17 +289,22 @@ pub(crate) fn physical_components(project: &Project) -> Result<Vec<ExpandedCompo
         .into_iter()
         .filter(|c| !c.refdes.starts_with('#'))
         .collect();
-    if let Some(c) = physical.iter().find(|c| {
-        c.footprint_ref
-            .as_deref()
-            .is_none_or(|f| f.trim().is_empty() || f == "UNKNOWN_FOOTPRINT")
-    }) {
-        return Err(format!(
-            "{}: assign a footprint before supplier selection",
-            c.component_path
-        ));
+    if !allow_missing_footprint {
+        if let Some(c) = physical.iter().find(|c| {
+            c.footprint_ref
+                .as_deref()
+                .is_none_or(|f| f.trim().is_empty() || f == "UNKNOWN_FOOTPRINT")
+        }) {
+            return Err(format!(
+                "{}: assign a footprint before supplier selection",
+                c.component_path
+            ));
+        }
     }
     Ok(physical)
+}
+pub(crate) fn physical_components(project: &Project) -> Result<Vec<ExpandedComponent>, String> {
+    physical_components_with_options(project, false)
 }
 fn selection_error(s: &SourcingSelection, c: &ExpandedComponent, cat: &Catalog) -> Option<String> {
     if s.expected_value != c.value || Some(&s.expected_footprint) != c.footprint_ref.as_ref() {
@@ -346,7 +358,15 @@ pub(crate) fn refdes(c: &ExpandedComponent) -> String {
 }
 
 pub fn sourcing_view(project: &Project, cat: &Catalog) -> Result<Value, String> {
-    let components = physical_components(project)?;
+    sourcing_view_with_options(project, cat, false)
+}
+
+pub fn sourcing_view_with_options(
+    project: &Project,
+    cat: &Catalog,
+    allow_missing_footprint: bool,
+) -> Result<Value, String> {
+    let components = physical_components_with_options(project, allow_missing_footprint)?;
     let quantity = project
         .sourcing
         .as_ref()
@@ -368,7 +388,12 @@ pub fn sourcing_view(project: &Project, cat: &Catalog) -> Result<Value, String> 
         (0, 0, 0, 0, 0, 0, 0);
     let mut not_assembled = 0;
     for c in &components {
-        let fp = c.footprint_ref.as_deref().unwrap();
+        let fp = c
+            .footprint_ref
+            .as_deref()
+            .map(str::trim)
+            .filter(|f| !f.is_empty() && *f != "UNKNOWN_FOOTPRINT")
+            .unwrap_or("UNASSIGNED");
         let s = selections.and_then(|s| s.get(&c.component_path));
         let error = s.and_then(|s| selection_error(s, c, cat));
         let method = s
@@ -632,50 +657,247 @@ pub async fn save_project_sourcing(
 pub struct BomQuery {
     #[serde(default)]
     pub draft: bool,
+    #[serde(default)]
+    pub flatten_refdes: Option<bool>,
 }
 fn csv_cell(s: &str) -> String {
     format!("\"{}\"", s.replace('"', "\"\""))
 }
+
+pub(crate) struct ResolvedDesignators {
+    pub(crate) map: BTreeMap<ComponentInstancePath, String>,
+    pub(crate) warnings: Vec<String>,
+}
+
+/// Resolve physical component references into unique assembly designators
+/// shared across BOM, CPL, assembly checklist, and excluded-parts outputs.
+pub(crate) fn resolve_assembly_designators(
+    components: &[ExpandedComponent],
+    flatten: bool,
+    draft: bool,
+) -> Result<ResolvedDesignators, String> {
+    let mut map = BTreeMap::new();
+    let mut warnings = Vec::new();
+    let mut used = BTreeSet::new();
+
+    if flatten {
+        let mut by_leaf: BTreeMap<String, Vec<&ExpandedComponent>> = BTreeMap::new();
+        for c in components {
+            let leaf = c.refdes.trim();
+            let candidate = if leaf.is_empty() {
+                refdes(c)
+            } else {
+                leaf.to_string()
+            };
+            by_leaf.entry(candidate).or_default().push(c);
+        }
+        let collisions: Vec<_> = by_leaf
+            .iter()
+            .filter(|(_, list)| list.len() > 1)
+            .collect();
+        if !collisions.is_empty() && !draft {
+            let summary = collisions
+                .iter()
+                .map(|(leaf, list)| {
+                    let paths = list
+                        .iter()
+                        .map(|c| format!("{} ({})", refdes(c), c.component_path))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("{leaf}: [{paths}]")
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(format!(
+                "flattened designator collision across hierarchy: {summary}"
+            ));
+        }
+        for (leaf, list) in by_leaf {
+            if list.len() == 1 {
+                let c = list[0];
+                let mut name = leaf.replace('/', "_");
+                if !used.insert(name.clone()) {
+                    let base = refdes(c).replace('/', "_");
+                    name = base;
+                    let mut idx = 2;
+                    while !used.insert(name.clone()) {
+                        name = format!("{}_{}", refdes(c).replace('/', "_"), idx);
+                        idx += 1;
+                    }
+                    warnings.push(format!(
+                        "designator fallback {name} for {}",
+                        c.component_path
+                    ));
+                }
+                map.insert(c.component_path.clone(), name);
+            } else {
+                warnings.push(format!(
+                    "flattened designator collision on {leaf}; using hierarchical fallback in draft"
+                ));
+                for c in list {
+                    let base = refdes(c).replace('/', "_");
+                    let mut name = base.clone();
+                    let mut idx = 2;
+                    while !used.insert(name.clone()) {
+                        name = format!("{base}_{idx}");
+                        idx += 1;
+                    }
+                    map.insert(c.component_path.clone(), name);
+                }
+            }
+        }
+    } else {
+        for c in components {
+            let raw = refdes(c);
+            let has_slash = raw.contains('/');
+            let duplicate = used.contains(&raw);
+            if (has_slash || duplicate) && !draft {
+                return Err(
+                    "hierarchical or duplicate designators need a reviewed assembly reference mapping"
+                        .into(),
+                );
+            }
+            let base = raw.replace('/', "_");
+            let mut name = base.clone();
+            let mut idx = 2;
+            while !used.insert(name.clone()) {
+                name = format!("{base}_{idx}");
+                idx += 1;
+            }
+            if has_slash || name != raw {
+                warnings.push(format!(
+                    "sanitized designator {raw} -> {name} in draft output"
+                ));
+            }
+            map.insert(c.component_path.clone(), name);
+        }
+    }
+
+    Ok(ResolvedDesignators { map, warnings })
+}
+
+#[cfg(test)]
 pub fn jlc_bom(project: &Project, cat: &Catalog, draft: bool) -> Result<Value, String> {
-    let view = sourcing_view(project, cat)?;
+    jlc_bom_with_options(project, cat, draft, true)
+}
+
+pub fn jlc_bom_with_options(
+    project: &Project,
+    cat: &Catalog,
+    draft: bool,
+    flatten_refdes: bool,
+) -> Result<Value, String> {
+    let view = sourcing_view_with_options(project, cat, draft)?;
     let complete = view["summary"]["bom_mapping_complete"] == true;
     if !complete && !draft {
         return Err("supplier mapping incomplete or stale; resolve selections, or explicitly request draft=true".into());
     }
-    // Reject repeated hierarchy designators: a vendor cannot identify two R1s.
-    let mut refs = BTreeSet::new();
-    let mut csv = String::from("Comment,Designator,Footprint,JLCPCB Part #\r\n");
-    for g in view["groups"].as_array().unwrap() {
+    let components = physical_components_with_options(project, draft)?;
+    let resolved_designators = resolve_assembly_designators(&components, flatten_refdes, draft)?;
+    let value_by_path: BTreeMap<String, String> = components
+        .iter()
+        .map(|c| (c.component_path.to_string(), c.value.trim().to_string()))
+        .collect();
+
+    struct SelectedBomRow {
+        footprint_ref: String,
+        designators: Vec<String>,
+        values: BTreeSet<String>,
+        candidate: Candidate,
+    }
+    struct UnresolvedBomRow {
+        footprint_ref: String,
+        designators: Vec<String>,
+        values: BTreeSet<String>,
+    }
+
+    // Group selected parts by LCSC part number so distinct schematic values
+    // sharing one catalog part merge into a single BOM line without duplicates.
+    let mut selected_rows: BTreeMap<String, SelectedBomRow> = BTreeMap::new();
+    let mut unresolved_rows: BTreeMap<(String, String), UnresolvedBomRow> = BTreeMap::new();
+
+    for g in view["groups"].as_array().into_iter().flatten() {
         if g["status"] == "hand" || g["status"] == "not_assembled" {
             continue;
         }
-        let designators: Vec<_> = g["members"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|m| m["refdes"].as_str().unwrap())
-            .collect();
-        for r in &designators {
-            if r.contains('/') || !refs.insert(*r) {
-                return Err("hierarchical or duplicate designators need a reviewed assembly reference mapping".into());
+        let footprint_ref = g["footprint_ref"].as_str().unwrap_or_default().to_string();
+        let group_value = g["value"].as_str().unwrap_or_default().trim().to_string();
+        let mut group_designators = Vec::new();
+        let mut group_values = BTreeSet::new();
+        for m in g["members"].as_array().into_iter().flatten() {
+            let path_str = m["component_path"].as_str().unwrap_or_default();
+            let path = ComponentInstancePath::parse(path_str)
+                .map_err(|e| format!("invalid component path {path_str}: {e}"))?;
+            let designator = resolved_designators
+                .map
+                .get(&path)
+                .cloned()
+                .unwrap_or_else(|| m["refdes"].as_str().unwrap_or_default().to_string());
+            group_designators.push(designator);
+            let val = value_by_path
+                .get(path_str)
+                .cloned()
+                .unwrap_or_else(|| group_value.clone());
+            if !val.is_empty() {
+                group_values.insert(val);
             }
         }
         let candidate = if g["status"] == "selected" {
             cat.items
                 .iter()
                 .find(|p| Some(p.id.as_str()) == g["candidate_id"].as_str())
+                .cloned()
         } else {
             None
         };
-        let comment = candidate
-            .map(|c| format!("{} {}", c.mpn, c.specification))
-            .unwrap_or_else(|| format!("UNRESOLVED {}", g["value"].as_str().unwrap()));
+        if let Some(candidate) = candidate {
+            let entry = selected_rows
+                .entry(candidate.id.clone())
+                .or_insert_with(|| SelectedBomRow {
+                    footprint_ref: footprint_ref.clone(),
+                    designators: Vec::new(),
+                    values: BTreeSet::new(),
+                    candidate,
+                });
+            entry.designators.extend(group_designators);
+            entry.values.extend(group_values);
+        } else {
+            let key = (group_value.clone(), footprint_ref.clone());
+            let entry = unresolved_rows
+                .entry(key)
+                .or_insert_with(|| UnresolvedBomRow {
+                    footprint_ref,
+                    designators: Vec::new(),
+                    values: BTreeSet::new(),
+                });
+            entry.designators.extend(group_designators);
+            if !group_value.is_empty() {
+                entry.values.insert(group_value);
+            } else {
+                entry.values.extend(group_values);
+            }
+        }
+    }
+
+    let mut csv = String::from("Comment,Designator,Footprint,JLCPCB Part #\r\n");
+    let mut emitted_part_ids = BTreeSet::new();
+    for (part_id, mut row) in selected_rows {
+        assert!(
+            emitted_part_ids.insert(part_id.clone()),
+            "duplicate JLCPCB Part # in BOM: {part_id}"
+        );
+        row.designators.sort();
+        let comment = if row.values.is_empty() {
+            format!("{} {}", row.candidate.mpn, row.candidate.specification)
+        } else {
+            row.values.into_iter().collect::<Vec<_>>().join("/")
+        };
         csv.push_str(
             &[
                 comment,
-                designators.join(","),
-                g["footprint_ref"].as_str().unwrap().to_string(),
-                candidate.map(|c| c.id.clone()).unwrap_or_default(),
+                row.designators.join(","),
+                row.footprint_ref,
+                row.candidate.id,
             ]
             .iter()
             .map(|s| csv_cell(s))
@@ -684,11 +906,42 @@ pub fn jlc_bom(project: &Project, cat: &Catalog, draft: bool) -> Result<Value, S
         );
         csv.push_str("\r\n");
     }
-    Ok(
-        json!({"filename":format!("{}-JLCPCB-{}BOM.csv",project.id,if draft {"DRAFT-"}else{""}),"content":csv,
-        "board_quantity":view["board_quantity"],"bom_is_per_board":true,"mapping_complete":complete,
-        "manufacturing_release":false,"inventory_status":"not_verified","summary":view["summary"]}),
-    )
+    for (_, mut row) in unresolved_rows {
+        row.designators.sort();
+        let val = if row.values.is_empty() {
+            "UNKNOWN".to_string()
+        } else {
+            row.values.into_iter().collect::<Vec<_>>().join("/")
+        };
+        csv.push_str(
+            &[
+                format!("UNRESOLVED {val}"),
+                row.designators.join(","),
+                row.footprint_ref,
+                String::new(),
+            ]
+            .iter()
+            .map(|s| csv_cell(s))
+            .collect::<Vec<_>>()
+            .join(","),
+        );
+        csv.push_str("\r\n");
+    }
+
+    let mut out = json!({
+        "filename": format!("{}-JLCPCB-{}BOM.csv", project.id, if draft { "DRAFT-" } else { "" }),
+        "content": csv,
+        "board_quantity": view["board_quantity"],
+        "bom_is_per_board": true,
+        "mapping_complete": complete,
+        "manufacturing_release": false,
+        "inventory_status": "not_verified",
+        "summary": view["summary"],
+    });
+    if !resolved_designators.warnings.is_empty() {
+        out["designator_warnings"] = json!(resolved_designators.warnings);
+    }
+    Ok(out)
 }
 pub async fn export_jlcpcb_bom(
     Path(id): Path<String>,
@@ -699,9 +952,161 @@ pub async fn export_jlcpcb_bom(
     let Some(p) = projects.get(&id) else {
         return error(StatusCode::NOT_FOUND, "project not found");
     };
-    match jlc_bom(p, &catalog(), q.draft) {
+    match jlc_bom_with_options(p, &catalog(), q.draft, q.flatten_refdes.unwrap_or(true)) {
         Ok(v) => Json(v).into_response(),
         Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_catalog_to_nested_path_creates_parent_directories() {
+        let dir = std::env::temp_dir().join(format!(
+            "air-eda-catalog-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let target = dir.join("sourcing").join("jlcpcb-catalog.json");
+        let cat = builtin_catalog();
+        write_catalog_to_path(&target, &cat).expect("catalog write must create missing parents");
+        let loaded: Catalog =
+            serde_json::from_str(&std::fs::read_to_string(&target).unwrap()).unwrap();
+        assert_eq!(loaded.revision, cat.revision);
+        assert_eq!(loaded.items.len(), cat.items.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn jlc_bom_merges_distinct_values_sharing_same_lcsc_part() {
+        let cat = builtin_catalog();
+        let item = cat.items.iter().find(|p| p.values.len() >= 2).unwrap();
+        let fp = item.footprint_refs[0].clone();
+        let mut project = Project::new("bom-merge");
+        project.schematic.components.push(core_rs::Component {
+            id: "sw1".into(),
+            refdes: "SW1".into(),
+            value: item.values[0].clone(),
+            footprint_ref: Some(fp.clone()),
+            symbol_ref: None,
+        });
+        project.schematic.components.push(core_rs::Component {
+            id: "sw2".into(),
+            refdes: "SW2".into(),
+            value: item.values[1].clone(),
+            footprint_ref: Some(fp.clone()),
+            symbol_ref: None,
+        });
+        project.schematic.synchronize_top_module_from_legacy_view();
+        let req = SaveSourcingRequest {
+            expected_revision: String::new(),
+            catalog_revision: cat.revision.clone(),
+            board_quantity: 5,
+            apply: false,
+            rotation_reviews: None,
+            selections: vec![
+                SelectionBatch {
+                    component_paths: vec![ComponentInstancePath::parse("/top/c/sw1").unwrap()],
+                    expected_value: item.values[0].clone(),
+                    expected_footprint: fp.clone(),
+                    method: AssemblyMethod::Jlcpcb,
+                    candidate_id: Some(item.id.clone()),
+                    exclusion_reason: None,
+                },
+                SelectionBatch {
+                    component_paths: vec![ComponentInstancePath::parse("/top/c/sw2").unwrap()],
+                    expected_value: item.values[1].clone(),
+                    expected_footprint: fp,
+                    method: AssemblyMethod::Jlcpcb,
+                    candidate_id: Some(item.id.clone()),
+                    exclusion_reason: None,
+                },
+            ],
+        };
+        project.sourcing = Some(build_plan(&project, &req, &cat).unwrap());
+        let bom = jlc_bom(&project, &cat, false).unwrap();
+        let content = bom["content"].as_str().unwrap();
+        let lines: Vec<_> = content.lines().collect();
+        assert_eq!(lines.len(), 2, "header + 1 merged BOM line: {content}");
+        assert!(lines[1].contains("SW1,SW2"), "{content}");
+        assert!(lines[1].contains(&item.id), "{content}");
+        let mut sorted_vals = vec![item.values[0].as_str(), item.values[1].as_str()];
+        sorted_vals.sort();
+        assert!(
+            lines[1].contains(&format!("{}/{}", sorted_vals[0], sorted_vals[1])),
+            "{content}"
+        );
+    }
+
+    #[test]
+    fn hierarchical_designators_flatten_when_unique_and_reject_collisions_unless_draft() {
+        let mut project = Project::new("hier-bom");
+        project.schematic.modules.insert(
+            "pwr".into(),
+            core_rs::SchematicModule {
+                id: "pwr".into(),
+                name: "Power".into(),
+                interface_version: 1,
+                description: None,
+                ports: vec![],
+                components: vec![core_rs::Component {
+                    id: "c1".into(),
+                    refdes: "C1".into(),
+                    value: "100nF".into(),
+                    footprint_ref: Some("Capacitor_SMD:C_0402_1005Metric".into()),
+                    symbol_ref: None,
+                }],
+                instances: vec![],
+                nets: vec![],
+                layout: Default::default(),
+            },
+        );
+        let top = project
+            .schematic
+            .modules
+            .get_mut(&project.schematic.top_module_id)
+            .unwrap();
+        top.instances = vec![core_rs::ModuleInstance {
+            id: "pwr-1".into(),
+            refdes: "PWR1".into(),
+            module_id: "pwr".into(),
+            expected_interface_version: 1,
+            parameters: Default::default(),
+        }];
+        let components = physical_components(&project).unwrap();
+        let unique = resolve_assembly_designators(&components, true, false).unwrap();
+        assert_eq!(
+            unique
+                .map
+                .get(&ComponentInstancePath::parse("/top/i/pwr-1/c/c1").unwrap())
+                .map(String::as_str),
+            Some("C1")
+        );
+
+        // Add a second instance colliding on leaf C1.
+        project
+            .schematic
+            .modules
+            .get_mut(&project.schematic.top_module_id)
+            .unwrap()
+            .instances
+            .push(core_rs::ModuleInstance {
+                id: "pwr-2".into(),
+                refdes: "PWR2".into(),
+                module_id: "pwr".into(),
+                expected_interface_version: 1,
+                parameters: Default::default(),
+            });
+        let colliding = physical_components(&project).unwrap();
+        assert!(resolve_assembly_designators(&colliding, true, false).is_err());
+        let draft_resolved = resolve_assembly_designators(&colliding, true, true).unwrap();
+        assert!(!draft_resolved.warnings.is_empty());
+        assert_eq!(draft_resolved.map.len(), 2);
     }
 }
 

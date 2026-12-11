@@ -385,6 +385,10 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
             get(manufacturing_status::get_manufacturing_status),
         )
         .route(
+            "/api/v1/projects/:id/pcba-check",
+            get(crate::pcba_check::get_pcba_check),
+        )
+        .route(
             "/api/v1/projects/:id/design-stage",
             get(crate::design_stage::get_design_stage),
         )
@@ -576,6 +580,10 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/v1/projects/:id/sourcing",
             get(get_project_sourcing).post(save_project_sourcing),
+        )
+        .route(
+            "/api/v1/projects/:id/sourcing/resolve-orientations",
+            post(crate::jlcpcb_orientation::resolve_project_orientations),
         )
         .route(
             "/api/v1/projects/:id/export/jlcpcb-bom",

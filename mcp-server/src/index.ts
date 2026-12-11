@@ -10,7 +10,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import {
   API_BASE,
   apiFetch,
@@ -1557,7 +1557,7 @@ server.registerTool(
     description:
       "Manufacturing readiness per stage, never one flag: design_checks, critical_part_evidence, " +
       "fabrication_files (the Gerber gate), bom_mapping, inventory_and_price, assembly_orientation, " +
-      "electrical_thermal. Each is pass | fail | unverified | not_applicable with a reason, evidence and " +
+      "electrical_thermal, pcba_assembly. Each is pass | fail | unverified | not_applicable with a reason, evidence and " +
       "next_action. ready_to_order is true only when every stage is pass or not_applicable. A passing Gerber " +
       "gate does not make stock, assembly rotation or thermal behaviour verified — report those stages as they are.",
     inputSchema: z.object({ project_id: nonEmptyId }),
@@ -1565,6 +1565,27 @@ server.registerTool(
   tool(async ({ project_id }) =>
     ok(await get(`/api/v1/projects/${encodeURIComponent(project_id)}/manufacturing-status`)),
   ),
+);
+
+server.registerTool(
+  "run_pcba_check",
+  {
+    description:
+      "Run PCBA (SMT assembly) manufacturability checks separately from the bare-board Gerber gate: " +
+      "polarized part orientation verification, BOM/CPL/placement alignment, SMD pad-to-board-edge clearance, " +
+      "solder mask bridge/dam width, mounting-hole screw-head keepout, thermal tombstone imbalance, " +
+      "height-aware tall-part shadow clearance, single-sided vs double-sided SMT service recommendation, " +
+      "Extended part count, per-face fiducial count/span/keepout, and IPC-7525 stencil area-ratio / bridge / thermal-pad paste checks.",
+    inputSchema: z.object({
+      project_id: nonEmptyId,
+      profile: z.enum(["jlcpcb_economic", "jlcpcb_standard", "general_smt"]).optional()
+        .describe("Assembly rule profile (default: jlcpcb_economic)"),
+    }),
+  },
+  tool(async ({ project_id, profile }) => {
+    const qs = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+    return ok(await get(`/api/v1/projects/${encodeURIComponent(project_id)}/pcba-check${qs}`));
+  }),
 );
 
 server.registerTool(
@@ -2176,10 +2197,38 @@ server.registerTool(
   "export_jlcpcb_bom",
   {
     description:
-      "Export a JLCPCB-format per-board BOM from saved sourcing. Hand-assembled and not_assembled parts are excluded. Incomplete/stale mappings block normal export; draft=true explicitly includes unresolved rows with blank C-numbers. Build quantity does not multiply designators. This does not certify inventory, CPL rotations or manufacturing readiness.",
-    inputSchema: z.object({ project_id: z.string(), draft: z.boolean().default(false) }),
+      "Export a JLCPCB-format per-board BOM from saved sourcing. Merges distinct schematic values sharing the same LCSC Part # into one row and flattens unique hierarchical designators by default. Hand-assembled and not_assembled parts are excluded. Incomplete/stale mappings block normal export; draft=true explicitly includes unresolved rows with blank C-numbers.",
+    inputSchema: z.object({
+      project_id: z.string(),
+      draft: z.boolean().default(false),
+      flatten_refdes: z.boolean().optional().describe("Flatten unique hierarchical refdes (default true)"),
+    }),
   },
-  tool(async ({ project_id, draft }) => ok(await get(`/api/v1/projects/${encodeURIComponent(project_id)}/export/jlcpcb-bom?draft=${draft}`))),
+  tool(async ({ project_id, draft, flatten_refdes }) => {
+    const suffix = flatten_refdes === undefined ? "" : `&flatten_refdes=${flatten_refdes}`;
+    return ok(await get(`/api/v1/projects/${encodeURIComponent(project_id)}/export/jlcpcb-bom?draft=${draft}${suffix}`));
+  }),
+);
+
+server.registerTool(
+  "resolve_jlcpcb_orientations",
+  {
+    description:
+      "Fetch EasyEDA/JLCPCB 0-degree footprint pad geometry on demand for parts in the project's sourcing plan, cache raw payloads with SHA-256, compute deterministic Pin-1 CCW rotation offsets, and optionally persist matched offsets into rotation_reviews.",
+    inputSchema: z.object({
+      project_id: nonEmptyId,
+      refresh: z.boolean().default(false).describe("Re-fetch EasyEDA data instead of reading local cache"),
+      apply_to_reviews: z.boolean().default(false).describe("Save matched EasyEDA offsets into project rotation_reviews"),
+      lcsc_ids: z.array(z.string().min(1)).optional().describe("Restrict resolution to specific LCSC C-numbers"),
+    }),
+  },
+  tool(async ({ project_id, refresh, apply_to_reviews, lcsc_ids }) =>
+    ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/sourcing/resolve-orientations`, {
+      refresh,
+      apply_to_reviews,
+      lcsc_ids: lcsc_ids ?? [],
+    })),
+  ),
 );
 
 server.registerTool(
@@ -2228,12 +2277,14 @@ server.registerTool(
     inputSchema: z.object({
       project_id: nonEmptyId,
       draft: z.boolean().default(false),
+      flatten_refdes: z.boolean().optional().describe("Flatten unique hierarchical refdes (default true)"),
       output_dir: z.string().min(1).optional().describe("Directory to write the package files and ZIP into"),
     }),
   },
-  tool(async ({ project_id, draft, output_dir }) => {
+  tool(async ({ project_id, draft, flatten_refdes, output_dir }) => {
     const files = output_dir ? localFiles() : undefined;
-    const base = `/api/v1/projects/${encodeURIComponent(project_id)}/export/jlcpcb-package?draft=${draft}`;
+    const flattenSuffix = flatten_refdes === undefined ? "" : `&flatten_refdes=${flatten_refdes}`;
+    const base = `/api/v1/projects/${encodeURIComponent(project_id)}/export/jlcpcb-package?draft=${draft}${flattenSuffix}`;
     const pkg = await get<{
       project_id: string; project_revision: string; draft: boolean; ready_to_order: boolean;
       checks: unknown; files: Record<string, string>;
@@ -2245,10 +2296,12 @@ server.registerTool(
     if (!output_dir || !files) return ok({ ...summary, files: pkg.files });
     const root = resolve(output_dir);
     for (const [name, content] of Object.entries(pkg.files)) {
-      const path = join(root, name);
-      if (!path.startsWith(root)) throw new Error(`refusing to write outside output_dir: ${name}`);
-      await files.mkdir(dirname(path), { recursive: true });
-      await files.writeFile(path, content);
+      const targetPath = resolve(root, name);
+      if (targetPath !== root && !targetPath.startsWith(root + sep)) {
+        throw new Error(`refusing to write outside output_dir: ${name}`);
+      }
+      await files.mkdir(dirname(targetPath), { recursive: true });
+      await files.writeFile(targetPath, content);
     }
     const zip = await apiFetch(`${API_BASE}${base}&format=zip`);
     if (!zip.ok) throw new Error(`zip export failed: ${zip.status} ${await zip.text()}`);
@@ -3892,13 +3945,22 @@ server.registerTool(
     description:
       "Export placed board parts as a deterministic centroid CSV. Returns { filename, content } " +
       "plus schema_version=2 and coordinate_system. Centres come from resolved footprint bodies; XY uses the exact Gerber origin, mm, Y up, common top view for both sides. " +
-      "rotation is CCW (-canvas rotation modulo 360); mirrored separately records local X reflection before rotation. Unresolved footprints fail export. " +
-      "This generic review format requires machine/package zero-angle review before assembly.",
-    inputSchema: z.object({ project_id: z.string() }),
+      "target='jlcpcb' emits JLCPCB CPL format with resolved zero-angle offsets and flattened designators; default 'generic' emits the review CSV.",
+    inputSchema: z.object({
+      project_id: z.string(),
+      target: z.enum(["generic", "jlcpcb"]).optional().describe("Output convention: 'generic' (default) or 'jlcpcb'"),
+      flatten_refdes: z.boolean().optional().describe("Flatten unique hierarchical refdes when target='jlcpcb' (default true)"),
+    }),
   },
-  tool(async ({ project_id }) => ok(await get(
-    `/api/v1/projects/${encodeURIComponent(project_id)}/export/placement`,
-  ))),
+  tool(async ({ project_id, target, flatten_refdes }) => {
+    const params = new URLSearchParams();
+    if (target !== undefined) params.set("target", target);
+    if (flatten_refdes !== undefined) params.set("flatten_refdes", String(flatten_refdes));
+    const qs = params.toString();
+    return ok(await get(
+      `/api/v1/projects/${encodeURIComponent(project_id)}/export/placement${qs ? `?${qs}` : ""}`,
+    ));
+  }),
 );
 
 server.registerTool(
@@ -3921,16 +3983,22 @@ server.registerTool(
     description:
       "Export fabrication files (RS-274X Gerber + Excellon drill) for the board. Emits one copper " +
       "Gerber per stackup layer (F_Cu.gtl / In1_Cu.g1 … / B_Cu.gbl), plus Edge.Cuts (.gm1), retained library silkscreens " +
-      "(.gto/.gbo), solder masks (.gts/.gbs), each with X2 FileFunction attributes so fabs detect every layer, " +
+      "(.gto/.gbo), solder masks (.gts/.gbs), solder paste stencils (.gtp/.gbp with windowpane thermal-pad segmentation), each with X2 FileFunction attributes so fabs detect every layer, " +
       "the via/PTH drill file, and an -NPTH.drl for non-plated holes (no copper). Pour clearances are clipped to their own pour. Through-hole pads and vias flash on every copper layer; " +
       "SMD pads on their own side. Round plated through-hole drills and cardinal oval slots are emitted; " +
       "missing or non-cardinal PTH drill metadata is rejected. Stored rectangular, circular, oval and roundrect pad shapes are retained on copper and mask. Pad rotation is approximated. When fabrication is " +
       "blocked with HTTP 422, returns a low-token blocker summary with error, issue_count, by_code, and one " +
       "representative issue per code instead of discarding the gate details. Copper also includes pad/via functions, net names and outer-layer component pins. " +
       "via_process explicitly marks all BoardVia drills as IPC-4761 VII; component/mounting holes remain open. Supplier process acceptance remains required. Saved, geometry-matched process qualifications also preserve that export instruction; unresolved DFM warnings and disabled checks block fabrication.",
-    inputSchema: z.object({ project_id: z.string(), via_process: z.enum(["epoxy_filled_capped"]).optional().describe("Explicit all-via epoxy-fill and copper-cap instruction; never applies to component or mounting holes"), preview: z.boolean().optional().describe("Return non-release visual-audit files with blockers even when fabrication is gated") }),
+    inputSchema: z.object({
+      project_id: z.string(),
+      via_process: z.enum(["epoxy_filled_capped"]).optional().describe("Explicit all-via epoxy-fill and copper-cap instruction; never applies to component or mounting holes"),
+      preview: z.boolean().optional().describe("Return non-release visual-audit files with blockers even when fabrication is gated"),
+      output_dir: z.string().min(1).optional().describe("Directory to write the generated Gerber, Excellon drill, and job files into"),
+    }),
   },
-  tool(async ({ project_id, preview, via_process }) => {
+  tool(async ({ project_id, preview, via_process, output_dir }) => {
+    const files = output_dir ? localFiles() : undefined;
     let result: { files: Record<string, string>, release_eligible?: boolean, blocking_issues?: unknown[], via_process?: "epoxy_filled_capped" };
     const params = new URLSearchParams();
     if (preview) params.set("preview", "true");
@@ -3964,6 +4032,19 @@ server.registerTool(
       }
       throw error;
     }
+    let writtenDir: string | undefined;
+    if (output_dir && files) {
+      const root = resolve(output_dir);
+      for (const [name, content] of Object.entries(result.files)) {
+        const targetPath = resolve(root, name);
+        if (targetPath !== root && !targetPath.startsWith(root + sep)) {
+          throw new Error(`refusing to write outside output_dir: ${name}`);
+        }
+        await files.mkdir(dirname(targetPath), { recursive: true });
+        await files.writeFile(targetPath, content);
+      }
+      writtenDir = root;
+    }
     // Keep the reply compact: list files with sizes rather than dumping every layer.
     const summary = Object.fromEntries(
       Object.entries(result.files).map(([name, content]) => [name, `${content.length} bytes`]),
@@ -3974,7 +4055,18 @@ server.registerTool(
       const code = issue && typeof issue === "object" && "code" in issue && typeof issue.code === "string" ? issue.code : "API_ERROR";
       byCode[code] = (byCode[code] ?? 0) + 1;
     }
-    return ok({ files: summary, preview: !!preview, via_process: result.via_process, release_eligible: result.release_eligible ?? true, blocker_count: issues.length, blockers_by_code: byCode, note: "Full contents available via the /export/gerber endpoint. via_process reports the effective instruction (explicit request or a current saved process qualification). A request alone never clears DFM blockers." });
+    return ok({
+      files: summary,
+      ...(writtenDir ? { output_dir: writtenDir } : {}),
+      preview: !!preview,
+      via_process: result.via_process,
+      release_eligible: result.release_eligible ?? true,
+      blocker_count: issues.length,
+      blockers_by_code: byCode,
+      note: writtenDir
+        ? `Gerber files written to ${writtenDir}. via_process reports the effective instruction (explicit request or a current saved process qualification).`
+        : "Full contents available via the /export/gerber endpoint or by passing output_dir. via_process reports the effective instruction (explicit request or a current saved process qualification). A request alone never clears DFM blockers.",
+    });
   }),
 );
 

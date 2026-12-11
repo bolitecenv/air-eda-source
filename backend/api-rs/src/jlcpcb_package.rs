@@ -9,9 +9,17 @@
 //! (catalog part, footprint) correction, and every assembled part without one
 //! is listed as unverified rather than silently trusted.
 use crate::auth::State;
-use crate::export::{generate_gerber_files_with_process, placement_rows, PlacementRow};
+use crate::common::footprint::resolve_part_geometry;
+use crate::export::{
+    generate_gerber_files_with_process, normalize_zero, placement_rows_with_options,
+    pth_drill_gate, PlacementRow,
+};
+use crate::jlcpcb_orientation::{resolve_orientation, OrientationSource, ResolvedOrientation};
 use crate::manufacturing_status::{manufacturing_status, ManufacturingStatus, StageStatus};
-use crate::routes::sourcing::{catalog, jlc_bom, sourcing_view};
+use crate::routes::sourcing::{
+    catalog, jlc_bom_with_options, physical_components_with_options, resolve_assembly_designators,
+    sourcing_view_with_options,
+};
 use crate::{project_revision, AppState, ComponentFootprint};
 use axum::{
     extract::{Path, Query},
@@ -19,7 +27,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use core_rs::Project;
+use core_rs::{ComponentInstancePath, Project};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -32,6 +40,9 @@ pub(crate) struct PackageQuery {
     /// "json" (default) or "zip".
     #[serde(default)]
     format: Option<String>,
+    /// Flatten unique hierarchical refdes (e.g. `PWR1/C1` -> `C1`) for JLCPCB BOM/CPL.
+    #[serde(default)]
+    flatten_refdes: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -57,21 +68,33 @@ struct AssembledPart<'a> {
     designator: String,
     candidate_id: Option<String>,
     row: &'a PlacementRow,
-    offset: Option<i32>,
-    orientation: &'static str,
+    orientation: ResolvedOrientation,
 }
 
 /// Build every file of the package. Errors are blockers that a non-draft
 /// package must not paper over.
+#[cfg(test)]
 pub(crate) fn build_package(
     project: &Project,
     library: &HashMap<String, ComponentFootprint>,
     status: &ManufacturingStatus,
     draft: bool,
 ) -> Result<Package, Value> {
+    build_package_with_options(project, library, status, draft, true)
+}
+
+pub(crate) fn build_package_with_options(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    status: &ManufacturingStatus,
+    draft: bool,
+    flatten_refdes: bool,
+) -> Result<Package, Value> {
     let cat = catalog();
-    let view = sourcing_view(project, &cat).map_err(|error| json!({ "sourcing": error }))?;
-    let bom = jlc_bom(project, &cat, draft).map_err(|error| json!({ "bom": error }))?;
+    let view = sourcing_view_with_options(project, &cat, draft)
+        .map_err(|error| json!({ "sourcing": error }))?;
+    let bom = jlc_bom_with_options(project, &cat, draft, flatten_refdes)
+        .map_err(|error| json!({ "bom": error }))?;
     let fabrication = status
         .stages
         .iter()
@@ -83,11 +106,16 @@ pub(crate) fn build_package(
             "blockers": fabrication.evidence,
         }));
     }
-    let rows = placement_rows(project, library).map_err(|error| json!({ "placement": error }))?;
+    let (rows, unresolved_footprints) = placement_rows_with_options(project, library, draft)
+        .map_err(|error| json!({ "placement": error }))?;
     let by_path: HashMap<String, &PlacementRow> = rows
         .iter()
         .filter_map(|row| Some((row.component_path.as_ref()?.to_string(), row)))
         .collect();
+    let components = physical_components_with_options(project, draft)
+        .map_err(|error| json!({ "sourcing": error }))?;
+    let resolved_designators = resolve_assembly_designators(&components, flatten_refdes, draft)
+        .map_err(|error| json!({ "designators": error }))?;
     let reviews = project
         .sourcing
         .as_ref()
@@ -98,12 +126,15 @@ pub(crate) fn build_package(
     let mut excluded = Vec::new();
     let mut unplaced = Vec::new();
     for group in view["groups"].as_array().into_iter().flatten() {
-        let status = group["status"].as_str().unwrap_or_default();
+        let group_status = group["status"].as_str().unwrap_or_default();
         let footprint = group["footprint_ref"].as_str().unwrap_or_default();
         for member in group["members"].as_array().into_iter().flatten() {
-            let designator = member["refdes"].as_str().unwrap_or_default().to_string();
             let path = member["component_path"].as_str().unwrap_or_default();
-            match status {
+            let designator = ComponentInstancePath::parse(path)
+                .ok()
+                .and_then(|parsed| resolved_designators.map.get(&parsed).cloned())
+                .unwrap_or_else(|| member["refdes"].as_str().unwrap_or_default().to_string());
+            match group_status {
                 "hand" => {
                     excluded.push((designator, "hand", "purchased; fitted by hand".to_string()))
                 }
@@ -121,21 +152,18 @@ pub(crate) fn build_package(
                         continue;
                     };
                     let candidate_id = group["candidate_id"].as_str().map(str::to_string);
-                    let review = candidate_id.as_ref().and_then(|id| {
-                        reviews.iter().find(|review| {
-                            &review.candidate_id == id && review.footprint_ref == footprint
-                        })
-                    });
+                    let geom = resolve_part_geometry(footprint, library);
+                    let orientation = resolve_orientation(
+                        candidate_id.as_deref(),
+                        footprint,
+                        geom.as_ref(),
+                        &reviews,
+                    );
                     assembled.push(AssembledPart {
                         designator,
                         candidate_id,
                         row,
-                        offset: review.map(|review| review.rotation_offset_deg),
-                        orientation: match review {
-                            Some(review) if review.status == "verified" => "verified",
-                            Some(_) => "review_pending",
-                            None => "no_review",
-                        },
+                        orientation,
                     });
                 }
             }
@@ -149,16 +177,25 @@ pub(crate) fn build_package(
 
     let mut cpl = String::from("Designator,Mid X,Mid Y,Layer,Rotation\r\n");
     let mut checklist = String::from(
-        "Designator,Layer,Footprint,JLCPCB Part #,Export Rotation,Rotation Offset,CPL Rotation,Orientation,Pin1 Pad,Pin1 X,Pin1 Y\r\n",
+        "Designator,Layer,Footprint,JLCPCB Part #,Export Rotation,Rotation Offset,CPL Rotation,Orientation,Pin1 Pad,Pin1 X,Pin1 Y,Evidence SHA256\r\n",
     );
+    let mut source_counts: BTreeMap<&'static str, usize> = BTreeMap::new();
     for part in &assembled {
-        let rotation = (part.row.rotation + f64::from(part.offset.unwrap_or(0))).rem_euclid(360.0);
+        *source_counts
+            .entry(part.orientation.source.as_str())
+            .or_insert(0) += 1;
+        let rotation = normalize_zero(
+            (part.row.rotation + f64::from(part.orientation.offset_deg)).rem_euclid(360.0),
+        );
+        let x_mm = normalize_zero(part.row.x_mm);
+        let y_mm = normalize_zero(part.row.y_mm);
+        let export_rot = normalize_zero(part.row.rotation);
         let layer = if part.row.bottom { "Bottom" } else { "Top" };
         cpl.push_str(&format!(
             "{},{:.4},{:.4},{},{:.2}\r\n",
             csv_cell(&part.designator),
-            part.row.x_mm,
-            part.row.y_mm,
+            x_mm,
+            y_mm,
             layer,
             rotation
         ));
@@ -166,23 +203,32 @@ pub(crate) fn build_package(
             .row
             .pin1_mm
             .clone()
-            .map(|(pin, x, y)| (pin, format!("{x:.4}"), format!("{y:.4}")))
+            .map(|(pin, x, y)| {
+                (
+                    pin,
+                    format!("{:.4}", normalize_zero(x)),
+                    format!("{:.4}", normalize_zero(y)),
+                )
+            })
             .unwrap_or_default();
+        let offset_str = match part.orientation.source {
+            OrientationSource::Unverified => String::new(),
+            _ => part.orientation.offset_deg.to_string(),
+        };
         checklist.push_str(&format!(
-            "{},{},{},{},{:.2},{},{:.2},{},{},{},{}\r\n",
+            "{},{},{},{},{:.2},{},{:.2},{},{},{},{},{}\r\n",
             csv_cell(&part.designator),
             layer,
             csv_cell(&part.row.footprint_ref),
             part.candidate_id.as_deref().unwrap_or(""),
-            part.row.rotation,
-            part.offset
-                .map(|offset| offset.to_string())
-                .unwrap_or_default(),
+            export_rot,
+            offset_str,
             rotation,
-            part.orientation,
+            part.orientation.source.as_str(),
             csv_cell(&pin),
             px,
             py,
+            part.orientation.evidence_sha256.as_deref().unwrap_or(""),
         ));
     }
     let mut excluded_csv = String::from("Designator,Method,Reason\r\n");
@@ -220,9 +266,35 @@ pub(crate) fn build_package(
         .collect();
     let orientation_unverified: Vec<_> = assembled
         .iter()
-        .filter(|part| part.orientation != "verified")
-        .map(|part| json!({ "designator": part.designator, "state": part.orientation }))
+        .filter(|part| !part.orientation.verified)
+        .map(|part| {
+            json!({
+                "designator": part.designator,
+                "state": part.orientation.source.as_str(),
+                "applied_offset_deg": part.orientation.offset_deg,
+                "note": part.orientation.note,
+            })
+        })
         .collect();
+
+    let prefix = if draft { "DRAFT-" } else { "" };
+    let mut files = BTreeMap::new();
+    let dfm = crate::common::assembly_dfm::assembly_dfm_issues(project, library);
+    let via_process = crate::common::fabrication_gate::recorded_via_process(&dfm);
+    let gerber_error = pth_drill_gate(project, library).err();
+    if gerber_error.is_none() {
+        for (name, content) in generate_gerber_files_with_process(project, library, via_process) {
+            files.insert(format!("gerber/{prefix}{name}"), content);
+        }
+    } else if !draft {
+        return Err(json!({ "pth_drill_gate": gerber_error }));
+    }
+
+    let pcba = crate::pcba_check::run_pcba_check(
+        project,
+        library,
+        crate::pcba_check::PcbaProfile::JlcpcbEconomic,
+    );
     let checks = json!({
         "bom_cpl_match": bom_designators == cpl_designators,
         "bom_designators": bom_designators.len(),
@@ -231,23 +303,24 @@ pub(crate) fn build_package(
         "only_in_cpl": cpl_designators.difference(&bom_designators).collect::<Vec<_>>(),
         "excluded": excluded.len(),
         "unplaced_assembled_parts": unplaced,
+        "unresolved_footprints": unresolved_footprints,
+        "designator_warnings": resolved_designators.warnings,
+        "pth_drill_gate_error": gerber_error,
         "orientation_unverified": orientation_unverified,
+        "orientation_summary": source_counts,
+        "pcba_check": {
+            "profile": pcba.profile,
+            "summary": pcba.summary,
+            "issue_count": pcba.issues.len(),
+        },
         "coordinates": {
             "units": "mm",
             "origin": "same export bounds as the Gerber files in this package",
             "y_axis": "up",
             "bottom_xy": "top view; not mirrored a second time",
-            "rotation": "CCW, plus the reviewed per (part, footprint) offset",
+            "rotation": "CCW, plus verified/cached/fallback per (part, footprint) offset",
         },
     });
-
-    let prefix = if draft { "DRAFT-" } else { "" };
-    let mut files = BTreeMap::new();
-    let dfm = crate::common::assembly_dfm::assembly_dfm_issues(project, library);
-    let via_process = crate::common::fabrication_gate::recorded_via_process(&dfm);
-    for (name, content) in generate_gerber_files_with_process(project, library, via_process) {
-        files.insert(format!("gerber/{prefix}{name}"), content);
-    }
     files.insert(
         format!("{prefix}{}-BOM-JLCPCB.csv", project.id),
         bom["content"].as_str().unwrap_or_default().to_string(),
@@ -339,6 +412,15 @@ fn readme(project: &Project, status: &ManufacturingStatus, checks: &Value, draft
     out.push_str(&format!(
         "Rotation unverified for {unverified} assembled part(s); assembly-checklist.csv lists pin 1 for every part.\n"
     ));
+    if let Some(summary) = checks.pointer("/pcba_check/summary") {
+        out.push_str(&format!(
+            "PCBA check (economic): {} error(s), {} warning(s), {} info (recommended service: {}).\n",
+            summary["errors"].as_u64().unwrap_or(0),
+            summary["warnings"].as_u64().unwrap_or(0),
+            summary["info"].as_u64().unwrap_or(0),
+            summary["recommended_service"].as_str().unwrap_or("unknown"),
+        ));
+    }
     out.push_str(
         "\nCoordinates: mm, Y up, origin = the Gerber export bounds in this package. Bottom-side\n\
          X/Y are in the top view and are not mirrored again. Rotation is CCW plus any reviewed\n\
@@ -451,17 +533,28 @@ pub(crate) async fn export_jlcpcb_package(
     };
     let status = manufacturing_status(&state, &project).await;
     let library = state.project_footprints(&project).await;
-    let package = match build_package(&project, &library, &status, query.draft) {
+    let package = match build_package_with_options(
+        &project,
+        &library,
+        &status,
+        query.draft,
+        query.flatten_refdes.unwrap_or(true),
+    ) {
         Ok(package) => package,
         Err(blockers) => {
+            let message = if query.draft {
+                "JLCPCB draft package failed due to structural project errors"
+            } else {
+                "JLCPCB package blocked; fix the blockers or request draft=true"
+            };
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Json(json!({
-                    "error": "JLCPCB package blocked; fix the blockers or request draft=true",
+                    "error": message,
                     "blockers": blockers,
                 })),
             )
-                .into_response()
+                .into_response();
         }
     };
     if query.format.as_deref() == Some("zip") {
@@ -748,13 +841,91 @@ mod tests {
     fn bottom_side_position_is_not_mirrored_twice() {
         let (mut project, footprint) = project();
         let library = library(&footprint);
-        let rows = placement_rows(&project, &library).unwrap();
+        let rows = crate::export::placement_rows(&project, &library).unwrap();
         let before = rows.iter().find(|row| row.refdes == "R1").unwrap().x_mm;
         // Flipping to the back keeps the body centre where it is in top view.
         project.board.parts[0].flipped = false;
         project.board.parts[0].layer = "front".into();
-        let rows = placement_rows(&project, &library).unwrap();
+        let rows = crate::export::placement_rows(&project, &library).unwrap();
         let after = rows.iter().find(|row| row.refdes == "R1").unwrap().x_mm;
         assert!((before - after).abs() < 1e-9, "{before} vs {after}");
+    }
+
+    #[test]
+    fn draft_package_allows_unplaced_and_missing_footprint_parts_and_flattens_hierarchy() {
+        let mut project = Project::new("draft-hier");
+        project.schematic.modules.insert(
+            "sub".into(),
+            core_rs::SchematicModule {
+                id: "sub".into(),
+                name: "Sub".into(),
+                interface_version: 1,
+                description: None,
+                ports: vec![],
+                components: vec![
+                    core_rs::Component {
+                        id: "u1".into(),
+                        refdes: "U1".into(),
+                        value: "AP2112K-3.3".into(),
+                        footprint_ref: Some("Package_TO_SOT_SMD:SOT-23-5".into()),
+                        symbol_ref: None,
+                    },
+                    core_rs::Component {
+                        id: "c_unassigned".into(),
+                        refdes: "C99".into(),
+                        value: "100nF".into(),
+                        footprint_ref: None,
+                        symbol_ref: None,
+                    },
+                ],
+                instances: vec![],
+                nets: vec![],
+                layout: Default::default(),
+            },
+        );
+        project
+            .schematic
+            .modules
+            .get_mut(&project.schematic.top_module_id)
+            .unwrap()
+            .instances = vec![core_rs::ModuleInstance {
+            id: "pwr".into(),
+            refdes: "PWR1".into(),
+            module_id: "sub".into(),
+            expected_interface_version: 1,
+            parameters: Default::default(),
+        }];
+        project.board.parts.push(core_rs::BoardPart {
+            lock: None,
+            id: "bp-u1".into(),
+            component_id: "u1".into(),
+            component_path: Some(
+                core_rs::ComponentInstancePath::parse("/top/i/pwr/c/u1").unwrap(),
+            ),
+            source_key: None,
+            refdes: "U1".into(),
+            footprint_ref: "Package_TO_SOT_SMD:SOT-23-5".into(),
+            x: 100.0,
+            y: 100.0,
+            layer: "front".into(),
+            rotation: -0.0,
+            flipped: false,
+        });
+
+        let lib = library("Package_TO_SOT_SMD:SOT-23-5");
+        assert!(build_package(&project, &lib, &status(StageStatus::Fail), false).is_err());
+
+        let draft = build_package(&project, &lib, &status(StageStatus::Fail), true)
+            .expect("draft package must succeed despite missing footprint and unplaced part");
+        assert!(draft.draft);
+        let cpl = &draft.files["DRAFT-draft-hier-CPL-JLCPCB.csv"];
+        // SOT-23-5 heuristic applies 270.00 deg offset, and -0.0 is normalized.
+        assert!(cpl.contains("U1,"), "{cpl}");
+        assert!(!cpl.contains("-0.00"), "{cpl}");
+        assert!(cpl.contains(",270.00\r\n"), "{cpl}");
+        let bom = &draft.files["DRAFT-draft-hier-BOM-JLCPCB.csv"];
+        assert!(bom.contains("U1"), "{bom}");
+        assert!(bom.contains("C99"), "{bom}");
+        assert!(bom.contains("UNASSIGNED"), "{bom}");
     }
 }
