@@ -510,8 +510,8 @@ async fn drag_off_grid_pad_corner_across_all_directions_has_zero_dfm_regressions
         source_key: None,
         refdes: "J1".into(),
         footprint_ref: "Test:J1Pad".into(),
-        x: 80.05,
-        y: 171.6,
+        x: 72.80,
+        y: 170.1,
         rotation: 0.,
         flipped: false,
         layer: "front".into(),
@@ -524,8 +524,8 @@ async fn drag_off_grid_pad_corner_across_all_directions_has_zero_dfm_regressions
         source_key: None,
         refdes: "R1".into(),
         footprint_ref: "Test:ViaPad".into(),
-        x: 105.0,
-        y: 170.5,
+        x: 102.5,
+        y: 168.0,
         rotation: 0.,
         flipped: false,
         layer: "front".into(),
@@ -608,6 +608,216 @@ async fn drag_off_grid_pad_corner_across_all_directions_has_zero_dfm_regressions
         };
         let response = preview_drag_route(
             Path("off-grid-pad-corner".into()),
+            State(state.clone()),
+            Json(request),
+        )
+        .await
+        .into_response();
+        let status = response.status();
+        let body: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(status, StatusCode::OK, "{label}: {body}");
+        assert_eq!(body["preview"]["safe_to_apply"], true, "{label}: {body}");
+        assert_eq!(
+            body["preview"]["regression_issue_count"], 0,
+            "{label}: {body}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
+    let state = via_command_test_state();
+    let mut project = Project::new("chained-terminal-stubs");
+    state.footprints.write().await.insert(
+        "Test:J1Dual".into(),
+        ComponentFootprint {
+            footprint_ref: Some("Test:J1Dual".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 20,
+                    "height": 20,
+                    "body": {"x": 0, "y": 0, "width": 20, "height": 20},
+                    "pads": [
+                        {"pin": "A5", "x": 10, "y": 10, "width": 14.5, "height": 3.0},
+                        {"pin": "B8", "x": 10, "y": 5, "width": 14.5, "height": 3.0}
+                    ]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    );
+    state.footprints.write().await.insert(
+        "Test:ViaPad".into(),
+        ComponentFootprint {
+            footprint_ref: Some("Test:ViaPad".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 10,
+                    "height": 10,
+                    "body": {"x": 0, "y": 0, "width": 10, "height": 10},
+                    "pads": [{"pin": "1", "x": 5, "y": 5, "width": 5.0, "height": 5.0, "plated_through": true, "hole_diameter": 2.5}]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    );
+    project.schematic.components.push(
+        serde_json::from_value(
+            serde_json::json!({"id": "J1", "refdes": "J1", "value": "USB", "footprint_ref": "Test:J1Dual"}),
+        )
+        .unwrap(),
+    );
+    project.schematic.components.push(
+        serde_json::from_value(
+            serde_json::json!({"id": "R1", "refdes": "R1", "value": "5.1k", "footprint_ref": "Test:ViaPad"}),
+        )
+        .unwrap(),
+    );
+    project.schematic.nets.push(Net {
+        name: "USB_CC1".into(),
+        pins: vec!["J1:A5".into(), "R1:1".into()],
+    });
+    project.board.parts.push(BoardPart {
+        id: "J1".into(),
+        component_id: "J1".into(),
+        component_path: None,
+        source_key: None,
+        refdes: "J1".into(),
+        footprint_ref: "Test:J1Dual".into(),
+        x: 72.80,
+        y: 170.1,
+        rotation: 0.,
+        flipped: false,
+        layer: "front".into(),
+        lock: None,
+    });
+    project.board.parts.push(BoardPart {
+        id: "R1".into(),
+        component_id: "R1".into(),
+        component_path: None,
+        source_key: None,
+        refdes: "R1".into(),
+        footprint_ref: "Test:ViaPad".into(),
+        x: 102.5,
+        y: 168.0,
+        rotation: 0.,
+        flipped: false,
+        layer: "front".into(),
+        lock: None,
+    });
+    project.design_rules.min_clearance = 1.5;
+    project.board.vias.push(BoardVia {
+        id: "arv-USB_CC1-74".into(),
+        x: 77.75,
+        y: 175.5,
+        diameter: 6.0,
+        drill: 2.5,
+        net_name: Some("USB_CC1".into()),
+        stack: None,
+    });
+    let stub_via = BoardTrace {
+        id: "drag-trace-1".into(),
+        layer: "front_copper".into(),
+        width: 1.6,
+        net_name: Some("USB_CC1".into()),
+        x1: 77.75,
+        y1: 175.5,
+        x2: 76.86318902247916,
+        y2: 176.3868109775208,
+    };
+    let seg2 = BoardTrace {
+        id: "drag-trace-2".into(),
+        layer: "front_copper".into(),
+        width: 1.6,
+        net_name: Some("USB_CC1".into()),
+        x1: 76.86318902247916,
+        y1: 176.3868109775208,
+        x2: 76.86318902247916,
+        y2: 181.6770998915098,
+    };
+    let stub_pad = BoardTrace {
+        id: "drag-trace-3".into(),
+        layer: "front_copper".into(),
+        width: 1.6,
+        net_name: Some("USB_CC1".into()),
+        x1: 90.05,
+        y1: 181.6,
+        x2: 89.9729,
+        y2: 181.6771,
+    };
+    let seg4 = BoardTrace {
+        id: "drag-trace-4".into(),
+        layer: "front_copper".into(),
+        width: 1.6,
+        net_name: Some("USB_CC1".into()),
+        x1: 89.9729,
+        y1: 181.6771,
+        x2: 76.86318902247916,
+        y2: 181.6770998915098,
+    };
+    let back = BoardTrace {
+        id: "ar-clean-193".into(),
+        layer: "back_copper".into(),
+        width: 1.6,
+        net_name: Some("USB_CC1".into()),
+        x1: 77.75,
+        y1: 175.5,
+        x2: 110.0,
+        y2: 175.5,
+    };
+    let blocker = BoardTrace {
+        id: "diff-usb_conn_dp_dm-n-branch-0-2".into(),
+        layer: "front_copper".into(),
+        width: 2.5,
+        net_name: Some("USB_CONN_DM".into()),
+        x1: 77.0,
+        y1: 186.6,
+        x2: 90.05,
+        y2: 186.6,
+    };
+    project.board.traces = vec![stub_via, seg2.clone(), stub_pad, seg4, back, blocker];
+    state
+        .projects
+        .write()
+        .await
+        .insert(project.id.clone(), project);
+
+    for (label, ep, cx, cy) in [
+        ("end->(78.0, 181.6)", "end", 78.0, 181.6),
+        ("end->(80.0, 181.6)", "end", 80.0, 181.6),
+        ("end->(82.0, 181.6)", "end", 82.0, 181.6),
+        ("end->(80.0, 179.0)", "end", 80.0, 179.0),
+        ("end->(77.75, 179.0)", "end", 77.75, 179.0),
+        ("end->(77.75, 181.6)", "end", 77.75, 181.6),
+        ("end->(71.5, 181.5)", "end", 71.5, 181.5),
+        ("end->(72.0, 181.6)", "end", 72.0, 181.6),
+        ("start->(77.75, 175.5)", "start", 77.75, 175.5),
+        ("start->(75.0, 175.5)", "start", 75.0, 175.5),
+        ("start->(72.0, 175.5)", "start", 72.0, 175.5),
+    ] {
+        let (gx, gy) = if ep == "start" {
+            (seg2.x1, seg2.y1)
+        } else {
+            (seg2.x2, seg2.y2)
+        };
+        let request = DragRouteRequest {
+            traces: vec![seg2.clone()],
+            picked_id: "drag-trace-2".into(),
+            grab_x: gx,
+            grab_y: gy,
+            cursor_x: cx,
+            cursor_y: cy,
+            drag_endpoint: Some(ep.into()),
+        };
+        let response = preview_drag_route(
+            Path("chained-terminal-stubs".into()),
             State(state.clone()),
             Json(request),
         )

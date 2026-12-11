@@ -663,6 +663,94 @@ pub fn drag_sliding_chain(
     })
 }
 
+/// Follow and retract chained same-net terminal-interior stubs (wholly inside
+/// pad/via copper) starting at `cur`, returning the retracted anchor point.
+fn retract_terminal_stubs(
+    project: &Project,
+    pads: &[BoardPad],
+    net: &str,
+    layer: &str,
+    removed: &mut Vec<String>,
+    mut cur: (f64, f64),
+    width: f64,
+) -> (f64, f64) {
+    for _ in 0..4 {
+        if !point_inside_terminal_copper(project, pads, net, layer, cur) {
+            break;
+        }
+        let touching_cur: Vec<&BoardTrace> = project
+            .board
+            .traces
+            .iter()
+            .filter(|t| {
+                !removed.contains(&t.id)
+                    && t.layer == layer
+                    && t.net_name.as_deref() == Some(net)
+                    && point_segment_distance(cur.0, cur.1, t) <= (t.width + width) / 2.0 + 1e-6
+            })
+            .collect();
+        if touching_cur.len() != 1 {
+            break;
+        }
+        let stub = touching_cur[0];
+        if (stub.width - width).abs() > 1e-6
+            || !segment_inside_terminal_copper(
+                project,
+                pads,
+                net,
+                layer,
+                (stub.x1, stub.y1),
+                (stub.x2, stub.y2),
+            )
+        {
+            break;
+        }
+        let d1 = (stub.x1 - cur.0).hypot(stub.y1 - cur.1);
+        let d2 = (stub.x2 - cur.0).hypot(stub.y2 - cur.1);
+        let tol = (stub.width + width) / 2.0 + 1e-6;
+        let (near, far) = if d1 <= tol && d1 <= d2 {
+            ((stub.x1, stub.y1), (stub.x2, stub.y2))
+        } else if d2 <= tol {
+            ((stub.x2, stub.y2), (stub.x1, stub.y1))
+        } else {
+            break;
+        };
+        let length = (far.0 - near.0).hypot(far.1 - near.1);
+        if length < 1e-6 {
+            break;
+        }
+        let trim = (2.0 * stub.width + 1.0).min(length / 3.0);
+        let inner_a = (
+            near.0 + (far.0 - near.0) * trim / length,
+            near.1 + (far.1 - near.1) * trim / length,
+        );
+        let inner_b = (
+            far.0 - (far.0 - near.0) * trim / length,
+            far.1 - (far.1 - near.1) * trim / length,
+        );
+        let interior_touched = project
+            .board
+            .traces
+            .iter()
+            .filter(|t| {
+                !removed.contains(&t.id)
+                    && t.id != stub.id
+                    && t.layer == layer
+                    && t.net_name.as_deref() == Some(net)
+            })
+            .any(|t| {
+                segment_segment_distance(inner_a, inner_b, (t.x1, t.y1), (t.x2, t.y2))
+                    < (t.width + stub.width) / 2.0 - 1e-6
+            });
+        if interior_touched {
+            break;
+        }
+        removed.push(stub.id.clone());
+        cur = far;
+    }
+    cur
+}
+
 fn endpoint_drag(
     project: &Project,
     request: &DragRouteRequest,
@@ -711,8 +799,17 @@ fn endpoint_drag(
                 && point_segment_distance(join.0, join.1, t) <= (t.width + trace.width) / 2.0 + 1e-6
         })
         .collect();
+    let terminal_stub_neighbour = touching.len() == 1
+        && segment_inside_terminal_copper(
+            project,
+            pads,
+            net,
+            &trace.layer,
+            (touching[0].x1, touching[0].y1),
+            (touching[0].x2, touching[0].y2),
+        );
     let mut neighbour: Option<(&BoardTrace, (f64, f64))> = None;
-    if !anchored && touching.len() == 1 {
+    if (!anchored || terminal_stub_neighbour) && touching.len() == 1 {
         let other = touching[0];
         let d1 = (other.x1 - join.0).hypot(other.y1 - join.1);
         let d2 = (other.x2 - join.0).hypot(other.y2 - join.1);
@@ -780,6 +877,27 @@ fn endpoint_drag(
     if let Some((other, _)) = neighbour {
         removed.push(other.id.clone());
     }
+    let fixed = retract_terminal_stubs(
+        project,
+        pads,
+        net,
+        &trace.layer,
+        &mut removed,
+        fixed,
+        trace.width,
+    );
+    let neighbour = neighbour.map(|(other, far)| {
+        let retracted_far = retract_terminal_stubs(
+            project,
+            pads,
+            net,
+            &trace.layer,
+            &mut removed,
+            far,
+            other.width,
+        );
+        (other, retracted_far)
+    });
     // A same-net track interior needs an explicit split before it can be a
     // junction; don't silently create copper that only looks connected.
     if project
@@ -805,22 +923,36 @@ fn endpoint_drag(
             trace_id: id.clone(),
         })
         .collect();
-    let same_terminal_anchor = pads.iter().any(|p| {
-        p.net.as_deref() == Some(net)
-            && pad_supports_layer(p, &trace.layer)
-            && p.land().point_sdf(join.0, join.1) <= trace.width / 2.0 + 1e-6
-            && p.land().point_sdf(target.0, target.1) <= 1e-6
-    }) || project.board.vias.iter().any(|v| {
-        v.net_name.as_deref() == Some(net)
-            && (v.x - join.0).hypot(v.y - join.1) <= v.diameter / 2.0 + trace.width / 2.0 + 1e-6
-            && (v.x - target.0).hypot(v.y - target.1) <= v.diameter / 2.0 + 1e-6
-    });
+    let same_terminal_anchor = |a: (f64, f64), b: (f64, f64)| -> bool {
+        pads.iter().any(|p| {
+            p.net.as_deref() == Some(net)
+                && pad_supports_layer(p, &trace.layer)
+                && p.land().point_sdf(a.0, a.1) <= trace.width / 2.0 + 1e-6
+                && p.land().point_sdf(b.0, b.1) <= 1e-6
+        }) || project.board.vias.iter().any(|v| {
+            v.net_name.as_deref() == Some(net)
+                && (v.x - a.0).hypot(v.y - a.1) <= v.diameter / 2.0 + trace.width / 2.0 + 1e-6
+                && (v.x - b.0).hypot(v.y - b.1) <= v.diameter / 2.0 + 1e-6
+        })
+    };
     let mut active_legs = Vec::new();
     for (start, width) in [(fixed, trace.width)]
         .into_iter()
         .chain(if let Some((other, far)) = neighbour {
-            Some((far, other.width))
-        } else if !touching.is_empty() || (anchored && !same_terminal_anchor) {
+            let skip_terminal_leg = terminal_stub_neighbour
+                && same_terminal_anchor(far, target)
+                && !working.board.traces.iter().any(|t| {
+                    t.layer == trace.layer
+                        && t.net_name.as_deref() == Some(net)
+                        && point_segment_distance(far.0, far.1, t)
+                            <= (t.width + other.width) / 2.0 + 1e-6
+                });
+            if skip_terminal_leg {
+                None
+            } else {
+                Some((far, other.width))
+            }
+        } else if !touching.is_empty() || (anchored && !same_terminal_anchor(join, target)) {
             Some((join, trace.width))
         } else {
             None
@@ -979,7 +1111,10 @@ fn endpoint_drag(
                 }
             }
         }
-        let best_detour = if best_pair.is_some() {
+        let best_detour = if best_pair
+            .as_ref()
+            .is_some_and(|(_, _, key)| key.0 == 0 && key.1 == 0)
+        {
             None
         } else {
             let step = ((w0 + w1) / 2.0 + working.design_rules.min_clearance + 1.0)
@@ -1098,10 +1233,20 @@ fn endpoint_drag(
             }
             best
         };
-        if let Some((i0, i1, _)) = best_pair {
-            vec![(w0, cands0[i0].clone()), (w1, cands1[i1].clone())]
-        } else if let Some((s0, s1, _)) = best_detour {
-            vec![(w0, s0), (w1, s1)]
+        let winner = match (best_pair, best_detour) {
+            (Some((i0, i1, k_pair)), Some((s0, s1, k_det))) => {
+                if k_det < k_pair {
+                    Some(vec![(w0, s0), (w1, s1)])
+                } else {
+                    Some(vec![(w0, cands0[i0].clone()), (w1, cands1[i1].clone())])
+                }
+            }
+            (Some((i0, i1, _)), None) => Some(vec![(w0, cands0[i0].clone()), (w1, cands1[i1].clone())]),
+            (None, Some((s0, s1, _))) => Some(vec![(w0, s0), (w1, s1)]),
+            (None, None) => None,
+        };
+        if let Some(legs) = winner {
+            legs
         } else {
             let mut best_seq: Option<((usize, usize), Vec<(f64, Vec<InteractiveRouteSegment>)>)> =
                 None;

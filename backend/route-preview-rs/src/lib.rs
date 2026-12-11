@@ -242,7 +242,23 @@ where
                     0.0
                 };
                 if from + to >= length {
-                    return false;
+                    let da = point_segment_distance(
+                        a.0, a.1, other_a.0, other_a.1, other_b.0, other_b.1,
+                    );
+                    let db = point_segment_distance(
+                        b.0, b.1, other_a.0, other_a.1, other_b.0, other_b.1,
+                    );
+                    let a_touches = from > 0.0 && da <= radius + 1e-6;
+                    let b_touches = to > 0.0 && db <= radius + 1e-6;
+                    let clean_departure = match (a_touches, b_touches) {
+                        (true, false) => db >= length - da - 1e-3,
+                        (false, true) => da >= length - db - 1e-3,
+                        _ => false,
+                    };
+                    if !clean_departure {
+                        return false;
+                    }
+                    continue;
                 }
                 let p = (
                     a.0 + (b.0 - a.0) * from / length,
