@@ -54,8 +54,33 @@ export function busRefusal(body: string): string {
   return reason || '障害物を避ける経路が見つかりません';
 }
 
+/** Human-readable Japanese explanation when server board validation rejects a trace drag. */
+export function dragValidationRefusal(result: DragRouteResult): string {
+  const issue = result.preview.regression_issues?.[0];
+  if (!issue) return '接続またはクリアランスを維持できません';
+  switch (issue.code) {
+    case 'DFM_TRACE_SPACING':
+    case 'DFM_TRACE_PAD_SPACING':
+    case 'DFM_VIA_SPACING':
+    case 'DFM_VIA_TO_PAD':
+      return issue.message
+        ? `クリアランスを維持できません (${issue.code}: ${issue.message})`
+        : `クリアランスを維持できません (${issue.code})`;
+    case 'DFM_SHORT_SEGMENT':
+      return '0.3 mm 未満の短い配線セグメントが発生するため移動できません';
+    case 'DFM_ACUTE_CORNER':
+      return '鋭角（90°未満）の配線コーナーが発生するため移動できません';
+    case 'DFM_NON_45_SEGMENT':
+      return '0°/45°/90° 以外の角度の配線が発生するため移動できません';
+    case 'DFM_BOARD_EDGE':
+      return '基板外形とのクリアランスを維持できません';
+    default:
+      return issue.message || '接続またはクリアランスを維持できません';
+  }
+}
+
 type DragRouteInput = { traces: Array<{ id: string; layer: string; width: number; net_name?: string; x1: number; y1: number; x2: number; y2: number }>; picked_id: string; grab_x: number; grab_y: number; cursor_x: number; cursor_y: number; drag_endpoint?: 'start' | 'end' };
-type DragRouteResult = { preview: { candidate_id: string; safe_to_apply: boolean; regression_issue_count: number; new_issue_count: number; diff_pair_metrics?: Array<{ new_signal_issues?: unknown[] }> }; traces: Array<{ id: string; layer: PcbLayerId; width: number; net_name?: string; x1: number; y1: number; x2: number; y2: number }>; removed_trace_ids?: string[] };
+type DragRouteResult = { preview: { candidate_id: string; safe_to_apply: boolean; regression_issue_count: number; new_issue_count: number; regression_issues?: Array<{ code?: string; message?: string }>; diff_pair_metrics?: Array<{ new_signal_issues?: unknown[] }> }; traces: Array<{ id: string; layer: PcbLayerId; width: number; net_name?: string; x1: number; y1: number; x2: number; y2: number }>; removed_trace_ids?: string[] };
 type LocalDragResult = Pick<DragRouteResult, 'traces' | 'removed_trace_ids'> & { error?: string };
 type BusRouteResult = DragRouteResult & { members: Array<{ net_name: string; tip_trace_id: string; end_x: number; end_y: number }> };
 type LocalBusResult = Pick<BusRouteResult, 'traces' | 'members'> & { error?: string };
@@ -296,7 +321,7 @@ export function usePcbRoutingGestures({
       if (local.error) throw new Error('この位置を通る経路がありません');
       const candidate = await compute();
       const valid = (result: DragRouteResult) => result.preview.safe_to_apply && result.preview.regression_issue_count === 0 && !(result.preview.diff_pair_metrics ?? []).some(p => (p.new_signal_issues ?? []).length);
-      if (!valid(candidate)) throw new Error('接続またはクリアランスを維持できません');
+      if (!valid(candidate)) throw new Error(dragValidationRefusal(candidate));
       const applied = await fetch(`${base}/board/candidates/${encodeURIComponent(candidate.preview.candidate_id)}/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       if (!applied.ok) throw new Error(await applied.text());
       const result = await applied.json();

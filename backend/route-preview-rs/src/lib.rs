@@ -114,9 +114,26 @@ impl Snapshot {
 }
 
 pub fn quick_leg(scene: &Scene, start: (f64, f64), end: (f64, f64)) -> Option<Vec<Segment>> {
+    quick_leg_candidates_with_exempt(scene, start, end, |_, _| false)
+        .into_iter()
+        .next()
+}
+
+/// Enumerate all valid octilinear/orthogonal quick candidates (up to 4 orientations),
+/// permitting `<= 1.0` segments only when `terminal_exempt(a, b)` confirms they lie
+/// wholly inside same-net terminal copper.
+pub fn quick_leg_candidates_with_exempt<F>(
+    scene: &Scene,
+    start: (f64, f64),
+    end: (f64, f64),
+    terminal_exempt: F,
+) -> Vec<Vec<Segment>>
+where
+    F: Fn((f64, f64), (f64, f64)) -> bool,
+{
     let (dx, dy) = (end.0 - start.0, end.1 - start.1);
     if dx.hypot(dy) < 1e-6 {
-        return None;
+        return Vec::new();
     }
     let diagonal = dx.abs().min(dy.abs());
     let corners = [
@@ -131,7 +148,7 @@ pub fn quick_leg(scene: &Scene, start: (f64, f64), end: (f64, f64)) -> Option<Ve
         (end.0, start.1),
         (start.0, end.1),
     ];
-    leg_through(
+    leg_through_candidates_with_exempt(
         scene,
         start,
         end,
@@ -139,6 +156,7 @@ pub fn quick_leg(scene: &Scene, start: (f64, f64), end: (f64, f64)) -> Option<Ve
             .iter()
             .map(|corner| vec![start, *corner, end])
             .collect(),
+        terminal_exempt,
     )
 }
 
@@ -148,12 +166,32 @@ pub fn leg_through(
     end: (f64, f64),
     candidates: Vec<Vec<(f64, f64)>>,
 ) -> Option<Vec<Segment>> {
+    leg_through_candidates_with_exempt(scene, start, end, candidates, |_, _| false)
+        .into_iter()
+        .next()
+}
+
+pub fn leg_through_candidates_with_exempt<F>(
+    scene: &Scene,
+    start: (f64, f64),
+    end: (f64, f64),
+    candidates: Vec<Vec<(f64, f64)>>,
+    terminal_exempt: F,
+) -> Vec<Vec<Segment>>
+where
+    F: Fn((f64, f64), (f64, f64)) -> bool,
+{
+    let mut out: Vec<Vec<Segment>> = Vec::new();
     for mut points in candidates {
         points.dedup_by(|a, b| (a.0 - b.0).hypot(a.1 - b.1) < 1e-6);
+        if points.len() < 2 {
+            continue;
+        }
         if points.len() > 2
-            && points
-                .windows(2)
-                .any(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1) <= 1.0 + 1e-9)
+            && points.windows(2).any(|p| {
+                (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1) <= 1.0 + 1e-9
+                    && !terminal_exempt(p[0], p[1])
+            })
         {
             continue;
         }
@@ -221,20 +259,28 @@ pub fn leg_through(
             true
         });
         if valid {
-            return Some(
-                points
-                    .windows(2)
-                    .map(|pair| Segment {
-                        x1: pair[0].0,
-                        y1: pair[0].1,
-                        x2: pair[1].0,
-                        y2: pair[1].1,
+            let segs: Vec<Segment> = points
+                .windows(2)
+                .map(|pair| Segment {
+                    x1: pair[0].0,
+                    y1: pair[0].1,
+                    x2: pair[1].0,
+                    y2: pair[1].1,
+                })
+                .collect();
+            let duplicate = out.iter().any(|existing| {
+                existing.len() == segs.len()
+                    && existing.iter().zip(&segs).all(|(u, v)| {
+                        (u.x1 - v.x1).hypot(u.y1 - v.y1) < 1e-6
+                            && (u.x2 - v.x2).hypot(u.y2 - v.y2) < 1e-6
                     })
-                    .collect(),
-            );
+            });
+            if !duplicate {
+                out.push(segs);
+            }
         }
     }
-    None
+    out
 }
 
 /// One piece of foreign copper, as its real outline.

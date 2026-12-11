@@ -452,6 +452,184 @@ async fn drag_endpoint_recalculates_both_sides_of_sub_width_offset_corner() {
 }
 
 #[tokio::test]
+async fn drag_off_grid_pad_corner_across_all_directions_has_zero_dfm_regressions() {
+    let state = via_command_test_state();
+    let mut project = Project::new("off-grid-pad-corner");
+    state.footprints.write().await.insert(
+        "Test:J1Pad".into(),
+        ComponentFootprint {
+            footprint_ref: Some("Test:J1Pad".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 20,
+                    "height": 20,
+                    "body": {"x": 0, "y": 0, "width": 20, "height": 20},
+                    "pads": [{"pin": "A5", "x": 10, "y": 10, "width": 14.5, "height": 3.0}]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    );
+    state.footprints.write().await.insert(
+        "Test:ViaPad".into(),
+        ComponentFootprint {
+            footprint_ref: Some("Test:ViaPad".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 10,
+                    "height": 10,
+                    "body": {"x": 0, "y": 0, "width": 10, "height": 10},
+                    "pads": [{"pin": "1", "x": 5, "y": 5, "width": 5.0, "height": 5.0, "plated_through": true, "hole_diameter": 2.5}]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    );
+    project.schematic.components.push(
+        serde_json::from_value(
+            serde_json::json!({"id": "J1", "refdes": "J1", "value": "USB", "footprint_ref": "Test:J1Pad"}),
+        )
+        .unwrap(),
+    );
+    project.schematic.components.push(
+        serde_json::from_value(
+            serde_json::json!({"id": "R1", "refdes": "R1", "value": "5.1k", "footprint_ref": "Test:ViaPad"}),
+        )
+        .unwrap(),
+    );
+    project.schematic.nets.push(Net {
+        name: "USB_CC1".into(),
+        pins: vec!["J1:A5".into(), "R1:1".into()],
+    });
+    project.board.parts.push(BoardPart {
+        id: "J1".into(),
+        component_id: "J1".into(),
+        component_path: None,
+        source_key: None,
+        refdes: "J1".into(),
+        footprint_ref: "Test:J1Pad".into(),
+        x: 80.05,
+        y: 171.6,
+        rotation: 0.,
+        flipped: false,
+        layer: "front".into(),
+        lock: None,
+    });
+    project.board.parts.push(BoardPart {
+        id: "R1".into(),
+        component_id: "R1".into(),
+        component_path: None,
+        source_key: None,
+        refdes: "R1".into(),
+        footprint_ref: "Test:ViaPad".into(),
+        x: 105.0,
+        y: 170.5,
+        rotation: 0.,
+        flipped: false,
+        layer: "front".into(),
+        lock: None,
+    });
+    project.design_rules.min_clearance = 1.5;
+    project.board.vias.push(BoardVia {
+        id: "v-cc1".into(),
+        x: 77.75,
+        y: 175.5,
+        diameter: 6.0,
+        drill: 2.5,
+        net_name: Some("USB_CC1".into()),
+        stack: None,
+    });
+    let seg673 = BoardTrace {
+        id: "ar-USB_CC1-673".into(),
+        layer: "front_copper".into(),
+        width: 1.6,
+        net_name: Some("USB_CC1".into()),
+        x1: 90.05,
+        y1: 181.6,
+        x2: 71.85,
+        y2: 181.6,
+    };
+    let seg675 = BoardTrace {
+        id: "ar-USB_CC1-675".into(),
+        layer: "front_copper".into(),
+        width: 1.6,
+        net_name: Some("USB_CC1".into()),
+        x1: 71.75,
+        y1: 181.5,
+        x2: 77.75,
+        y2: 175.5,
+    };
+    let back = BoardTrace {
+        id: "ar-USB_CC1-back".into(),
+        layer: "back_copper".into(),
+        width: 1.6,
+        net_name: Some("USB_CC1".into()),
+        x1: 77.75,
+        y1: 175.5,
+        x2: 110.0,
+        y2: 175.5,
+    };
+    let blocker = BoardTrace {
+        id: "diff-usb_conn_dp_dm-n-branch-0-2".into(),
+        layer: "front_copper".into(),
+        width: 2.5,
+        net_name: Some("USB_CONN_DM".into()),
+        x1: 77.0,
+        y1: 186.6,
+        x2: 90.05,
+        y2: 186.6,
+    };
+    project.board.traces = vec![seg673, seg675.clone(), back, blocker];
+    state
+        .projects
+        .write()
+        .await
+        .insert(project.id.clone(), project);
+
+    for (label, drag_endpoint, grab_x, grab_y, cursor_x, cursor_y) in [
+        ("start-left", Some("start"), 71.75, 181.5, 68.0, 181.5),
+        ("start-up-left", Some("start"), 71.75, 181.5, 70.0, 179.0),
+        ("start-right", Some("start"), 71.75, 181.5, 75.0, 181.5),
+        ("start-down", Some("start"), 71.75, 181.5, 71.75, 184.0),
+        ("end-up-right", Some("end"), 77.75, 175.5, 79.0, 174.0),
+        ("end-down-left", Some("end"), 77.75, 175.5, 76.0, 177.0),
+        ("mid-drag", None, 74.75, 178.5, 72.0, 176.0),
+    ] {
+        let request = DragRouteRequest {
+            traces: vec![seg675.clone()],
+            picked_id: "ar-USB_CC1-675".into(),
+            grab_x,
+            grab_y,
+            cursor_x,
+            cursor_y,
+            drag_endpoint: drag_endpoint.map(Into::into),
+        };
+        let response = preview_drag_route(
+            Path("off-grid-pad-corner".into()),
+            State(state.clone()),
+            Json(request),
+        )
+        .await
+        .into_response();
+        let status = response.status();
+        let body: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(status, StatusCode::OK, "{label}: {body}");
+        assert_eq!(body["preview"]["safe_to_apply"], true, "{label}: {body}");
+        assert_eq!(
+            body["preview"]["regression_issue_count"], 0,
+            "{label}: {body}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn drag_dangling_endpoint_detours_without_leaving_the_old_endpoint() {
     let state = via_command_test_state();
     let mut project = Project::new("endpoint-free");
