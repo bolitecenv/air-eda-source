@@ -94,6 +94,21 @@ fn has_self_contact(pts: &[Point]) -> bool {
     false
 }
 
+fn is_sharp_turn(u: (f64, f64), v: (f64, f64)) -> bool {
+    let lu = u.0.hypot(u.1);
+    let lv = v.0.hypot(v.1);
+    lu >= EPS && lv >= EPS && (u.0 * v.0 + u.1 * v.1) / (lu * lv) <= 0.09
+}
+
+fn dir_bucket(a: Point, b: Point) -> usize {
+    let dx = b.0 - a.0;
+    let dy = b.1 - a.1;
+    if dx.abs() < EPS && dy.abs() < EPS {
+        return 0;
+    }
+    ((dy.atan2(dx) / std::f64::consts::FRAC_PI_4).round() as i32).rem_euclid(8) as usize
+}
+
 fn project_onto_segment(p: Point, a: Point, b: Point) -> (f64, Point) {
     let dx = b.0 - a.0;
     let dy = b.1 - a.1;
@@ -314,6 +329,22 @@ fn chamfer_right_angles(
     pts
 }
 
+#[derive(Clone)]
+struct PullState {
+    sharp: usize,
+    segs: usize,
+    wire: f64,
+    prev_i: usize,
+    prev_d: usize,
+    last_vec: (f64, f64),
+    path: Vec<Point>,
+}
+
+fn pull_better(cand: &PullState, cur: &PullState) -> bool {
+    (cand.sharp, cand.segs) < (cur.sharp, cur.segs)
+        || ((cand.sharp, cand.segs) == (cur.sharp, cur.segs) && cand.wire < cur.wire - EPS)
+}
+
 fn pull(points: &[Point], clear: impl Fn(Point, Point) -> bool) -> Vec<Point> {
     let n = points.len();
     if n < 3 {
@@ -323,26 +354,58 @@ fn pull(points: &[Point], clear: impl Fn(Point, Point) -> bool) -> Vec<Point> {
     for i in 1..n {
         lengths[i] = lengths[i - 1] + length(&points[i - 1..=i]);
     }
-    let mut best: Vec<(usize, f64, usize, Vec<Point>)> =
-        vec![(usize::MAX, f64::INFINITY, 0, vec![]); n];
-    best[0] = (0, 0.0, 0, vec![]);
+    let mut best: Vec<[Option<PullState>; 8]> = vec![std::array::from_fn(|_| None); n];
+    let try_push = |best: &mut Vec<[Option<PullState>; 8]>, i: usize, j: usize, path: Vec<Point>| {
+        let m = path.len();
+        let len = length(&path);
+        let first_vec = (path[1].0 - path[0].0, path[1].1 - path[0].1);
+        let last_vec = (path[m - 1].0 - path[m - 2].0, path[m - 1].1 - path[m - 2].1);
+        let out_d = dir_bucket(path[m - 2], path[m - 1]);
+        if i == 0 {
+            let cand = PullState {
+                sharp: 0,
+                segs: m - 1,
+                wire: len,
+                prev_i: 0,
+                prev_d: 0,
+                last_vec,
+                path,
+            };
+            let slot = &mut best[j][out_d];
+            if slot.as_ref().is_none_or(|cur| pull_better(&cand, cur)) {
+                *slot = Some(cand);
+            }
+            return;
+        }
+        for prev_d in 0..8 {
+            let Some(prev) = best[i][prev_d].as_ref() else {
+                continue;
+            };
+            let turn_sharp = usize::from(is_sharp_turn(prev.last_vec, first_vec));
+            let cand = PullState {
+                sharp: prev.sharp + turn_sharp,
+                segs: prev.segs + m - 1,
+                wire: prev.wire + len,
+                prev_i: i,
+                prev_d,
+                last_vec,
+                path: path.clone(),
+            };
+            let slot = &mut best[j][out_d];
+            if slot.as_ref().is_none_or(|cur| pull_better(&cand, cur)) {
+                *slot = Some(cand);
+            }
+        }
+    };
+
     for j in 1..n {
         // An unchanged edge is always a valid fallback, including a necessary
         // fine-pitch neck. New shortcuts cannot introduce sub-0.3 mm fragments.
-        best[j] = (
-            best[j - 1].0 + 1,
-            best[j - 1].1 + length(&points[j - 1..=j]),
-            j - 1,
-            points[j - 1..=j].to_vec(),
-        );
+        try_push(&mut best, j - 1, j, points[j - 1..=j].to_vec());
         for i in j.saturating_sub(64)..j - 1 {
             for path in shortcuts(points[i], points[j]) {
                 let len = length(&path);
-                let cost = (best[i].0 + path.len() - 1, best[i].1 + len);
-                if len > lengths[j] - lengths[i] + EPS
-                    || cost.0 > best[j].0
-                    || (cost.0 == best[j].0 && cost.1 >= best[j].1 - EPS)
-                {
+                if len > lengths[j] - lengths[i] + EPS {
                     continue;
                 }
                 if path
@@ -351,15 +414,32 @@ fn pull(points: &[Point], clear: impl Fn(Point, Point) -> bool) -> Vec<Point> {
                 {
                     continue;
                 }
-                best[j] = (cost.0, cost.1, i, path);
+                try_push(&mut best, i, j, path);
             }
         }
     }
+
+    let (mut best_d, _) = (0..8)
+        .filter_map(|d| best[n - 1][d].as_ref().map(|s| (d, s)))
+        .min_by(|(_, a), (_, b)| {
+            if pull_better(a, b) {
+                std::cmp::Ordering::Less
+            } else if pull_better(b, a) {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .expect("populated end state");
     let mut chunks = vec![];
     let mut j = n - 1;
     while j > 0 {
-        chunks.push(best[j].3.clone());
-        j = best[j].2;
+        let state = best[j][best_d].as_ref().expect("valid backpointer");
+        chunks.push(state.path.clone());
+        let next_i = state.prev_i;
+        let next_d = state.prev_d;
+        j = next_i;
+        best_d = next_d;
     }
     let mut result = vec![points[0]];
     for chunk in chunks.into_iter().rev() {
@@ -2356,5 +2436,85 @@ mod tests {
                 trunk
             );
         }
+    }
+
+    #[test]
+    fn cleanup_post_chamfer_pull_never_recreates_90_degree_corner() {
+        let assert_no_sharp_corners = |label: &str, pts: &[Point], obs: Option<(Point, f64)>| {
+            let mut p = board(pts);
+            for t in &mut p.board.traces {
+                t.width = 1.6;
+            }
+            if let Some((op, rad)) = obs {
+                p.board.vias.push(core_rs::BoardVia {
+                    id: "foreign-obs".into(),
+                    x: op.0,
+                    y: op.1,
+                    diameter: rad * 2.0,
+                    drill: rad,
+                    net_name: Some("OTHER".into()),
+                    stack: None,
+                });
+            }
+            let out = clean(&p);
+            let vertices: Vec<Point> = std::iter::once((out[0].x1, out[0].y1))
+                .chain(out.iter().map(|t| (t.x2, t.y2)))
+                .collect();
+            for w in vertices.windows(3) {
+                assert!(
+                    !is_sharp_turn((w[1].0 - w[0].0, w[1].1 - w[0].1), (w[2].0 - w[1].0, w[2].1 - w[1].1)),
+                    "{label}: expected zero 90°/sharp interior corners, got: {:?}",
+                    vertices
+                );
+            }
+            for t in &out {
+                let len = (t.x2 - t.x1).hypot(t.y2 - t.y1);
+                assert!(len >= 3.0 - EPS, "{label}: unexpected < 3.0 segment {len:.3}: {:?}", out);
+            }
+            let mut p2 = p.clone();
+            p2.board.traces = out.clone();
+            assert_eq!(
+                serde_json::to_value(clean(&p2)).unwrap(),
+                serde_json::to_value(&out).unwrap(),
+                "{label}: cleanup must be idempotent"
+            );
+        };
+
+        // 1. PMOD_IO3-style 90° corner followed by long 45° run
+        assert_no_sharp_corners(
+            "PMOD_IO3",
+            &[
+                (568.0, 212.7),
+                (551.75, 212.7),
+                (551.75, 197.5),
+                (491.75, 137.5),
+            ],
+            None,
+        );
+
+        // 2. NRST-style detour with obstacle preventing direct bypass across the corner
+        assert_no_sharp_corners(
+            "NRST",
+            &[
+                (539.75, 331.5),
+                (521.75, 349.5),
+                (521.75, 387.5),
+                (272.55, 387.5),
+                (261.05, 376.0),
+            ],
+            Some(((510.0, 360.0), 6.0)),
+        );
+
+        // 3. LED1-style corner with obstacle preventing direct diagonal across (402.75, 222.5)
+        assert_no_sharp_corners(
+            "LED1",
+            &[
+                (427.75, 265.5),
+                (402.75, 240.5),
+                (402.75, 222.5),
+                (391.625, 222.5),
+            ],
+            Some(((396.0, 231.0), 4.0)),
+        );
     }
 }
