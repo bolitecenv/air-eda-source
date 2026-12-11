@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { HelpTip } from './HelpTip';
 import type { DrcIssue } from './types';
 
 type Band = 'danger' | 'warning' | 'good';
@@ -253,19 +254,6 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
 
   return (
     <div className="pcb-jlc-comparison pcb-dfm-check">
-      <div className="pcb-dfm-header">
-        <div className="pcb-dfm-header-title">
-          <span className="pcb-dfm-brand-badge">DFM</span>
-          <div>
-            <strong>JLCPCB DFM Check</strong>
-            <span className="pcb-dfm-subtitle">JLCDFM 近似ルール検査 · クリックで基板位置へジャンプ</span>
-          </div>
-        </div>
-        <button type="button" className="pcb-dfm-run-btn" disabled={loading} onClick={() => setRun((n) => n + 1)}>
-          {loading ? '検査中…' : '再チェック'}
-        </button>
-      </div>
-
       {error ? <p className="pcb-dfm-error" role="alert">DFM 検査を取得できませんでした: {error}</p> : null}
       {loading && !report ? <p className="pcb-dfm-loading">基板データを JLCDFM ルールで解析しています…</p> : null}
 
@@ -312,9 +300,12 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
             {summary.unavailableCats > 0 ? (
               <label className="pcb-dfm-toggle">
                 <input type="checkbox" checked={!hideUnavailable} onChange={(e) => setHideUnavailable(!e.target.checked)} />
-                未対応 ({summary.unavailableCats}) を表示
+                未対応 ({summary.unavailableCats})
               </label>
             ) : null}
+            <button type="button" className="pcb-dfm-run-btn" disabled={loading} onClick={() => setRun((n) => n + 1)}>
+              {loading ? '検査中…' : '再チェック'}
+            </button>
           </div>
           </div>
 
@@ -356,38 +347,40 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
                           : null;
                         return (
                           <li key={c.id}>
-                            <button
-                              type="button"
-                              className={`pcb-dfm-cat-row ${selectedId === c.id ? 'is-selected' : ''}`}
-                              aria-pressed={selectedId === c.id}
-                              title={c.note}
-                              onClick={() => { userSelectedRef.current = true; setSelectedId(c.id); }}
-                            >
-                              <span className={`pcb-dfm-dot pcb-dfm-dot-${st}`} aria-hidden="true" />
-                              <span className="pcb-dfm-cat-main">
-                                <span className="pcb-dfm-cat-label">{c.label}</span>
-                                <span className="pcb-dfm-cat-meta">
-                                  {c.coverage === 'unavailable'
-                                    ? '未対応'
-                                    : milSpec
-                                      ? milSpec
-                                      : c.coverage === 'model_invariant'
-                                        ? '生成規則'
-                                        : '一部対象'}
+                            <div className={`pcb-dfm-cat-row-wrap ${selectedId === c.id ? 'is-selected' : ''}`}>
+                              <button
+                                type="button"
+                                className={`pcb-dfm-cat-row ${selectedId === c.id ? 'is-selected' : ''}`}
+                                aria-pressed={selectedId === c.id}
+                                onClick={() => { userSelectedRef.current = true; setSelectedId(c.id); }}
+                              >
+                                <span className={`pcb-dfm-dot pcb-dfm-dot-${st}`} aria-hidden="true" />
+                                <span className="pcb-dfm-cat-main">
+                                  <span className="pcb-dfm-cat-label">{c.label}</span>
+                                  <span className="pcb-dfm-cat-meta">
+                                    {c.coverage === 'unavailable'
+                                      ? '未対応'
+                                      : milSpec
+                                        ? milSpec
+                                        : c.coverage === 'model_invariant'
+                                          ? '生成規則'
+                                          : '一部対象'}
+                                  </span>
                                 </span>
-                              </span>
-                              <span className="pcb-dfm-cat-pills">
-                                {vals ? (
-                                  <>
-                                    <span className={`pcb-dfm-cell pcb-dfm-cell-danger ${vals.danger === 0 ? 'is-zero' : ''}`}>{vals.danger}</span>
-                                    <span className={`pcb-dfm-cell pcb-dfm-cell-warning ${vals.warning === 0 ? 'is-zero' : ''}`}>{vals.warning}</span>
-                                    <span className={`pcb-dfm-cell pcb-dfm-cell-good ${vals.good === 0 ? 'is-zero' : ''}`}>{vals.good}</span>
-                                  </>
-                                ) : (
-                                  <span className="pcb-dfm-cell is-zero">—</span>
-                                )}
-                              </span>
-                            </button>
+                                <span className="pcb-dfm-cat-pills">
+                                  {vals ? (
+                                    <>
+                                      <span className={`pcb-dfm-cell pcb-dfm-cell-danger ${vals.danger === 0 ? 'is-zero' : ''}`}>{vals.danger}</span>
+                                      <span className={`pcb-dfm-cell pcb-dfm-cell-warning ${vals.warning === 0 ? 'is-zero' : ''}`}>{vals.warning}</span>
+                                      <span className={`pcb-dfm-cell pcb-dfm-cell-good ${vals.good === 0 ? 'is-zero' : ''}`}>{vals.good}</span>
+                                    </>
+                                  ) : (
+                                    <span className="pcb-dfm-cell is-zero">—</span>
+                                  )}
+                                </span>
+                              </button>
+                              <HelpTip text={c.note} label={`${c.label}の説明`} />
+                            </div>
                           </li>
                         );
                       })}
@@ -405,12 +398,14 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
           {selected ? (
             <section ref={detailRef} className="pcb-dfm-detail" aria-label={`${selected.label}の詳細`}>
               <div className="pcb-dfm-detail-head">
-                <h4>{selected.label}</h4>
+                <div className="pcb-dfm-detail-title">
+                  <h4>{selected.label}</h4>
+                  <HelpTip text={selected.note} label={`${selected.label}の説明`} />
+                </div>
                 <span className="pcb-dfm-detail-total">
                   計測 {selected.total ? count(selected.total) : 0} 件
                 </span>
               </div>
-              <p className="pcb-dfm-detail-note">{selected.note}</p>
 
               {selected.ranges ? (
                 <div className="pcb-dfm-scale" aria-label="判定基準レンジ">
@@ -517,8 +512,10 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
           {/* Reference checks & scope disclosure */}
           {report.reference_checks?.map((check) => (
             <details key={check.id} className="pcb-jlc-reference">
-              <summary>{check.label}：{check.total_candidates}組（参考）</summary>
-              <p>{check.note}</p>
+              <summary className="pcb-dfm-ref-summary">
+                <span>{check.label}：{check.total_candidates}組（参考）</span>
+                <HelpTip text={check.note} label={`${check.label}の説明`} />
+              </summary>
               <p>
                 基準 {check.criterion_mm.toFixed(4)} mm 未満の候補。
                 {check.minimum_gap_mm === null ? '候補なし。' : `最小 ${check.minimum_gap_mm.toFixed(5)} mm。`}

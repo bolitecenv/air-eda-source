@@ -14,6 +14,7 @@ import { PcbDcOverlay,usePcbDcAnalysis } from '../analysis/PcbDcAnalysis';
 import { PcbAutoRoutePanel } from './panels/PcbAutoRoutePanel';
 import { PcbDesignRulesPanel } from './panels/PcbDesignRulesPanel';
 import { DrcCounts, PcbDrcPanel, type DrcPanelMode } from './PcbDrcPanel';
+import type { BoardIssueMarker } from './pcbaCheckModel';
 import { PcbLengthMatchPanel } from './panels/PcbLengthMatchPanel';
 import { PcbManufacturing } from './panels/PcbManufacturing';
 import { PcbFabPreview } from './panels/PcbFabPreview';
@@ -29,7 +30,7 @@ import { PcbTextPanel } from './PcbTextPanel';
 import { PcbZoneEditPanel } from './PcbZoneEditPanel';
 import { PcbZonePanel } from './PcbZonePanel';
 import { adaptiveGridStep,layerColor } from './pcbHelpers';
-import type { PcbRouteMode,PcbSelectionFilterKind,PcbTool } from './types';
+import type { DrcIssue, PcbRouteMode,PcbSelectionFilterKind,PcbTool } from './types';
 import { copperStackup,isCopperLayer,layerLabel } from './types';
 import { usePartTextVisibility } from './usePartTextVisibility';
 import { usePcbBoardLayers } from './rendering/usePcbBoardLayers';
@@ -218,8 +219,13 @@ export function PcbWorkspace(props: Props) {
   const viewMode = analysis ? 'layout_2d' : editorViewMode;
   const [showDrc, setShowDrc] = useState(false);
   const [drcPanelMode, setDrcPanelMode] = useState<DrcPanelMode>('manufacturing');
+  const [showAllIssueMarkers, setShowAllIssueMarkers] = useState(true);
+  const [drcMarkers, setDrcMarkers] = useState<BoardIssueMarker[]>([]);
+  const [pcbaMarkers, setPcbaMarkers] = useState<BoardIssueMarker[]>([]);
+  const [activeDrcIssue, setActiveDrcIssue] = useState<DrcIssue | null>(null);
   const [drcHighlight, setDrcHighlight] = useState<{ x: number; y: number; severity: 'error' | 'warning' | 'info'; label: string } | null>(null);
-  function handleSelectDrcIssue(issue: { code: string; severity: 'error' | 'warning' | 'info'; message: string; location?: { net_name?: string; part_id?: string; trace_id?: string; via_id?: string; x?: number; y?: number } }) {
+  function handleSelectDrcIssue(issue: DrcIssue) {
+    setActiveDrcIssue(issue);
     controller.selectDrcIssue(issue);
     const x = issue.location?.x;
     const y = issue.location?.y;
@@ -229,12 +235,20 @@ export function PcbWorkspace(props: Props) {
         const aspect = previous.height / previous.width;
         const targetW = Math.min(previous.width, 180);
         const targetH = targetW * aspect;
-        // Keep the highlighted spot centered in the visible left canvas when the right DFM drawer is open.
-        const centerFrac = showDrc && drcPanelMode === 'comparison' ? 0.34 : 0.5;
+        // Keep the highlighted spot centered in the visible left canvas when the right check drawer is open.
+        const centerFrac = showDrc ? 0.34 : 0.5;
         return { x: x - targetW * centerFrac, y: y - targetH / 2, width: targetW, height: targetH };
       });
+    } else {
+      setDrcHighlight(null);
     }
   }
+  const visibleBoardMarkers = useMemo<BoardIssueMarker[]>(() => {
+    if (!showDrc || !showAllIssueMarkers) return [];
+    if (drcPanelMode === 'manufacturing') return drcMarkers;
+    if (drcPanelMode === 'pcba') return pcbaMarkers;
+    return [];
+  }, [showDrc, showAllIssueMarkers, drcPanelMode, drcMarkers, pcbaMarkers]);
   const { partText, togglePartText } = usePartTextVisibility();
   const { seeThrough, toggleSeeThrough, setSeeThroughOpacity, resetSeeThrough } = usePcbSeeThrough();
   const [drcRunning, setDrcRunning] = useState(false);
@@ -694,9 +708,30 @@ export function PcbWorkspace(props: Props) {
                   if (showDrc && drcPanelMode === 'comparison') {
                     setShowDrc(false);
                     setDrcHighlight(null);
+                    setActiveDrcIssue(null);
                     return;
                   }
+                  setDrcHighlight(null);
+                  setActiveDrcIssue(null);
                   setDrcPanelMode('comparison');
+                  setShowDrc(true);
+                }}
+              />
+              <ToolbarButton
+                label="PCBA"
+                title={uiText('PCBA Check（SMT実装・極性・ペースト検証）', 'PCBA Check (SMT assembly & orientation)')}
+                icon={toolbarIcons.check}
+                active={showDrc && drcPanelMode === 'pcba'}
+                onClick={() => {
+                  if (showDrc && drcPanelMode === 'pcba') {
+                    setShowDrc(false);
+                    setDrcHighlight(null);
+                    setActiveDrcIssue(null);
+                    return;
+                  }
+                  setDrcHighlight(null);
+                  setActiveDrcIssue(null);
+                  setDrcPanelMode('pcba');
                   setShowDrc(true);
                 }}
               />
@@ -1178,19 +1213,91 @@ export function PcbWorkspace(props: Props) {
                   </g>
                 ) : null}
 
+                {visibleBoardMarkers
+                  .filter((marker) => !drcHighlight || Math.hypot(marker.x - drcHighlight.x, marker.y - drcHighlight.y) > 0.5)
+                  .map((marker) => {
+                  const r = Math.max(1.8, viewport.width * 0.0085);
+                  const color = marker.severity === 'error' ? '#ff2a55' : marker.severity === 'warning' ? '#ff2ea6' : '#00e5ff';
+                  const fontSize = Math.max(2.6, r * 1.15);
+                  return (
+                    <g
+                      key={marker.id}
+                      className={`pcb-issue-pin pcb-issue-pin-${marker.severity}`}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleSelectDrcIssue(marker.primaryIssue);
+                      }}
+                    >
+                      <title>{marker.count > 1 ? `(${marker.count}件) ${marker.primaryIssue.message}` : marker.primaryIssue.message}</title>
+                      <circle
+                        cx={marker.x}
+                        cy={marker.y}
+                        r={r}
+                        fill="rgba(6, 10, 16, 0.58)"
+                        stroke="rgba(6, 10, 16, 0.9)"
+                        strokeWidth={2.4}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <circle
+                        cx={marker.x}
+                        cy={marker.y}
+                        r={r}
+                        fill={color}
+                        fillOpacity={0.14}
+                        stroke={color}
+                        strokeWidth={1.35}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <circle cx={marker.x} cy={marker.y} r={Math.max(0.35, r * 0.28)} fill="#ffffff" />
+                      {marker.count > 1 ? (
+                        <g pointerEvents="none">
+                          <circle
+                            cx={marker.x + r * 0.9}
+                            cy={marker.y - r * 0.9}
+                            r={r * 0.65}
+                            fill="#0f172a"
+                            stroke={color}
+                            strokeWidth={1.1}
+                            vectorEffect="non-scaling-stroke"
+                          />
+                          <text
+                            x={marker.x + r * 0.9}
+                            y={marker.y - r * 0.9}
+                            textAnchor="middle"
+                            dominantBaseline="central"
+                            fill="#ffffff"
+                            fontSize={fontSize * 0.8}
+                            fontWeight={600}
+                          >
+                            {marker.count}
+                          </text>
+                        </g>
+                      ) : null}
+                    </g>
+                  );
+                })}
+
                 {drcHighlight && showDrc ? (() => {
-                  const r = Math.max(4, viewport.width * 0.022);
-                  const arm = r * 1.65;
-                  const sw = Math.max(0.8, viewport.width * 0.003);
-                  const color = drcHighlight.severity === 'error' ? '#ef4444' : drcHighlight.severity === 'warning' ? '#f59e0b' : '#22c55e';
+                  const r = Math.max(2.6, viewport.width * 0.015);
+                  const inner = r * 1.25;
+                  const outer = r * 2.45;
+                  const infoColor = drcPanelMode === 'pcba' ? '#00e5ff' : '#22c55e';
+                  const color = drcHighlight.severity === 'error' ? '#ff2a55' : drcHighlight.severity === 'warning' ? '#ff2ea6' : infoColor;
                   return (
                     <g className={`pcb-drc-marker pcb-drc-marker-${drcHighlight.severity}`} pointerEvents="none">
-                      <circle cx={drcHighlight.x} cy={drcHighlight.y} r={r * 1.45} fill={color} fillOpacity={0.14} stroke={color} strokeWidth={sw} strokeDasharray={`${sw * 3} ${sw * 2}`} />
-                      <circle cx={drcHighlight.x} cy={drcHighlight.y} r={r * 0.65} fill="none" stroke={color} strokeWidth={sw * 1.25} />
-                      <line x1={drcHighlight.x - arm} y1={drcHighlight.y} x2={drcHighlight.x - r * 0.3} y2={drcHighlight.y} stroke={color} strokeWidth={sw} />
-                      <line x1={drcHighlight.x + r * 0.3} y1={drcHighlight.y} x2={drcHighlight.x + arm} y2={drcHighlight.y} stroke={color} strokeWidth={sw} />
-                      <line x1={drcHighlight.x} y1={drcHighlight.y - arm} x2={drcHighlight.x} y2={drcHighlight.y - r * 0.3} stroke={color} strokeWidth={sw} />
-                      <line x1={drcHighlight.x} y1={drcHighlight.y + r * 0.3} x2={drcHighlight.x} y2={drcHighlight.y + arm} stroke={color} strokeWidth={sw} />
+                      <circle cx={drcHighlight.x} cy={drcHighlight.y} r={r} fill="none" stroke="rgba(6, 10, 16, 0.88)" strokeWidth={3.4} vectorEffect="non-scaling-stroke" />
+                      <line x1={drcHighlight.x - outer} y1={drcHighlight.y} x2={drcHighlight.x - inner} y2={drcHighlight.y} stroke="rgba(6, 10, 16, 0.88)" strokeWidth={3.0} vectorEffect="non-scaling-stroke" />
+                      <line x1={drcHighlight.x + inner} y1={drcHighlight.y} x2={drcHighlight.x + outer} y2={drcHighlight.y} stroke="rgba(6, 10, 16, 0.88)" strokeWidth={3.0} vectorEffect="non-scaling-stroke" />
+                      <line x1={drcHighlight.x} y1={drcHighlight.y - outer} x2={drcHighlight.x} y2={drcHighlight.y - inner} stroke="rgba(6, 10, 16, 0.88)" strokeWidth={3.0} vectorEffect="non-scaling-stroke" />
+                      <line x1={drcHighlight.x} y1={drcHighlight.y + inner} x2={drcHighlight.x} y2={drcHighlight.y + outer} stroke="rgba(6, 10, 16, 0.88)" strokeWidth={3.0} vectorEffect="non-scaling-stroke" />
+
+                      <circle cx={drcHighlight.x} cy={drcHighlight.y} r={r} fill="none" stroke={color} strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
+                      <line x1={drcHighlight.x - outer} y1={drcHighlight.y} x2={drcHighlight.x - inner} y2={drcHighlight.y} stroke="#ffffff" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                      <line x1={drcHighlight.x + inner} y1={drcHighlight.y} x2={drcHighlight.x + outer} y2={drcHighlight.y} stroke="#ffffff" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                      <line x1={drcHighlight.x} y1={drcHighlight.y - outer} x2={drcHighlight.x} y2={drcHighlight.y - inner} stroke="#ffffff" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                      <line x1={drcHighlight.x} y1={drcHighlight.y + inner} x2={drcHighlight.x} y2={drcHighlight.y + outer} stroke="#ffffff" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                      <circle cx={drcHighlight.x} cy={drcHighlight.y} r={Math.max(0.5, viewport.width * 0.0025)} fill="#ffffff" />
                     </g>
                   );
                 })() : null}
@@ -1686,6 +1793,8 @@ export function PcbWorkspace(props: Props) {
             mode={drcPanelMode}
             onModeChange={(nextMode) => {
               setDrcPanelMode(nextMode);
+              setDrcHighlight(null);
+              setActiveDrcIssue(null);
               if (nextMode === 'manufacturing' && !controller.drcHasRun) void runDrc();
             }}
             issues={controller.drcIssues}
@@ -1693,7 +1802,18 @@ export function PcbWorkspace(props: Props) {
             running={drcRunning}
             onRerun={() => { void runDrc(); }}
             onSelectIssue={handleSelectDrcIssue}
-            onClose={() => { setShowDrc(false); setDrcHighlight(null); }}
+            onClose={() => {
+              setShowDrc(false);
+              setDrcHighlight(null);
+              setActiveDrcIssue(null);
+              setDrcMarkers([]);
+              setPcbaMarkers([]);
+            }}
+            showAllMarkers={showAllIssueMarkers}
+            onToggleShowAllMarkers={setShowAllIssueMarkers}
+            onDrcMarkersChange={setDrcMarkers}
+            onPcbaMarkersChange={setPcbaMarkers}
+            activeIssue={activeDrcIssue}
           />
         ) : null}
 

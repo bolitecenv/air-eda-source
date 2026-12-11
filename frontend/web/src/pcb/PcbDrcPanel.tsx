@@ -1,7 +1,12 @@
-import type { DrcIssue } from './types';
+import { useEffect, useMemo, useState } from 'react';
+import { formatDrcIssueRow, groupDrcIssues } from './drcCheckModel';
+import { HelpTip } from './HelpTip';
+import { extractSpatialIssueMarkers, filterPcbaIssues, type BoardIssueMarker } from './pcbaCheckModel';
 import { PcbJlcDfmComparison } from './PcbJlcDfmComparison';
+import { PcbPcbaCheck } from './PcbPcbaCheck';
+import type { DrcIssue } from './types';
 
-export type DrcPanelMode = 'manufacturing' | 'comparison';
+export type DrcPanelMode = 'manufacturing' | 'comparison' | 'pcba';
 
 type Props = {
   projectId: string;
@@ -13,22 +18,244 @@ type Props = {
   onRerun: () => void;
   onSelectIssue: (issue: DrcIssue) => void;
   onClose: () => void;
+  showAllMarkers: boolean;
+  onToggleShowAllMarkers: (show: boolean) => void;
+  onDrcMarkersChange: (markers: BoardIssueMarker[]) => void;
+  onPcbaMarkersChange: (markers: BoardIssueMarker[]) => void;
+  activeIssue: DrcIssue | null;
 };
 
-/// Board design-check & JLCPCB DFM results panel.
+type SeverityFilter = 'all' | 'error' | 'warning' | 'info';
+
+function hasCoordinates(issue: DrcIssue): boolean {
+  return (
+    typeof issue.location?.x === 'number'
+    && typeof issue.location?.y === 'number'
+    && Number.isFinite(issue.location.x)
+    && Number.isFinite(issue.location.y)
+  );
+}
+
+function severityPillClass(severity: 'error' | 'warning' | 'info'): string {
+  if (severity === 'error') return 'pcb-dfm-pill-danger';
+  if (severity === 'warning') return 'pcb-dfm-pill-warning';
+  return 'pcb-dfm-pill-info';
+}
+
+function PcbDrcTab({
+  issues,
+  hasRun,
+  running,
+  onSelectIssue,
+  showAllMarkers,
+  onToggleShowAllMarkers,
+  onMarkersChange,
+  activeIssue,
+}: {
+  issues: DrcIssue[];
+  hasRun: boolean;
+  running: boolean;
+  onSelectIssue: (issue: DrcIssue) => void;
+  showAllMarkers: boolean;
+  onToggleShowAllMarkers: (show: boolean) => void;
+  onMarkersChange: (markers: BoardIssueMarker[]) => void;
+  activeIssue: DrcIssue | null;
+}) {
+  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
+  const [collapsedCodes, setCollapsedCodes] = useState<Set<string>>(() => new Set());
+
+  const counts = useMemo(() => {
+    let errors = 0;
+    let warnings = 0;
+    let info = 0;
+    for (const issue of issues) {
+      if (issue.severity === 'error') errors += 1;
+      else if (issue.severity === 'warning') warnings += 1;
+      else info += 1;
+    }
+    return { errors, warnings, info };
+  }, [issues]);
+
+  const filteredIssues = useMemo(
+    () => filterPcbaIssues(issues, severityFilter),
+    [issues, severityFilter],
+  );
+
+  const groups = useMemo(() => groupDrcIssues(filteredIssues), [filteredIssues]);
+
+  // Keep errors/warnings open, and auto-collapse large (>5) info-only groups so the summary reads cleanly at a glance.
+  useEffect(() => {
+    const collapsed = new Set<string>();
+    for (const g of groupDrcIssues(issues)) {
+      if (g.highestSeverity === 'info' && g.issues.length > 5) {
+        collapsed.add(g.code);
+      }
+    }
+    setCollapsedCodes(collapsed);
+  }, [issues]);
+
+  useEffect(() => {
+    onMarkersChange(showAllMarkers ? extractSpatialIssueMarkers(filteredIssues) : []);
+  }, [filteredIssues, showAllMarkers, onMarkersChange]);
+
+  useEffect(() => () => onMarkersChange([]), [onMarkersChange]);
+
+  function toggleGroup(code: string) {
+    setCollapsedCodes((prev) => {
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
+  }
+
+  if (!hasRun) {
+    return (
+      <div className="pcb-drc-body">
+        <p className="pcb-drc-empty">{running ? 'DRC を実行しています…' : 'DRC はまだ実行されていません'}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="pcb-jlc-comparison pcb-dfm-check pcb-pcba-panel">
+      <div className="pcb-pcba-top">
+        <div className="pcb-pcba-status">
+          <span>
+            {counts.errors === 0 && counts.warnings === 0
+              ? `エラー・警告なし（参考 ${counts.info}件）`
+              : `エラー ${counts.errors} · 警告 ${counts.warnings} · 参考 ${counts.info}`}
+          </span>
+          {issues.some(hasCoordinates) ? (
+            <label className="pcb-dfm-toggle">
+              <input
+                type="checkbox"
+                checked={showAllMarkers}
+                onChange={(event) => onToggleShowAllMarkers(event.target.checked)}
+              />
+              ピン表示
+            </label>
+          ) : null}
+        </div>
+
+        <div className="pcb-pcba-filters" role="group" aria-label="重要度フィルタ">
+          <button
+            type="button"
+            className={severityFilter === 'all' ? 'is-active' : ''}
+            onClick={() => setSeverityFilter('all')}
+          >
+            すべて {issues.length}
+          </button>
+          <button
+            type="button"
+            className={severityFilter === 'error' ? 'is-active' : ''}
+            onClick={() => setSeverityFilter((f) => (f === 'error' ? 'all' : 'error'))}
+          >
+            <span className="pcb-dfm-dot pcb-dfm-dot-error" /> {counts.errors}
+          </button>
+          <button
+            type="button"
+            className={severityFilter === 'warning' ? 'is-active' : ''}
+            onClick={() => setSeverityFilter((f) => (f === 'warning' ? 'all' : 'warning'))}
+          >
+            <span className="pcb-dfm-dot pcb-dfm-dot-warning" /> {counts.warnings}
+          </button>
+          <button
+            type="button"
+            className={severityFilter === 'info' ? 'is-active' : ''}
+            onClick={() => setSeverityFilter((f) => (f === 'info' ? 'all' : 'info'))}
+          >
+            <span className="pcb-dfm-dot pcb-dfm-dot-info" /> {counts.info}
+          </button>
+        </div>
+      </div>
+
+      <div className="pcb-dfm-scroll-body">
+        {groups.length === 0 ? (
+          <p className="pcb-drc-clean">該当項目なし</p>
+        ) : (
+          <div className="pcb-dfm-tree">
+            {groups.map((group) => {
+              const collapsed = collapsedCodes.has(group.code);
+              return (
+                <section key={group.code} className="pcb-dfm-group">
+                  <div className="pcb-dfm-group-head-row">
+                    <button
+                      type="button"
+                      className="pcb-dfm-group-head"
+                      onClick={() => toggleGroup(group.code)}
+                    >
+                      <span className="pcb-dfm-chevron">{collapsed ? '▸' : '▾'}</span>
+                      <span className="pcb-dfm-group-name">{group.label}</span>
+                    </button>
+                    <HelpTip text={group.hint} label={`${group.label}の説明`} />
+                    <button
+                      type="button"
+                      className="pcb-dfm-group-count-btn"
+                      onClick={() => toggleGroup(group.code)}
+                      aria-label={`${group.label} を${collapsed ? '展開' : '折りたたみ'}`}
+                    >
+                      <span className={`pcb-dfm-pill ${severityPillClass(group.highestSeverity)}`}>
+                        {group.issues.length}
+                      </span>
+                    </button>
+                  </div>
+                  {!collapsed ? (
+                    <ul className="pcb-dfm-cat-list">
+                      {group.issues.map((issue, idx) => {
+                        const located = hasCoordinates(issue);
+                        const active = activeIssue === issue;
+                        const row = formatDrcIssueRow(issue);
+                        return (
+                          <li key={`${group.code}-${idx}`}>
+                            <button
+                              type="button"
+                              className={`pcb-pcba-row ${active ? 'pcb-pcba-row-active' : ''}`}
+                              onClick={() => onSelectIssue(issue)}
+                              title={issue.message}
+                            >
+                              <span className={`pcb-dfm-dot pcb-dfm-dot-${issue.severity}`} />
+                              <span className="pcb-pcba-target">{row.target}</span>
+                              {row.sub ? <span className="pcb-pcba-sub">{row.sub}</span> : null}
+                              <span className="pcb-pcba-metric">{row.metric}</span>
+                              <span className="pcb-pcba-arrow">{located ? '›' : ''}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/// Board design-check, JLCPCB DFM & PCBA results panel.
 export function PcbDrcPanel(props: Props) {
   const { mode, onModeChange } = props;
   const errors = props.issues.filter((issue) => issue.severity === 'error').length;
   const warnings = props.issues.filter((issue) => issue.severity === 'warning').length;
+  const isCompactDrawer = mode === 'manufacturing' || mode === 'pcba';
+  const title =
+    mode === 'comparison'
+      ? 'JLCPCB DFM Check'
+      : mode === 'pcba'
+        ? 'PCBA 実装チェック'
+        : 'Design Rule Check';
 
   return (
     <div
-      className={`pcb-drc-popover ${mode === 'comparison' ? 'pcb-drc-popover-dfm' : ''}`}
+      className={`pcb-drc-popover pcb-drc-popover-dfm project-light ${isCompactDrawer ? 'pcb-drc-popover-pcba' : ''}`}
       role="region"
-      aria-label={mode === 'comparison' ? 'JLCPCB DFM Check' : 'Design rule check'}
+      aria-label={title}
     >
       <header className="pcb-drc-head">
-        <span className="pcb-drc-title">{mode === 'comparison' ? 'JLCPCB DFM Check' : 'Design Rule Check'}</span>
+        <span className="pcb-drc-title">{title}</span>
         {props.hasRun && mode === 'manufacturing' ? <DrcCounts errors={errors} warnings={warnings} /> : null}
         <span className="pcb-drc-head-spacer" />
         {mode === 'manufacturing' ? (
@@ -45,29 +272,34 @@ export function PcbDrcPanel(props: Props) {
           製造判定 (DRC)
         </button>
         <button type="button" role="tab" aria-selected={mode === 'comparison'} onClick={() => onModeChange('comparison')}>
-          JLCPCB DFM Check
+          JLCPCB DFM
+        </button>
+        <button type="button" role="tab" aria-selected={mode === 'pcba'} onClick={() => onModeChange('pcba')}>
+          PCBA Check
         </button>
       </div>
       {mode === 'comparison' ? (
         <PcbJlcDfmComparison projectId={props.projectId} onSelectIssue={props.onSelectIssue} />
-      ) : !props.hasRun ? (
-        <p className="pcb-drc-empty">{props.running ? 'DRC を実行しています…' : 'DRC はまだ実行されていません'}</p>
-      ) : props.issues.length === 0 ? (
-        <p className="pcb-drc-clean">No issues found</p>
+      ) : mode === 'pcba' ? (
+        <PcbPcbaCheck
+          projectId={props.projectId}
+          onSelectIssue={props.onSelectIssue}
+          showAllMarkers={props.showAllMarkers}
+          onToggleShowAllMarkers={props.onToggleShowAllMarkers}
+          onMarkersChange={props.onPcbaMarkersChange}
+          activeIssue={props.activeIssue}
+        />
       ) : (
-        <div className="pcb-drc-list">
-          {props.issues.map((issue, index) => (
-            <button
-              key={`${issue.code}-${index}`}
-              type="button"
-              className={`pcb-drc-item pcb-drc-item-${issue.severity}`}
-              onClick={() => props.onSelectIssue(issue)}
-            >
-              <span className="pcb-drc-item-code">{issue.code.replace('DRC_', '')}</span>
-              <span className="pcb-drc-item-message">{issue.message}</span>
-            </button>
-          ))}
-        </div>
+        <PcbDrcTab
+          issues={props.issues}
+          hasRun={props.hasRun}
+          running={props.running}
+          onSelectIssue={props.onSelectIssue}
+          showAllMarkers={props.showAllMarkers}
+          onToggleShowAllMarkers={props.onToggleShowAllMarkers}
+          onMarkersChange={props.onDrcMarkersChange}
+          activeIssue={props.activeIssue}
+        />
       )}
     </div>
   );
