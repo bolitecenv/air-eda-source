@@ -154,10 +154,10 @@ fn same_net_smd_via_min_sdf(
     diameter: f64,
     drill: f64,
 ) -> f64 {
-    // Keep via copper outside same-net SMD pads (no half-way via-in-pad)
-    // and keep via drill edge >= 0.16 mm (1.6 canvas units) from SMD copper
-    // so JLCPCB DFM_VIA_TO_PAD does not fire.
-    (diameter / 2.0 + dr.min_track_width / 2.0).max(drill / 2.0 + 1.6)
+    // Keep a full via-to-pad clearance (solder-mask dam) between an SMD pad
+    // and its stitch via, and keep the via drill edge >= 0.16 mm (1.6 canvas
+    // units) from the SMD copper edge so JLCPCB DFM_VIA_TO_PAD does not fire.
+    (diameter / 2.0 + dr.min_via_pad_clearance).max(drill / 2.0 + 1.6)
 }
 
 fn pad_site_key(pad: &BoardPad) -> (i64, i64, String) {
@@ -1646,7 +1646,7 @@ mod tests {
         assert_eq!(
             candidates[0],
             (
-                20.0 + pad.w / 2.0 + 2.5 + project.design_rules.min_track_width / 2.0,
+                20.0 + pad.w / 2.0 + 2.5 + project.design_rules.min_via_pad_clearance,
                 20.0
             )
         );

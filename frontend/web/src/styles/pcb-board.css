@@ -96,6 +96,7 @@
 
 .pcb-part-pad {
   stroke-width: 1;
+  vector-effect: non-scaling-stroke;
 }
 
 .pcb-part-pad-smd {
@@ -188,6 +189,7 @@
   fill: #2dd4bf;
   stroke: #99f6e4;
   stroke-width: 1;
+  vector-effect: non-scaling-stroke;
 }
 
 /* Selection brightens the footprint itself; no bounding rectangle obscures
@@ -254,6 +256,7 @@
 .pcb-via-selected .pcb-via-land {
   stroke: #7dd3fc;
   stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
 }
 
 /* White silk must change hue as well as brightness when selected. Apply this
