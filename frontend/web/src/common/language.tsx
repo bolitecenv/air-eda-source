@@ -36,6 +36,10 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   return <LanguageContext.Provider value={{ language, setLanguage }}>{children}</LanguageContext.Provider>;
 }
 
+export function useLanguage(): Language {
+  return useContext(LanguageContext).language;
+}
+
 export function useText() {
   const { language } = useContext(LanguageContext);
   return useCallback((ja: string, en: string) => language === 'en' ? en : ja, [language]);

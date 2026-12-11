@@ -84,4 +84,35 @@ describe('drcCheckModel', () => {
       'DFM_NON_45_SEGMENT',
     ]);
   });
+
+  it('localizes DRC labels, descriptions, and compact rows to English', () => {
+    const enMeta = drcCodeMeta('DFM_NON_45_SEGMENT', 'en');
+    expect(enMeta.label).toBe('Non-45° trace angle');
+    expect(enMeta.description).toMatch(/angle other than 0°/);
+
+    expect(
+      formatDrcIssueRow(
+        {
+          code: 'DFM_SHORT_SEGMENT',
+          severity: 'info',
+          message: 'Trace ar-MCU_IO4_DIR-124 on back_copper is 0.2236 mm long; house rule requires >= 0.3 mm',
+        },
+        'en',
+      ),
+    ).toEqual({
+      target: 'MCU_IO4_DIR',
+      sub: 'B.Cu · min 0.3 mm',
+      metric: '0.22 mm',
+    });
+
+    expect(
+      formatDrcIssueRow(
+        { code: 'BOARD_NET_UNROUTED', severity: 'error', message: 'Net VCC' },
+        'en',
+      ),
+    ).toEqual({
+      target: 'VCC',
+      metric: 'unrouted',
+    });
+  });
 });

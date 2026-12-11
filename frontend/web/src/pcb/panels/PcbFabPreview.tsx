@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { useText } from '../../common/language';
 
 // Manufacturing preview: shows the backend-rendered board SVG (the authoritative
 // geometry, identical to the Gerber output) so the editor's WYSIWYG matches
 // what gets fabricated.
 export function PcbFabPreview({ projectId }: { projectId: string }) {
+  const uiText = useText();
   const [svg, setSvg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -26,18 +28,18 @@ export function PcbFabPreview({ projectId }: { projectId: string }) {
   return (
     <div className="pcb-editor-canvas-wrap pcb-fab-preview">
       <div className="pcb-fab-preview-bar">
-        <span>製造プレビュー — バックエンド描画（Gerberと同一ジオメトリ）</span>
+        <span>{uiText('製造プレビュー — バックエンド描画（Gerberと同一ジオメトリ）', 'Fabrication Preview — Backend Render (identical to Gerber geometry)')}</span>
         <button type="button" className="pcb-sync-button" onClick={() => setTick((t) => t + 1)}>
-          再読み込み
+          {uiText('再読み込み', 'Reload')}
         </button>
       </div>
       {error ? (
-        <div className="pcb-fab-preview-msg">レンダー取得に失敗: {error}</div>
+        <div className="pcb-fab-preview-msg">{uiText(`レンダー取得に失敗: ${error}`, `Failed to load render: ${error}`)}</div>
       ) : svg ? (
         // eslint-disable-next-line react/no-danger
         <div className="pcb-fab-preview-svg" dangerouslySetInnerHTML={{ __html: svg }} />
       ) : (
-        <div className="pcb-fab-preview-msg">レンダー生成中…</div>
+        <div className="pcb-fab-preview-msg">{uiText('レンダー生成中…', 'Generating render…')}</div>
       )}
     </div>
   );

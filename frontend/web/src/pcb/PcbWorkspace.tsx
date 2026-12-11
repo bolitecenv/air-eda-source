@@ -344,9 +344,15 @@ export function PcbWorkspace(props: Props) {
   // zone or a blocked via looked like the editor ignoring the click.
   const statusIsError = /fail|refused|error|できません|取り消せません|失敗|ありません/i.test(controller.status);
   const routeHint = controller.activeTool === 'route' && controller.routeInProgress
-    ? `${routeLayerKey.toUpperCase()}: ${controller.routeViaUndoable ? '直前のビアを取り消す' : 'ビアを打って層を切替'} ／ ダブルクリック・Esc: 終了`
+    ? uiText(
+      `${routeLayerKey.toUpperCase()}: ${controller.routeViaUndoable ? '直前のビアを取り消す' : 'ビアを打って層を切替'} ／ ダブルクリック・Esc: 終了`,
+      `${routeLayerKey.toUpperCase()}: ${controller.routeViaUndoable ? 'Undo previous via' : 'Drop via & switch layer'} / Double-click or Esc: Finish`,
+    )
     : controller.activeTool === 'route' && controller.busAnchors.length >= 2
-      ? `束 ${controller.busAnchors.length} 本 ／ クリック: 配線 ／ ${routeLayerKey.toUpperCase()}・層ボタン: 束ごとビアでその層へ ／ Esc: 終了`
+      ? uiText(
+        `束 ${controller.busAnchors.length} 本 ／ クリック: 配線 ／ ${routeLayerKey.toUpperCase()}・層ボタン: 束ごとビアでその層へ ／ Esc: 終了`,
+        `Bus (${controller.busAnchors.length} traces) / Click: route / ${routeLayerKey.toUpperCase()} or layer button: drop via for bus / Esc: Finish`,
+      )
       : null;
 
   function toCanvasPoint(event: MouseEvent<SVGSVGElement>): { x: number; y: number } | null {
@@ -760,7 +766,10 @@ export function PcbWorkspace(props: Props) {
           <ToolbarButton label="3D" icon={toolbarIcons.cube} active={viewMode === 'view_3d'} onClick={() => setViewMode('view_3d')} />
           <ToolbarButton
             label={uiText('透過表示', 'See-through view')}
-            title={`透過表示 (${seeThroughKey.toUpperCase()}) — 配線・パッド・部品を半透明にして下の層や裏面の部品を見せる（KiCad の不透明度）`}
+            title={uiText(
+              `透過表示 (${seeThroughKey.toUpperCase()}) — 配線・パッド・部品を半透明にして下の層や裏面の部品を見せる（KiCad の不透明度）`,
+              `See-through view (${seeThroughKey.toUpperCase()}) — make traces, pads, and parts translucent to inspect inner or back-side layers`,
+            )}
             icon={toolbarIcons.seeThrough}
             active={viewMode === 'layout_2d' && seeThrough.enabled}
             disabled={viewMode !== 'layout_2d'}

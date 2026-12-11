@@ -49,7 +49,7 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
             step="1"
             value={controller.autoRouteTrials}
             disabled={!controller.autoRouteOptimize}
-            title="接続順序を変えたパターンを並列で試し、最良スコアの配線を採用します（optimize 有効時）"
+            title={uiText('接続順序を変えたパターンを並列で試し、最良スコアの配線を採用します（optimize 有効時）', 'Tries connection orders in parallel and picks the best-scoring route (when optimize is enabled)')}
             onChange={(event) =>
               controller.setAutoRouteTrials(Math.min(8, Math.max(1, Number(event.target.value) || 4)))
             }
@@ -57,14 +57,14 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
         </label>
         <div className="pcb-length-target">
           <label className="pcb-setting-row" htmlFor="pcb-route-length-target">
-            <span>等長 target (mm)</span>
+            <span>{uiText('等長 target (mm)', 'Target length (mm)')}</span>
             <input
               id="pcb-route-length-target"
               className="pcb-text-input"
               value={controller.lengthTarget}
               onChange={(event) => controller.setLengthTarget(event.target.value)}
               placeholder="empty = shortest"
-              title="設定すると、対象ネットをこの長さに揃えて配線します（長さ指定ルーティング）"
+              title={uiText('設定すると、対象ネットをこの長さに揃えて配線します（長さ指定ルーティング）', 'When set, routes target nets to match this length')}
             />
           </label>
           <label className="pcb-setting-row" htmlFor="pcb-route-length-nets">
@@ -92,7 +92,7 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
           }
         >
           {controller.autoRouteRunning
-            ? '配線中…'
+            ? uiText('配線中…', 'Routing…')
             : `Run Auto-Route${controller.ratsnestConnectionCount > 0 ? ` (${controller.ratsnestConnectionCount})` : ''}`}
         </button>
         {controller.autoRouteRunning ? <button type="button" className="pcb-sync-button" onClick={controller.cancelAutoRoute}>{uiText('計算を中止', 'Cancel computation')}</button> : null}
@@ -101,14 +101,14 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
           <label className="pcb-setting-row"><span>{uiText('対象', 'Target')}</span><select aria-label={uiText('移動後の配線対象', 'Reroute after move')} value={controller.repairMode} onChange={e => controller.setRepairMode(e.target.value as 'move_repair' | 'placement_route')}>
             <option value="move_repair">{uiText('移動する部品のネット', 'Nets on moved parts')}</option><option value="placement_route">{uiText('基板全体', 'Entire board')}</option>
           </select></label>
-          <label className="pcb-setting-row"><span>移動 X (mm)</span><input aria-label="移動 X (mm)" className="pcb-setting-input" type="number" step="0.1" value={controller.repairDx} onChange={e => controller.setRepairDx(e.target.value)} /></label>
-          <label className="pcb-setting-row"><span>移動 Y (mm)</span><input aria-label="移動 Y (mm)" className="pcb-setting-input" type="number" step="0.1" value={controller.repairDy} onChange={e => controller.setRepairDy(e.target.value)} /></label>
+          <label className="pcb-setting-row"><span>{uiText('移動 X (mm)', 'Move X (mm)')}</span><input aria-label={uiText('移動 X (mm)', 'Move X (mm)')} className="pcb-setting-input" type="number" step="0.1" value={controller.repairDx} onChange={e => controller.setRepairDx(e.target.value)} /></label>
+          <label className="pcb-setting-row"><span>{uiText('移動 Y (mm)', 'Move Y (mm)')}</span><input aria-label={uiText('移動 Y (mm)', 'Move Y (mm)')} className="pcb-setting-input" type="number" step="0.1" value={controller.repairDy} onChange={e => controller.setRepairDy(e.target.value)} /></label>
           <button type="button" className="pcb-sync-button" disabled={controller.repairBusy || !controller.selectedPartIds.length} onClick={controller.previewPlacementRepair}>{uiText('配置と配線をプレビュー', 'Preview placement and routing')}</button>
           {controller.repairBusy ? <button type="button" className="pcb-sync-button" onClick={controller.cancelPlacementRepair}>{uiText('計算を中止', 'Cancel computation')}</button> : null}
           {controller.repairPlan ? <>
-            <p>{controller.repairPlan.preview.safe_to_apply ? '検証済みの候補です' : '接続性またはデザインルールに問題があります'}</p>
+            <p>{controller.repairPlan.preview.safe_to_apply ? uiText('検証済みの候補です', 'Verified candidate') : uiText('接続性またはデザインルールに問題があります', 'Connectivity or design rule issues found')}</p>
             {controller.repairPreviewMoves.map(move => <p key={move.refdes}>{move.refdes}: X {((move.x ?? 0) / 10).toFixed(2)} / Y {((move.y ?? 0) / 10).toFixed(2)} mm</p>)}
-            <p>追加配線 {controller.repairPreviewTraces.length} 本</p>
+            <p>{uiText(`追加配線 ${controller.repairPreviewTraces.length} 本`, `Added traces: ${controller.repairPreviewTraces.length}`)}</p>
             <button type="button" className="pcb-sync-button pcb-sync-button-primary" disabled={controller.repairBusy || !controller.repairPlan.preview.safe_to_apply} onClick={controller.applyPlacementRepair}>{uiText('配置と配線を適用', 'Apply placement and routing')}</button>
           </> : null}
         </div>
@@ -125,29 +125,34 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
                 <div className="pcb-auto-route-status-row">
                   <span>{uiText('接続', 'Connections')}</span>
                   <span>
-                    {controller.autoRouteProgress.routed}/{controller.autoRouteProgress.total_conns} 配線済み · ステップ{' '}
-                    {controller.autoRouteProgress.step}/{controller.autoRouteProgress.total_steps}
+                    {uiText(
+                      `${controller.autoRouteProgress.routed}/${controller.autoRouteProgress.total_conns} 配線済み · ステップ ${controller.autoRouteProgress.step}/${controller.autoRouteProgress.total_steps}`,
+                      `${controller.autoRouteProgress.routed}/${controller.autoRouteProgress.total_conns} routed · Step ${controller.autoRouteProgress.step}/${controller.autoRouteProgress.total_steps}`,
+                    )}
                   </span>
                 </div>
                 {controller.autoRouteProgress.trials > 1 ? (
                   <div className="pcb-auto-route-status-row">
-                    <span>試行</span>
+                    <span>{uiText('試行', 'Trials')}</span>
                     <span>
-                      {controller.autoRouteProgress.trial}/{controller.autoRouteProgress.trials} パターン比較中
+                      {uiText(
+                        `${controller.autoRouteProgress.trial}/${controller.autoRouteProgress.trials} パターン比較中`,
+                        `${controller.autoRouteProgress.trial}/${controller.autoRouteProgress.trials} comparing patterns`,
+                      )}
                     </span>
                   </div>
                 ) : null}
                 <div className="pcb-auto-route-status-row">
-                  <span>並列</span>
-                  <span>{controller.autoRouteProgress.threads} スレッド (Rayon)</span>
+                  <span>{uiText('並列', 'Parallel')}</span>
+                  <span>{uiText(`${controller.autoRouteProgress.threads} スレッド (Rayon)`, `${controller.autoRouteProgress.threads} threads (Rayon)`)}</span>
                 </div>
                 <div className="pcb-auto-route-status-row">
-                  <span>経過</span>
+                  <span>{uiText('経過', 'Elapsed')}</span>
                   <span>{(controller.autoRouteProgress.elapsed_ms / 1000).toFixed(1)}s</span>
                 </div>
                 {controller.autoRouteProgress.current_net ? (
                   <div className="pcb-auto-route-status-row">
-                    <span>現在</span>
+                    <span>{uiText('現在', 'Current')}</span>
                     <span>{controller.autoRouteProgress.current_net}</span>
                   </div>
                 ) : null}

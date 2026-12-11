@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLanguage, useText } from '../common/language';
 import { HelpTip } from './HelpTip';
 import {
   extractSpatialIssueMarkers,
@@ -47,6 +48,8 @@ export function PcbPcbaCheck({
   onMarkersChange,
   activeIssue,
 }: Props) {
+  const language = useLanguage();
+  const uiText = useText();
   const [profile, setProfile] = useState<PcbaProfile>('jlcpcb_economic');
   const [report, setReport] = useState<PcbaCheckReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,7 +90,7 @@ export function PcbPcbaCheck({
     [report, severityFilter],
   );
 
-  const groups = useMemo(() => groupPcbaIssues(filteredIssues), [filteredIssues]);
+  const groups = useMemo(() => groupPcbaIssues(filteredIssues, language), [filteredIssues, language]);
 
   useEffect(() => {
     onMarkersChange(showAllMarkers ? extractSpatialIssueMarkers(filteredIssues) : []);
@@ -115,15 +118,30 @@ export function PcbPcbaCheck({
       const total = data.results.length;
       const failed = data.results.filter((r) => r.status === 'fetch_failed').length;
       if (failed > 0 && data.matched_count === 0) {
-        setResolveNotice(`EasyEDA取得不可 (${failed}/${total}) — 規則値を適用`);
+        setResolveNotice(
+          uiText(
+            `EasyEDA取得不可 (${failed}/${total}) — 規則値を適用`,
+            `EasyEDA unavailable (${failed}/${total}) — using rule values`,
+          ),
+        );
       } else if (failed > 0) {
-        setResolveNotice(`EasyEDA: ${data.matched_count}/${total}件 照合 (取得不可 ${failed})`);
+        setResolveNotice(
+          uiText(
+            `EasyEDA: ${data.matched_count}/${total}件 照合 (取得不可 ${failed})`,
+            `EasyEDA: matched ${data.matched_count}/${total} (unavailable ${failed})`,
+          ),
+        );
       } else {
-        setResolveNotice(`EasyEDA: ${data.matched_count}/${total}件 検証済みに更新`);
+        setResolveNotice(
+          uiText(
+            `EasyEDA: ${data.matched_count}/${total}件 検証済みに更新`,
+            `EasyEDA: verified ${data.matched_count}/${total} parts`,
+          ),
+        );
       }
       setRun((value) => value + 1);
     } catch (err) {
-      setResolveNotice(`照合エラー: ${(err as Error).message}`);
+      setResolveNotice(uiText(`照合エラー: ${(err as Error).message}`, `Orientation check failed: ${(err as Error).message}`));
     } finally {
       setResolving(false);
     }
@@ -146,7 +164,7 @@ export function PcbPcbaCheck({
         <div className="pcb-pcba-bar">
           <select
             className="pcb-pcba-select"
-            aria-label="PCBAプロファイル"
+            aria-label={uiText('PCBAプロファイル', 'PCBA profile')}
             value={profile}
             onChange={(event) => setProfile(event.target.value as PcbaProfile)}
           >
@@ -164,9 +182,9 @@ export function PcbPcbaCheck({
                 void handleResolveOrientations();
               }}
               disabled={resolving}
-              title="EasyEDA の0度フットプリントと照合して向きを検証"
+              title={uiText('EasyEDA の0度フットプリントと照合して向きを検証', 'Verify part orientations against EasyEDA 0-degree footprints')}
             >
-              {resolving ? '照合中…' : '向き照合'}
+              {resolving ? uiText('照合中…', 'Checking…') : uiText('向き照合', 'Check orientation')}
             </button>
           ) : null}
           <button
@@ -175,17 +193,17 @@ export function PcbPcbaCheck({
             onClick={() => setRun((value) => value + 1)}
             disabled={loading}
           >
-            {loading ? '検査中…' : '再実行'}
+            {loading ? uiText('検査中…', 'Checking…') : uiText('再実行', 'Rerun')}
           </button>
         </div>
 
         {summary ? (
           <div className="pcb-pcba-status">
             <span>
-              実装 {summary.assembled_count} ({summary.front_smt}/{summary.back_smt}) ·{' '}
-              {summary.recommended_service === 'standard' ? 'Standard' : 'Economic'} · 向き{' '}
-              {summary.verified_orientation_count}/{summary.assembled_count} · 拡張{' '}
-              {summary.extended_unique_parts}
+              {uiText(
+                `実装 ${summary.assembled_count} (${summary.front_smt}/${summary.back_smt}) · ${summary.recommended_service === 'standard' ? 'Standard' : 'Economic'} · 向き ${summary.verified_orientation_count}/${summary.assembled_count} · 拡張 ${summary.extended_unique_parts}`,
+                `Assembled ${summary.assembled_count} (${summary.front_smt}/${summary.back_smt}) · ${summary.recommended_service === 'standard' ? 'Standard' : 'Economic'} · Orientation ${summary.verified_orientation_count}/${summary.assembled_count} · Extended ${summary.extended_unique_parts}`,
+              )}
             </span>
             <label className="pcb-dfm-toggle">
               <input
@@ -193,19 +211,19 @@ export function PcbPcbaCheck({
                 checked={showAllMarkers}
                 onChange={(event) => onToggleShowAllMarkers(event.target.checked)}
               />
-              ピン表示
+              {uiText('ピン表示', 'Show pins')}
             </label>
           </div>
         ) : null}
 
         {summary ? (
-          <div className="pcb-pcba-filters" role="group" aria-label="重要度フィルタ">
+          <div className="pcb-pcba-filters" role="group" aria-label={uiText('重要度フィルタ', 'Severity filter')}>
             <button
               type="button"
               className={severityFilter === 'all' ? 'is-active' : ''}
               onClick={() => setSeverityFilter('all')}
             >
-              すべて {report?.issues.length ?? 0}
+              {uiText('すべて', 'All')} {report?.issues.length ?? 0}
             </button>
             <button
               type="button"
@@ -231,11 +249,11 @@ export function PcbPcbaCheck({
           </div>
         ) : null}
 
-        {error ? <p className="pcb-dfm-error">読込エラー: {error}</p> : null}
+        {error ? <p className="pcb-dfm-error">{uiText(`読込エラー: ${error}`, `Load error: ${error}`)}</p> : null}
         {resolveNotice ? (
           <div className="pcb-pcba-notice">
             <span>{resolveNotice}</span>
-            <button type="button" onClick={() => setResolveNotice(null)} aria-label="通知を閉じる">
+            <button type="button" onClick={() => setResolveNotice(null)} aria-label={uiText('通知を閉じる', 'Dismiss notice')}>
               ×
             </button>
           </div>
@@ -244,9 +262,9 @@ export function PcbPcbaCheck({
 
       <div className="pcb-dfm-scroll-body">
         {loading && !report ? (
-          <p className="pcb-dfm-loading">検査中…</p>
+          <p className="pcb-dfm-loading">{uiText('検査中…', 'Checking…')}</p>
         ) : groups.length === 0 ? (
-          <p className="pcb-drc-clean">該当項目なし</p>
+          <p className="pcb-drc-clean">{uiText('該当項目なし', 'No matching items')}</p>
         ) : (
           <div className="pcb-dfm-tree">
             {groups.map((group) => {
@@ -262,12 +280,15 @@ export function PcbPcbaCheck({
                       <span className="pcb-dfm-chevron">{collapsed ? '▸' : '▾'}</span>
                       <span className="pcb-dfm-group-name">{group.label}</span>
                     </button>
-                    <HelpTip text={group.hint} label={`${group.label}の説明`} />
+                    <HelpTip text={group.hint} label={uiText(`${group.label}の説明`, `About ${group.label}`)} />
                     <button
                       type="button"
                       className="pcb-dfm-group-count-btn"
                       onClick={() => toggleGroup(group.code)}
-                      aria-label={`${group.label} を${collapsed ? '展開' : '折りたたみ'}`}
+                      aria-label={uiText(
+                        `${group.label} を${collapsed ? '展開' : '折りたたみ'}`,
+                        `${collapsed ? 'Expand' : 'Collapse'} ${group.label}`,
+                      )}
                     >
                       <span className={`pcb-dfm-pill ${severityPillClass(group.highestSeverity)}`}>
                         {group.issues.length}
@@ -279,7 +300,7 @@ export function PcbPcbaCheck({
                       {group.issues.map((issue, idx) => {
                         const located = hasCoordinates(issue);
                         const active = activeIssue === issue;
-                        const row = formatPcbaIssueRow(issue);
+                        const row = formatPcbaIssueRow(issue, language);
                         return (
                           <li key={`${group.code}-${idx}`}>
                             <button

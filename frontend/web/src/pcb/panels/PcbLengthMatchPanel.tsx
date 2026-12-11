@@ -7,10 +7,10 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
   const uiText = useText();
   return (
     <>
-      <h4 className="pcb-right-nav-subtitle">等張配線 (Length Match)</h4>
+      <h4 className="pcb-right-nav-subtitle">{uiText('等長配線 (Length Match)', 'Length Match')}</h4>
       <div className="pcb-length-match">
         <p className="pcb-setting-hint">
-          短いネットの直線ランにメアンダ（蛇行）を挿入して、グループ内で長さを揃えます。
+          {uiText('短いネットの直線ランにメアンダ（蛇行）を挿入して、グループ内で長さを揃えます。', 'Inserts meanders on straight segments of shorter nets to equalize lengths within the group.')}
         </p>
         <label className="pcb-setting-row" htmlFor="pcb-length-nets">
           <span>Nets</span>
@@ -53,9 +53,10 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
         {controller.lengthMatchResult ? (
           <div className="pcb-length-match-results">
             <p className="pcb-length-match-summary">
-              ターゲット {(controller.lengthMatchResult.target / 10).toFixed(1)}mm ·{' '}
-              {controller.lengthMatchResult.nets_matched} nets に +
-              {controller.lengthMatchResult.traces_added} セグメント追加
+              {uiText(
+                `ターゲット ${(controller.lengthMatchResult.target / 10).toFixed(1)}mm · ${controller.lengthMatchResult.nets_matched} nets に +${controller.lengthMatchResult.traces_added} セグメント追加`,
+                `Target ${(controller.lengthMatchResult.target / 10).toFixed(1)}mm · ${controller.lengthMatchResult.nets_matched} nets (+${controller.lengthMatchResult.traces_added} segments added)`,
+              )}
             </p>
             <ul className="pcb-length-match-list">
               {controller.lengthMatchResult.results
@@ -74,21 +75,23 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
         ) : null}
       </div>
 
-      <h4 className="pcb-right-nav-subtitle">インタラクティブ等長配線 (KiCad風)</h4>
+      <h4 className="pcb-right-nav-subtitle">{uiText('インタラクティブ等長配線 (KiCad風)', 'Interactive Length Tuning (KiCad style)')}</h4>
       <div className="pcb-length-match">
         <p className="pcb-setting-hint">
-          ターゲット長を指定し、配線の途中（直線セグメント）をクリック→ドラッグで
-          メアンダに変換。マウス移動で振幅を調整し、現在長/目標/差分をライブ表示します。
+          {uiText(
+            'ターゲット長を指定し、配線の途中（直線セグメント）をクリック→ドラッグでメアンダに変換。マウス移動で振幅を調整し、現在長/目標/差分をライブ表示します。',
+            'Set a target length, then click and drag along a straight trace segment to insert meanders. Move the mouse to adjust amplitude with live current/target/delta feedback.',
+          )}
         </p>
         <label className="pcb-setting-row" htmlFor="pcb-tune-target">
-          <span>ターゲット長 (mm)</span>
+          <span>{uiText('ターゲット長 (mm)', 'Target length (mm)')}</span>
           <input
             id="pcb-tune-target"
             className="pcb-text-input"
             value={controller.lengthTuneTarget}
             onChange={(event) => controller.setLengthTuneTarget(event.target.value)}
             placeholder="ex: 26"
-            title="この長さに揃える目標値。クリックしたネットが目標未満のときだけメアンダを追加できます"
+            title={uiText('この長さに揃える目標値。クリックしたネットが目標未満のときだけメアンダを追加できます', 'Target length to match. Meanders can only be added when the clicked net is shorter than this target')}
           />
         </label>
         <label className="pcb-setting-row" htmlFor="pcb-tune-tolerance">
@@ -100,14 +103,16 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
             onChange={(event) => controller.setLengthTuneTolerance(event.target.value)}
           />
         </label>
-        <p className="pcb-tune-instructions">クリック: セグメント選択 · ドラッグ: メアンダ成長 · リリース: 確定</p>
+        <p className="pcb-tune-instructions">{uiText('クリック: セグメント選択 · ドラッグ: メアンダ成長 · リリース: 確定', 'Click: select segment · Drag: grow meanders · Release: commit')}</p>
       </div>
 
-      <h4 className="pcb-right-nav-subtitle">差動ペア等長配線</h4>
+      <h4 className="pcb-right-nav-subtitle">{uiText('差動ペア等長配線', 'Differential Pair Length Match')}</h4>
       <div className="pcb-diff-pair">
         <p className="pcb-setting-hint">
-          各ペアの2本を、長い方の長さに揃えます（短い方にメアンダを挿入）。
-          <code>_P/_N</code>・<code>+/-</code>・<code>P/N</code> サフィックスを自動検出。
+          {uiText(
+            '各ペアの2本を、長い方の長さに揃えます（短い方にメアンダを挿入）。_P/_N・+/-・P/N サフィックスを自動検出。',
+            'Matches both nets of each pair to the longer length by adding meanders to the shorter trace. Auto-detects _P/_N, +/-, and P/N suffixes.',
+          )}
         </p>
         <div className="pcb-diff-pair-actions">
           <button type="button" className="pcb-sync-button" onClick={() => controller.detectDiffPairs()}>
@@ -118,7 +123,7 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
             className="pcb-sync-button pcb-sync-button-primary"
             onClick={controller.matchDiffPairs}
             disabled={controller.diffPairBusy || controller.lengthMatchBusy || controller.diffPairs.length === 0}
-            title="検出された各ペアを長い方に合わせて等長化します"
+            title={uiText('検出された各ペアを長い方に合わせて等長化します', 'Match each detected pair to the longer trace')}
           >
             {controller.diffPairBusy ? 'Matching…' : `Match Pairs (${controller.diffPairs.length})`}
           </button>
@@ -132,18 +137,18 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
             value={controller.diffPairManual}
             onChange={(event) => controller.setDiffPairManual(event.target.value)}
             placeholder="ex: USB_D_P,USB_D_N"
-            title="カンマ区切りのネット名。2個ずつが1ペアになります（ペア検出後に反映）"
+            title={uiText('カンマ区切りのネット名。2個ずつが1ペアになります（ペア検出後に反映）', 'Comma-separated net names paired two at a time (applied after pair detection)')}
           />
         </label>
         <div className="pcb-diff-pair-row">
           <label className="pcb-setting-row" htmlFor="pcb-diff-offset">
-            <span>ペア内差 (mm)</span>
+            <span>{uiText('ペア内差 (mm)', 'Intra-pair offset (mm)')}</span>
             <input
               id="pcb-diff-offset"
               className="pcb-text-input"
               value={controller.diffPairOffset}
               onChange={(event) => controller.setDiffPairOffset(event.target.value)}
-              title="0 なら完全一致。プラス側を短くする場合は正の値を指定"
+              title={uiText('0 なら完全一致。プラス側を短くする場合は正の値を指定', '0 for exact match. Use a positive value to make the + trace shorter')}
             />
           </label>
           <label className="pcb-setting-row" htmlFor="pcb-diff-tolerance">
@@ -173,12 +178,15 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
             })}
           </ul>
         ) : (
-          <p className="pcb-diff-pair-empty">ペア未検出。ペア検出を押すか、手動でネット名を指定してください。</p>
+          <p className="pcb-diff-pair-empty">{uiText('ペア未検出。ペア検出を押すか、手動でネット名を指定してください。', 'No pairs detected. Click Detect pairs or specify manual net names.')}</p>
         )}
         {controller.diffPairResult ? (
           <div className="pcb-length-match-results">
             <p className="pcb-length-match-summary">
-              {controller.diffPairResult.length} ペア処理 · 合計 +{controller.diffPairResult.reduce((s, r) => s + r.tracesAdded, 0)} セグメント
+              {uiText(
+                `${controller.diffPairResult.length} ペア処理 · 合計 +${controller.diffPairResult.reduce((s, r) => s + r.tracesAdded, 0)} セグメント`,
+                `${controller.diffPairResult.length} pairs processed · total +${controller.diffPairResult.reduce((s, r) => s + r.tracesAdded, 0)} segments`,
+              )}
             </p>
             <ul className="pcb-length-match-list">
               {controller.diffPairResult

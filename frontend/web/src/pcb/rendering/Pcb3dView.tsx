@@ -1,13 +1,24 @@
 import { repository, validStep, type OfficialStep } from './officialStep';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { useText } from '../../common/language';
 import type { FootprintGeometry } from '../footprints';
 import { isNonPlatedHole, transformFootprintPoint } from '../footprints';
 import { clipKnockout, edgeStripKnockouts } from './pourClip';
 import type { PcbLayerId, PcbPart, PcbSegment, PcbVia, RenderMask, RenderPour, RenderSilk } from '../types';
 import { fetchBoardModels, loadBoardModel, loadFootprintModel, loadOfficialModel, loadParametricModel, type LoadedModel } from './stepModels';
 import { mergeBoardMeshes, disposeBoard } from './mergeBoardMeshes';
-import { fallbackInstanceMatrix } from './pcb3dGeometry';
+import {
+  createHoleBarrelGeometry,
+  createPadShape,
+  fallbackInstanceMatrix,
+  isNonPopulatedFootprint,
+  padHoleDimensionsMm,
+  sampleHolePolygon,
+  selectSafePolygonHoles,
+  subtractConvexHolesFromFlatGeometry,
+  type BoardDrillHole,
+} from './pcb3dGeometry';
 
 type Props = {
   parts: PcbPart[];
@@ -102,13 +113,18 @@ function boardOutline(drawings: PcbSegment[], parts: PcbPart[]): THREE.Vector2[]
   ];
 }
 
-/// A copper segment drawn as a flat capsule (rectangle + round ends) on a layer.
-function copperSegment(seg: PcbSegment, z: number, material: THREE.Material): THREE.Object3D {
-  const x1 = seg.x1 * MM;
-  const y1 = -seg.y1 * MM;
-  const x2 = seg.x2 * MM;
-  const y2 = -seg.y2 * MM;
-  const width = Math.max(seg.width * MM, 0.05);
+/// A copper segment drawn as a flat capsule (rectangle + optional round ends) in mm coordinates.
+function copperSegmentMm(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  width: number,
+  z: number,
+  material: THREE.Material,
+  capStart = true,
+  capEnd = true,
+): THREE.Object3D {
   const length = Math.hypot(x2 - x1, y2 - y1);
   const group = new THREE.Group();
 
@@ -118,10 +134,10 @@ function copperSegment(seg: PcbSegment, z: number, material: THREE.Material): TH
     bar.rotation.z = Math.atan2(y2 - y1, x2 - x1);
     group.add(bar);
   }
-  for (const [cx, cy] of [
-    [x1, y1],
-    [x2, y2],
-  ]) {
+  const caps: Array<[number, number]> = [];
+  if (capStart) caps.push([x1, y1]);
+  if (capEnd) caps.push([x2, y2]);
+  for (const [cx, cy] of caps) {
     const cap = new THREE.Mesh(new THREE.CircleGeometry(width / 2, 12), material);
     cap.position.set(cx, cy, z);
     group.add(cap);
@@ -129,7 +145,63 @@ function copperSegment(seg: PcbSegment, z: number, material: THREE.Material): TH
   return group;
 }
 
+/// A copper segment drawn as a flat capsule (rectangle + round ends) on a layer.
+function copperSegment(seg: PcbSegment, z: number, material: THREE.Material): THREE.Object3D {
+  return copperSegmentMm(
+    seg.x1 * MM,
+    -seg.y1 * MM,
+    seg.x2 * MM,
+    -seg.y2 * MM,
+    Math.max(seg.width * MM, 0.05),
+    z,
+    material,
+  );
+}
+
+function addFlatClippedMesh(
+  board: THREE.Group,
+  rawGeometry: THREE.BufferGeometry,
+  holePolys: THREE.Vector2[][],
+  z: number,
+  material: THREE.Material,
+) {
+  const clipped = subtractConvexHolesFromFlatGeometry(rawGeometry, holePolys);
+  if (clipped !== rawGeometry) {
+    rawGeometry.dispose();
+  }
+  if (!clipped) return;
+  const mesh = new THREE.Mesh(clipped, material);
+  mesh.position.z = z;
+  board.add(mesh);
+}
+
+function addClippedSegmentMm(
+  board: THREE.Group,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  width: number,
+  z: number,
+  material: THREE.Material,
+  holePolys: THREE.Vector2[][],
+) {
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  if (length > 1e-6) {
+    const bar = new THREE.PlaneGeometry(length, width);
+    bar.rotateZ(Math.atan2(y2 - y1, x2 - x1));
+    bar.translate((x1 + x2) / 2, (y1 + y2) / 2, 0);
+    addFlatClippedMesh(board, bar, holePolys, z, material);
+  }
+  for (const [cx, cy] of length > 1e-6 ? [[x1, y1], [x2, y2]] : [[x1, y1]]) {
+    const cap = new THREE.CircleGeometry(width / 2, 12);
+    cap.translate(cx, cy, 0);
+    addFlatClippedMesh(board, cap, holePolys, z, material);
+  }
+}
+
 export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours, silk, mask, visibleLayers, getPartFootprintGeometry, projectId }: Props) {
+  const uiText = useText();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const partsGroupRef = useRef<THREE.Group | null>(null);
@@ -295,8 +367,50 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
     const board = new THREE.Group();
     board.name = 'board';
 
+    const boardHoles: BoardDrillHole[] = [];
+    for (const part of parts) {
+      const geometry = getPartFootprintGeometry(part.footprint);
+      if (!geometry) continue;
+      for (const pad of geometry.pads) {
+        const holeDim = padHoleDimensionsMm(pad, MM);
+        if (!holeDim) continue;
+        const local = transformFootprintPoint(geometry, part, pad.x + pad.w / 2, pad.y + pad.h / 2);
+        const cx = (part.x + local.x) * MM;
+        const cy = -(part.y + local.y) * MM;
+        const rot = (((part.rotation ?? 0) + (part.flipped ? -(pad.angle ?? 0) : (pad.angle ?? 0))) * Math.PI) / 180;
+        boardHoles.push({
+          cx,
+          cy,
+          width: holeDim.width,
+          height: holeDim.height,
+          rotZ: -rot,
+          plated: Boolean(pad.platedThrough),
+          kind: pad.platedThrough ? 'pth' : 'npth',
+        });
+      }
+    }
+    for (const via of vias) {
+      const drillDiameter = Math.max(0.1, (via.drill ?? 3) * MM);
+      boardHoles.push({
+        cx: via.x * MM,
+        cy: -via.y * MM,
+        width: drillDiameter,
+        height: drillDiameter,
+        rotZ: 0,
+        plated: true,
+        kind: 'via',
+      });
+    }
+
     const outline = profilePolygon && profilePolygon.length>=3 ? profilePolygon.map(([x,y])=>new THREE.Vector2(x*MM,-y*MM)) : boardOutline(drawings, parts);
     const shape = new THREE.Shape(outline);
+    const substrateHoleCandidates = boardHoles.map((hole) => {
+      const padMargin = hole.plated ? 0.016 : 0;
+      return sampleHolePolygon(hole.cx, hole.cy, hole.width + padMargin, hole.height + padMargin, hole.rotZ, 20);
+    });
+    for (const ring of selectSafePolygonHoles(outline, [], substrateHoleCandidates)) {
+      shape.holes.push(new THREE.Path(ring));
+    }
     const substrate = new THREE.Mesh(
       new THREE.ExtrudeGeometry(shape, { depth: BOARD_THICKNESS, bevelEnabled: false }),
       new THREE.MeshStandardMaterial({ color: COLOR.substrate, roughness: 0.85, metalness: 0.05 }),
@@ -325,6 +439,7 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
       metalness: 0.02,
       side: THREE.DoubleSide,
     });
+    const allHolePolys = boardHoles.map((hole) => sampleHolePolygon(hole.cx, hole.cy, hole.width, hole.height, hole.rotZ, 20));
     for (const pour of pours) {
       if (!visibleLayers.has(pour.layer) || pour.outline.length < 3) continue;
       // An inner-layer plane is inside the laminate; drawing it on a face put
@@ -333,20 +448,27 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
       const back = pour.layer === 'back_copper';
       const base = back ? -BOARD_THICKNESS - POUR_Z : POUR_Z;
       if (pour.regions) {
-        const regions = pour.regions.map((region) => {
-          const shape = new THREE.Shape(region.outline.map(([x,y]) => new THREE.Vector2(x*MM,-y*MM)));
-          shape.holes = region.holes.map((ring) => new THREE.Path(ring.map(([x,y]) => new THREE.Vector2(x*MM,-y*MM))));
-          return shape;
-        });
-        const mesh = new THREE.Mesh(new THREE.ShapeGeometry(regions), copperMat);
-        mesh.position.z = base;
-        board.add(mesh);
+        for (const region of pour.regions) {
+          const regionOutline = region.outline.map(([x, y]) => new THREE.Vector2(x * MM, -y * MM));
+          const regionHoles = region.holes.map((ring) => ring.map(([x, y]) => new THREE.Vector2(x * MM, -y * MM)));
+          const drillHoles = selectSafePolygonHoles(regionOutline, regionHoles, allHolePolys);
+          const regionShape = new THREE.Shape(regionOutline);
+          regionShape.holes = [...regionHoles, ...drillHoles].map((ring) => new THREE.Path(ring));
+          const acceptedSet = new Set(drillHoles);
+          const unpunched = allHolePolys.filter((p) => !acceptedSet.has(p));
+          addFlatClippedMesh(board, new THREE.ShapeGeometry(regionShape), unpunched, base, copperMat);
+        }
         continue;
       }
-      const poly = new THREE.Shape(pour.outline.map(([x, y]) => new THREE.Vector2(x * MM, -y * MM)));
-      const mesh = new THREE.Mesh(new THREE.ShapeGeometry(poly), copperMat);
-      mesh.position.z = base;
-      board.add(mesh);
+      const pourOutline = pour.outline.map(([x, y]) => new THREE.Vector2(x * MM, -y * MM));
+      const poly = new THREE.Shape(pourOutline);
+      const accepted = selectSafePolygonHoles(pourOutline, [], allHolePolys);
+      for (const ring of accepted) {
+        poly.holes.push(new THREE.Path(ring));
+      }
+      const acceptedSet = new Set(accepted);
+      const unpunched = allHolePolys.filter((p) => !acceptedSet.has(p));
+      addFlatClippedMesh(board, new THREE.ShapeGeometry(poly), unpunched, base, copperMat);
 
       const cutZ = back ? base - 0.004 : base + 0.004;
       // Board-edge clearance strip, then clearance knock-outs — each confined
@@ -356,26 +478,24 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
         if (clipped.kind === 'outside') continue;
         if (clipped.kind === 'region') {
           const region = new THREE.Shape(clipped.points.map(([x, y]) => new THREE.Vector2(x * MM, -y * MM)));
-          const regionMesh = new THREE.Mesh(new THREE.ShapeGeometry(region), substrateMat);
-          regionMesh.position.z = cutZ;
-          board.add(regionMesh);
+          addFlatClippedMesh(board, new THREE.ShapeGeometry(region), allHolePolys, cutZ, substrateMat);
         } else if (cut.kind === 'track') {
-          const seg = { x1: cut.x1, y1: cut.y1, x2: cut.x2, y2: cut.y2, width: cut.width } as PcbSegment;
-          board.add(copperSegment(seg, cutZ, substrateMat));
+          const widthMm = Math.max(cut.width * MM, 0.05);
+          addClippedSegmentMm(board, cut.x1 * MM, -cut.y1 * MM, cut.x2 * MM, -cut.y2 * MM, widthMm, cutZ, substrateMat, allHolePolys);
         } else if (cut.kind === 'disc') {
-          const disc = new THREE.Mesh(new THREE.CircleGeometry(cut.r * MM, 16), substrateMat);
-          disc.position.set(cut.x * MM, -cut.y * MM, cutZ);
-          board.add(disc);
+          const disc = new THREE.CircleGeometry(cut.r * MM, 16);
+          disc.translate(cut.x * MM, -cut.y * MM, 0);
+          addFlatClippedMesh(board, disc, allHolePolys, cutZ, substrateMat);
         } else {
-          const rect = new THREE.Mesh(new THREE.PlaneGeometry(cut.w * MM, cut.h * MM), substrateMat);
-          rect.position.set((cut.x + cut.w / 2) * MM, -(cut.y + cut.h / 2) * MM, cutZ);
-          board.add(rect);
+          const rect = new THREE.PlaneGeometry(cut.w * MM, cut.h * MM);
+          rect.translate((cut.x + cut.w / 2) * MM, -(cut.y + cut.h / 2) * MM, 0);
+          addFlatClippedMesh(board, rect, allHolePolys, cutZ, substrateMat);
         }
       }
       for (const spoke of pour.spokes) {
-        const bar = new THREE.Mesh(new THREE.PlaneGeometry(spoke.w * MM, spoke.h * MM), copperMat);
-        bar.position.set((spoke.x + spoke.w / 2) * MM, -(spoke.y + spoke.h / 2) * MM, back ? cutZ - 0.002 : cutZ + 0.002);
-        board.add(bar);
+        const bar = new THREE.PlaneGeometry(spoke.w * MM, spoke.h * MM);
+        bar.translate((spoke.x + spoke.w / 2) * MM, -(spoke.y + spoke.h / 2) * MM, 0);
+        addFlatClippedMesh(board, bar, allHolePolys, back ? cutZ - 0.002 : cutZ + 0.002, copperMat);
       }
     }
 
@@ -383,21 +503,30 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
       if (!visibleLayers.has(trace.layer)) continue;
       const back = trace.layer === 'back_copper';
       if (trace.layer !== 'front_copper' && trace.layer !== 'back_copper') continue;
-      board.add(copperSegment(trace, back ? -BOARD_THICKNESS - COPPER_Z : COPPER_Z, copperMat));
+      const z = back ? -BOARD_THICKNESS - COPPER_Z : COPPER_Z;
+      const widthMm = Math.max(trace.width * MM, 0.05);
+      addClippedSegmentMm(board, trace.x1 * MM, -trace.y1 * MM, trace.x2 * MM, -trace.y2 * MM, widthMm, z, copperMat, allHolePolys);
     }
 
     // Solder mask: a sheet over the whole board with a window at every pad, so
     // only the solderable copper is exposed. Slightly translucent, like the real
     // coating, so the copper underneath still reads through it.
+    const npthHolePolys = boardHoles
+      .filter((hole) => hole.kind === 'npth')
+      .map((hole) => sampleHolePolygon(hole.cx, hole.cy, hole.width, hole.height, hole.rotZ, 20));
     const outlineShapeFor = (openings: RenderMask['openings']) => {
-      const shape = new THREE.Shape(outline);
+      const maskShape = new THREE.Shape(outline);
+      const existingOpeningRings: THREE.Vector2[][] = [];
       for (const opening of openings) {
         const hole = new THREE.Path();
         if (opening.kind === 'polygon') {
-          opening.points.forEach(([x,y],i) => { if (i === 0) hole.moveTo(x*MM,-y*MM); else hole.lineTo(x*MM,-y*MM); });
+          const pts = opening.points.map(([x, y]) => new THREE.Vector2(x * MM, -y * MM));
+          pts.forEach((pt, i) => { if (i === 0) hole.moveTo(pt.x, pt.y); else hole.lineTo(pt.x, pt.y); });
           hole.closePath();
+          existingOpeningRings.push(pts);
         } else if (opening.kind === 'disc') {
           hole.absarc(opening.x * MM, -opening.y * MM, opening.r * MM, 0, Math.PI * 2, false);
+          existingOpeningRings.push(sampleHolePolygon(opening.x * MM, -opening.y * MM, opening.r * 2 * MM, opening.r * 2 * MM, 0, 16));
         } else {
           const x0 = opening.x * MM;
           const y0 = -opening.y * MM;
@@ -408,21 +537,37 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
           hole.lineTo(x0 + w, y0 - h);
           hole.lineTo(x0, y0 - h);
           hole.closePath();
+          existingOpeningRings.push([
+            new THREE.Vector2(x0, y0),
+            new THREE.Vector2(x0 + w, y0),
+            new THREE.Vector2(x0 + w, y0 - h),
+            new THREE.Vector2(x0, y0 - h),
+          ]);
         }
-        shape.holes.push(hole);
+        maskShape.holes.push(hole);
       }
-      return shape;
+      for (const ring of selectSafePolygonHoles(outline, existingOpeningRings, npthHolePolys)) {
+        maskShape.holes.push(new THREE.Path(ring));
+      }
+      return maskShape;
     };
-    const regionMaskGeometry = (mask: RenderMask | undefined) => {
-      if (!mask?.regions?.length) return new THREE.ShapeGeometry(outlineShapeFor(mask?.openings ?? []));
+    const regionMaskGeometry = (maskLayer: RenderMask | undefined) => {
+      if (!maskLayer?.regions?.length) return new THREE.ShapeGeometry(outlineShapeFor(maskLayer?.openings ?? []));
       const outer = new THREE.Shape(outline);
-      for (const region of mask.regions) {
+      const regionOuterRings: THREE.Vector2[][] = [];
+      for (const region of maskLayer.regions) {
+        const pts = region.outline.map(([x, y]) => new THREE.Vector2(x * MM, -y * MM));
         const hole = new THREE.Path();
-        region.outline.forEach(([x,y],i) => { if (i===0) hole.moveTo(x*MM,-y*MM); else hole.lineTo(x*MM,-y*MM); });
-        hole.closePath(); outer.holes.push(hole);
+        pts.forEach((pt, i) => { if (i === 0) hole.moveTo(pt.x, pt.y); else hole.lineTo(pt.x, pt.y); });
+        hole.closePath();
+        outer.holes.push(hole);
+        regionOuterRings.push(pts);
+      }
+      for (const ring of selectSafePolygonHoles(outline, regionOuterRings, npthHolePolys)) {
+        outer.holes.push(new THREE.Path(ring));
       }
       // Mask islands inside openings are separate positive shapes.
-      const islands = mask.regions.flatMap((region) => region.holes.map((ring) => new THREE.Shape(ring.map(([x,y]) => new THREE.Vector2(x*MM,-y*MM)))));
+      const islands = maskLayer.regions.flatMap((region) => region.holes.map((ring) => new THREE.Shape(ring.map(([x,y]) => new THREE.Vector2(x*MM,-y*MM)))));
       return new THREE.ShapeGeometry([outer, ...islands]);
     };
     const maskMat = new THREE.MeshStandardMaterial({
@@ -436,11 +581,12 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
     // Both faces are always coated here, whatever the 2D toggles say: the 2D
     // editor hides the back mask by default so it does not tint the layout,
     // and inheriting that left the underside as bare copper.
+    const nonViaHolePolys = boardHoles
+      .filter((hole) => hole.kind !== 'via')
+      .map((hole) => sampleHolePolygon(hole.cx, hole.cy, hole.width, hole.height, hole.rotZ, 20));
     for (const layer of mask) {
       const back = layer.side === 'back';
-      const sheet = new THREE.Mesh(regionMaskGeometry(layer), maskMat);
-      sheet.position.z = back ? -BOARD_THICKNESS - MASK_Z : MASK_Z;
-      board.add(sheet);
+      addFlatClippedMesh(board, regionMaskGeometry(layer), nonViaHolePolys, back ? -BOARD_THICKNESS - MASK_Z : MASK_Z, maskMat);
     }
 
     // Both faces carry their printed silk regardless of the 2D layer toggles,
@@ -477,54 +623,38 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
         const cy = -(part.y + local.y) * MM;
         const rot = (((part.rotation ?? 0) + (part.flipped ? -(pad.angle ?? 0) : (pad.angle ?? 0))) * Math.PI) / 180;
         // A plated through-hole pad has copper on both faces; an SMD pad only on
-        // the side its part sits on; a non-plated hole on neither.
+        // the side its part sits on (accounting for oppositeSide); a non-plated hole on neither.
         const npth = isNonPlatedHole(pad);
-        const faces = npth ? [] : pad.platedThrough ? [PAD_Z, -BOARD_THICKNESS - PAD_Z] : [back ? -BOARD_THICKNESS - PAD_Z : PAD_Z];
-        for (const z of faces) {
-          const mesh = new THREE.Mesh(new THREE.PlaneGeometry(pad.w * MM, pad.h * MM), padMat);
-          mesh.position.set(cx, cy, z);
-          mesh.rotation.z = -rot;
-          board.add(mesh);
+        const holeDim = padHoleDimensionsMm(pad, MM);
+        const padBack = back !== Boolean(pad.oppositeSide);
+        const padShape = npth ? null : createPadShape(pad, MM, pad.platedThrough ? holeDim : null);
+        const faces = npth ? [] : pad.platedThrough ? [PAD_Z, -BOARD_THICKNESS - PAD_Z] : [padBack ? -BOARD_THICKNESS - PAD_Z : PAD_Z];
+        if (padShape) {
+          for (const z of faces) {
+            const mesh = new THREE.Mesh(new THREE.ShapeGeometry(padShape), padMat);
+            mesh.position.set(cx, cy, z);
+            mesh.rotation.z = -rot;
+            board.add(mesh);
+          }
         }
-        if (pad.platedThrough) {
-          const r = Math.max(0.1, ((pad.holeDiameter ?? 6) * MM) / 2);
-          const barrel = new THREE.Mesh(
-            new THREE.CylinderGeometry(r, r, BOARD_THICKNESS + 0.1, 16, 1, true),
-            padMat,
-          );
-          barrel.rotation.x = Math.PI / 2;
-          barrel.position.set(cx, cy, -BOARD_THICKNESS / 2);
-          board.add(barrel);
-        } else if (npth) {
-          // Bare drilled wall: the substrate shows, no copper.
-          const r = Math.max(0.1, (Math.min(pad.holeWidth ?? 0, pad.holeHeight ?? 0) * MM) / 2);
-          const wall = new THREE.Mesh(
-            new THREE.CylinderGeometry(r, r, BOARD_THICKNESS + 0.1, 16, 1, true),
-            substrateMat,
-          );
-          wall.rotation.x = Math.PI / 2;
-          wall.position.set(cx, cy, -BOARD_THICKNESS / 2);
-          board.add(wall);
+        if (pad.platedThrough && holeDim) {
+          const barrelRing = sampleHolePolygon(cx, cy, holeDim.width, holeDim.height, -rot, 20);
+          board.add(new THREE.Mesh(createHoleBarrelGeometry(barrelRing, -BOARD_THICKNESS - PAD_Z, PAD_Z), padMat));
         }
       }
     }
 
     // Vias: a plated barrel through the board with a ring on each face.
-    const viaMat = new THREE.MeshStandardMaterial({ color: COLOR.via, roughness: 0.4, metalness: 0.9 });
+    const viaMat = new THREE.MeshStandardMaterial({ color: COLOR.via, roughness: 0.4, metalness: 0.9, side: THREE.DoubleSide });
     for (const via of vias) {
       const cx = via.x * MM;
       const cy = -via.y * MM;
       const outer = Math.max(0.15, ((via.diameter ?? 6) * MM) / 2);
       const drill = Math.max(0.05, ((via.drill ?? 3) * MM) / 2);
-      const barrel = new THREE.Mesh(
-        new THREE.CylinderGeometry(drill, drill, BOARD_THICKNESS + 0.1, 16, 1, true),
-        viaMat,
-      );
-      barrel.rotation.x = Math.PI / 2;
-      barrel.position.set(cx, cy, -BOARD_THICKNESS / 2);
-      board.add(barrel);
+      const barrelRing = sampleHolePolygon(cx, cy, drill * 2, drill * 2, 0, 20);
+      board.add(new THREE.Mesh(createHoleBarrelGeometry(barrelRing, -BOARD_THICKNESS - COPPER_Z, COPPER_Z), viaMat));
       for (const z of [COPPER_Z, -BOARD_THICKNESS - COPPER_Z]) {
-        const ring = new THREE.Mesh(new THREE.RingGeometry(drill, outer, 16), viaMat);
+        const ring = new THREE.Mesh(new THREE.RingGeometry(drill, outer, 20), viaMat);
         ring.position.set(cx, cy, z);
         board.add(ring);
       }
@@ -579,17 +709,29 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
       holder.rotation.z = -(part.rotation ?? 0) * Math.PI / 180;
       if (part.flipped) holder.scale.set(-1, 1, -1);
       holder.updateMatrixWorld(true);
-      fallback.setMatrixAt(index, fallbackInstanceMatrix(geometry, holder.matrixWorld, MM));
+      fallback.setMatrixAt(
+        index,
+        isNonPopulatedFootprint(part.footprint) ? hidden : fallbackInstanceMatrix(geometry, holder.matrixWorld, MM),
+      );
       prepared.push({ part, geometry, holder, index });
     });
     fallback.instanceMatrix.needsUpdate = true;
     drawRef.current();
     let withModel = 0, completed = 0, next = 0;
     const report = () => setStatus(completed < prepared.length
-      ? `3Dモデル読込 ${completed} / ${prepared.length} 件（全体の外形を表示中）`
+      ? uiText(
+          `3Dモデル読込 ${completed} / ${prepared.length} 件（全体の外形を表示中）`,
+          `Loading 3D models ${completed} / ${prepared.length} (showing component outlines)`,
+        )
       : withModel < prepared.length
-        ? `3Dモデル ${withModel} 件・外形 ${prepared.length - withModel} 件 / ${parts.length} 件`
-        : `3Dモデル ${withModel} / ${parts.length} 件を表示`);
+        ? uiText(
+            `3Dモデル ${withModel} 件・外形 ${prepared.length - withModel} 件 / ${parts.length} 件`,
+            `${withModel} 3D models · ${prepared.length - withModel} outlines / ${parts.length} parts`,
+          )
+        : uiText(
+            `3Dモデル ${withModel} / ${parts.length} 件を表示`,
+            `Showing ${withModel} / ${parts.length} 3D models`,
+          ));
     report();
     const boardModels = projectId ? fetchBoardModels(projectId) : Promise.resolve(null);
     const needed = new Map<string, OfficialStep>();
@@ -603,7 +745,7 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
         // The server's choice when it names a model; otherwise the
         // footprint's own lookup (e.g. a KiCad install without a pack).
         const meta = chosen?.[part.footprint];
-        if (meta?.geometry === 'none') {
+        if (meta?.geometry === 'none' || (!meta?.model_id && isNonPopulatedFootprint(part.footprint))) {
           fallback.setMatrixAt(index, hidden);
           fallback.instanceMatrix.needsUpdate = true;
           withModel++;
@@ -633,7 +775,7 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
             if (!loaded) needed.set(pin.sha256, pin);
             sourceRotation = pin.source_rotation;
             sourceBack = pin.source_back;
-          } else if (!cancelled) setModelError('公式モデルの参照情報が無効です。');
+          } else if (!cancelled) setModelError(uiText('公式モデルの参照情報が無効です。', 'Invalid official 3D model reference.'));
         } else {
           loaded = await loadFootprintModel(part.footprint, geometry.model3d);
         }
@@ -674,23 +816,23 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
       fallback.dispose(); fallbackGeometry.dispose(); fallbackMaterial.dispose();
       // Real models share the cache's GPU buffers and materials; do not dispose them.
     };
-  }, [parts, getPartFootprintGeometry, projectId, automatic, approved]);
+  }, [parts, getPartFootprintGeometry, projectId, automatic, approved, uiText]);
 
   return (
     <div className="pcb-3d-host" ref={hostRef}>
       {status ? <div className="pcb-3d-status" role="status">{status}</div> : null}
       {(missing.length > 0 || automatic || modelError) && <div className="pcb-model-download">
-        {dismissed ? <button onClick={() => setDismissed(false)}>3Dモデルの取得設定</button> : <>
-          {missing.length > 0 && <><strong>この基板の公式3Dモデル</strong>
-            <span>{missing.length} 種類 · {(missing.reduce((n, m) => n + m.size, 0) / (1024 * 1024)).toFixed(2)} MiB</span>
-            <button onClick={() => setApproved(new Set(missing.map(m => m.sha256)))}>この基板のモデルを取得</button></>}
+        {dismissed ? <button onClick={() => setDismissed(false)}>{uiText('3Dモデルの取得設定', '3D model settings')}</button> : <>
+          {missing.length > 0 && <><strong>{uiText('この基板の公式3Dモデル', 'Official 3D models for this board')}</strong>
+            <span>{uiText(`${missing.length} 種類`, `${missing.length} models`)} · {(missing.reduce((n, m) => n + m.size, 0) / (1024 * 1024)).toFixed(2)} MiB</span>
+            <button onClick={() => setApproved(new Set(missing.map(m => m.sha256)))}>{uiText('この基板のモデルを取得', 'Download models for this board')}</button></>}
           <label><input type="checkbox" checked={automatic} onChange={e => {
             setAutomatic(e.target.checked);
             localStorage.setItem('air-eda-auto-official-step', e.target.checked ? 'yes' : 'no');
-          }}/> 今後は必要なモデルを自動取得</label>
+          }}/> {uiText('今後は必要なモデルを自動取得', 'Automatically fetch required models from now on')}</label>
           {modelError && <span role="alert">{modelError}</span>}
           <small><a href={repository} target="_blank" rel="noreferrer">KiCad Library team and contributors</a> · <a href="https://www.kicad.org/libraries/license/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></small>
-          <button onClick={() => setDismissed(true)}>{missing.length ? '今回はスキップ' : '閉じる'}</button>
+          <button onClick={() => setDismissed(true)}>{missing.length ? uiText('今回はスキップ', 'Skip for now') : uiText('閉じる', 'Close')}</button>
         </>}
       </div>}
     </div>

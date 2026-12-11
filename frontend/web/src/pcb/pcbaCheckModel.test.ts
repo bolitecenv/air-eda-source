@@ -145,4 +145,42 @@ describe('pcbaCheckModel', () => {
       metric: '4分割 · 62%',
     });
   });
+
+  it('localizes PCBA labels, categories, and rows to English', () => {
+    const enMeta = pcbaCodeMeta('PCBA_TOMBSTONE_THERMAL_IMBALANCE', 'en');
+    expect(enMeta.label).toBe('Thermal mass imbalance');
+    expect(enMeta.category).toBe('Reflow');
+
+    expect(
+      formatPcbaIssueRow(
+        {
+          code: 'PCBA_POLARIZED_ORIENTATION_UNVERIFIED',
+          severity: 'warning',
+          message:
+            'Polarized part MCU1/Y1 (Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm, no LCSC ID) rotation offset (0°) is unverified and not verified against EasyEDA/JLCPCB',
+        },
+        'en',
+      ),
+    ).toEqual({
+      target: 'Y1',
+      sub: '3225-4Pin',
+      metric: '0° (unverified)',
+    });
+
+    expect(
+      formatPcbaIssueRow(
+        {
+          code: 'PCBA_FINE_PITCH_FIDUCIAL',
+          severity: 'info',
+          message:
+            'front face has fine-pitch IC(s) (<= 0.55 mm pitch) with 0 fiducial marker(s); >= 2 diagonal fiducials recommended',
+        },
+        'en',
+      ),
+    ).toEqual({
+      target: 'Top',
+      sub: 'min >= 2 (diagonal)',
+      metric: '0',
+    });
+  });
 });

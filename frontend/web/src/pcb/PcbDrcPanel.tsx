@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLanguage, useText } from '../common/language';
 import { formatDrcIssueRow, groupDrcIssues } from './drcCheckModel';
 import { HelpTip } from './HelpTip';
 import { extractSpatialIssueMarkers, filterPcbaIssues, type BoardIssueMarker } from './pcbaCheckModel';
@@ -61,6 +62,8 @@ function PcbDrcTab({
   onMarkersChange: (markers: BoardIssueMarker[]) => void;
   activeIssue: DrcIssue | null;
 }) {
+  const language = useLanguage();
+  const uiText = useText();
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
   const [collapsedCodes, setCollapsedCodes] = useState<Set<string>>(() => new Set());
 
@@ -81,18 +84,18 @@ function PcbDrcTab({
     [issues, severityFilter],
   );
 
-  const groups = useMemo(() => groupDrcIssues(filteredIssues), [filteredIssues]);
+  const groups = useMemo(() => groupDrcIssues(filteredIssues, language), [filteredIssues, language]);
 
   // Keep errors/warnings open, and auto-collapse large (>5) info-only groups so the summary reads cleanly at a glance.
   useEffect(() => {
     const collapsed = new Set<string>();
-    for (const g of groupDrcIssues(issues)) {
+    for (const g of groupDrcIssues(issues, language)) {
       if (g.highestSeverity === 'info' && g.issues.length > 5) {
         collapsed.add(g.code);
       }
     }
     setCollapsedCodes(collapsed);
-  }, [issues]);
+  }, [issues, language]);
 
   useEffect(() => {
     onMarkersChange(showAllMarkers ? extractSpatialIssueMarkers(filteredIssues) : []);
@@ -112,7 +115,11 @@ function PcbDrcTab({
   if (!hasRun) {
     return (
       <div className="pcb-drc-body">
-        <p className="pcb-drc-empty">{running ? 'DRC を実行しています…' : 'DRC はまだ実行されていません'}</p>
+        <p className="pcb-drc-empty">
+          {running
+            ? uiText('DRC を実行しています…', 'Running DRC…')
+            : uiText('DRC はまだ実行されていません', 'DRC has not been run yet')}
+        </p>
       </div>
     );
   }
@@ -123,8 +130,11 @@ function PcbDrcTab({
         <div className="pcb-pcba-status">
           <span>
             {counts.errors === 0 && counts.warnings === 0
-              ? `エラー・警告なし（参考 ${counts.info}件）`
-              : `エラー ${counts.errors} · 警告 ${counts.warnings} · 参考 ${counts.info}`}
+              ? uiText(`エラー・警告なし（参考 ${counts.info}件）`, `No errors or warnings (${counts.info} info)`)
+              : uiText(
+                  `エラー ${counts.errors} · 警告 ${counts.warnings} · 参考 ${counts.info}`,
+                  `Errors ${counts.errors} · Warnings ${counts.warnings} · Info ${counts.info}`,
+                )}
           </span>
           {issues.some(hasCoordinates) ? (
             <label className="pcb-dfm-toggle">
@@ -133,18 +143,18 @@ function PcbDrcTab({
                 checked={showAllMarkers}
                 onChange={(event) => onToggleShowAllMarkers(event.target.checked)}
               />
-              ピン表示
+              {uiText('ピン表示', 'Show pins')}
             </label>
           ) : null}
         </div>
 
-        <div className="pcb-pcba-filters" role="group" aria-label="重要度フィルタ">
+        <div className="pcb-pcba-filters" role="group" aria-label={uiText('重要度フィルタ', 'Severity filter')}>
           <button
             type="button"
             className={severityFilter === 'all' ? 'is-active' : ''}
             onClick={() => setSeverityFilter('all')}
           >
-            すべて {issues.length}
+            {uiText('すべて', 'All')} {issues.length}
           </button>
           <button
             type="button"
@@ -172,7 +182,7 @@ function PcbDrcTab({
 
       <div className="pcb-dfm-scroll-body">
         {groups.length === 0 ? (
-          <p className="pcb-drc-clean">該当項目なし</p>
+          <p className="pcb-drc-clean">{uiText('該当項目なし', 'No matching items')}</p>
         ) : (
           <div className="pcb-dfm-tree">
             {groups.map((group) => {
@@ -188,12 +198,15 @@ function PcbDrcTab({
                       <span className="pcb-dfm-chevron">{collapsed ? '▸' : '▾'}</span>
                       <span className="pcb-dfm-group-name">{group.label}</span>
                     </button>
-                    <HelpTip text={group.hint} label={`${group.label}の説明`} />
+                    <HelpTip text={group.hint} label={uiText(`${group.label}の説明`, `About ${group.label}`)} />
                     <button
                       type="button"
                       className="pcb-dfm-group-count-btn"
                       onClick={() => toggleGroup(group.code)}
-                      aria-label={`${group.label} を${collapsed ? '展開' : '折りたたみ'}`}
+                      aria-label={uiText(
+                        `${group.label} を${collapsed ? '展開' : '折りたたみ'}`,
+                        `${collapsed ? 'Expand' : 'Collapse'} ${group.label}`,
+                      )}
                     >
                       <span className={`pcb-dfm-pill ${severityPillClass(group.highestSeverity)}`}>
                         {group.issues.length}
@@ -205,7 +218,7 @@ function PcbDrcTab({
                       {group.issues.map((issue, idx) => {
                         const located = hasCoordinates(issue);
                         const active = activeIssue === issue;
-                        const row = formatDrcIssueRow(issue);
+                        const row = formatDrcIssueRow(issue, language);
                         return (
                           <li key={`${group.code}-${idx}`}>
                             <button
@@ -237,6 +250,7 @@ function PcbDrcTab({
 
 /// Board design-check, JLCPCB DFM & PCBA results panel.
 export function PcbDrcPanel(props: Props) {
+  const uiText = useText();
   const { mode, onModeChange } = props;
   const errors = props.issues.filter((issue) => issue.severity === 'error').length;
   const warnings = props.issues.filter((issue) => issue.severity === 'warning').length;
@@ -245,7 +259,7 @@ export function PcbDrcPanel(props: Props) {
     mode === 'comparison'
       ? 'JLCPCB DFM Check'
       : mode === 'pcba'
-        ? 'PCBA 実装チェック'
+        ? uiText('PCBA 実装チェック', 'PCBA Check')
         : 'Design Rule Check';
 
   return (
@@ -260,16 +274,16 @@ export function PcbDrcPanel(props: Props) {
         <span className="pcb-drc-head-spacer" />
         {mode === 'manufacturing' ? (
           <button type="button" className="pcb-sync-button" onClick={props.onRerun} disabled={props.running}>
-            {props.running ? '実行中…' : '再実行'}
+            {props.running ? uiText('実行中…', 'Running…') : uiText('再実行', 'Rerun')}
           </button>
         ) : null}
-        <button type="button" className="pcb-drc-close" onClick={props.onClose} aria-label="Close design rule check">
+        <button type="button" className="pcb-drc-close" onClick={props.onClose} aria-label={uiText('設計チェックパネルを閉じる', 'Close design rule check')}>
           ✕
         </button>
       </header>
-      <div className="pcb-jlc-tabs" role="tablist" aria-label="検査基準">
+      <div className="pcb-jlc-tabs" role="tablist" aria-label={uiText('検査基準', 'Check mode')}>
         <button type="button" role="tab" aria-selected={mode === 'manufacturing'} onClick={() => onModeChange('manufacturing')}>
-          製造判定 (DRC)
+          {uiText('製造判定 (DRC)', 'Design Rules (DRC)')}
         </button>
         <button type="button" role="tab" aria-selected={mode === 'comparison'} onClick={() => onModeChange('comparison')}>
           JLCPCB DFM

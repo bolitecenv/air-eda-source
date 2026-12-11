@@ -453,12 +453,15 @@ pub fn generate(
         || lib_l.contains("fiducial")
         || lib_l.contains("testpoint")
         || lib_l == "symbol"
+        || lib_l == "connector_wire"
         || lib_l.contains("nettie")
+        || lib_l.contains("solderjumper")
         || name_l.starts_with("mountinghole")
         || name_l.starts_with("fiducial")
         || name_l.starts_with("testpoint")
         || name_l.starts_with("solderjumper")
         || name_l.starts_with("nettie")
+        || name_l.starts_with("solderwire")
     {
         return ParametricOutcome::None;
     }
@@ -1999,5 +2002,19 @@ mod tests {
                 "{fp_ref}: non-manifold edge usage"
             );
         }
+    }
+
+    #[test]
+    fn non_populated_solder_wire_returns_none() {
+        let m = model(31.5, 31.5, vec![pad("1", 5.0, 5.0, 27.5, 27.5, true)]);
+        assert!(matches!(
+            generate(
+                "Connector_Wire:SolderWire-1sqmm_1x01_D1.4mm_OD2.7mm",
+                None,
+                &m,
+                [18.75, 18.75],
+            ),
+            ParametricOutcome::None
+        ));
     }
 }
