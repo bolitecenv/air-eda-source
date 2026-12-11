@@ -2,6 +2,14 @@
 const { build, Platform } = require('electron-builder');
 const fs = require('node:fs');
 const path = require('node:path');
+const {
+  getSigningConfig,
+  notarizeAppBundle,
+  signResourceBinaries,
+  stripElectronBuilderPrefix,
+  verifyAndNotarizeDistributables,
+  verifyAppSignature,
+} = require('./mac-signing.cjs');
 
 async function main() {
   const [server, version, output, mcp = '../mcp-server'] = process.argv.slice(2);
@@ -16,6 +24,52 @@ async function main() {
     'skills/air-eda-board-workflow/SKILL.md', 'node_modules/@modelcontextprotocol/server/package.json']) {
     fs.accessSync(path.join(mcp, name));
   }
+  const macSigning = process.platform === 'darwin' ? getSigningConfig() : { enabled: false, notarize: false };
+  if (macSigning.enabled && macSigning.keychain && !process.env.CSC_KEYCHAIN) {
+    process.env.CSC_KEYCHAIN = macSigning.keychain;
+  }
+  const macEntitlements = path.join(__dirname, 'entitlements.mac.plist');
+  const macConfig = macSigning.enabled
+    ? {
+        target: ['dmg', 'pkg'],
+        category: 'public.app-category.productivity',
+        identity: stripElectronBuilderPrefix(macSigning.appIdentity),
+        forceCodeSigning: true,
+        hardenedRuntime: true,
+        gatekeeperAssess: false,
+        entitlements: macEntitlements,
+        entitlementsInherit: macEntitlements,
+        timestamp: 'http://timestamp.apple.com/ts01',
+        notarize: false,
+        artifactName: 'air-eda-desktop-macos-${arch}.${ext}',
+      }
+    : {
+        target: ['dmg', 'pkg'],
+        category: 'public.app-category.productivity',
+        identity: '-',
+        hardenedRuntime: false,
+        notarize: false,
+        artifactName: 'air-eda-desktop-macos-${arch}.${ext}',
+      };
+
+  const hooks = macSigning.enabled
+    ? {
+        async afterPack(context) {
+          if (context.electronPlatformName !== 'darwin') return;
+          const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+          await signResourceBinaries(appPath, macSigning);
+        },
+        async afterSign(context) {
+          if (context.electronPlatformName !== 'darwin') return;
+          const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+          await verifyAppSignature(appPath);
+          if (macSigning.notarize) {
+            await notarizeAppBundle(appPath, macSigning);
+          }
+        },
+      }
+    : {};
+
   await build({
     projectDir: __dirname,
     targets: Platform.current().createTarget(),
@@ -34,8 +88,7 @@ async function main() {
         { from: path.resolve(mcp, 'node_modules'), to: 'mcp/node_modules', filter: ['**/*', '!.bin/**/*'] },
       ],
       icon: path.join(__dirname, 'icon.png'),
-      mac: { target: ['dmg', 'pkg'], category: 'public.app-category.productivity', identity: '-', hardenedRuntime: false,
-        artifactName: 'air-eda-desktop-macos-${arch}.${ext}' },
+      mac: macConfig,
       dmg: {
         background: path.join(__dirname, 'artwork/disk-image.png'),
         window: { width: 640, height: 392 },
@@ -44,7 +97,9 @@ async function main() {
       },
       pkg: { background: { file: path.join(__dirname, 'artwork/package-background.png'), alignment: 'bottomleft', scaling: 'none' },
         welcome: path.join(__dirname, 'artwork/welcome.html'), installLocation: '/Applications', isRelocatable: false, isVersionChecked: true,
-        overwriteAction: 'upgrade', allowAnywhere: false, allowCurrentUserHome: false, allowRootDirectory: true },
+        overwriteAction: 'upgrade', allowAnywhere: false, allowCurrentUserHome: false, allowRootDirectory: true,
+        identity: macSigning.enabled ? stripElectronBuilderPrefix(macSigning.installerIdentity) : null },
+      ...hooks,
       nsis: { runAfterFinish: true, installerHeaderIcon: path.join(__dirname, 'artwork/installer.ico'),
         installerIcon: path.join(__dirname, 'artwork/installer.ico') },
       win: { target: 'nsis', artifactName: 'air-eda-desktop-windows-x64.exe' },
@@ -57,6 +112,10 @@ async function main() {
         artifactName: 'air-eda-desktop-linux-x64.deb' },
     },
   });
+
+  if (process.platform === 'darwin' && macSigning.enabled) {
+    await verifyAndNotarizeDistributables(path.resolve(output), process.arch, macSigning);
+  }
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

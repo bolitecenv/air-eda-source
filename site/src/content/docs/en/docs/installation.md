@@ -16,8 +16,8 @@ The desktop installers bundle the local physics solvers and MCP runtime and work
 | Windows x64 | `air-eda-desktop-windows-x64.exe` | Run the installer and open **AIR-eda** from Start. |
 | Ubuntu 22.04 x64 | `air-eda-desktop-linux-x64.deb` | Run `sudo apt install ./air-eda-desktop-linux-x64.deb`. |
 
-:::caution[Unsigned preview builds]
-Preview installers do not yet carry Windows publisher signing or macOS Developer ID notarization. Allow execution through your OS security prompt on first launch.
+:::caution[Unsigned Windows preview builds]
+macOS packages are Developer ID signed and notarized. Windows preview installers do not yet carry publisher signing; allow execution through your OS security prompt on first launch.
 :::
 
 ### In-app updates

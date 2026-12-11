@@ -65,7 +65,7 @@ def main():
         release('create', args.tag, '--verify-tag', '--target', args.commit, '--draft', '--title', 'AIR-eda ' + args.tag,
                 '--notes', 'Install AIR-eda Desktop using the EXE (Windows), PKG (macOS), or DEB (Linux). '
                 'For the browser edition, extract the archive for your OS and run air-eda '
-                '(air-eda.exe on Windows). The editor opens in your browser. The macOS preview has no Developer ID signature or notarization. SHA256SUMS lists the archive checksums.')
+                '(air-eda.exe on Windows). The editor opens in your browser. macOS packages are Developer ID signed and notarized; Windows preview installers are not yet publisher-signed. SHA256SUMS lists the archive checksums.')
         current = read_release()
     if not current:
         raise RuntimeError('Cannot read the draft release')

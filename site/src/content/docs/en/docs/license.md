@@ -6,7 +6,7 @@ description: Public beta caveats and summary of the AIR-eda Source-Available Lic
 ## Public Beta (`v0.1.x`)
 
 - Features, UI, storage formats, and MCP tool schemas may change as development continues. Back up important designs via **Versions**, Git folders, or `.air-eda.zip`.
-- Preview installers are not yet Windows publisher-signed or macOS Developer ID notarized.
+- macOS packages are Developer ID signed and notarized; Windows preview installers are not yet publisher-signed.
 - DC, thermal, and EM solver outputs depend on mesh and model assumptions; validate critical specs on hardware.
 - Report bugs or suggest improvements on [GitHub Issues](https://github.com/bolitecenv/air-eda-source/issues).
 

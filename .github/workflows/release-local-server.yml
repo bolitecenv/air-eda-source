@@ -102,6 +102,89 @@ jobs:
           else
             cargo build --locked --release -p api-rs --features local-web
           fi
+      - name: Set up macOS signing and notarization
+        if: runner.os == 'macOS'
+        env:
+          APP_P12_B64: ${{ secrets.APPLE_DEVELOPER_ID_APP_P12_BASE64 }}
+          APP_P12_PASS: ${{ secrets.APPLE_DEVELOPER_ID_APP_P12_PASSWORD }}
+          INSTALLER_P12_B64: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_P12_BASE64 }}
+          INSTALLER_P12_PASS: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_P12_PASSWORD }}
+          NOTARY_KEY_B64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          IS_RELEASE_PUBLISH: ${{ github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish) }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APP_P12_B64" || -z "$APP_P12_PASS" || -z "$INSTALLER_P12_B64" || -z "$INSTALLER_P12_PASS" || -z "$NOTARY_KEY_B64" || -z "$NOTARY_KEY_ID" || -z "$NOTARY_ISSUER_ID" ]]; then
+            if [[ "$IS_RELEASE_PUBLISH" == "true" ]]; then
+              echo "::error::Missing macOS signing/notarization secrets for release build"
+              exit 1
+            fi
+            echo "::warning::Skipping macOS signing and notarization because Apple secrets are not configured."
+            echo "AIR_EDA_MAC_SIGN_ENABLED=0" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          umask 077
+          KEYCHAIN="$RUNNER_TEMP/air-eda-signing.keychain-db"
+          KC_PASS="$(openssl rand -base64 24)"
+          G2_CA="$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          APP_P12="$RUNNER_TEMP/dev-app.p12"
+          INSTALLER_P12="$RUNNER_TEMP/dev-installer.p12"
+          NOTARY_KEY="$RUNNER_TEMP/notary-authkey.p8"
+          trap 'rm -f "$G2_CA" "$APP_P12" "$INSTALLER_P12"' EXIT
+
+          security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true
+          security create-keychain -p "$KC_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KC_PASS" "$KEYCHAIN"
+
+          existing_keychains=()
+          while IFS= read -r line; do
+            trimmed="${line#"${line%%[![:space:]]*}"}"
+            trimmed="${trimmed#\"}"
+            trimmed="${trimmed%\"}"
+            [[ -n "$trimmed" ]] && existing_keychains+=("$trimmed")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$KEYCHAIN" ${existing_keychains[@]+"${existing_keychains[@]}"}
+          security default-keychain -s "$KEYCHAIN"
+
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$G2_CA"
+          actual_sha256="$(shasum -a 256 "$G2_CA" | awk '{print $1}')"
+          expected_sha256="f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a"
+          if [[ "$actual_sha256" != "$expected_sha256" ]]; then
+            echo "::error::DeveloperIDG2CA.cer SHA-256 mismatch: $actual_sha256"
+            exit 1
+          fi
+          security import "$G2_CA" -k "$KEYCHAIN" -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/productbuild -T /usr/bin/security
+
+          printf '%s' "$APP_P12_B64" | base64 --decode > "$APP_P12"
+          printf '%s' "$INSTALLER_P12_B64" | base64 --decode > "$INSTALLER_P12"
+          security import "$APP_P12" -k "$KEYCHAIN" -f pkcs12 -P "$APP_P12_PASS" -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/productbuild -T /usr/bin/security
+          security import "$INSTALLER_P12" -k "$KEYCHAIN" -f pkcs12 -P "$INSTALLER_P12_PASS" -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/productbuild -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KEYCHAIN"
+
+          identities="$(security find-identity -v "$KEYCHAIN")"
+          app_identity="$(printf '%s\n' "$identities" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n1)"
+          installer_identity="$(printf '%s\n' "$identities" | sed -n 's/.*"\(Developer ID Installer: [^"]*\)".*/\1/p' | head -n1)"
+          if [[ -z "$app_identity" || -z "$installer_identity" ]]; then
+            echo "::error::Failed to resolve valid Developer ID Application/Installer identities in temporary keychain"
+            exit 1
+          fi
+
+          printf '%s' "$NOTARY_KEY_B64" | base64 --decode > "$NOTARY_KEY"
+          chmod 600 "$NOTARY_KEY"
+          xcrun notarytool history --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" >/dev/null
+
+          {
+            echo "AIR_EDA_MAC_SIGN_ENABLED=1"
+            echo "AIR_EDA_MAC_KEYCHAIN=$KEYCHAIN"
+            echo "AIR_EDA_MAC_APP_IDENTITY=$app_identity"
+            echo "AIR_EDA_MAC_PKG_IDENTITY=$installer_identity"
+            echo "AIR_EDA_NOTARY_KEY_PATH=$NOTARY_KEY"
+            echo "AIR_EDA_NOTARY_KEY_ID=$NOTARY_KEY_ID"
+            echo "AIR_EDA_NOTARY_ISSUER_ID=$NOTARY_ISSUER_ID"
+          } >> "$GITHUB_ENV"
       - name: Install browser test dependencies
         working-directory: air-eda-source/frontend/web
         run: |
@@ -118,6 +201,9 @@ jobs:
           BINARY: ${{ matrix.binary }}
           EXE: ${{ matrix.exe }}
         run: |
+          if [[ "$RUNNER_OS" == macOS && "${AIR_EDA_MAC_SIGN_ENABLED:-0}" == "1" ]]; then
+            AIR_EDA_MAC_SIGN_IDENTITY="$AIR_EDA_MAC_APP_IDENTITY" node desktop/mac-signing.cjs sign-binary "backend/$BINARY"
+          fi
           python scripts/package-local-server.py "$PLATFORM" "backend/$BINARY" ../packages
           mkdir ../unpacked
           if [[ "$RUNNER_OS" == Windows ]]; then
@@ -127,9 +213,14 @@ jobs:
           else
             tar -xzf "../packages/air-eda-$PLATFORM.tar.gz" -C ../unpacked
           fi
-          cd frontend/web
-          node scripts/check-oss-projects.mjs "../../../unpacked/air-eda-$PLATFORM/$EXE" \
-            ../../docs/samples/rc-low-pass.air-eda.zip --embedded
+          (
+            cd frontend/web
+            node scripts/check-oss-projects.mjs "../../../unpacked/air-eda-$PLATFORM/$EXE" \
+              ../../docs/samples/rc-low-pass.air-eda.zip --embedded
+          )
+          if [[ "$RUNNER_OS" == macOS && "${AIR_EDA_MAC_SIGN_ENABLED:-0}" == "1" ]]; then
+            node desktop/mac-signing.cjs notarize-zip "../packages/air-eda-$PLATFORM.zip"
+          fi
       - name: Build the desktop installer
         working-directory: air-eda-source/desktop
         env:
@@ -140,9 +231,16 @@ jobs:
             mkdir -p generated && cp ../frontend/web/src/simulation/generated/circuit-sim.wasm generated/ &&
             AIR_EDA_WASM_PREBUILT=1 npm test && npm prune --omit=dev --no-audit --no-fund)
           npm ci --no-audit --no-fund
-          node --test updates.test.cjs
+          node --test updates.test.cjs mac-signing.test.cjs
           node build.cjs "../../unpacked/air-eda-$PLATFORM" 0.0.0 ../../upgrade-base
-          node build.cjs "../../unpacked/air-eda-$PLATFORM" "${TAG#v}" ../../desktop-dist
+          if [[ "$RUNNER_OS" == macOS && "${AIR_EDA_MAC_SIGN_ENABLED:-0}" == "1" ]]; then
+            AIR_EDA_MAC_SIGN_IDENTITY="$AIR_EDA_MAC_APP_IDENTITY" \
+              AIR_EDA_MAC_INSTALLER_IDENTITY="$AIR_EDA_MAC_PKG_IDENTITY" \
+              AIR_EDA_MAC_NOTARIZE=1 \
+              node build.cjs "../../unpacked/air-eda-$PLATFORM" "${TAG#v}" ../../desktop-dist
+          else
+            node build.cjs "../../unpacked/air-eda-$PLATFORM" "${TAG#v}" ../../desktop-dist
+          fi
       - name: Install the Codex client for the desktop integration test
         run: |
           npm install --prefix "$RUNNER_TEMP/codex-cli" --no-save --no-audit --no-fund @openai/codex@0.149.0
@@ -189,6 +287,10 @@ jobs:
           esac
           upgrade=(node scripts/check-desktop-upgrade.mjs "$exe" "$asset" "${TAG#v}")
           if [[ "$RUNNER_OS" == Linux ]]; then xvfb-run -a "${upgrade[@]}"; else "${upgrade[@]}"; fi
+          if [[ "$RUNNER_OS" == macOS && "${AIR_EDA_MAC_SIGN_ENABLED:-0}" == "1" ]]; then
+            spctl -a -vv -t exec /Applications/AIR-eda.app
+            xcrun stapler validate /Applications/AIR-eda.app
+          fi
           args=(node scripts/check-desktop.mjs "$exe" ../../docs/samples/rc-low-pass.air-eda.zip)
           if [[ "$RUNNER_OS" == Linux ]]; then xvfb-run -a "${args[@]}"; else "${args[@]}"; fi
           cp "$asset" ../../../packages/
@@ -199,6 +301,13 @@ jobs:
           overwrite: true
           compression-level: 0
           if-no-files-found: error
+      - name: Clean up macOS signing keychain
+        if: always() && runner.os == 'macOS'
+        run: |
+          keychain="${AIR_EDA_MAC_KEYCHAIN:-$RUNNER_TEMP/air-eda-signing.keychain-db}"
+          notary_key="${AIR_EDA_NOTARY_KEY_PATH:-$RUNNER_TEMP/notary-authkey.p8}"
+          security delete-keychain "$keychain" >/dev/null 2>&1 || true
+          rm -f "$notary_key"
 
   publish:
     needs: [verify, packages]

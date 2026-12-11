@@ -16,8 +16,8 @@ description: デスクトップ版、CLI/ブラウザ版、ソースビルドの
 | Windows x64 | `air-eda-desktop-windows-x64.exe` | 実行後、スタートメニューから **AIR-eda** を起動 |
 | Ubuntu 22.04 x64 | `air-eda-desktop-linux-x64.deb` | `sudo apt install ./air-eda-desktop-linux-x64.deb` |
 
-:::caution[未署名ビルドについて]
-プレビュー版は Windows の発行元署名と macOS の Developer ID 公証を行っていません。初回起動時に OS の警告が出た場合は手動で許可してください。
+:::caution[Windows プレビュー版の署名について]
+macOS 版は Developer ID 署名および公証済みです。Windows プレビュー版は発行元署名を行っていないため、初回起動時に OS の警告が出た場合は手動で許可してください。
 :::
 
 ### アプリ内アップデート

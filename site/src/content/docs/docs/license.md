@@ -6,7 +6,7 @@ description: ベータ版の注意事項および AIR-eda ソース公開版 利
 ## ベータ版（`v0.1.x`）の注意点
 
 - 機能・UI・保存形式・MCP ツール仕様は更新に伴い変わることがあります。重要な設計は **保存版**、Git フォルダ、`.air-eda.zip` で控えを残してください。
-- プレビュー版のインストーラーは Windows 発行元署名と macOS Developer ID 公証を行っていません。
+- macOS 版は Developer ID 署名・公証済みですが、Windows プレビュー版のインストーラーは発行元署名を行っていません。
 - DC・熱・電磁界解析の結果はメッシュや前提条件に依存する参考値です。実機測定と併用してください。
 - 不具合報告・要望は [GitHub Issues](https://github.com/bolitecenv/air-eda-source/issues) で受け付けています。
 

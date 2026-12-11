@@ -22,7 +22,7 @@
 
 Schematic, multi-layer PCB, 3D view, SPICE simulation, DC/thermal/3D FDTD solvers, DRC/JLCDFM, and 3D STEP export in one local app. No external solvers. Runs offline and keeps projects on your machine.
 
-> **Public Beta (`v0.1.x`)** — Features and file formats may evolve. Preview desktop installers are not yet code-signed or notarized.
+> **Public Beta (`v0.1.x`)** — Features and file formats may evolve. macOS packages are Developer ID signed and notarized; Windows preview installers are not yet publisher-signed.
 
 ## Architecture
 
