@@ -88,6 +88,26 @@ pub(crate) async fn export_board_3d(
         let library = state.project_footprints(project).await;
         (project.clone(), library)
     };
+    if query.fetch_official_models.unwrap_or(false) {
+        let registry_dir = state.model_registry_dir();
+        let mut to_fetch_registry = BTreeSet::<String>::new();
+        for part in &project.board.parts {
+            if let Some(m) = crate::model_registry::lookup_footprint(&registry_dir, &part.footprint_ref) {
+                if !crate::model_registry::has_local_model(&registry_dir, &m.sha256) {
+                    to_fetch_registry.insert(m.sha256);
+                }
+            }
+        }
+        if !to_fetch_registry.is_empty() {
+            let dir = registry_dir.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                for sha in to_fetch_registry {
+                    let _ = crate::model_registry::fetch_and_cache_model(&dir, &sha);
+                }
+            })
+            .await;
+        }
+    }
     if query.fetch_official_models.unwrap_or(false) && state.model_assets.is_none() {
         let cache_dir = state.official_3d_cache_dir();
         let allow_kicad = state.enable_local_kicad_3d;

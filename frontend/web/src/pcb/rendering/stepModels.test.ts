@@ -89,4 +89,30 @@ describe('portable STEP models', () => {
     expect(a?.object).toBe(b?.object);
     expect(a?.offset).toEqual([0, 0, 0]);
   });
+
+  it('fetches and caches redistributable air-eda-3d-models entries on demand', async () => {
+    const sha = 'd'.repeat(64);
+    const fetch = vi.fn(async (url: string) => (
+      url.includes('/models3d/')
+        ? new Response(new Uint8Array([1, 2, 3]))
+        : new Response(JSON.stringify({ sha256: sha, cached: true }))
+    ));
+    vi.stubGlobal('fetch', fetch);
+    const { loadRegistryModel } = await import('./stepModels');
+    const meta = {
+      sha256: sha,
+      pack: 'air-vendor',
+      bytes: 1234,
+      license: 'CC0-1.0',
+      offset: [0, 0, 0] as [number, number, number],
+      scale: [1, 1, 1] as [number, number, number],
+      rotate: [0, 0, 0] as [number, number, number],
+    };
+    const a = await loadRegistryModel(meta);
+    const b = await loadRegistryModel(meta);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[0][0]).toBe(`/api/v1/local-library/models3d-registry/fetch/${sha}`);
+    expect(fetch.mock.calls[1][0]).toBe(`/api/v1/models3d/${sha}`);
+    expect(a?.object).toBe(b?.object);
+  });
 });

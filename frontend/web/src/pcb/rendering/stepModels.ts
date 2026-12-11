@@ -125,8 +125,19 @@ export function modelObject(result: OcctResult): THREE.Group {
 /// A footprint's model as the server chooses it for this board (the same
 /// choice the STEP export and the board check make): bundled, or a shared
 /// contribution registered onto this footprint's pads.
+export type RegistryStep = {
+  sha256: string;
+  pack: string;
+  bytes: number;
+  license: string;
+  offset: [number, number, number];
+  scale: [number, number, number];
+  rotate: [number, number, number];
+};
+
 export type BoardModel = {
   official_3d?: OfficialStep;
+  registry_3d?: RegistryStep;
   model_id: string | null;
   format?: string;
   offset?: [number, number, number];
@@ -166,6 +177,29 @@ export async function loadBoardModel(meta: BoardModel): Promise<LoadedModel | nu
   const object = await objectPromise.catch(() => null);
   if (!object) return null;
   return { object, offset: meta.offset ?? [0, 0, 0], scale: meta.scale ?? [1, 1, 1], rotate: meta.rotate ?? [0, 0, 0] };
+}
+
+/// Fetch a redistributable STEP model from `bolitecenv/air-eda-3d-models` via
+/// the backend's SHA-256-verified cache, then load and tessellate it.
+export async function loadRegistryModel(meta: RegistryStep): Promise<LoadedModel | null> {
+  const key = 'registry:' + meta.sha256;
+  let promise = objects.get(key);
+  if (!promise) {
+    promise = (async () => {
+      const fetchRes = await fetch(`/api/v1/local-library/models3d-registry/fetch/${encodeURIComponent(meta.sha256)}`, {
+        method: 'POST',
+      });
+      if (!fetchRes.ok) return null;
+      return fetchObject(`/api/v1/models3d/${encodeURIComponent(meta.sha256)}`);
+    })().catch(() => null);
+    objects.set(key, promise);
+    void promise.then((value) => {
+      if (!value && objects.get(key) === promise) objects.delete(key);
+    });
+  }
+  const object = await promise;
+  if (!object) return null;
+  return { object, offset: meta.offset, scale: meta.scale, rotate: meta.rotate };
 }
 
 /// Pure-Rust parametric STEP generated on the server for a standard footprint

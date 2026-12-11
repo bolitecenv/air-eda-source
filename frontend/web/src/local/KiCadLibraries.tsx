@@ -6,6 +6,26 @@ import { workspaceApi } from '../project/workspaceApi';
 import { downloadMissingFamilies, registryPath, useRegistryDownload, type Registry } from './registryDownloads';
 import { WorkspaceIcon as Icon } from '../project/WorkspaceIcon';
 
+type Models3dPack = {
+  name: string;
+  title: string;
+  sha256: string;
+  bytes: number;
+  model_count: number;
+  footprint_count: number;
+  installed: boolean;
+};
+
+type Models3dRegistry = {
+  version: string;
+  repository: string;
+  cached_models: number;
+  total_models: number;
+  packs: Models3dPack[];
+};
+
+const models3dRegistryPath = '/api/v1/local-library/models3d-registry';
+
 export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string, kind: 'footprint' | 'symbol') => void }) {
   const t = useText();
   const bulk = useRegistryDownload();
@@ -15,6 +35,9 @@ export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string,
   const [selected, setSelected] = useState('Timer');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [models3d, setModels3d] = useState<Models3dRegistry | null>(null);
+  const [models3dBusy, setModels3dBusy] = useState('');
+  const [models3dError, setModels3dError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -29,6 +52,47 @@ export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string,
       .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
   }, [bulk.revision]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    workspaceApi<Models3dRegistry>(models3dRegistryPath, { signal: controller.signal })
+      .then(data => {
+        if (!controller.signal.aborted) setModels3d(data);
+      })
+      .catch(() => {
+        // Older local API builds without 3D model registry hide this panel gracefully.
+      });
+    return () => controller.abort();
+  }, []);
+
+  async function refreshModels3d() {
+    setModels3dBusy('refresh');
+    setModels3dError('');
+    try {
+      const data = await workspaceApi<Models3dRegistry>(models3dRegistryPath, { method: 'POST' });
+      setModels3d(data);
+    } catch (e) {
+      setModels3dError((e as Error).message);
+    } finally {
+      setModels3dBusy('');
+    }
+  }
+
+  async function installModels3dPack(packName: string) {
+    setModels3dBusy(packName);
+    setModels3dError('');
+    try {
+      const res = await workspaceApi<{ registry: Models3dRegistry }>(
+        `${models3dRegistryPath}/packs/${encodeURIComponent(packName)}`,
+        { method: 'POST' },
+      );
+      setModels3d(res.registry);
+    } catch (e) {
+      setModels3dError((e as Error).message);
+    } finally {
+      setModels3dBusy('');
+    }
+  }
 
   async function refresh() {
     setBusy('refresh');
@@ -103,5 +167,34 @@ export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string,
     </div>}
     <button type="button" disabled={disabled} onClick={refresh}>{t('配布カタログを更新', 'Refresh catalog')}</button>
     <a href="/api/v1/local-library/license" download="KiCad-library-license.txt">{t('出典とライセンス', 'Attribution and licenses')}</a>
+  </section>}
+  {models3d && expanded && <section className="local-libraries" aria-labelledby="local-models3d-heading">
+    <h2 id="local-models3d-heading">air-eda-3d-models {models3d.version}</h2>
+    <p>{t(
+      `3D STEPモデルパック（キャッシュ済み ${models3d.cached_models} / ${models3d.total_models} 件）。3D表示時に必要なモデルは自動取得されます。`,
+      `3D STEP model packs (${models3d.cached_models} / ${models3d.total_models} cached). Needed models are also fetched automatically when viewing 3D.`,
+    )}</p>
+    {models3dError && <p role="alert">{models3dError}</p>}
+    <div className="local-library-download">
+      {models3d.packs.map(pack => (
+        <div key={pack.name}>
+          <span>{pack.title} ({pack.model_count} {t('モデル', 'models')} · {(pack.bytes / 1024).toFixed(0)} KiB)</span>{' '}
+          <button
+            type="button"
+            disabled={pack.installed || Boolean(models3dBusy)}
+            onClick={() => void installModels3dPack(pack.name)}
+          >
+            {pack.installed
+              ? t('導入済み', 'Installed')
+              : models3dBusy === pack.name
+                ? t('取得中…', 'Downloading…')
+                : t('3Dパックを導入', 'Install 3D pack')}
+          </button>
+        </div>
+      ))}
+    </div>
+    <button type="button" disabled={Boolean(models3dBusy)} onClick={() => void refreshModels3d()}>
+      {t('3Dカタログを更新', 'Refresh 3D catalog')}
+    </button>
   </section>}</>;
 }

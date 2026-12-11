@@ -219,11 +219,12 @@ fn to_contribution(record: &Value) -> Option<Contribution> {
 }
 
 /// The server's models: the bundled pack (or locally installed / cached official
-/// KiCad STEP files in desktop mode), then shared contributions.
+/// KiCad STEP files in desktop mode), shared contributions, and AIR-eda 3D registry cache.
 pub(crate) struct ServerModels {
     pub(crate) pack: Option<Arc<crate::model_assets::ModelAssets>>,
     pub(crate) contributions: Arc<FootprintModelStore>,
     pub(crate) official_cache_dir: Option<PathBuf>,
+    pub(crate) registry_dir: Option<PathBuf>,
     pub(crate) enable_local_kicad_3d: bool,
 }
 
@@ -244,6 +245,11 @@ impl ModelLibrary for ServerModels {
             .and_then(|p| p.read(id))
             .or_else(|| self.contributions.read_model(id))
             .or_else(|| {
+                self.registry_dir
+                    .as_deref()
+                    .and_then(|dir| crate::model_registry::read_verified_local(dir, id))
+            })
+            .or_else(|| {
                 crate::design_routes::official_3d::read_verified_local(
                     self.official_cache_dir.as_deref(),
                     self.enable_local_kicad_3d,
@@ -255,6 +261,18 @@ impl ModelLibrary for ServerModels {
         self.contributions.find(name, fingerprint)
     }
     fn official_footprint_model(&self, footprint_ref: &str) -> Option<ModelRef> {
+        if let Some(dir) = self.registry_dir.as_deref() {
+            if let Some(m) = crate::model_registry::lookup_footprint(dir, footprint_ref) {
+                if crate::model_registry::has_local_model(dir, &m.sha256) {
+                    return Some(ModelRef {
+                        id: m.sha256,
+                        offset: m.offset,
+                        scale: m.scale,
+                        rotate: m.rotate,
+                    });
+                }
+            }
+        }
         if self.pack.is_some() {
             return None;
         }
@@ -294,6 +312,10 @@ impl AppState {
         self.paths.root.join("official-3d-cache")
     }
 
+    pub(crate) fn model_registry_dir(&self) -> PathBuf {
+        self.paths.root.join("air-eda-3d-models")
+    }
+
     pub(crate) fn server_models(&self) -> ServerModels {
         ServerModels {
             pack: self.model_assets.clone(),
@@ -302,6 +324,7 @@ impl AppState {
                 .model_assets
                 .is_none()
                 .then(|| self.official_3d_cache_dir()),
+            registry_dir: Some(self.model_registry_dir()),
             enable_local_kicad_3d: self.enable_local_kicad_3d,
         }
     }
@@ -525,6 +548,7 @@ fn analyze(
         pack: models.pack.clone(),
         contributions: Arc::new(FootprintModelStore::empty()),
         official_cache_dir: None,
+        registry_dir: None,
         enable_local_kicad_3d: false,
     };
     let bundled = choose_model(part, &library, Some(&pack_only));
@@ -1688,6 +1712,22 @@ pub(crate) async fn board_models(
             .and_then(|r| crate::design_routes::official_3d::reference(&part.footprint_ref, r))
         {
             value["official_3d"] = pin;
+        }
+        if choice.model.is_err() {
+            if let Some(m) = crate::model_registry::lookup_footprint(
+                &state.model_registry_dir(),
+                &part.footprint_ref,
+            ) {
+                value["registry_3d"] = json!({
+                    "sha256": m.sha256,
+                    "pack": m.pack,
+                    "bytes": m.bytes,
+                    "license": m.license,
+                    "offset": m.offset,
+                    "scale": m.scale,
+                    "rotate": m.rotate,
+                });
+            }
         }
         out.insert(part.footprint_ref.clone(), value);
     }

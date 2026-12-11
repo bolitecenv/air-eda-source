@@ -6,7 +6,7 @@ import type { FootprintGeometry } from '../footprints';
 import { isNonPlatedHole, transformFootprintPoint } from '../footprints';
 import { clipKnockout, edgeStripKnockouts } from './pourClip';
 import type { PcbLayerId, PcbPart, PcbSegment, PcbVia, RenderMask, RenderPour, RenderSilk } from '../types';
-import { fetchBoardModels, loadBoardModel, loadFootprintModel, loadOfficialModel, loadParametricModel, type LoadedModel } from './stepModels';
+import { fetchBoardModels, loadBoardModel, loadFootprintModel, loadOfficialModel, loadParametricModel, loadRegistryModel, type LoadedModel } from './stepModels';
 import { mergeBoardMeshes, disposeBoard } from './mergeBoardMeshes';
 import {
   createHoleBarrelGeometry,
@@ -778,6 +778,14 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
           } else if (!cancelled) setModelError(uiText('公式モデルの参照情報が無効です。', 'Invalid official 3D model reference.'));
         } else {
           loaded = await loadFootprintModel(part.footprint, geometry.model3d);
+        }
+        // Layer 1b: redistributable AIR-eda 3D models registry (cached on demand).
+        if (!loaded && meta?.registry_3d) {
+          loaded = await loadRegistryModel(meta.registry_3d);
+          if (loaded) {
+            sourceRotation = 0;
+            sourceBack = false;
+          }
         }
         // Layer 2: pure-Rust parametric 3D fallback (matches export_board_3d)
         // whenever no external STEP is locally available yet.

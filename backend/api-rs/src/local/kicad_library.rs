@@ -20,6 +20,7 @@ use std::{
 };
 
 static DOWNLOAD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static MODELS3D_DOWNLOAD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 #[path = "registry.rs"]
 mod registry;
 #[derive(Serialize, Deserialize)]
@@ -187,6 +188,18 @@ pub(crate) fn routes() -> Router<AppState> {
                 .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
         .route("/api/v1/local-library/install-batch", post(install_batch))
+        .route(
+            "/api/v1/local-library/models3d-registry",
+            get(models3d_registry_status).post(refresh_models3d_registry),
+        )
+        .route(
+            "/api/v1/local-library/models3d-registry/packs/:pack",
+            post(install_models3d_pack),
+        )
+        .route(
+            "/api/v1/local-library/models3d-registry/fetch/:sha256",
+            post(fetch_models3d_item),
+        )
         .route("/api/v1/local-library/license", get(license))
         .route("/api/v1/local-library/:family", post(install))
 }
@@ -292,4 +305,68 @@ async fn license() -> &'static str {
         "\n",
         include_str!("kicad/LICENSE-CC-BY-SA-4.0.txt")
     )
+}
+
+async fn models3d_registry_status(State(state): State<AppState>) -> Json<Value> {
+    Json(json!(crate::model_registry::status(&state.model_registry_dir())))
+}
+
+async fn refresh_models3d_registry(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let _guard = MODELS3D_DOWNLOAD.lock().await;
+    let dir = state.model_registry_dir();
+    let status = tokio::task::spawn_blocking(move || {
+        crate::model_registry::refresh(&dir)?;
+        Ok::<_, String>(crate::model_registry::status(&dir))
+    })
+    .await
+    .map_err(failure)?
+    .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e))?;
+    Ok(Json(json!(status)))
+}
+
+async fn install_models3d_pack(
+    State(state): State<AppState>,
+    Path(pack): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let _guard = MODELS3D_DOWNLOAD.lock().await;
+    let dir = state.model_registry_dir();
+    let installed = tokio::task::spawn_blocking(move || crate::model_registry::install_pack(&dir, &pack))
+        .await
+        .map_err(failure)?
+        .map_err(|e| {
+            let status = if e.starts_with("Unknown 3D model pack") {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::BAD_GATEWAY
+            };
+            ApiError::new(status, e)
+        })?;
+    Ok(Json(json!({
+        "installed_models": installed,
+        "registry": crate::model_registry::status(&state.model_registry_dir()),
+    })))
+}
+
+async fn fetch_models3d_item(
+    State(state): State<AppState>,
+    Path(sha256): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    if !crate::model_registry::valid_sha256(&sha256) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Invalid SHA-256 digest"));
+    }
+    let _guard = MODELS3D_DOWNLOAD.lock().await;
+    let dir = state.model_registry_dir();
+    let key = sha256.clone();
+    tokio::task::spawn_blocking(move || crate::model_registry::fetch_and_cache_model(&dir, &key))
+        .await
+        .map_err(failure)?
+        .map_err(|e| {
+            let status = if e.starts_with("unknown 3D model sha256") {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::BAD_GATEWAY
+            };
+            ApiError::new(status, e)
+        })?;
+    Ok(Json(json!({ "sha256": sha256, "cached": true })))
 }

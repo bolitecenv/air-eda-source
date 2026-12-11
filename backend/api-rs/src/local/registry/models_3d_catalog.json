@@ -1,0 +1,174 @@
+{
+  "schema": 1,
+  "version": "v1.0.0",
+  "repository": "bolitecenv/air-eda-3d-models",
+  "packs": {
+    "air-vendor": {
+      "title": "AIR-eda Custom & Vendor Packages (Renesas / TI / Bourns / Vishay)",
+      "sha256": "04e6195b249e745ae59a5f2cd01aed3fe78d9e198ea705f82f3c36e8e87a3e12",
+      "bytes": 272339,
+      "model_count": 6,
+      "footprint_count": 6
+    }
+  },
+  "models": {
+    "0e87d2ebca6c8375aaae070ad2db770ffb90b87a3c2b7f4cf0c17de1abb9df27": {
+      "path": "models/air-vendor/ti-dcn0008a-sot23-8/model.step",
+      "pack": "air-vendor",
+      "bytes": 171843,
+      "license": "CC0-1.0",
+      "author": "AIR-eda",
+      "source": "AIR-eda parametric B-Rep STEP (TI DCN0008A SOT-23-8)"
+    },
+    "5666333e8b0ae2b4e4c20adc99c9ad445ade3021000237b822401cdbdea97a18": {
+      "path": "models/air-vendor/ti-dgn0008g-msop8/model.step",
+      "pack": "air-vendor",
+      "bytes": 177118,
+      "license": "CC0-1.0",
+      "author": "AIR-eda",
+      "source": "AIR-eda parametric B-Rep STEP (TI DGN0008G MSOP-8 PowerPAD)"
+    },
+    "b686a7e440234c7ca1daa305218b5a74713be0c284a3b2b953ef287a2c014f9e": {
+      "path": "models/air-vendor/renesas-lqfp48-7x7/model.step",
+      "pack": "air-vendor",
+      "bytes": 912449,
+      "license": "CC0-1.0",
+      "author": "AIR-eda",
+      "source": "AIR-eda parametric B-Rep STEP (PLQP0048KB-B 7x7mm)"
+    },
+    "c793694b9fc1a33ec1bc791388240afd616fec4169c94be2c9090b7cb080d4d6": {
+      "path": "models/air-vendor/vishay-wslp1206/model.step",
+      "pack": "air-vendor",
+      "bytes": 23686,
+      "license": "CC0-1.0",
+      "author": "AIR-eda",
+      "source": "AIR-eda parametric B-Rep STEP (Vishay WSLP1206 3.2x1.6mm)"
+    },
+    "daacb460fe9ce51d92d635bf63e0a3d674d065c1ec9381539ebb8c2a0c25280a": {
+      "path": "models/air-vendor/ti-ddf0008a-sot23-thin-8/model.step",
+      "pack": "air-vendor",
+      "bytes": 171947,
+      "license": "CC0-1.0",
+      "author": "AIR-eda",
+      "source": "AIR-eda parametric B-Rep STEP (TI DDF0008A SOT-23-THIN-8)"
+    },
+    "f837c021541c3aec79def8fb40a51b143895a6e28211e884b49b492a5f1f0a6d": {
+      "path": "models/air-vendor/bourns-srp5030hmt/model.step",
+      "pack": "air-vendor",
+      "bytes": 23713,
+      "license": "CC0-1.0",
+      "author": "AIR-eda",
+      "source": "AIR-eda parametric B-Rep STEP (Bourns SRP5030HMT 5.6x5.2x2.8mm)"
+    }
+  },
+  "footprints": {
+    "AIR_Inductor:L_Bourns_SRP5030HMT_Recommended": {
+      "sha256": "f837c021541c3aec79def8fb40a51b143895a6e28211e884b49b492a5f1f0a6d",
+      "offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "AIR_Package:TI_DCN0008A_SOT-23-8": {
+      "sha256": "0e87d2ebca6c8375aaae070ad2db770ffb90b87a3c2b7f4cf0c17de1abb9df27",
+      "offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "AIR_Package:TI_DDF0008A_SOT-23-THIN-8": {
+      "sha256": "daacb460fe9ce51d92d635bf63e0a3d674d065c1ec9381539ebb8c2a0c25280a",
+      "offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "AIR_Package:TI_DGN0008G_TLV767": {
+      "sha256": "5666333e8b0ae2b4e4c20adc99c9ad445ade3021000237b822401cdbdea97a18",
+      "offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "AIR_Renesas:PLQP0048KB-B_Fig0009e_0.25x1.20mm": {
+      "sha256": "b686a7e440234c7ca1daa305218b5a74713be0c284a3b2b953ef287a2c014f9e",
+      "offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "AIR_Resistor:R_Vishay_WSLP1206_0m002-0m0059": {
+      "sha256": "c793694b9fc1a33ec1bc791388240afd616fec4169c94be2c9090b7cb080d4d6",
+      "offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  }
+}

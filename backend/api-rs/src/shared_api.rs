@@ -10,6 +10,7 @@ mod kicad_import;
 mod kicad_symbol;
 mod kicad_symbol_parse;
 mod model_assets;
+mod model_registry;
 mod schematic_binding;
 mod symbol_compare;
 mod board_outline;
