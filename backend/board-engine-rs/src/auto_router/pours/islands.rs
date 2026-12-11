@@ -349,7 +349,7 @@ pub(super) fn stitch_regions(
                 "front_copper"
             };
             let mut joined = None;
-            let sites = pour_stitch_candidates(project, pad, diameter);
+            let sites = pour_stitch_candidates(project, pad, diameter, drill);
             'sites: for allow_stub in [false, true] {
                 for &(x, y) in &sites {
                     if !scene.clear(x, y, &traces, &vias) {
@@ -379,7 +379,9 @@ pub(super) fn stitch_regions(
                         };
                         for path in pour_stitch_candidate_paths(pad, x, y) {
                             if !scene.inside_routing_area(layer, width, &path)
-                                || !stitch_path_clear(obstacles, net, pad, width, diameter, &path)
+                                || !stitch_path_clear(
+                                    obstacles, net, pad, width, diameter, drill, &path,
+                                )
                             {
                                 continue;
                             }

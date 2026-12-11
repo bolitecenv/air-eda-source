@@ -98,7 +98,7 @@ fn escape(
 ) -> Option<Escape> {
     let (preferred, diameter, drill) = pour_stitch_geometry(project, net);
     let width = pour_stitch_stub_width(project, preferred, pad);
-    for (x, y) in pour_stitch_candidates(project, pad, diameter) {
+    for (x, y) in pour_stitch_candidates(project, pad, diameter, drill) {
         if !legal_landing((x, y)) {
             continue;
         }
@@ -114,6 +114,7 @@ fn escape(
                 pad,
                 width,
                 diameter,
+                drill,
                 &path,
             ) {
                 return Some(Escape {

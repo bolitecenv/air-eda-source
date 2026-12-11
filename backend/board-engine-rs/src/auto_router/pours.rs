@@ -9,10 +9,7 @@ pub use islands::build_island_stitch_changeset;
 
 use super::*;
 use crate::common::footprint::*;
-use crate::common::geometry::{
-    point_in_polygon, point_rect_distance, point_segment_distance, segment_rect_distance,
-    segment_segment_distance,
-};
+use crate::common::geometry::{point_in_polygon, point_segment_distance, segment_segment_distance};
 use crate::ComponentFootprint;
 use core_rs::{BoardTrace, BoardVia, ChangeSet, ChangeSetOperation, Project};
 use std::collections::{BTreeSet, HashMap};
@@ -152,58 +149,81 @@ fn pour_stitch_fallback_via_geometry(
     (diameter > 0.5 && drill > 0.0 && drill < diameter).then_some((diameter, drill))
 }
 
+fn same_net_smd_via_min_sdf(
+    dr: &core_rs::DesignRulesConfig,
+    diameter: f64,
+    drill: f64,
+) -> f64 {
+    // Keep via copper outside same-net SMD pads (no half-way via-in-pad)
+    // and keep via drill edge >= 0.16 mm (1.6 canvas units) from SMD copper
+    // so JLCPCB DFM_VIA_TO_PAD does not fire.
+    (diameter / 2.0 + dr.min_track_width / 2.0).max(drill / 2.0 + 1.6)
+}
+
+fn pad_site_key(pad: &BoardPad) -> (i64, i64, String) {
+    (
+        (pad.cx * 1000.0).round() as i64,
+        (pad.cy * 1000.0).round() as i64,
+        pad.side.clone(),
+    )
+}
+
 fn pour_stitch_candidates(
     project: &Project,
     pad: &BoardPad,
     via_diameter: f64,
+    via_drill: f64,
 ) -> Vec<(f64, f64)> {
-    let via_radius = via_diameter / 2.0;
+    let min_sdf = same_net_smd_via_min_sdf(&project.design_rules, via_diameter, via_drill);
     let step = via_diameter + project.design_rules.min_via_clearance;
-    // The pad, dogbone and via are the same net. Plane clearance belongs at
-    // the zone boundary, not between these connected features; using it here
-    // pushed dense paired power pads into their neighbours. Leave only a
-    // small fabrication gap before the annulus, bridged by the trace.
-    let dogbone_gap = project.design_rules.min_track_width / 2.0;
     let d = std::f64::consts::FRAC_1_SQRT_2;
     let (c22, s22) = (0.923_879_532_5, 0.382_683_432_4);
     let mut directions = vec![
-        (1.0, 0.0),
-        (-1.0, 0.0),
-        (0.0, 1.0),
-        (0.0, -1.0),
-        (d, d),
-        (d, -d),
-        (-d, d),
-        (-d, -d),
-        (c22, s22),
-        (c22, -s22),
-        (-c22, s22),
-        (-c22, -s22),
-        (s22, c22),
-        (s22, -c22),
-        (-s22, c22),
-        (-s22, -c22),
+        (1.0, 0.0, false),
+        (-1.0, 0.0, false),
+        (0.0, 1.0, false),
+        (0.0, -1.0, false),
+        (d, d, false),
+        (d, -d, false),
+        (-d, d, false),
+        (-d, -d, false),
+        (c22, s22, true),
+        (c22, -s22, true),
+        (-c22, s22, true),
+        (-c22, -s22, true),
+        (s22, c22, true),
+        (s22, -c22, true),
+        (-s22, c22, true),
+        (-s22, -c22, true),
     ];
     let outward = (pad.cx - pad.part_cx, pad.cy - pad.part_cy);
     directions.sort_by(|a, b| {
         let a_dot = a.0 * outward.0 + a.1 * outward.1;
         let b_dot = b.0 * outward.0 + b.1 * outward.1;
-        b_dot.total_cmp(&a_dot)
+        a.2.cmp(&b.2).then_with(|| b_dot.total_cmp(&a_dot))
     });
+    let land = pad.land();
+    let (hx, hy, eff_sdf) = if land.right_triangle {
+        (pad.w / 2.0, pad.h / 2.0, min_sdf)
+    } else {
+        (land.hx, land.hy, land.r + min_sdf)
+    };
+    let (sin_a, cos_a) = pad.angle.to_radians().sin_cos();
     let mut candidates = Vec::with_capacity(96);
     for ring in 0..6 {
-        for (ux, uy) in &directions {
-            let x_exit = if ux.abs() > 1e-9 {
-                pad.w / 2.0 / ux.abs()
+        for &(ux, uy, _) in &directions {
+            let lux = (ux * cos_a + uy * sin_a).abs();
+            let luy = (-ux * sin_a + uy * cos_a).abs();
+            let base_dist = if lux > 1e-9 && ((hx + eff_sdf) / lux) * luy <= hy + 1e-9 {
+                (hx + eff_sdf) / lux
+            } else if luy > 1e-9 && ((hy + eff_sdf) / luy) * lux <= hx + 1e-9 {
+                (hy + eff_sdf) / luy
             } else {
-                f64::INFINITY
+                let b = hx * lux + hy * luy;
+                let c = hx * hx + hy * hy - eff_sdf * eff_sdf;
+                b + (b * b - c).max(0.0).sqrt()
             };
-            let y_exit = if uy.abs() > 1e-9 {
-                pad.h / 2.0 / uy.abs()
-            } else {
-                f64::INFINITY
-            };
-            let distance = x_exit.min(y_exit) + via_radius + dogbone_gap + ring as f64 * step;
+            let distance = base_dist + ring as f64 * step;
             candidates.push((pad.cx + ux * distance, pad.cy + uy * distance));
         }
     }
@@ -295,6 +315,7 @@ fn stitch_path_clear(
     pad: &BoardPad,
     width: f64,
     diameter: f64,
+    drill: f64,
     path: &[(f64, f64)],
 ) -> bool {
     let Some(&(vx, vy)) = path.last() else {
@@ -341,21 +362,24 @@ fn stitch_path_clear(
     {
         return false;
     }
-    if pads.iter().any(|other| {
-        other.net.as_deref() != Some(net)
-            && ((pad_on_layer(other, layer)
+    let smd_same_net_sdf = same_net_smd_via_min_sdf(dr, diameter, drill);
+    if pads.iter().chain(std::iter::once(pad)).any(|other| {
+        let land = other.land();
+        if other.net.as_deref() != Some(net) {
+            (pad_on_layer(other, layer)
                 && path.windows(2).any(|segment| {
-                    segment_rect_distance(
-                        segment[0],
-                        segment[1],
-                        other.cx,
-                        other.cy,
-                        other.w / 2.0,
-                        other.h / 2.0,
-                    ) < width / 2.0 + dr.pad_track_clearance(other.plated)
+                    land.line_gap(
+                        [segment[0].0, segment[0].1],
+                        [segment[1].0, segment[1].1],
+                        width,
+                    ) < dr.pad_track_clearance(other.plated) - 1e-6
                 }))
-                || point_rect_distance(vx, vy, other.cx, other.cy, other.w / 2.0, other.h / 2.0)
-                    < diameter / 2.0 + dr.min_via_pad_clearance)
+                || land.point_sdf(vx, vy) < diameter / 2.0 + dr.min_via_pad_clearance - 1e-6
+        } else if other.plated {
+            land.point_sdf(vx, vy) < diameter / 2.0 + dr.min_via_pad_clearance - 1e-6
+        } else {
+            land.point_sdf(vx, vy) < smd_same_net_sdf - 1e-6
+        }
     }) {
         return false;
     }
@@ -414,14 +438,11 @@ fn stitch_trace_path_clear(
         other.net.as_deref() != Some(net)
             && pad_on_layer(other, layer)
             && path.windows(2).any(|segment| {
-                segment_rect_distance(
-                    segment[0],
-                    segment[1],
-                    other.cx,
-                    other.cy,
-                    other.w / 2.0,
-                    other.h / 2.0,
-                ) < width / 2.0 + dr.pad_track_clearance(other.plated)
+                other.land().line_gap(
+                    [segment[0].0, segment[0].1],
+                    [segment[1].0, segment[1].1],
+                    width,
+                ) < dr.pad_track_clearance(other.plated) - 1e-6
             })
     }) {
         return false;
@@ -461,6 +482,7 @@ fn stitch_candidate_clear(
     vx: f64,
     vy: f64,
 ) -> bool {
+    let drill = project.design_rules.min_via_drill.min(diameter - 0.5).max(0.0);
     stitch_path_clear(
         StitchObstacles {
             project,
@@ -472,6 +494,7 @@ fn stitch_candidate_clear(
         pad,
         width,
         diameter,
+        drill,
         &[(pad.cx, pad.cy), (vx, vy)],
     )
 }
@@ -547,6 +570,7 @@ pub fn build_pour_stitch_changeset(
         let (preferred_width, via_diameter, via_drill) =
             pour_stitch_geometry(project, &zone.net_name);
         let mut pending = Vec::new();
+        let mut stitched_sites: BTreeSet<(i64, i64, String)> = BTreeSet::new();
         for (pad_index, pad) in pads
             .iter()
             .filter(|pad| !pad.plated && pad.net.as_deref() == Some(&zone.net_name))
@@ -557,8 +581,17 @@ pub fn build_pour_stitch_changeset(
                 pad.component_path.as_deref().unwrap_or(&pad.component_id),
                 pad.pin
             );
+            let site_key = pad_site_key(pad);
+            if stitched_sites.contains(&site_key) {
+                skipped.push(format!(
+                    "{}/{}@{:.3},{:.3}: already stitched",
+                    zone.id, occurrence, pad.cx, pad.cy
+                ));
+                continue;
+            }
             let has_path = pad_has_direct_zone_stitch(project, zone, pad, &fill);
             if has_path {
+                stitched_sites.insert(site_key);
                 skipped.push(format!(
                     "{}/{}@{:.3},{:.3}: already stitched",
                     zone.id, occurrence, pad.cx, pad.cy
@@ -586,7 +619,7 @@ pub fn build_pour_stitch_changeset(
                     }
                 })
                 .collect();
-            let Some(path) = pour_stitch_candidates(project, pad, via_diameter)
+            let Some(path) = pour_stitch_candidates(project, pad, via_diameter, via_drill)
                 .into_iter()
                 .flat_map(|(x, y)| pour_stitch_candidate_paths(pad, x, y))
                 .find(|path| {
@@ -604,6 +637,7 @@ pub fn build_pour_stitch_changeset(
                             pad,
                             width,
                             via_diameter,
+                            via_drill,
                             path,
                         )
                 })
@@ -611,6 +645,7 @@ pub fn build_pour_stitch_changeset(
                 pending.push((pad_index, pad, occurrence, width));
                 continue;
             };
+            stitched_sites.insert(site_key);
             let base = pour_stitch_id_base(zone, pad, pad_index);
             let (vx, vy) = *path.last().expect("candidate paths are non-empty");
             let via_id = format!("{base}-via");
@@ -653,6 +688,14 @@ pub fn build_pour_stitch_changeset(
             });
         }
         for (pad_index, pad, occurrence, width) in pending {
+            let site_key = pad_site_key(pad);
+            if stitched_sites.contains(&site_key) {
+                skipped.push(format!(
+                    "{}/{}@{:.3},{:.3}: already stitched",
+                    zone.id, occurrence, pad.cx, pad.cy
+                ));
+                continue;
+            }
             let planned_traces: Vec<_> = operations
                 .iter()
                 .filter_map(|op| {
@@ -678,7 +721,7 @@ pub fn build_pour_stitch_changeset(
             } else {
                 "front_copper"
             };
-            let detour_path = pour_stitch_candidates(project, pad, via_diameter)
+            let detour_path = pour_stitch_candidates(project, pad, via_diameter, via_drill)
                 .into_iter()
                 .flat_map(|(x, y)| pour_stitch_detour_paths(pad, x, y))
                 .find(|path| {
@@ -696,10 +739,12 @@ pub fn build_pour_stitch_changeset(
                             pad,
                             width,
                             via_diameter,
+                            via_drill,
                             path,
                         )
                 });
             if let Some(path) = detour_path {
+                stitched_sites.insert(site_key);
                 let base = pour_stitch_id_base(zone, pad, pad_index);
                 let (vx, vy) = *path.last().expect("detour paths are non-empty");
                 let via_id = format!("{base}-via");
@@ -736,36 +781,39 @@ pub fn build_pour_stitch_changeset(
             if let Some((fallback_diameter, fallback_drill)) =
                 pour_stitch_fallback_via_geometry(project, via_diameter)
             {
-                let fallback_path = pour_stitch_candidates(project, pad, fallback_diameter)
-                    .into_iter()
-                    .flat_map(|(x, y)| {
-                        let mut paths = pour_stitch_candidate_paths(pad, x, y);
-                        paths.extend(pour_stitch_detour_paths(pad, x, y));
-                        paths
-                    })
-                    .find(|path| {
-                        let (x, y) = *path.last().expect("fallback paths are non-empty");
-                        point_in_zone_with_margin(
-                            zone,
-                            x,
-                            y,
-                            fallback_diameter / 2.0 + zone.clearance,
-                        ) && stitch_path_inside_zone(zone, path)
-                            && stitch_path_clear(
-                                StitchObstacles {
-                                    project,
-                                    pads: &pads,
-                                    planned_traces: &planned_traces,
-                                    planned_vias: &planned_vias,
-                                },
-                                &zone.net_name,
-                                pad,
-                                width,
-                                fallback_diameter,
-                                path,
-                            )
-                    });
+                let fallback_path =
+                    pour_stitch_candidates(project, pad, fallback_diameter, fallback_drill)
+                        .into_iter()
+                        .flat_map(|(x, y)| {
+                            let mut paths = pour_stitch_candidate_paths(pad, x, y);
+                            paths.extend(pour_stitch_detour_paths(pad, x, y));
+                            paths
+                        })
+                        .find(|path| {
+                            let (x, y) = *path.last().expect("fallback paths are non-empty");
+                            point_in_zone_with_margin(
+                                zone,
+                                x,
+                                y,
+                                fallback_diameter / 2.0 + zone.clearance,
+                            ) && stitch_path_inside_zone(zone, path)
+                                && stitch_path_clear(
+                                    StitchObstacles {
+                                        project,
+                                        pads: &pads,
+                                        planned_traces: &planned_traces,
+                                        planned_vias: &planned_vias,
+                                    },
+                                    &zone.net_name,
+                                    pad,
+                                    width,
+                                    fallback_diameter,
+                                    fallback_drill,
+                                    path,
+                                )
+                        });
                 if let Some(path) = fallback_path {
+                    stitched_sites.insert(site_key);
                     let base = pour_stitch_id_base(zone, pad, pad_index);
                     let (vx, vy) = *path.last().expect("fallback paths are non-empty");
                     let via_id = format!("{base}-neckdown-via");
@@ -850,6 +898,7 @@ pub fn build_pour_stitch_changeset(
                 ));
                 continue;
             };
+            stitched_sites.insert(site_key);
             let base = pour_stitch_id_base(zone, pad, pad_index);
             for (segment_index, segment) in path.windows(2).enumerate() {
                 let trace_id = if path.len() == 2 {
@@ -974,6 +1023,7 @@ fn plan_plane_stitches(
         .map(|v| v.id.clone())
         .chain(project.board.traces.iter().map(|t| t.id.clone()))
         .collect();
+    let mut stitched_sites: BTreeSet<(String, i64, i64, String)> = BTreeSet::new();
 
     for pad in pads {
         let Some(net_name) = &pad.net else {
@@ -983,7 +1033,13 @@ fn plan_plane_stitches(
         if pad.plated {
             continue;
         }
+        let (cx_q, cy_q, side_key) = pad_site_key(pad);
+        let site_key = (net_name.clone(), cx_q, cy_q, side_key);
+        if stitched_sites.contains(&site_key) {
+            continue;
+        }
         if zones.iter().any(|zone| pad_has_direct_zone_stitch(project, zone, pad, fill)) {
+            stitched_sites.insert(site_key);
             continue;
         }
         let pad_layer = if pad.side == "back" { "back_copper" } else { "front_copper" };
@@ -1003,13 +1059,14 @@ fn plan_plane_stitches(
                     pad,
                     width,
                     diameter,
+                    drill,
                     path,
                 )
         };
         let found = zones.iter()
             .filter(|zone| zone.layer != pad_layer)
             .find_map(|zone| {
-                let candidates = pour_stitch_candidates(project, pad, diameter);
+                let candidates = pour_stitch_candidates(project, pad, diameter, drill);
                 candidates
                     .iter()
                     .flat_map(|&(x, y)| pour_stitch_candidate_paths(pad, x, y))
@@ -1023,6 +1080,7 @@ fn plan_plane_stitches(
         let Some(path) = found else {
             continue;
         };
+        stitched_sites.insert(site_key);
         let (via_id, stub_ids) = loop {
             seq += 1;
             let via_id = format!("stitch-{net_name}-{seq}");
@@ -1071,6 +1129,7 @@ fn plan_plane_stitches(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::geometry::point_rect_distance;
 
     pub(super) fn test_zone() -> core_rs::BoardZone {
         core_rs::BoardZone {
@@ -1582,7 +1641,7 @@ mod tests {
     fn stitch_candidates_expand_deterministically_beyond_local_obstacles() {
         let project = Project::default();
         let pad = test_pad();
-        let candidates = pour_stitch_candidates(&project, &pad, 5.0);
+        let candidates = pour_stitch_candidates(&project, &pad, 5.0, project.design_rules.min_via_drill);
         assert_eq!(candidates.len(), 96);
         assert_eq!(
             candidates[0],
@@ -1663,6 +1722,7 @@ mod tests {
                 &pad,
                 2.0,
                 5.0,
+                3.0,
                 path
             )));
     }
@@ -1899,5 +1959,262 @@ mod tests {
         assert_ne!(first, second);
         assert!(first.contains("p0"));
         assert!(second.contains("p1"));
+    }
+
+    #[test]
+    fn pour_stitch_candidates_maintain_full_clearance_on_diagonal_rays() {
+        let project = Project::default();
+        let min_sdf = same_net_smd_via_min_sdf(&project.design_rules, 6.0, 3.0);
+        let variants = [
+            BoardPad {
+                cx: 90.05,
+                cy: 161.60,
+                w: 14.5,
+                h: 6.0,
+                part_cx: 82.0,
+                part_cy: 194.1,
+                ..test_pad()
+            },
+            BoardPad {
+                angle: 30.0,
+                w: 14.5,
+                h: 6.0,
+                part_cx: 15.0,
+                part_cy: 18.0,
+                ..test_pad()
+            },
+            BoardPad {
+                angle: 90.0,
+                w: 14.5,
+                h: 6.0,
+                part_cx: 20.0,
+                part_cy: 25.0,
+                ..test_pad()
+            },
+            BoardPad {
+                shape: "roundrect".into(),
+                roundrect_rratio: 0.25,
+                angle: 25.0,
+                w: 12.0,
+                h: 5.0,
+                part_cx: 18.0,
+                part_cy: 22.0,
+                ..test_pad()
+            },
+            BoardPad {
+                shape: "oval".into(),
+                round: true,
+                angle: 45.0,
+                w: 10.0,
+                h: 4.0,
+                part_cx: 20.0,
+                part_cy: 15.0,
+                ..test_pad()
+            },
+        ];
+        for pad in variants {
+            let candidates = pour_stitch_candidates(&project, &pad, 6.0, 3.0);
+            let land = pad.land();
+            for &(vx, vy) in &candidates {
+                let sdf = land.point_sdf(vx, vy);
+                assert!(
+                    sdf >= min_sdf - 1e-6,
+                    "candidate ({vx:.3}, {vy:.3}) infringed pad SDF {sdf:.4} < {min_sdf:.4} (shape={}, angle={})",
+                    pad.shape,
+                    pad.angle
+                );
+            }
+            for &(vx, vy) in &candidates[..8] {
+                let dx = (vx - pad.cx).abs();
+                let dy = (vy - pad.cy).abs();
+                assert!(
+                    dx < 1e-6 || dy < 1e-6 || (dx - dy).abs() < 1e-6,
+                    "ring-0 first-8 candidate ({vx:.3}, {vy:.3}) from ({:.3}, {:.3}) is not octilinear",
+                    pad.cx,
+                    pad.cy
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn stitch_via_clears_same_net_tht_shield_and_deduplicates_coincident_pads() {
+        use crate::{ComponentFootprint, FootprintBody, FootprintModel, FootprintPad};
+
+        let mut project = Project::default();
+        project.schematic.components.push(
+            serde_json::from_value(serde_json::json!({
+                "id": "j1",
+                "refdes": "J1",
+                "value": "USB-C",
+                "footprint_ref": "USB_C_TEST"
+            }))
+            .unwrap(),
+        );
+        project.schematic.nets.push(
+            serde_json::from_value(serde_json::json!({
+                "name": "GND",
+                "pins": ["j1:A1", "j1:B12", "j1:S1"]
+            }))
+            .unwrap(),
+        );
+        project.board.zones.push(core_rs::BoardZone {
+            id: "zone-GND-back_copper".into(),
+            layer: "back_copper".into(),
+            net_name: "GND".into(),
+            outline: vec![[0.0, 100.0], [200.0, 100.0], [200.0, 260.0], [0.0, 260.0]],
+            clearance: 2.0,
+            edge_clearance: 2.0,
+            thermal_relief: false,
+            spoke_width: 2.5,
+        });
+        // Place J1 so local (0,0) = world (80, 150):
+        // S1 at (80.90, 150.90), A1 & B12 both at (90.05, 161.60).
+        project.board.parts.push(core_rs::BoardPart {
+            id: "part-j1".into(),
+            component_id: "j1".into(),
+            component_path: None,
+            source_key: None,
+            refdes: "J1".into(),
+            footprint_ref: "USB_C_TEST".into(),
+            x: 80.0,
+            y: 150.0,
+            layer: "front".into(),
+            rotation: 0.0,
+            flipped: false,
+            lock: None,
+        });
+        let fp = ComponentFootprint {
+            id: "usb-c-test".into(),
+            supplier: String::new(),
+            supplier_part_number: String::new(),
+            manufacturer: None,
+            mpn: None,
+            symbol_ref: None,
+            footprint_ref: Some("USB_C_TEST".into()),
+            model_3d_ref: None,
+            origin: None,
+            model_3d: None,
+            source_footprint: None,
+            footprint_model: Some(FootprintModel {
+                width: 40.0,
+                height: 80.0,
+                body: FootprintBody {
+                    x: -10.0,
+                    y: -10.0,
+                    width: 40.0,
+                    height: 80.0,
+                    round: None,
+                },
+                pads: vec![
+                    FootprintPad {
+                        pin: "S1".into(),
+                        x: 0.90 - 10.5,
+                        y: 0.90 - 5.0,
+                        width: 21.0,
+                        height: 10.0,
+                        round: None,
+                        shape: Some("oval".into()),
+                        angle: None,
+                        roundrect_rratio: None,
+                        plated_through: Some(true),
+                        hole_diameter: Some(12.0),
+                        hole_shape: None,
+                        hole_width: None,
+                        hole_height: None,
+                        opposite_side: None,
+                    },
+                    FootprintPad {
+                        pin: "A1".into(),
+                        x: 10.05 - 7.25,
+                        y: 11.60 - 3.0,
+                        width: 14.5,
+                        height: 6.0,
+                        round: None,
+                        shape: Some("rect".into()),
+                        angle: None,
+                        roundrect_rratio: None,
+                        plated_through: Some(false),
+                        hole_diameter: None,
+                        hole_shape: None,
+                        hole_width: None,
+                        hole_height: None,
+                        opposite_side: None,
+                    },
+                    FootprintPad {
+                        pin: "B12".into(),
+                        x: 10.05 - 7.25,
+                        y: 11.60 - 3.0,
+                        width: 14.5,
+                        height: 6.0,
+                        round: None,
+                        shape: Some("rect".into()),
+                        angle: None,
+                        roundrect_rratio: None,
+                        plated_through: Some(false),
+                        hole_diameter: None,
+                        hole_shape: None,
+                        hole_width: None,
+                        hole_height: None,
+                        opposite_side: None,
+                    },
+                ],
+                silk: vec![],
+            }),
+            pins: vec![],
+            added_at: String::new(),
+        };
+        let library = HashMap::from([("USB_C_TEST".to_string(), fp)]);
+        let pads = resolve_board_pads(&project, &library);
+        let s1 = pads.iter().find(|p| p.pin == "S1").unwrap();
+        let a1 = pads.iter().find(|p| p.pin == "A1").unwrap();
+        let fill = crate::common::pour_geometry::resolved_copper_regions(&project, &library);
+
+        // 1. Auto-router plane stitching path.
+        let (vias, _) = plan_plane_stitches(&project, &pads, &fill);
+        assert_eq!(vias.len(), 1, "coincident A1/B12 pads must produce 1 via");
+        let via = &vias[0];
+        let dr = &project.design_rules;
+        assert!(
+            s1.land().point_sdf(via.x, via.y) >= via.diameter / 2.0 + dr.min_via_pad_clearance - 1e-6,
+            "plane stitch via ({:.2}, {:.2}) overlaps same-net THT shield S1 (sdf={:.3})",
+            via.x,
+            via.y,
+            s1.land().point_sdf(via.x, via.y)
+        );
+        let min_smd_sdf = same_net_smd_via_min_sdf(dr, via.diameter, via.drill);
+        assert!(
+            a1.land().point_sdf(via.x, via.y) >= min_smd_sdf - 1e-6,
+            "plane stitch via ({:.2}, {:.2}) infringes own SMD pad A1 (sdf={:.3} < {:.3})",
+            via.x,
+            via.y,
+            a1.land().point_sdf(via.x, via.y),
+            min_smd_sdf
+        );
+
+        // 2. Explicit pour stitch changeset path.
+        let plan = build_pour_stitch_changeset(&project, &library, None).unwrap();
+        assert_eq!(plan.via_ids.len(), 1, "coincident A1/B12 pads must produce 1 changeset via");
+        let cs_via = plan
+            .changeset
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                ChangeSetOperation::AddVia { via } => Some(via),
+                _ => None,
+            })
+            .unwrap();
+        assert!(
+            s1.land().point_sdf(cs_via.x, cs_via.y)
+                >= cs_via.diameter / 2.0 + dr.min_via_pad_clearance - 1e-6,
+            "changeset via overlaps same-net THT shield S1 (sdf={:.3})",
+            s1.land().point_sdf(cs_via.x, cs_via.y)
+        );
+        assert!(
+            a1.land().point_sdf(cs_via.x, cs_via.y)
+                >= same_net_smd_via_min_sdf(dr, cs_via.diameter, cs_via.drill) - 1e-6,
+            "changeset via infringes own SMD pad A1 (sdf={:.3})",
+            a1.land().point_sdf(cs_via.x, cs_via.y)
+        );
     }
 }
