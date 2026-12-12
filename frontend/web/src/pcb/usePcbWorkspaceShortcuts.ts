@@ -100,7 +100,7 @@ export function usePcbWorkspaceShortcuts({ controller, props, viewMode, toggleSe
   });
 
   useUndoRedoShortcut({
-    enabled: enabled && (true),
+    enabled: enabled && viewMode === 'layout_2d',
     onUndo: controller.undo,
     onRedo: controller.redo,
   });

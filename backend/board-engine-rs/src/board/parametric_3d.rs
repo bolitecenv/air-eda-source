@@ -9,7 +9,7 @@
 //! - millimetres
 //! - X right, Y up, origin at the footprint origin
 //! - Z = 0 on the board face, +Z growing away from the board, -Z through the board (THT tails)
-use super::step::{Loop2, Placement, ProductRef, Rgb, StepWriter};
+use super::step::{Loop2, ProductRef, Rgb, StepWriter};
 use crate::library_state::{FootprintModel, FootprintPad};
 
 const UNITS: f64 = 10.0;
@@ -134,15 +134,11 @@ pub fn write_parametric_product(
 }
 
 /// Render a standalone STEP AP214 file for one parametric model (used by the 3D viewer).
+/// Emits the multi-solid product directly (no redundant single-child assembly wrapper) so
+/// OpenCASCADE / `occt-import-js` preserves every solid's `STYLED_ITEM` colour.
 pub fn render_parametric_step(name: &str, model: &ParametricModel) -> String {
     let mut writer = StepWriter::new();
-    let product = write_parametric_product(&mut writer, name, name, model);
-    let identity = Placement {
-        origin: [0.0; 3],
-        z: [0.0, 0.0, 1.0],
-        x: [1.0, 0.0, 0.0],
-    };
-    writer.assembly(name, name, &[(product, identity, name.to_string())]);
+    let _product = write_parametric_product(&mut writer, name, name, model);
     writer.finish(&format!("{name}.step"), &format!("AIR-eda parametric {name}"))
 }
 
@@ -1866,10 +1862,13 @@ mod tests {
         };
         assert!((led.height_mm - 0.60).abs() < 1e-6);
 
-        // Standalone STEP output must be valid STEP Part 21.
+        // Standalone STEP output must be valid STEP Part 21 with preserved solid colours.
         let step = render_parametric_step("R_0603", &r);
         assert!(step.starts_with("ISO-10303-21;"));
         assert!(step.contains("MANIFOLD_SOLID_BREP"));
+        assert!(step.contains("STYLED_ITEM"));
+        assert!(step.contains("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION"));
+        assert!(!step.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE"));
     }
 
     #[test]

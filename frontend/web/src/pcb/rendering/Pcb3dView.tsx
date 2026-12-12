@@ -1,6 +1,7 @@
 import { repository, validStep, type OfficialStep } from './officialStep';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { useText } from '../../common/language';
 import type { FootprintGeometry } from '../footprints';
 import { isNonPlatedHole, transformFootprintPoint } from '../footprints';
@@ -235,8 +236,17 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
     renderer.setPixelRatio(restingPixelRatio);
     host.appendChild(renderer.domElement);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-    const key = new THREE.DirectionalLight(0xffffff, 1.5);
+    // Studio IBL gives metallic leads, gold pins, and dark epoxy realistic contrast.
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new RoomEnvironment();
+    const envTarget = pmrem.fromScene(envScene, 0.04);
+    scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.55;
+    envScene.dispose();
+    pmrem.dispose();
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+    const key = new THREE.DirectionalLight(0xffffff, 1.3);
     key.position.set(60, -80, 120);
     scene.add(key);
     const fill = new THREE.DirectionalLight(0xffffff, 0.5);
@@ -347,6 +357,8 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
       renderer.domElement.removeEventListener('pointerup', onUp);
       renderer.domElement.removeEventListener('pointercancel', onUp);
       renderer.domElement.removeEventListener('wheel', onWheel);
+      scene.environment = null;
+      envTarget.dispose();
       renderer.dispose();
       host.removeChild(renderer.domElement);
       sceneRef.current = null;

@@ -61,6 +61,20 @@ async function fetchModel(footprintRef: string, imported?: ImportedModel3d): Pro
   return { object, offset: imported?.offset ?? meta.offset, scale: imported?.scale ?? meta.scale, rotate: imported?.rotate ?? meta.rotate };
 }
 
+/** Derive PBR metalness/roughness from STEP linear surface colour. */
+export function stepMaterialParams(color: THREE.Color): { metalness: number; roughness: number } {
+  const hsl = color.getHSL({ h: 0, s: 0, l: 0 });
+  // Desaturated light surfaces (silver/steel leads, cans, shields).
+  if (hsl.s < 0.22 && hsl.l >= 0.42 && hsl.l <= 0.74) {
+    return { metalness: 0.65, roughness: 0.32 };
+  }
+  // Warm gold/brass contacts (distinctly darker/warmer than saturated yellow LEDs).
+  if (hsl.h >= 0.09 && hsl.h <= 0.14 && hsl.s >= 0.5 && hsl.l >= 0.35 && hsl.l <= 0.44) {
+    return { metalness: 0.55, roughness: 0.3 };
+  }
+  return { metalness: 0.1, roughness: 0.45 };
+}
+
 // Group triangles by colour, not by STEP face (each face used to cost a draw call).
 export function modelObject(result: OcctResult): THREE.Group {
   const object = new THREE.Group();
@@ -80,10 +94,7 @@ export function modelObject(result: OcctResult): THREE.Group {
     const makeMaterial = (color: THREE.Color) =>
       new THREE.MeshStandardMaterial({
         color,
-        // Light, desaturated surfaces read as metal (leads, plating); dark ones
-        // as moulded plastic.
-        metalness: color.getHSL({ h: 0, s: 0, l: 0 }).l > 0.45 ? 0.8 : 0.15,
-        roughness: 0.45,
+        ...stepMaterialParams(color),
       });
 
     const faces = (mesh.brep_faces ?? []).filter((face) => face.color);

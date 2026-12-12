@@ -663,12 +663,12 @@ export function PcbWorkspace(props: Props) {
         <ToolbarSpacer />
         <ToolbarGroup><ToolbarButton label={uiText('全体表示', 'Fit to view')} icon={toolbarIcons.preview} onClick={fitBoard} /><ToolbarButton id="pcb-analysis-results-button" label={uiText('解析結果', 'Analysis results')} icon={toolbarIcons.netlist} active={analysisResultsOpen} onClick={() => { setAnalysisPanelOpen(false); setAnalysisResultsOpen(true); }} />{showRunnerSetup && <ToolbarButton label={uiText('PCを接続・管理する', 'Manage connected computers')} icon={toolbarIcons.setup} onClick={() => { setRunnerSetupOpen(true); setAnalysisResultsOpen(false); setAnalysisPanelOpen(true); }} />}<ToolbarButton id="pcb-analysis-settings-button" label={uiText('解析条件', 'Analysis settings')} icon={toolbarIcons.setup} active={analysisPanelOpen} onClick={() => { setRunnerSetupOpen(false); setAnalysisResultsOpen(false); setAnalysisPanelOpen(true); }} /><ToolbarButton label={uiText('PCBで編集', 'Edit in PCB')} icon={toolbarIcons.layers} onClick={() => props.onEditBoard?.()} /></ToolbarGroup>
       </EditorToolbar> : <EditorToolbar label="PCB toolbar">
-        <ToolbarGroup label="History">
-          <ToolbarButton iconOnly label="Undo" title="Undo (Ctrl/Cmd+Z)" icon={toolbarIcons.undo} onClick={() => { void controller.undo(); }} />
-          <ToolbarButton iconOnly label="Redo" title="Redo (Ctrl+Y / Ctrl/Cmd+Shift+Z)" icon={toolbarIcons.redo} onClick={() => { void controller.redo(); }} />
-        </ToolbarGroup>
         {viewMode === 'layout_2d' ? (
           <>
+            <ToolbarGroup label="History">
+              <ToolbarButton iconOnly label="Undo" title="Undo (Ctrl/Cmd+Z)" icon={toolbarIcons.undo} onClick={() => { void controller.undo(); }} />
+              <ToolbarButton iconOnly label="Redo" title="Redo (Ctrl+Y / Ctrl/Cmd+Shift+Z)" icon={toolbarIcons.redo} onClick={() => { void controller.redo(); }} />
+            </ToolbarGroup>
             <ToolbarGroup label="Board" compact>
               <ToolbarButton
                 label={uiText('回路図から更新', 'Update from schematic')}

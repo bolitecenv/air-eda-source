@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { readStep } = vi.hoisted(() => ({ readStep: vi.fn() }));
@@ -114,5 +115,47 @@ describe('portable STEP models', () => {
     expect(fetch.mock.calls[0][0]).toBe(`/api/v1/local-library/models3d-registry/fetch/${sha}`);
     expect(fetch.mock.calls[1][0]).toBe(`/api/v1/models3d/${sha}`);
     expect(a?.object).toBe(b?.object);
+  });
+
+  it('classifies metallic leads/gold vs non-metallic ceramics, epoxy, and LEDs and applies mesh colors', async () => {
+    const { modelObject, stepMaterialParams } = await import('./stepModels');
+
+    const silverLead = stepMaterialParams(new THREE.Color(0.64, 0.67, 0.71));
+    expect(silverLead.metalness).toBeGreaterThan(0.5);
+
+    const goldPin = stepMaterialParams(new THREE.Color(0.75, 0.51, 0.05));
+    expect(goldPin.metalness).toBeGreaterThan(0.45);
+
+    for (const nonMetal of [
+      new THREE.Color(0.89, 0.66, 0.05), // yellow LED lens
+      new THREE.Color(0.79, 0.79, 0.75), // white resistor top / ceramic
+      new THREE.Color(0.48, 0.23, 0.07), // tan MLCC
+      new THREE.Color(0.02, 0.02, 0.02), // dark epoxy
+    ]) {
+      expect(stepMaterialParams(nonMetal).metalness).toBeLessThan(0.2);
+    }
+
+    const group = modelObject({
+      success: true,
+      meshes: [
+        {
+          color: [0.64, 0.67, 0.71],
+          attributes: { position: { array: [0, 0, 0, 1, 0, 0, 0, 1, 0] } },
+          index: { array: [0, 1, 2] },
+        },
+        {
+          color: [0.48, 0.23, 0.07],
+          attributes: { position: { array: [0, 0, 0, 1, 0, 0, 0, 1, 0] } },
+          index: { array: [0, 1, 2] },
+        },
+      ],
+    });
+    expect(group.children).toHaveLength(2);
+    const mat0 = (group.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    const mat1 = (group.children[1] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    expect(mat0.color.r).toBeCloseTo(0.64, 2);
+    expect(mat0.metalness).toBeGreaterThan(0.5);
+    expect(mat1.color.r).toBeCloseTo(0.48, 2);
+    expect(mat1.metalness).toBeLessThan(0.2);
   });
 });
