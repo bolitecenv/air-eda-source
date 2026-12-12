@@ -56,7 +56,15 @@ impl Snapshot {
         if self.engine_build != ENGINE_BUILD || !x.is_finite() || !y.is_finite() {
             return None;
         }
-        let pad = endpoints::nearest_pad(self.pads.iter(), x, y, |p| (p.x, p.y));
+        let pad = endpoints::nearest_target_pad(
+            self.pads.iter(),
+            self.start,
+            x,
+            y,
+            |p| (p.x, p.y),
+            |p| p.land,
+            |p| endpoints::supports_layer(&p.side, p.plated, &self.layer),
+        );
         // Select the closest same-net pad first. Never skip a wrong-layer pad
         // in favour of a more distant valid one.
         if pad.is_some_and(|p| !endpoints::supports_layer(&p.side, p.plated, &self.layer)) {

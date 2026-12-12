@@ -21,6 +21,7 @@ export type NetAnchor = {
   side?: string;
   /// Plated through-hole: copper on every layer, so any layer can start here.
   plated?: boolean;
+  angle?: number;
 };
 
 /** Server-resolved pad geometry following the live footprint pose. */
@@ -93,6 +94,7 @@ export function boardPadsToNetAnchors(pads: readonly BoardPadDto[]): NetAnchor[]
       side: pad.side,
       plated: pad.plated,
       padH: pad.h,
+      angle: pad.angle,
     }];
   });
 }

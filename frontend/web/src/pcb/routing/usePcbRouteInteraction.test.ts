@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickRouteStart, restoredRouteLayer, routeLegFinishes, routeStartPlan, startsOnPlatedPad } from './usePcbRouteInteraction';
+import { isPointOnAnchorPad, pickRouteStart, restoredRouteLayer, routeAnchorKey, routeLegFinishes, routeStartPlan, startsOnPlatedPad } from './usePcbRouteInteraction';
 import type { NetAnchor } from '../usePcbConnectivityGeometry';
 import type { PcbSegment, PcbVia } from '../types';
 
@@ -124,5 +124,67 @@ describe('interactive-route leg end', () => {
     // A free-space end, or a pad of a net still being wired, carries on.
     expect(routeLegFinishes({ completed: false, end_connected: false })).toBe(false);
     expect(routeLegFinishes({ completed: false })).toBe(false);
+  });
+});
+
+describe('multi-pad same-pin route anchor keys', () => {
+  it('distinguishes separate physical pads sharing one component pin and matches backend anchors', () => {
+    const padLeft: NetAnchor = {
+      key: '/top/c/sw4:1',
+      netName: 'BTN2',
+      componentId: 'sw4',
+      componentPath: '/top/c/sw4',
+      pinNumber: '1',
+      x: 185.25,
+      y: 315.25,
+      padW: 10.5,
+      padH: 6.5,
+      side: 'front',
+    };
+    const padRight: NetAnchor = { ...padLeft, x: 226.75, y: 315.25 };
+    const planLeft = routeStartPlan({ kind: 'pad', anchor: padLeft }, 'front_copper');
+    const planRight = routeStartPlan({ kind: 'pad', anchor: padRight }, 'front_copper');
+
+    expect(routeAnchorKey(padLeft)).not.toBe(routeAnchorKey(padRight));
+    expect(planLeft.anchorKey).not.toBe(planRight.anchorKey);
+    expect(routeAnchorKey(padRight)).toBe(routeAnchorKey({
+      component_id: 'sw4',
+      component_path: '/top/c/sw4',
+      pin: '1',
+      net_name: 'BTN2',
+      x: 226.75,
+      y: 315.25,
+    }));
+  });
+});
+
+describe('isPointOnAnchorPad', () => {
+  it('detects clicks on the actual pad rectangle while leaving adjacent gap space free', () => {
+    const r7Pin1: NetAnchor = {
+      key: '/top/c/r7:1',
+      netName: 'PIN_20_BOOT1',
+      componentId: 'r7',
+      componentPath: '/top/c/r7',
+      pinNumber: '1',
+      x: 357.75,
+      y: 128,
+      padW: 8,
+      padH: 9.5,
+      side: 'front',
+    };
+    expect(isPointOnAnchorPad({ x: 357.75, y: 128 }, r7Pin1)).toBe(true);
+    expect(isPointOnAnchorPad({ x: 362.5, y: 128 }, r7Pin1)).toBe(true);
+    expect(isPointOnAnchorPad({ x: 366, y: 128 }, r7Pin1)).toBe(false);
+
+    const rotatedPad: NetAnchor = {
+      ...r7Pin1,
+      x: 100,
+      y: 200,
+      padW: 14,
+      padH: 4,
+      angle: 90,
+    };
+    expect(isPointOnAnchorPad({ x: 100, y: 207 }, rotatedPad)).toBe(true);
+    expect(isPointOnAnchorPad({ x: 105, y: 200 }, rotatedPad)).toBe(false);
   });
 });

@@ -38,6 +38,7 @@ import { copperStackup,isCopperLayer,layerLabel } from './types';
 import { usePartTextVisibility } from './usePartTextVisibility';
 import { usePcbBoardLayers } from './rendering/usePcbBoardLayers';
 import { usePcbController } from './usePcbController';
+import { resolveRouteClearance } from './usePcbDesignRules';
 import { usePcbFocus } from './usePcbFocus';
 import { seeThroughStyle,usePcbSeeThrough,type SeeThroughOpacity } from './usePcbSeeThrough';
 import { VIA_DISPLAY_KINDS } from './viaDisplay';
@@ -1274,7 +1275,7 @@ export function PcbWorkspace(props: Props) {
 
                 {controller.routingAnchors.map((anchor) => (
                   <circle
-                    key={`route-anchor-${anchor.key}`}
+                    key={`route-anchor-${anchor.key}-${anchor.x}-${anchor.y}`}
                     cx={anchor.x}
                     cy={anchor.y}
                     r={anchorHighlightRadius}
@@ -1284,7 +1285,7 @@ export function PcbWorkspace(props: Props) {
                   />
                 ))}
                 {controller.busAnchors.map((anchor, index) => (
-                  <g key={`bus-anchor-${anchor.key}`} pointerEvents="none">
+                  <g key={`bus-anchor-${anchor.key}-${index}`} pointerEvents="none">
                     <circle cx={anchor.x} cy={anchor.y} r={anchorHighlightRadius} strokeWidth={anchorHighlightStroke} className="pcb-route-anchor-ring" />
                     <text x={anchor.x + anchorHighlightRadius} y={anchor.y - anchorHighlightRadius} fill="#f0abfc" fontSize={Math.max(10, 12 * cursorScale)}>{index + 1}</text>
                   </g>
@@ -1297,24 +1298,102 @@ export function PcbWorkspace(props: Props) {
                   </g> : null;
                 })() : null}
 
-                {/* A route candidate is drawn at the width it will be committed
-                    with, over a pale halo: a hairline in the layer colour was
-                    lost against dimmed tracks and invisible over a pour. */}
-                {controller.activeTool === 'route' || controller.routeDragRemovedIds.length > 0 ? controller.previewSegments.map((segment, index) => (
-                  <line
-                    key={`preview-halo-${index}`}
-                    className="pcb-route-preview-halo"
-                    x1={segment.x1}
-                    y1={segment.y1}
-                    x2={segment.x2}
-                    y2={segment.y2}
-                    stroke="#f8fafc"
-                    strokeWidth={('width' in segment && typeof segment.width === 'number' ? Math.max(1.25, segment.width) : Math.max(1.25, controller.traceWidth)) + Math.max(0.6, 2 * cursorScale)}
-                    strokeOpacity="0.55"
-                    strokeLinecap="round"
-                    pointerEvents="none"
-                  />
-                )) : null}
+                {/* Draw a KiCad-style true clearance boundary around route candidates:
+                    a uniform translucent band plus a crisp outer contour at exact
+                    traceWidth / 2 + clearance from the centerline. */}
+                {(controller.activeTool === 'route' || controller.routeDragRemovedIds.length > 0) && controller.previewSegments.length > 0 ? (() => {
+                  const bands = controller.previewSegments.flatMap((segment) => {
+                    const traceW = 'width' in segment && typeof segment.width === 'number' && segment.width > 0
+                      ? segment.width
+                      : controller.traceWidth;
+                    const segNet = 'netName' in segment && typeof segment.netName === 'string'
+                      ? segment.netName
+                      : routingNetName;
+                    const clearance = resolveRouteClearance(controller.designRules.config, segNet);
+                    const outerW = clearance > 0 ? traceW + 2 * clearance : 0;
+                    return outerW > 0 ? [{ x1: segment.x1, y1: segment.y1, x2: segment.x2, y2: segment.y2, outerW }] : [];
+                  });
+                  if (!bands.length) return null;
+                  const outlinePx = Math.max(0.25, 1.1 * cursorScale);
+                  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, maxOuterW = 0;
+                  for (const band of bands) {
+                    minX = Math.min(minX, band.x1, band.x2);
+                    minY = Math.min(minY, band.y1, band.y2);
+                    maxX = Math.max(maxX, band.x1, band.x2);
+                    maxY = Math.max(maxY, band.y1, band.y2);
+                    maxOuterW = Math.max(maxOuterW, band.outerW);
+                  }
+                  const pad = maxOuterW / 2 + outlinePx + 2;
+                  minX -= pad;
+                  minY -= pad;
+                  maxX += pad;
+                  maxY += pad;
+                  const boxW = maxX - minX;
+                  const boxH = maxY - minY;
+                  return (
+                    <g pointerEvents="none">
+                      <defs>
+                        <mask
+                          id="pcb-route-clearance-outline-mask"
+                          maskUnits="userSpaceOnUse"
+                          x={minX}
+                          y={minY}
+                          width={boxW}
+                          height={boxH}
+                        >
+                          {bands.map((band, index) => (
+                            <line
+                              key={`mask-outer-${index}`}
+                              x1={band.x1}
+                              y1={band.y1}
+                              x2={band.x2}
+                              y2={band.y2}
+                              stroke="white"
+                              strokeWidth={band.outerW}
+                              strokeLinecap="round"
+                            />
+                          ))}
+                          {bands.map((band, index) => (
+                            <line
+                              key={`mask-inner-${index}`}
+                              x1={band.x1}
+                              y1={band.y1}
+                              x2={band.x2}
+                              y2={band.y2}
+                              stroke="black"
+                              strokeWidth={Math.max(0, band.outerW - 2 * outlinePx)}
+                              strokeLinecap="round"
+                            />
+                          ))}
+                        </mask>
+                      </defs>
+                      <g className="pcb-route-clearance-fill" opacity="0.14">
+                        {bands.map((band, index) => (
+                          <line
+                            key={`clearance-fill-${index}`}
+                            x1={band.x1}
+                            y1={band.y1}
+                            x2={band.x2}
+                            y2={band.y2}
+                            stroke="#cbd5e1"
+                            strokeWidth={band.outerW}
+                            strokeLinecap="round"
+                          />
+                        ))}
+                      </g>
+                      <rect
+                        className="pcb-route-preview-halo"
+                        x={minX}
+                        y={minY}
+                        width={boxW}
+                        height={boxH}
+                        fill="#cbd5e1"
+                        fillOpacity="0.72"
+                        mask="url(#pcb-route-clearance-outline-mask)"
+                      />
+                    </g>
+                  );
+                })() : null}
                 {controller.previewSegments.map((segment, index) => (
                   <line
                     key={`preview-${index}`}

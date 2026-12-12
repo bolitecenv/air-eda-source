@@ -3446,6 +3446,192 @@ fn interactive_route_resolves_stored_net_width_layer_and_endpoint() {
 }
 
 #[test]
+fn interactive_route_supports_routing_between_multi_pad_same_pin_pads() {
+    let project = Project::default();
+    let pads = vec![
+        route_pad("sw4", "1", "BTN2", 185.25, 315.25, "front"),
+        route_pad("sw4", "1", "BTN2", 226.75, 315.25, "front"),
+    ];
+
+    let forward_request = InteractiveRouteRequest {
+        x1: 185.25,
+        y1: 315.25,
+        x2: 226.75,
+        y2: 315.25,
+        requested_layer: Some("front_copper".to_string()),
+        width_override: None,
+        source_anchor: Some(InteractiveRouteAnchorIntent {
+            component_id: "sw4".to_string(),
+            component_path: None,
+            pin: "1".to_string(),
+        }),
+        start_is_anchor: true,
+        continuation: None,
+        start_via_id: None,
+    };
+    let mut forward_resolved =
+        resolve_interactive_route(&project, &pads, &forward_request).unwrap();
+    assert_eq!(
+        (forward_resolved.start.x, forward_resolved.start.y),
+        (185.25, 315.25)
+    );
+    assert_eq!(
+        (forward_resolved.end.x, forward_resolved.end.y),
+        (226.75, 315.25)
+    );
+    let forward_segments = interactive_route_segments(&project, &pads, &mut forward_resolved);
+    assert!(
+        forward_segments.as_ref().is_some_and(|s| !s.is_empty()),
+        "expected valid route from first pin-1 pad to second pin-1 pad"
+    );
+
+    let reverse_request = InteractiveRouteRequest {
+        x1: 226.75,
+        y1: 315.25,
+        x2: 185.25,
+        y2: 315.25,
+        requested_layer: Some("front_copper".to_string()),
+        width_override: None,
+        source_anchor: Some(InteractiveRouteAnchorIntent {
+            component_id: "sw4".to_string(),
+            component_path: None,
+            pin: "1".to_string(),
+        }),
+        start_is_anchor: true,
+        continuation: None,
+        start_via_id: None,
+    };
+    let mut reverse_resolved =
+        resolve_interactive_route(&project, &pads, &reverse_request).unwrap();
+    assert_eq!(
+        (reverse_resolved.start.x, reverse_resolved.start.y),
+        (226.75, 315.25)
+    );
+    assert_eq!(
+        (reverse_resolved.end.x, reverse_resolved.end.y),
+        (185.25, 315.25)
+    );
+    let reverse_segments = interactive_route_segments(&project, &pads, &mut reverse_resolved);
+    assert!(
+        reverse_segments.as_ref().is_some_and(|s| !s.is_empty()),
+        "expected valid route from second pin-1 pad to first pin-1 pad"
+    );
+}
+
+#[test]
+fn interactive_route_allows_bend_between_0603_pads_without_snapping_back_to_start() {
+    let mut project = Project::default();
+    project.design_rules.default_track_width = 2.0;
+    project.design_rules.min_clearance = 1.5;
+
+    let mut r7_pin1 = route_pad("r7", "1", "PIN_20_BOOT1", 357.75, 128.0, "front");
+    r7_pin1.w = 8.0;
+    r7_pin1.h = 9.5;
+    let mut r7_pin2 = route_pad("r7", "2", "GND", 374.25, 128.0, "front");
+    r7_pin2.w = 8.0;
+    r7_pin2.h = 9.5;
+    let mut u1_pin20 = route_pad("u1", "20", "PIN_20_BOOT1", 338.5, 154.375, "front");
+    u1_pin20.w = 3.0;
+    u1_pin20.h = 14.75;
+    let pads = vec![r7_pin1, r7_pin2, u1_pin20];
+
+    // Leg 1: start at R7:1 -> bend point cleanly in the gap between R7:1 and R7:2.
+    let leg1_request = InteractiveRouteRequest {
+        x1: 357.75,
+        y1: 128.0,
+        x2: 366.0,
+        y2: 128.0,
+        requested_layer: Some("front_copper".to_string()),
+        width_override: None,
+        source_anchor: Some(InteractiveRouteAnchorIntent {
+            component_id: "r7".to_string(),
+            component_path: None,
+            pin: "1".to_string(),
+        }),
+        start_is_anchor: true,
+        continuation: None,
+        start_via_id: None,
+    };
+    let mut leg1_resolved = resolve_interactive_route(&project, &pads, &leg1_request).unwrap();
+    assert_eq!((leg1_resolved.start.x, leg1_resolved.start.y), (357.75, 128.0));
+    assert_eq!((leg1_resolved.end.x, leg1_resolved.end.y), (366.0, 128.0));
+    let leg1_native = interactive_route_segments(&project, &pads, &mut leg1_resolved)
+        .expect("expected valid leg between R7 pads");
+    assert!(!leg1_native.is_empty());
+    let leg1_last = leg1_native.last().unwrap();
+    assert!((leg1_last.x2 - 366.0).hypot(leg1_last.y2 - 128.0) < 1e-6);
+
+    let leg1_base =
+        resolve_interactive_route_with_target(&project, &pads, &leg1_request, false).unwrap();
+    let leg1_snapshot = interactive_route_snapshot(&project, &pads, &leg1_base);
+    let leg1_local = leg1_snapshot
+        .preview(366.0, 128.0)
+        .expect("WASM snapshot should return preview for gap between R7 pads");
+    assert_eq!(
+        serde_json::to_value(&leg1_local).unwrap(),
+        serde_json::to_value(&leg1_native).unwrap()
+    );
+
+    // Clicking within PAD_TARGET_SNAP of the destination pad edge still snaps to its centre.
+    let mut target_pad_request = leg1_request.clone();
+    target_pad_request.x2 = 340.5;
+    target_pad_request.y2 = 146.5; // inside edge of U1:20 (338.5 +/- 1.5, 154.375 +/- 7.375)
+    let resolved_target = resolve_interactive_route(&project, &pads, &target_pad_request).unwrap();
+    assert_eq!(
+        (resolved_target.end.x, resolved_target.end.y),
+        (338.5, 154.375)
+    );
+
+    // Leg 2: continue upward from (366.0, 128.0) while still within 14.0 of R7:1.
+    project.board.traces.push(BoardTrace {
+        id: "trace-r7-1".to_string(),
+        layer: "front_copper".to_string(),
+        width: 2.0,
+        net_name: Some("PIN_20_BOOT1".to_string()),
+        x1: 357.75,
+        y1: 128.0,
+        x2: 366.0,
+        y2: 128.0,
+    });
+    let mut leg2_pads = pads;
+    let mut leg2_request = InteractiveRouteRequest {
+        x1: 366.0,
+        y1: 128.0,
+        x2: 366.0,
+        y2: 118.0,
+        requested_layer: Some("front_copper".to_string()),
+        width_override: None,
+        source_anchor: None,
+        start_is_anchor: false,
+        continuation: Some(InteractiveRouteContinuation {
+            trace_id: "trace-r7-1".to_string(),
+            endpoint: "end".to_string(),
+            via_id: None,
+        }),
+        start_via_id: None,
+    };
+    resolve_route_continuation(&project, &mut leg2_request, &mut leg2_pads).unwrap();
+    let mut leg2_resolved = resolve_interactive_route(&project, &leg2_pads, &leg2_request).unwrap();
+    assert_eq!((leg2_resolved.end.x, leg2_resolved.end.y), (366.0, 118.0));
+    let leg2_native = interactive_route_segments(&project, &leg2_pads, &mut leg2_resolved)
+        .expect("expected valid upward continuation from gap between R7 pads");
+    assert!(!leg2_native.is_empty());
+    let leg2_last = leg2_native.last().unwrap();
+    assert!((leg2_last.x2 - 366.0).hypot(leg2_last.y2 - 118.0) < 1e-6);
+
+    let leg2_base =
+        resolve_interactive_route_with_target(&project, &leg2_pads, &leg2_request, false).unwrap();
+    let leg2_snapshot = interactive_route_snapshot(&project, &leg2_pads, &leg2_base);
+    let leg2_local = leg2_snapshot
+        .preview(366.0, 118.0)
+        .expect("WASM snapshot should return preview for upward continuation");
+    assert_eq!(
+        serde_json::to_value(&leg2_local).unwrap(),
+        serde_json::to_value(&leg2_native).unwrap()
+    );
+}
+
+#[test]
 fn interactive_route_exempts_only_resolved_physical_endpoint_pads() {
     let project = Project::default();
     let mut unconnected = route_pad("r3", "1", "", 60.0, 20.0, "front");

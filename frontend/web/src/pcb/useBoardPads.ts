@@ -13,6 +13,7 @@ export type BoardPadDto = {
   h: number;
   side: string;
   plated: boolean;
+  angle?: number;
 };
 
 type BoardPadsResponse = {

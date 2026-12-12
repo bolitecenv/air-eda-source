@@ -354,13 +354,29 @@ fn nearest_board_pad(pads: &[BoardPad], x: f64, y: f64) -> Option<&BoardPad> {
     })
 }
 
-/// The nearest pad of `net` within the anchor radius of a point.
-fn nearest_net_pad<'a>(pads: &'a [BoardPad], net: &str, x: f64, y: f64) -> Option<&'a BoardPad> {
-    route_preview_rs::endpoints::nearest_pad(
+fn physical_pad_land(pad: &BoardPad) -> Option<route_preview_rs::land::Land> {
+    (pad.w.is_finite() && pad.h.is_finite() && pad.w > 0.0 && pad.h > 0.0)
+        .then(|| pad.land().routing_land())
+}
+
+/// The nearest destination pad of `net` within `PAD_TARGET_SNAP` of its copper
+/// boundary, excluding any pad located at `start` itself on `layer`.
+fn nearest_net_pad<'a>(
+    pads: &'a [BoardPad],
+    net: &str,
+    layer: &str,
+    start: (f64, f64),
+    x: f64,
+    y: f64,
+) -> Option<&'a BoardPad> {
+    route_preview_rs::endpoints::nearest_target_pad(
         pads.iter().filter(|p| p.net.as_deref() == Some(net)),
+        start,
         x,
         y,
         |p| (p.cx, p.cy),
+        physical_pad_land,
+        |p| pad_supports_layer(p, layer),
     )
 }
 
@@ -423,7 +439,12 @@ fn resolve_interactive_route_with_target(
     let start_pad = match &request.source_anchor {
         Some(intent) => pads
             .iter()
-            .find(|pad| pad_matches_anchor_intent(pad, intent) && pad.net.is_some())
+            .filter(|pad| pad_matches_anchor_intent(pad, intent) && pad.net.is_some())
+            .min_by(|a, b| {
+                let da = (a.cx - request.x1).hypot(a.cy - request.y1);
+                let db = (b.cx - request.x1).hypot(b.cy - request.y1);
+                da.total_cmp(&db)
+            })
             .ok_or_else(|| "route source anchor is not on the stored board".to_string())?,
         None => nearest_board_pad(pads, request.x1, request.y1)
             .ok_or_else(|| "start routing from a stored net pad".to_string())?,
@@ -452,38 +473,6 @@ fn resolve_interactive_route_with_target(
             y: request.y1,
         }
     };
-
-    // Only a pad of this net pulls the cursor onto it, KiCad-style. A foreign
-    // pad near the cursor is an obstacle like any other: the leg runs up to it
-    // and stops clear of it. Refusing the whole preview whenever any foreign
-    // pad was within reach blanked the candidate over most of a dense board.
-    let end_pad = resolve_target
-        .then(|| nearest_net_pad(pads, &net_name, request.x2, request.y2))
-        .flatten();
-    let end = end_pad.map_or(
-        InteractiveRoutePoint {
-            x: request.x2,
-            y: request.y2,
-        },
-        |pad| InteractiveRoutePoint {
-            x: pad.cx,
-            y: pad.cy,
-        },
-    );
-    let is_physical_pad =
-        |pad: &BoardPad| pad.w.is_finite() && pad.h.is_finite() && pad.w > 0.0 && pad.h > 0.0;
-    let mut endpoint_pad_centres = Vec::new();
-    if start_uses_pad && is_physical_pad(start_pad) {
-        endpoint_pad_centres.push((start_pad.cx, start_pad.cy));
-    }
-    if let Some(pad) = end_pad.filter(|pad| is_physical_pad(pad)) {
-        if !endpoint_pad_centres
-            .iter()
-            .any(|&(x, y)| (x - pad.cx).hypot(y - pad.cy) < 1e-6)
-        {
-            endpoint_pad_centres.push((pad.cx, pad.cy));
-        }
-    }
 
     // A continuation without a via may stay on its persisted copper layer,
     // including an inner layer. It may not change layers until the server has
@@ -517,6 +506,38 @@ fn resolve_interactive_route_with_target(
             "{} is not a copper layer in this board stackup",
             layer
         ));
+    }
+
+    // Only a pad of this net pulls the cursor onto it, KiCad-style. A foreign
+    // pad near the cursor is an obstacle like any other: the leg runs up to it
+    // and stops clear of it. Refusing the whole preview whenever any foreign
+    // pad was within reach blanked the candidate over most of a dense board.
+    let end_pad = resolve_target
+        .then(|| nearest_net_pad(pads, &net_name, layer, (start.x, start.y), request.x2, request.y2))
+        .flatten();
+    let end = end_pad.map_or(
+        InteractiveRoutePoint {
+            x: request.x2,
+            y: request.y2,
+        },
+        |pad| InteractiveRoutePoint {
+            x: pad.cx,
+            y: pad.cy,
+        },
+    );
+    let is_physical_pad =
+        |pad: &BoardPad| pad.w.is_finite() && pad.h.is_finite() && pad.w > 0.0 && pad.h > 0.0;
+    let mut endpoint_pad_centres = Vec::new();
+    if start_uses_pad && is_physical_pad(start_pad) {
+        endpoint_pad_centres.push((start_pad.cx, start_pad.cy));
+    }
+    if let Some(pad) = end_pad.filter(|pad| is_physical_pad(pad)) {
+        if !endpoint_pad_centres
+            .iter()
+            .any(|&(x, y)| (x - pad.cx).hypot(y - pad.cy) < 1e-6)
+        {
+            endpoint_pad_centres.push((pad.cx, pad.cy));
+        }
     }
     let through_hole = plated_pad_at(pads, &net_name, start.x, start.y).is_some();
     if let Some(persisted) =
@@ -1105,6 +1126,7 @@ fn interactive_route_snapshot(
             side: p.side.clone(),
             plated: p.plated,
             physical: p.w.is_finite() && p.h.is_finite() && p.w > 0.0 && p.h > 0.0,
+            land: physical_pad_land(p),
         })
         .collect();
     route_preview_rs::Snapshot {

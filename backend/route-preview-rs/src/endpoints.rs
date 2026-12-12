@@ -1,6 +1,7 @@
 //! Pad/copper selection and layer rules shared with the authoritative native resolver.
 use serde::{Deserialize, Serialize};
 pub const ANCHOR_RADIUS: f64 = 14.0;
+pub const PAD_TARGET_SNAP: f64 = 2.0;
 
 pub fn nearest_pad<'a, T: 'a>(
     pads: impl Iterator<Item = &'a T>,
@@ -15,6 +16,35 @@ pub fn nearest_pad<'a, T: 'a>(
     })
     .min_by(|(left, _), (right, _)| left.total_cmp(right))
     .map(|(_, pad)| pad)
+}
+
+/// Nearest destination pad of the same net, excluding any pad located at
+/// `start` itself on the active routing layer. Physical pads snap within
+/// `PAD_TARGET_SNAP` of their copper boundary (`Land::point_sdf`), so open
+/// space beside a small SMD pad remains free for placing intermediate bend vertices.
+pub fn nearest_target_pad<'a, T: 'a>(
+    pads: impl Iterator<Item = &'a T>,
+    start: (f64, f64),
+    x: f64,
+    y: f64,
+    centre: impl Fn(&T) -> (f64, f64),
+    land: impl Fn(&T) -> Option<crate::land::Land>,
+    supports_active_layer: impl Fn(&T) -> bool,
+) -> Option<&'a T> {
+    pads.filter_map(|pad| {
+        let (cx, cy) = centre(pad);
+        if (cx - start.0).hypot(cy - start.1) < 1e-6 && supports_active_layer(pad) {
+            return None;
+        }
+        let center_distance = (cx - x).hypot(cy - y);
+        let edge_distance = match land(pad) {
+            Some(land) => land.point_sdf(x, y).max(0.0),
+            None => center_distance,
+        };
+        (edge_distance <= PAD_TARGET_SNAP).then_some((edge_distance, center_distance, pad))
+    })
+    .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))
+    .map(|(_, _, pad)| pad)
 }
 
 pub fn supports_layer(side: &str, plated: bool, layer: &str) -> bool {
@@ -33,6 +63,8 @@ pub struct Pad {
     pub plated: bool,
     /// Zero-size virtual continuation anchors cannot exempt physical keepouts.
     pub physical: bool,
+    #[serde(default)]
+    pub land: Option<crate::land::Land>,
 }
 
 /// Additional snap distance beyond the copper radius, in canvas units.

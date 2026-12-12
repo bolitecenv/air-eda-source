@@ -163,3 +163,60 @@ export function usePcbDesignRules(projectId: string): PcbDesignRules {
 
   return { config, loading, error, applyPreset, updateField };
 }
+
+function wildcardMatch(pattern: string, text: string): boolean {
+  let pi = 0;
+  let ti = 0;
+  let star: [number, number] | null = null;
+  while (ti < text.length) {
+    if (pi < pattern.length && (pattern[pi] === '?' || pattern[pi] === text[ti])) {
+      pi += 1;
+      ti += 1;
+    } else if (pi < pattern.length && pattern[pi] === '*') {
+      star = [pi, ti];
+      pi += 1;
+    } else if (star) {
+      pi = star[0] + 1;
+      ti = star[1] + 1;
+      star = [star[0], ti];
+    } else {
+      return false;
+    }
+  }
+  while (pi < pattern.length && pattern[pi] === '*') pi += 1;
+  return pi === pattern.length;
+}
+
+/** Resolve effective track-to-copper clearance (canvas units) for a net,
+ * matching backend net-class precedence and never going below `min_clearance`. */
+export function resolveRouteClearance(
+  config: DesignRulesConfig | null | undefined,
+  netName?: string | null,
+): number {
+  const base = config && Number.isFinite(config.min_clearance) && config.min_clearance > 0
+    ? config.min_clearance
+    : 0;
+  if (!config?.net_classes?.length) return base;
+
+  const matched: NonNullable<DesignRulesConfig['net_classes']> = [];
+  if (netName) {
+    for (const assignment of config.net_class_assignments ?? []) {
+      if (!wildcardMatch(assignment.pattern, netName)) continue;
+      const netClass = config.net_classes.find((c) => c.name === assignment.net_class);
+      if (netClass && !matched.some((existing) => existing.name === netClass.name)) {
+        matched.push(netClass);
+      }
+    }
+    matched.sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+  }
+  const fallback = config.net_classes.find((c) => c.name === 'Default');
+  if (fallback && !matched.some((existing) => existing.name === fallback.name)) {
+    matched.push(fallback);
+  }
+  for (const netClass of matched) {
+    if (typeof netClass.clearance === 'number' && Number.isFinite(netClass.clearance) && netClass.clearance > 0) {
+      return Math.max(base, netClass.clearance);
+    }
+  }
+  return base;
+}

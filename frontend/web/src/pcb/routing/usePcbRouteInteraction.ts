@@ -87,11 +87,30 @@ function routeAnchorIntent(anchor: NetAnchor | InteractiveRouteAnchor): RouteAnc
   };
 }
 
-function routeAnchorKey(anchor: NetAnchor | InteractiveRouteAnchor): string {
+export function routeAnchorKey(anchor: NetAnchor | InteractiveRouteAnchor): string {
   const { componentPath, componentId, pin } = 'componentId' in anchor
     ? { componentPath: anchor.componentPath, componentId: anchor.componentId, pin: anchor.pinNumber }
     : { componentPath: anchor.component_path, componentId: anchor.component_id, pin: anchor.pin };
-  return `${componentPath ?? componentId}:${pin.trim()}`;
+  const x = Math.round(anchor.x * 1000);
+  const y = Math.round(anchor.y * 1000);
+  return `${componentPath ?? componentId}:${pin.trim()}@${x},${y}`;
+}
+
+/** Whether `point` lies on or immediately adjacent to `anchor`'s physical pad. */
+export function isPointOnAnchorPad(point: Point, anchor: NetAnchor, margin = 1.5): boolean {
+  const dx = point.x - anchor.x;
+  const dy = point.y - anchor.y;
+  if (!(anchor.padW > 0 && anchor.padH > 0)) {
+    return Math.hypot(dx, dy) <= margin;
+  }
+  const rad = -((anchor.angle ?? 0) * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  const lx = dx * c - dy * s;
+  const ly = dx * s + dy * c;
+  const ox = Math.max(0, Math.abs(lx) - anchor.padW / 2);
+  const oy = Math.max(0, Math.abs(ly) - anchor.padH / 2);
+  return Math.hypot(ox, oy) <= margin;
 }
 
 /** Where a click with no route in progress begins one: a pad, a saved via, or
@@ -586,7 +605,12 @@ export function usePcbRouteInteraction({
     }
 
     const clickedAnchor = nearestAnchor(point.x, point.y);
-    if (pendingRouteAnchorKey && clickedAnchor && routeAnchorKey(clickedAnchor) === pendingRouteAnchorKey) {
+    if (
+      pendingRouteAnchorKey
+      && clickedAnchor
+      && routeAnchorKey(clickedAnchor) === pendingRouteAnchorKey
+      && isPointOnAnchorPad(point, clickedAnchor)
+    ) {
       cancelRoute();
       setStatus(uiText('配線を終了しました', 'Routing finished'));
       return;
