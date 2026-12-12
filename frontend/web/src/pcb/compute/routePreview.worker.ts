@@ -20,7 +20,7 @@ self.onmessage = async (
     })();
     const wasm = await engine;
     if (snapshot !== undefined) wasm.load(snapshot);
-    const segments = wasm.preview(x, y);
+    const segments = checkVia ? wasm.previewForVia(x, y) : wasm.preview(x, y);
     let viaViolation: ViaClearanceViolation | null = null;
     if (checkVia) {
       let viaPoint: { x: number; y: number } | null = viaFallback ?? null;

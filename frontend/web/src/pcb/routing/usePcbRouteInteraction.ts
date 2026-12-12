@@ -811,13 +811,43 @@ export function usePcbRouteInteraction({
         checkVia: pendingViaTargetLayer !== null,
         viaFallback: pendingStart,
       });
-      if (!segments.length) throw new Error(uiText('この位置を通る経路がありません', 'No clear route through this position'));
-      if (pendingViaTargetLayer !== null && viaViolation !== null) {
-        setPendingViaViolation(viaViolation);
-        throw new Error(formatViaViolation(viaViolation, uiText));
+      if (pendingViaTargetLayer !== null) {
+        if (viaViolation !== null) {
+          setPendingViaViolation(viaViolation);
+          throw new Error(formatViaViolation(viaViolation, uiText));
+        }
+        if (segments.length === 0) {
+          if (pendingContinuation) {
+            const targetLayer = pendingViaTargetLayer;
+            const placed = await commitVia(targetLayer);
+            setPendingViaTargetLayer(null);
+            if (placed) setActiveLayer(targetLayer);
+            return;
+          }
+          const startAnchor = nearestAnchor(pendingStart.x, pendingStart.y);
+          if (startsOnPlatedPad(pendingStart, pendingRouteNetName, startAnchor)) {
+            setPendingRouteLayer(pendingViaTargetLayer);
+            setActiveLayer(pendingViaTargetLayer);
+            setPendingViaTargetLayer(null);
+            setStatus(uiText(
+              `スルーホールパッドから ${layerLongLabel(pendingViaTargetLayer)} で配線します`,
+              `Routing from through-hole pad on ${layerLongLabel(pendingViaTargetLayer)}`,
+            ));
+            return;
+          }
+          if (pendingStartIsAnchor && !pendingStartViaId) {
+            await placeViaOnStartPad(pendingViaTargetLayer);
+            return;
+          }
+          throw new Error(uiText('この位置にビアを配置できません', 'Cannot place via at this position'));
+        }
       }
+      if (!segments.length) throw new Error(uiText('この位置を通る経路がありません', 'No clear route through this position'));
+      const commitIntent = pendingViaTargetLayer !== null
+        ? { ...intent, x2: segments[segments.length - 1].x2, y2: segments[segments.length - 1].y2 }
+        : intent;
       const response = await fetch(`/api/v1/projects/${projectId}/board/interactive-route/commit`, {
-        method: 'POST', headers: routeWriteHeaders(routeSessionRef.current), body: JSON.stringify(intent),
+        method: 'POST', headers: routeWriteHeaders(routeSessionRef.current), body: JSON.stringify(commitIntent),
       });
       if (!response.ok) throw new Error(await refusalReason(response));
       const result = await response.json() as InteractiveRouteCommitResponse;

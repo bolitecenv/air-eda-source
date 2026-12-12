@@ -680,6 +680,197 @@ impl ViaClearanceScene {
 
         best
     }
+
+    /// Fast early-exit clearance check using the scene's default via spec.
+    pub fn is_clear(&self, vx: f64, vy: f64, outline: Option<&[[f64; 2]]>) -> bool {
+        self.is_clear_with_margin(vx, vy, outline, 0.0)
+    }
+
+    /// Early-exit clearance check inflating all required clearances by `margin`.
+    /// Passing `margin == 0.0` agrees with `self.check(vx, vy, outline).is_none()`,
+    /// while a positive `margin` (e.g. `0.02` canvas units) safely absorbs JSON
+    /// rounding when clamping interactive via positions to clearance boundaries.
+    pub fn is_clear_with_margin(
+        &self,
+        vx: f64,
+        vy: f64,
+        outline: Option<&[[f64; 2]]>,
+        margin: f64,
+    ) -> bool {
+        if !vx.is_finite() || !vy.is_finite() || self.via_diameter <= 0.0 {
+            return false;
+        }
+        let span = (self.min_layer, self.max_layer);
+        let margin = margin.max(0.0);
+
+        if let Some(poly) = outline {
+            if check_via_vs_outline(
+                vx,
+                vy,
+                self.via_diameter,
+                poly,
+                self.edge_clearance + margin,
+                VIA_CLEARANCE_EPSILON,
+            )
+            .is_some()
+            {
+                return false;
+            }
+        }
+
+        let via_radius = self.via_diameter / 2.0;
+        let hole_clr_active = self.min_hole_clearance.filter(|_| self.via_drill > 0.0);
+
+        for pad in &self.pads {
+            if !Self::pad_meets_span(pad, span, self.layer_count) {
+                continue;
+            }
+            if check_via_vs_pad(
+                vx,
+                vy,
+                self.via_diameter,
+                &pad.land,
+                pad.clearance + margin,
+                pad.same_net,
+                VIA_CLEARANCE_EPSILON,
+            )
+            .is_some()
+            {
+                return false;
+            }
+            if !pad.same_net {
+                if let Some(hole_clr) = hole_clr_active {
+                    if check_hole_vs_pad(
+                        vx,
+                        vy,
+                        self.via_drill,
+                        &pad.land,
+                        hole_clr + margin,
+                        VIA_CLEARANCE_EPSILON,
+                    )
+                    .is_some()
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        let hole_radius = self.via_drill / 2.0;
+        for trace in &self.traces {
+            if !Self::layer_in_span(trace.layer_index, span) {
+                continue;
+            }
+            let max_reach = (trace.width / 2.0)
+                + (via_radius + trace.clearance + margin)
+                    .max(hole_clr_active.map_or(0.0, |c| hole_radius + c + margin));
+            if vx < trace.x1.min(trace.x2) - max_reach
+                || vx > trace.x1.max(trace.x2) + max_reach
+                || vy < trace.y1.min(trace.y2) - max_reach
+                || vy > trace.y1.max(trace.y2) + max_reach
+            {
+                continue;
+            }
+            if check_via_vs_track(
+                vx,
+                vy,
+                self.via_diameter,
+                trace.x1,
+                trace.y1,
+                trace.x2,
+                trace.y2,
+                trace.width,
+                trace.clearance + margin,
+                false,
+                VIA_CLEARANCE_EPSILON,
+            )
+            .is_some()
+            {
+                return false;
+            }
+            if let Some(hole_clr) = hole_clr_active {
+                if check_hole_vs_track(
+                    vx,
+                    vy,
+                    self.via_drill,
+                    trace.x1,
+                    trace.y1,
+                    trace.x2,
+                    trace.y2,
+                    trace.width,
+                    hole_clr + margin,
+                    VIA_CLEARANCE_EPSILON,
+                )
+                .is_some()
+                {
+                    return false;
+                }
+            }
+        }
+
+        for via in &self.vias {
+            if !Self::spans_overlap(span, (via.min_layer, via.max_layer)) {
+                continue;
+            }
+            if via.same_net && (vx - via.x).hypot(vy - via.y) <= 1e-4 {
+                continue;
+            }
+            let drill_overlaps = span.0 < via.max_layer && via.min_layer < span.1;
+            if !(via.same_net && !drill_overlaps)
+                && check_via_vs_via(
+                    vx,
+                    vy,
+                    self.via_diameter,
+                    via.x,
+                    via.y,
+                    via.diameter,
+                    via.clearance + margin,
+                    VIA_CLEARANCE_EPSILON,
+                )
+                .is_some()
+            {
+                return false;
+            }
+            if drill_overlaps
+                && self.via_drill > 0.0
+                && via.drill > 0.0
+                && self.min_via_hole_clearance > 0.0
+                && check_via_vs_via_drill(
+                    vx,
+                    vy,
+                    self.via_drill,
+                    via.x,
+                    via.y,
+                    via.drill,
+                    self.min_via_hole_clearance + margin,
+                    VIA_CLEARANCE_EPSILON,
+                )
+                .is_some()
+            {
+                return false;
+            }
+            if !via.same_net {
+                if let Some(hole_clr) = hole_clr_active {
+                    if check_hole_vs_via_land(
+                        vx,
+                        vy,
+                        self.via_drill,
+                        via.x,
+                        via.y,
+                        via.diameter,
+                        hole_clr + margin,
+                        VIA_CLEARANCE_EPSILON,
+                    )
+                    .is_some()
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        true
+    }
 }
 
 #[cfg(test)]
@@ -815,6 +1006,11 @@ mod tests {
 
         // Clear spot passes
         assert!(scene.check(30.0, 70.0, Some(&outline)).is_none());
+        assert!(scene.is_clear(30.0, 70.0, Some(&outline)));
+        assert!(!scene.is_clear(30.0, 25.0, Some(&outline)));
+        assert!(!scene.is_clear(57.0, 50.0, Some(&outline)));
+        assert!(!scene.is_clear(15.0, 4.5, Some(&outline)));
+        assert!(!scene.is_clear(105.0, 50.0, Some(&outline)));
     }
 
     #[test]

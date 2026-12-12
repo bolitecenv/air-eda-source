@@ -26,6 +26,7 @@ type RouteExports = {
   input_buffer: (length: number) => number;
   load_snapshot: () => number;
   preview: (x: number, y: number) => number;
+  preview_for_via?: (x: number, y: number) => number;
   check_via?: (x: number, y: number) => number;
   output_pointer: () => number;
 };
@@ -41,6 +42,12 @@ export class RoutePreviewWasm {
   preview<T = RoutingSegment[]>(x: number, y: number): T | null {
     const length = this.wasm.preview(x, y);
     // A WASM call may grow memory: always obtain the current buffer afterwards.
+    const bytes = new Uint8Array(this.wasm.memory.buffer, this.wasm.output_pointer(), length);
+    return JSON.parse(new TextDecoder().decode(bytes)) as T | null;
+  }
+  previewForVia<T = RoutingSegment[]>(x: number, y: number): T | null {
+    if (!this.wasm.preview_for_via) return this.preview<T>(x, y);
+    const length = this.wasm.preview_for_via(x, y);
     const bytes = new Uint8Array(this.wasm.memory.buffer, this.wasm.output_pointer(), length);
     return JSON.parse(new TextDecoder().decode(bytes)) as T | null;
   }

@@ -24,6 +24,13 @@ impl Input {
             Self::Bus(s) => serde_json::to_value(s.preview(x, y)).unwrap_or_default(),
         }
     }
+    fn preview_for_via(&self, x: f64, y: f64) -> serde_json::Value {
+        match self {
+            Self::Route(s) => serde_json::to_value(s.preview_for_via(x, y)).unwrap_or_default(),
+            Self::Drag(s) => serde_json::to_value(s.preview(x, y)).unwrap_or_default(),
+            Self::Bus(s) => serde_json::to_value(s.preview(x, y)).unwrap_or_default(),
+        }
+    }
     fn check_via(&self, x: f64, y: f64) -> Option<crate::via_clearance::ViaClearanceViolation> {
         match self {
             Self::Route(s) => s.check_via(x, y),
@@ -68,6 +75,15 @@ pub extern "C" fn preview(x: f64, y: f64) -> u32 {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         let result = s.snapshot.as_ref().map(|v| v.preview(x, y));
+        s.output = serde_json::to_vec(&result).unwrap_or_else(|_| b"null".to_vec());
+        s.output.len() as u32
+    })
+}
+#[no_mangle]
+pub extern "C" fn preview_for_via(x: f64, y: f64) -> u32 {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let result = s.snapshot.as_ref().map(|v| v.preview_for_via(x, y));
         s.output = serde_json::to_vec(&result).unwrap_or_else(|_| b"null".to_vec());
         s.output.len() as u32
     })
