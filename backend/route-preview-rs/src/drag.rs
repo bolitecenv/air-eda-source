@@ -469,10 +469,7 @@ pub fn drag_sliding_neighbour(
                 && t.layer == trace.layer
                 && t.net_name.as_deref() == Some(net)
         })
-        .any(|t| {
-            segment_segment_distance(inner_a, inner_b, (t.x1, t.y1), (t.x2, t.y2))
-                < (t.width + other.width) / 2.0 - 1e-6
-        })
+        .any(|t| touches_segment_interior(join, far, inner_a, inner_b, other.width, t))
     {
         return None;
     }
@@ -540,11 +537,17 @@ pub fn drag_sliding_chain(
         return None;
     }
     let (tx, ty) = (trace.x2 - trace.x1, trace.y2 - trace.y1);
+    let moved_away = if (join.0 - trace.x1).hypot(join.1 - trace.y1) < 1e-6 {
+        (tx, ty)
+    } else {
+        (-tx, -ty)
+    };
     let origin = (trace.x1 + delta.0, trace.y1 + delta.1);
     let cross = |a: (f64, f64), b: (f64, f64)| a.0 * b.1 - a.1 * b.0;
     let mut node = join;
     let mut previous = trace.id.as_str();
     let mut removed: Vec<BoardTrace> = Vec::new();
+    let mut short_hit: Option<SlidingChain> = None;
     for _ in 0..64 {
         if pads.iter().any(|p| {
             p.net.as_deref() == Some(net)
@@ -647,20 +650,222 @@ pub fn drag_sliding_chain(
             let offset = (node.0 - origin.0, node.1 - origin.1);
             let along = cross(offset, (nx, ny)) / denom;
             let s = cross(offset, (tx, ty)) / denom;
+            let target = (origin.0 + along * tx, origin.1 + along * ty);
             if (-1e-6..=1.0 + 1e-6).contains(&s) {
-                let target = (origin.0 + along * tx, origin.1 + along * ty);
-                removed.push(next.clone());
-                return Some((removed, far, target, next.width, true));
+                let residual = (far.0 - target.0).hypot(far.1 - target.1);
+                if residual < 1e-6
+                    || residual >= SHORT_SEGMENT - 1e-6
+                    || segment_inside_terminal_copper(
+                        project,
+                        pads,
+                        net,
+                        &trace.layer,
+                        far,
+                        target,
+                    )
+                {
+                    removed.push(next.clone());
+                    return Some((removed, far, target, next.width, true));
+                }
+                if short_hit.is_none() {
+                    let mut hit_removed = removed.clone();
+                    hit_removed.push(next.clone());
+                    short_hit = Some((hit_removed, far, target, next.width, true));
+                }
+            } else if short_hit.is_some() && s < -1e-6 {
+                let ext_len = (target.0 - node.0).hypot(target.1 - node.1);
+                let full_len = (target.0 - far.0).hypot(target.1 - far.1);
+                let collapsed_len: f64 = removed
+                    .iter()
+                    .map(|r| (r.x2 - r.x1).hypot(r.y2 - r.y1))
+                    .sum();
+                let len_ok = full_len >= SHORT_SEGMENT - 1e-6
+                    || segment_inside_terminal_copper(
+                        project,
+                        pads,
+                        net,
+                        &trace.layer,
+                        far,
+                        target,
+                    );
+                let angle_ok = unit_vec(nx, ny)
+                    .zip(unit_vec(moved_away.0, moved_away.1))
+                    .is_some_and(|(a, b)| a.0 * b.0 + a.1 * b.1 <= 1e-3);
+                if len_ok && ext_len <= 2.5 * collapsed_len + 15.0 && angle_ok {
+                    let mut tmp = project.clone();
+                    tmp.board.traces.retain(|t| {
+                        !selected.contains(&t.id)
+                            && !removed.iter().any(|r| r.id == t.id)
+                            && t.id != next.id
+                    });
+                    if straight_leg_is_clear(&tmp, pads, net, &trace.layer, far, target, next.width)
+                    {
+                        removed.push(next.clone());
+                        return Some((removed, far, target, next.width, false));
+                    }
+                }
             }
         }
         removed.push(next.clone());
         node = far;
         previous = &next.id;
     }
+    if let Some(hit) = short_hit {
+        return Some(hit);
+    }
     drag_sliding_neighbour(project, pads, selected, trace, join, delta).map(|(old, far, target)| {
         let width = old.width;
         (vec![old], far, target, width, false)
     })
+}
+
+fn straight_leg_is_clear(
+    project: &Project,
+    pads: &[BoardPad],
+    net: &str,
+    layer: &str,
+    start: (f64, f64),
+    end: (f64, f64),
+    width: f64,
+) -> bool {
+    let endpoint_pad_centres = pads
+        .iter()
+        .filter(|p| {
+            p.net.as_deref() == Some(net)
+                && pad_supports_layer(p, layer)
+                && p.land().point_sdf(start.0, start.1) <= width / 2.0 + 1e-6
+        })
+        .map(|p| (p.cx, p.cy))
+        .collect();
+    let resolved = ResolvedInteractiveRoute {
+        net_name: net.into(),
+        layer: layer.into(),
+        width,
+        start: InteractiveRoutePoint {
+            x: start.0,
+            y: start.1,
+        },
+        end: InteractiveRoutePoint { x: end.0, y: end.1 },
+        endpoint_pad_centres,
+    };
+    !crate::leg_through_candidates_with_exempt(
+        &scene(project, pads, &resolved),
+        start,
+        end,
+        vec![vec![start, end]],
+        |a, b| segment_inside_terminal_copper(project, pads, net, layer, a, b),
+    )
+    .is_empty()
+}
+
+/// When a dragged trace shrinks below `SHORT_SEGMENT` between two sliding chains,
+/// collapse it into the single non-acute corner where both sliding lines meet.
+fn try_collapse_short_middle(
+    working: &mut Project,
+    pads: &[BoardPad],
+    operations: &mut Vec<ChangeSetOperation>,
+    output: &mut Vec<BoardTrace>,
+    trace: &BoardTrace,
+    left: &SlidingChain,
+    right: &SlidingChain,
+) -> bool {
+    let Some(net) = trace.net_name.as_deref() else {
+        return false;
+    };
+    let chain_dir = |chain: &SlidingChain| -> Option<(f64, f64)> {
+        let d = (chain.2 .0 - chain.1 .0, chain.2 .1 - chain.1 .1);
+        if d.0.hypot(d.1) > 1e-6 {
+            return Some(d);
+        }
+        let last = chain.0.last()?;
+        let (d1, d2) = (
+            (last.x1 - chain.1 .0, last.y1 - chain.1 .1),
+            (last.x2 - chain.1 .0, last.y2 - chain.1 .1),
+        );
+        if d1.0.hypot(d1.1) >= d2.0.hypot(d2.1) {
+            Some(d1)
+        } else {
+            Some(d2)
+        }
+    };
+    let (Some(lv), Some(rv)) = (chain_dir(left), chain_dir(right)) else {
+        return false;
+    };
+    let cross = |a: (f64, f64), b: (f64, f64)| a.0 * b.1 - a.1 * b.0;
+    let denom = cross(lv, rv);
+    if denom.abs() <= 1e-8 * lv.0.hypot(lv.1) * rv.0.hypot(rv.1) {
+        return false;
+    }
+    let delta_far = (right.1 .0 - left.1 .0, right.1 .1 - left.1 .1);
+    let u = cross(delta_far, rv) / denom;
+    let v = cross(delta_far, lv) / denom;
+    if u <= 1e-6 || v <= 1e-6 {
+        return false;
+    }
+    let corner = (left.1 .0 + u * lv.0, left.1 .1 + u * lv.1);
+    let len_l = (corner.0 - left.1 .0).hypot(corner.1 - left.1 .1);
+    let len_r = (corner.0 - right.1 .0).hypot(corner.1 - right.1 .1);
+    if (len_l < SHORT_SEGMENT - 1e-6
+        && !segment_inside_terminal_copper(working, pads, net, &trace.layer, left.1, corner))
+        || (len_r < SHORT_SEGMENT - 1e-6
+            && !segment_inside_terminal_copper(working, pads, net, &trace.layer, right.1, corner))
+    {
+        return false;
+    }
+    let non_acute = unit_vec(left.1 .0 - corner.0, left.1 .1 - corner.1)
+        .zip(unit_vec(right.1 .0 - corner.0, right.1 .1 - corner.1))
+        .is_some_and(|(a, b)| a.0 * b.0 + a.1 * b.1 <= 1e-3);
+    if !non_acute {
+        return false;
+    }
+    for old in left.0.iter().chain(right.0.iter()) {
+        if !working.board.traces.iter().any(|t| t.id == old.id) {
+            return false;
+        }
+    }
+    let mut trial = working.clone();
+    trial.board.traces.retain(|t| {
+        !left.0.iter().any(|o| o.id == t.id) && !right.0.iter().any(|o| o.id == t.id)
+    });
+    if !straight_leg_is_clear(&trial, pads, net, &trace.layer, left.1, corner, left.3) {
+        return false;
+    }
+    let leg1 = BoardTrace {
+        id: next_board_id(&trial.board, "drag-trace"),
+        layer: trace.layer.clone(),
+        width: left.3,
+        net_name: trace.net_name.clone(),
+        x1: left.1 .0,
+        y1: left.1 .1,
+        x2: corner.0,
+        y2: corner.1,
+    };
+    trial.board.traces.push(leg1.clone());
+    if !straight_leg_is_clear(&trial, pads, net, &trace.layer, right.1, corner, right.3) {
+        return false;
+    }
+    let leg2 = BoardTrace {
+        id: next_board_id(&trial.board, "drag-trace"),
+        layer: trace.layer.clone(),
+        width: right.3,
+        net_name: trace.net_name.clone(),
+        x1: right.1 .0,
+        y1: right.1 .1,
+        x2: corner.0,
+        y2: corner.1,
+    };
+    trial.board.traces.push(leg2.clone());
+    *working = trial;
+    for old in left.0.iter().chain(right.0.iter()) {
+        operations.push(ChangeSetOperation::RemoveTrace {
+            trace_id: old.id.clone(),
+        });
+    }
+    for leg in [leg1, leg2] {
+        operations.push(ChangeSetOperation::AddTrace { trace: leg.clone() });
+        output.push(leg);
+    }
+    true
 }
 
 /// True when `t` contacts the interior `inner_a..inner_b` of segment `near..far`,
@@ -1686,10 +1891,24 @@ pub fn compute(
             left.as_ref().map_or(translated.0, |p| p.2),
             right.as_ref().map_or(translated.1, |p| p.2),
         );
-        // The selected point must remain strictly inside the moved segment.
-        let projection =
-            |p: (f64, f64)| ((p.0 - waypoint.0) * tx + (p.1 - waypoint.1) * ty) / (norm * norm);
-        if projection(moved.0) >= -1e-6 || projection(moved.1) <= 1e-6 {
+        let signed_len = ((moved.1 .0 - moved.0 .0) * tx + (moved.1 .1 - moved.0 .1) * ty) / norm;
+        if request.traces.len() == 1 && signed_len < SHORT_SEGMENT - 1e-6 {
+            if let (Some(l), Some(r)) = (left.as_ref(), right.as_ref()) {
+                if try_collapse_short_middle(
+                    &mut working,
+                    pads,
+                    &mut operations,
+                    &mut output,
+                    trace,
+                    l,
+                    r,
+                ) {
+                    continue;
+                }
+            }
+        }
+        // Keep the moved segment only when it preserves the original direction.
+        if signed_len <= 1e-6 {
             left = None;
             right = None;
         }
@@ -1765,18 +1984,33 @@ pub fn compute(
                     {
                         return true;
                     }
-                    let trim = 2.0 * radius + 1.0;
-                    if 2.0 * trim >= length {
+                    let da = point_segment_distance(middle_start.0, middle_start.1, old);
+                    let db = point_segment_distance(middle_end.0, middle_end.1, old);
+                    let trim = (2.0 * radius + 1.0).min(length);
+                    let from = if da <= radius + 1e-6 { trim } else { 0.0 };
+                    let to = if db <= radius + 1e-6 { trim } else { 0.0 };
+                    if from == 0.0 && to == 0.0 {
                         return false;
+                    }
+                    if from + to >= length {
+                        let a_departs_cleanly = from > 0.0
+                            && da <= radius + 1e-6
+                            && db >= length - da - 1e-3
+                            && db > da + 1e-6;
+                        let b_departs_cleanly = to > 0.0
+                            && db <= radius + 1e-6
+                            && da >= length - db - 1e-3
+                            && da > db + 1e-6;
+                        return a_departs_cleanly ^ b_departs_cleanly;
                     }
                     let u = (middle_end.0 - middle_start.0, middle_end.1 - middle_start.1);
                     let a = (
-                        middle_start.0 + u.0 * trim / length,
-                        middle_start.1 + u.1 * trim / length,
+                        middle_start.0 + u.0 * from / length,
+                        middle_start.1 + u.1 * from / length,
                     );
                     let b = (
-                        middle_end.0 - u.0 * trim / length,
-                        middle_end.1 - u.1 * trim / length,
+                        middle_end.0 - u.0 * to / length,
+                        middle_end.1 - u.1 * to / length,
                     );
                     segment_segment_distance(a, b, (old.x1, old.y1), (old.x2, old.y2))
                         >= radius - 1e-6
@@ -1787,13 +2021,36 @@ pub fn compute(
             left.as_ref().map_or(translated.0, |p| p.2),
             right.as_ref().map_or(translated.1, |p| p.2),
         );
-        let Some((middle_start, middle_end)) = std::iter::once(full)
-            .chain([0.375, 0.2, 0.05].into_iter().map(|half| {
+        let full_vec = (full.1 .0 - full.0 .0, full.1 .1 - full.0 .1);
+        let full_len2 = full_vec.0 * full_vec.0 + full_vec.1 * full_vec.1;
+        let anchor = if full_len2 > 1e-10 {
+            let s = (((waypoint.0 - full.0 .0) * full_vec.0
+                + (waypoint.1 - full.0 .1) * full_vec.1)
+                / full_len2)
+                .clamp(0.0, 1.0);
+            (full.0 .0 + s * full_vec.0, full.0 .1 + s * full_vec.1)
+        } else {
+            waypoint
+        };
+        let mut fallback_halves = Vec::with_capacity(4);
+        if norm >= SHORT_SEGMENT {
+            fallback_halves.push((SHORT_SEGMENT / 2.0) / norm);
+        }
+        fallback_halves.extend([0.375, 0.2, 0.05]);
+        let fallbacks: Vec<((f64, f64), (f64, f64))> = fallback_halves
+            .into_iter()
+            .filter(|half| {
+                half * 2.0 * norm >= SHORT_SEGMENT - 1e-6 || norm < SHORT_SEGMENT - 1e-6
+            })
+            .map(|half| {
                 (
-                    (waypoint.0 - half * tx, waypoint.1 - half * ty),
-                    (waypoint.0 + half * tx, waypoint.1 + half * ty),
+                    (anchor.0 - half * tx, anchor.1 - half * ty),
+                    (anchor.0 + half * tx, anchor.1 + half * ty),
                 )
-            }))
+            })
+            .collect();
+        let Some((middle_start, middle_end)) = std::iter::once(full)
+            .chain(fallbacks)
             .find(|(start, end)| middle_clear(*start, *end))
         else {
             return Err(format!("no clear dragged segment for {net}"));
@@ -1814,7 +2071,7 @@ pub fn compute(
         });
         let middle_index = output.len();
         output.push(middle);
-        for (start, target, leg_width, reuse) in [
+        for (start, target, leg_width, reuse, slid_collinear) in [
             (
                 left.as_ref().map_or((trace.x1, trace.y1), |p| p.1),
                 middle_start,
@@ -1822,6 +2079,8 @@ pub fn compute(
                 left.as_ref().is_some_and(|p| {
                     p.4 && (p.2 .0 - middle_start.0).hypot(p.2 .1 - middle_start.1) < 1e-6
                 }),
+                left.as_ref()
+                    .is_some_and(|p| (p.2 .0 - middle_start.0).hypot(p.2 .1 - middle_start.1) < 1e-6),
             ),
             (
                 right.as_ref().map_or((trace.x2, trace.y2), |p| p.1),
@@ -1830,6 +2089,9 @@ pub fn compute(
                 right.as_ref().is_some_and(|p| {
                     p.4 && (p.2 .0 - middle_end.0).hypot(p.2 .1 - middle_end.1) < 1e-6
                 }),
+                right
+                    .as_ref()
+                    .is_some_and(|p| (p.2 .0 - middle_end.0).hypot(p.2 .1 - middle_end.1) < 1e-6),
             ),
         ] {
             if (start.0 - target.0).hypot(start.1 - target.1) < 1e-6 {
@@ -1862,6 +2124,22 @@ pub fn compute(
                     x2: target.0,
                     y2: target.1,
                 }]
+            } else if let Some(direct) = slid_collinear
+                .then(|| {
+                    crate::leg_through_candidates_with_exempt(
+                        &scene(&working, pads, &resolved),
+                        start,
+                        target,
+                        vec![vec![start, target]],
+                        |a, b| segment_inside_terminal_copper(&working, pads, net, &trace.layer, a, b),
+                    )
+                    .into_iter()
+                    .next()
+                })
+                .flatten()
+            {
+                quick_legs += 1;
+                direct
             } else if let Some(fast) = quick_interactive_leg(&working, pads, &resolved) {
                 quick_legs += 1;
                 fast

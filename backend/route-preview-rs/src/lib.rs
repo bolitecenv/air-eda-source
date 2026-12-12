@@ -155,7 +155,7 @@ where
     let residual = dx.abs().min(dy.abs()).min((dx.abs() - dy.abs()).abs());
     let angle = dy.atan2(dx).to_degrees().rem_euclid(45.0);
     let dev = angle.min(45.0 - angle);
-    if residual > 1e-6 && residual <= 0.1 + 1e-9 && dev <= 0.25 {
+    if residual > 1e-6 && residual <= 0.1 + 1e-9 && dev <= 0.45 {
         candidates.push(vec![start, end]);
     }
     leg_through_candidates_with_exempt(scene, start, end, candidates, terminal_exempt)

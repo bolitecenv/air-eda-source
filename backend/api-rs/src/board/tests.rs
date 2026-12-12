@@ -1001,6 +1001,347 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
     }
 }
 
+async fn setup_usb_bump_project(id: &str) -> (AppState, Vec<BoardTrace>) {
+    let state = via_command_test_state();
+    let mut project = Project::new(id);
+    state.footprints.write().await.insert(
+        "Test:U2Diff".into(),
+        ComponentFootprint {
+            footprint_ref: Some("Test:U2Diff".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 20,
+                    "height": 30,
+                    "body": {"x": 0, "y": 0, "width": 20, "height": 30},
+                    "pads": [
+                        {"pin": "4", "x": 0.0, "y": 0.0, "width": 13.25, "height": 6.0},
+                        {"pin": "6", "x": 0.0, "y": 19.0, "width": 13.25, "height": 6.0}
+                    ]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    );
+    state.footprints.write().await.insert(
+        "Test:J1Diff".into(),
+        ComponentFootprint {
+            footprint_ref: Some("Test:J1Diff".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 20,
+                    "height": 20,
+                    "body": {"x": 0, "y": 0, "width": 20, "height": 20},
+                    "pads": [
+                        {"pin": "1", "x": 0.0, "y": 0.0, "width": 6.0, "height": 3.0},
+                        {"pin": "2", "x": 0.0, "y": 5.0, "width": 6.0, "height": 3.0}
+                    ]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    );
+    project.schematic.components.push(
+        serde_json::from_value(
+            serde_json::json!({"id": "J1", "refdes": "J1", "value": "USB", "footprint_ref": "Test:J1Diff"}),
+        )
+        .unwrap(),
+    );
+    project.schematic.components.push(
+        serde_json::from_value(
+            serde_json::json!({"id": "U2", "refdes": "U2", "value": "ESD", "footprint_ref": "Test:U2Diff"}),
+        )
+        .unwrap(),
+    );
+    project.schematic.nets.push(Net {
+        name: "USB_CONN_DM".into(),
+        pins: vec!["J1:1".into(), "U2:4".into()],
+    });
+    project.schematic.nets.push(Net {
+        name: "USB_CONN_DP".into(),
+        pins: vec!["J1:2".into(), "U2:6".into()],
+    });
+    project.board.parts.push(BoardPart {
+        id: "J1".into(),
+        component_id: "J1".into(),
+        component_path: None,
+        source_key: None,
+        refdes: "J1".into(),
+        footprint_ref: "Test:J1Diff".into(),
+        x: 87.05,
+        y: 185.1,
+        rotation: 0.,
+        flipped: false,
+        layer: "front".into(),
+        lock: None,
+    });
+    project.board.parts.push(BoardPart {
+        id: "U2".into(),
+        component_id: "U2".into(),
+        component_path: None,
+        source_key: None,
+        refdes: "U2".into(),
+        footprint_ref: "Test:U2Diff".into(),
+        x: 127.0,
+        y: 186.75,
+        rotation: 0.,
+        flipped: false,
+        layer: "front".into(),
+        lock: None,
+    });
+    project.design_rules.min_clearance = 1.5;
+    project
+        .board
+        .diff_pair_constraints
+        .push(BoardDiffPairConstraint {
+            id: "usb_conn_dp_dm".into(),
+            plus_net: "USB_CONN_DP".into(),
+            minus_net: "USB_CONN_DM".into(),
+            target_impedance_ohms: 90.0,
+            spacing: 2.0,
+            max_skew: 15.0,
+            length_tolerance: 20.0,
+            reference_layer: None,
+        });
+    let dm = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        id: id.into(),
+        layer: "front_copper".into(),
+        width: 2.5,
+        net_name: Some("USB_CONN_DM".into()),
+        x1,
+        y1,
+        x2,
+        y2,
+    };
+    let dp = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        id: id.into(),
+        layer: "front_copper".into(),
+        width: 2.5,
+        net_name: Some("USB_CONN_DP".into()),
+        x1,
+        y1,
+        x2,
+        y2,
+    };
+    let branch_0_6 = dm(
+        "diff-usb_conn_dp_dm-n-branch-0-6",
+        119.7,
+        184.3,
+        125.15,
+        189.75,
+    );
+    let drag_trace_8 = dm(
+        "drag-trace-8",
+        119.7,
+        184.3,
+        117.38301432828253,
+        186.6169856717175,
+    );
+    let traces = vec![
+        dm("diff-usb_conn_dp_dm-n-branch-0-3", 90.05, 186.6, 98.5, 186.6),
+        dm(
+            "drag-trace-9",
+            117.38301432828253,
+            186.6169856717175,
+            98.5,
+            186.6,
+        ),
+        drag_trace_8.clone(),
+        branch_0_6.clone(),
+        dm(
+            "diff-usb_conn_dp_dm-n-branch-0-7",
+            125.15,
+            189.75,
+            133.62,
+            189.75,
+        ),
+        dp("diff-usb_conn_dp_dm-p-branch-1-0", 90.05, 191.6, 98.0, 201.6),
+        dp("diff-usb_conn_dp_dm-p-branch-1-1", 98.0, 201.6, 105.15, 208.75),
+        dp(
+            "diff-usb_conn_dp_dm-p-branch-1-2",
+            105.15,
+            208.75,
+            133.62,
+            208.75,
+        ),
+    ];
+    project.board.traces = traces;
+    state
+        .projects
+        .write()
+        .await
+        .insert(project.id.clone(), project);
+    (state, vec![branch_0_6, drag_trace_8])
+}
+
+#[tokio::test]
+async fn drag_shortening_diagonal_collapses_short_neighbor_and_slides_cleanly() {
+    let (state, picked) = setup_usb_bump_project("usb-shorten-diag").await;
+    let branch_0_6 = &picked[0];
+
+    for (label, cx, cy) in [
+        ("dy-2", 122.425, 185.025),
+        ("dy-1", 122.425, 186.025),
+        ("dy+0.5", 122.425, 187.525),
+        ("dy+1.0", 122.425, 188.025),
+        ("dy+2.0", 122.425, 189.025),
+        ("dy+3.0", 122.425, 190.025),
+        ("dy+4.0", 122.425, 191.025),
+        ("dy+5.0", 122.425, 192.025),
+        ("dy+6.0", 122.425, 193.025),
+        ("dy+8.0", 122.425, 195.025),
+        ("down-left", 119.0, 189.5),
+    ] {
+        let response = preview_drag_route(
+            Path("usb-shorten-diag".into()),
+            State(state.clone()),
+            Json(DragRouteRequest {
+                drag_endpoint: None,
+                traces: vec![branch_0_6.clone()],
+                picked_id: branch_0_6.id.clone(),
+                grab_x: 122.425,
+                grab_y: 187.025,
+                cursor_x: cx,
+                cursor_y: cy,
+            }),
+        )
+        .await
+        .into_response();
+        let status = response.status();
+        let body: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(status, StatusCode::OK, "{label}: {body}");
+        assert_eq!(body["preview"]["safe_to_apply"], true, "{label}: {body}");
+        assert_eq!(body["preview"]["new_issue_count"], 0, "{label}: {body}");
+        assert_eq!(
+            body["preview"]["regression_issue_count"], 0,
+            "{label}: {body}"
+        );
+        let traces = body["traces"].as_array().unwrap();
+        assert_eq!(traces.len(), 3, "{label}: {body}");
+        for t in traces {
+            let len = (t["x2"].as_f64().unwrap() - t["x1"].as_f64().unwrap())
+                .hypot(t["y2"].as_f64().unwrap() - t["y1"].as_f64().unwrap());
+            assert!(len >= 3.0 - 1e-6, "{label} short seg len={len}: {t}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn drag_short_bump_segment_collapses_to_clean_corner() {
+    let (state, picked) = setup_usb_bump_project("usb-collapse-bump").await;
+    let drag_trace_8 = &picked[1];
+
+    for (label, dy) in [("dy+1", 1.0), ("dy+2", 2.0), ("dy+3", 3.0)] {
+        let response = preview_drag_route(
+            Path("usb-collapse-bump".into()),
+            State(state.clone()),
+            Json(DragRouteRequest {
+                drag_endpoint: None,
+                traces: vec![drag_trace_8.clone()],
+                picked_id: drag_trace_8.id.clone(),
+                grab_x: 118.54,
+                grab_y: 185.46,
+                cursor_x: 118.54,
+                cursor_y: 185.46 + dy,
+            }),
+        )
+        .await
+        .into_response();
+        let status = response.status();
+        let body: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(status, StatusCode::OK, "{label}: {body}");
+        assert_eq!(body["preview"]["safe_to_apply"], true, "{label}: {body}");
+        assert_eq!(body["preview"]["new_issue_count"], 0, "{label}: {body}");
+        assert_eq!(
+            body["preview"]["regression_issue_count"], 0,
+            "{label}: {body}"
+        );
+        let traces = body["traces"].as_array().unwrap();
+        assert_eq!(traces.len(), 2, "{label}: {body}");
+        for t in traces {
+            let len = (t["x2"].as_f64().unwrap() - t["x1"].as_f64().unwrap())
+                .hypot(t["y2"].as_f64().unwrap() - t["y1"].as_f64().unwrap());
+            assert!(len >= 3.0 - 1e-6, "{label} short seg len={len}: {t}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn drag_sliding_extension_respects_obstacle_when_collapsing_short_stub() {
+    let (state, picked) = setup_usb_bump_project("usb-ext-obstacle").await;
+    let branch_0_6 = &picked[0];
+    let obstacle = BoardTrace {
+        id: "blocker-vbus".into(),
+        layer: "front_copper".into(),
+        width: 2.0,
+        net_name: Some("OTHER".into()),
+        x1: 120.0,
+        y1: 185.0,
+        x2: 120.0,
+        y2: 187.5,
+    };
+    state
+        .projects
+        .write()
+        .await
+        .get_mut("usb-ext-obstacle")
+        .unwrap()
+        .board
+        .traces
+        .push(obstacle.clone());
+
+    let response = preview_drag_route(
+        Path("usb-ext-obstacle".into()),
+        State(state.clone()),
+        Json(DragRouteRequest {
+            drag_endpoint: None,
+            traces: vec![branch_0_6.clone()],
+            picked_id: branch_0_6.id.clone(),
+            grab_x: 122.425,
+            grab_y: 187.025,
+            cursor_x: 122.425,
+            cursor_y: 188.025,
+        }),
+    )
+    .await
+    .into_response();
+    let status = response.status();
+    let body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    if status == StatusCode::OK {
+        for t in body["traces"].as_array().unwrap() {
+            let p = (t["x1"].as_f64().unwrap(), t["y1"].as_f64().unwrap());
+            let q = (t["x2"].as_f64().unwrap(), t["y2"].as_f64().unwrap());
+            let w = t["width"].as_f64().unwrap();
+            let dist = segment_segment_distance(
+                p,
+                q,
+                (obstacle.x1, obstacle.y1),
+                (obstacle.x2, obstacle.y2),
+            );
+            assert!(
+                dist >= (w + obstacle.width) / 2.0 + 1.5 - 1e-6,
+                "clearance violated ({dist}): {t}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn drag_dangling_endpoint_detours_without_leaving_the_old_endpoint() {
     let state = via_command_test_state();
