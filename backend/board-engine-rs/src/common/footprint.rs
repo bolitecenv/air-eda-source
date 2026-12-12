@@ -1129,12 +1129,22 @@ pub fn resolved_part_world_bbox(part: &BoardPart, geom: &ResolvedGeom) -> (f64, 
 
 /// The four corners of the native placement envelope, in perimeter order and board coordinates.
 pub fn resolved_courtyard_corners(part: &BoardPart, geom: &ResolvedGeom) -> [(f64, f64); 4] {
-    let (mut min_x, mut min_y, mut max_x, mut max_y) = (
-        0.0_f64.min(geom.body.x),
-        0.0_f64.min(geom.body.y),
-        geom.width.max(geom.body.x + geom.body.width),
-        geom.height.max(geom.body.y + geom.body.height),
-    );
+    let has_body = geom.body.x.is_finite()
+        && geom.body.y.is_finite()
+        && geom.body.width.is_finite()
+        && geom.body.height.is_finite()
+        && geom.body.width > 0.0
+        && geom.body.height > 0.0;
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = if has_body {
+        (
+            geom.body.x,
+            geom.body.y,
+            geom.body.x + geom.body.width,
+            geom.body.y + geom.body.height,
+        )
+    } else {
+        (0.0, 0.0, geom.width, geom.height)
+    };
     for pad in &geom.pads {
         min_x = min_x.min(pad.cx - pad.w / 2.0);
         min_y = min_y.min(pad.cy - pad.h / 2.0);

@@ -1182,6 +1182,101 @@ mod zone_tests {
         }
     }
 
+    #[test]
+    fn courtyard_ignores_canvas_render_margin_beyond_body_and_pads() {
+        let mut library = HashMap::from([(
+            "R_0603".into(),
+            ComponentFootprint {
+                footprint_ref: Some("Test:R_0603".into()),
+                footprint_model: Some(crate::FootprintModel {
+                    width: 34.5,
+                    height: 19.5,
+                    body: crate::FootprintBody {
+                        x: 3.0,
+                        y: 3.0,
+                        width: 28.5,
+                        height: 13.5,
+                        round: None,
+                    },
+                    pads: vec![
+                        crate::FootprintPad {
+                            pin: "1".into(),
+                            x: 5.0,
+                            y: 5.0,
+                            width: 8.0,
+                            height: 9.5,
+                            round: None,
+                            shape: None,
+                            angle: None,
+                            roundrect_rratio: None,
+                            plated_through: None,
+                            hole_diameter: None,
+                            hole_shape: None,
+                            hole_width: None,
+                            hole_height: None,
+                            opposite_side: None,
+                        },
+                        crate::FootprintPad {
+                            pin: "2".into(),
+                            x: 21.5,
+                            y: 5.0,
+                            width: 8.0,
+                            height: 9.5,
+                            round: None,
+                            shape: None,
+                            angle: None,
+                            roundrect_rratio: None,
+                            plated_through: None,
+                            hole_diameter: None,
+                            hole_shape: None,
+                            hole_width: None,
+                            hole_height: None,
+                            opposite_side: None,
+                        },
+                    ],
+                    silk: vec![],
+                }),
+                ..Default::default()
+            },
+        )]);
+        let mut p = project_with_zones(vec![]);
+        p.board.parts[0].footprint_ref = "Test:R_0603".into();
+        p.board.parts[0].x = 100.0;
+        p.board.parts[0].y = 100.0;
+        let mut other = p.board.parts[0].clone();
+        other.id = "r2".into();
+        other.refdes = "R2".into();
+        other.x = 130.0;
+        p.board.parts.push(other);
+
+        // 30.0 canvas units apart: 34.5 render boxes would overlap by 0.45 mm,
+        // but the 28.5 bodies leave a 0.15 mm gap.
+        assert!(!board_copper_drc(&p, &library)
+            .iter()
+            .any(|i| i.code == "BOARD_PART_OVERLAP"));
+
+        // 28.0 canvas units apart: 28.5 bodies overlap by 0.05 mm.
+        p.board.parts[1].x = 128.0;
+        let issues = board_copper_drc(&p, &library);
+        let overlaps: Vec<_> = issues
+            .iter()
+            .filter(|i| i.code == "BOARD_PART_OVERLAP")
+            .collect();
+        assert_eq!(overlaps.len(), 1);
+        assert_eq!(
+            overlaps[0]
+                .detail
+                .as_ref()
+                .unwrap()
+                .collision
+                .as_ref()
+                .unwrap()
+                .actual_gap_mm,
+            -0.05
+        );
+        let _ = &mut library;
+    }
+
     fn zone(id: &str, net: &str, outline: Vec<[f64; 2]>) -> BoardZone {
         BoardZone {
             id: id.to_string(),

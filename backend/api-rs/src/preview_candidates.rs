@@ -394,7 +394,7 @@ mod tests {
         let r1 = &first["courtyards"][0];
         assert_eq!(r1["part_id"], "bp-r1");
         assert_eq!(r1["has_plated_pads"], false);
-        assert_eq!(r1["bounds"], json!([95.0, 100.0, 120.0, 110.0]));
+        assert_eq!(r1["bounds"], json!([95.0, 100.0, 115.0, 110.0]));
         let edge = "/api/v1/projects/courts/board/region?x_min=95&x_max=96&y_min=101&y_max=102&include_courtyards=true";
         let (_, edge) = call(app.clone(), "GET", edge, json!(null)).await;
         assert_eq!(edge["total"]["pads"], 0);
@@ -430,17 +430,17 @@ mod tests {
         assert_eq!(part["before"]["courtyard_bounds"], r1["bounds"]);
         assert_eq!(
             r1["corners"],
-            json!([[95.0, 100.0], [120.0, 100.0], [120.0, 110.0], [95.0, 110.0]])
+            json!([[95.0, 100.0], [115.0, 100.0], [115.0, 110.0], [95.0, 110.0]])
         );
         assert_eq!(part["before"]["courtyard_corners"], r1["corners"]);
         assert_eq!(
             part["after"]["courtyard_corners"],
-            json!([[145.0, 100.0], [170.0, 100.0], [170.0, 110.0], [145.0, 110.0]])
+            json!([[145.0, 100.0], [165.0, 100.0], [165.0, 110.0], [145.0, 110.0]])
         );
         let rotated = &second["courtyards"][0]["corners"];
         assert_eq!(rotated.as_array().unwrap().len(), 4);
         let point = |i: usize, axis: usize| rotated[i][axis].as_f64().unwrap();
-        let projected_edge = 25.0 * std::f64::consts::FRAC_1_SQRT_2;
+        let projected_edge = 20.0 * std::f64::consts::FRAC_1_SQRT_2;
         for axis in 0..2 {
             assert!((point(0, axis) - point(1, axis) - projected_edge).abs() < 1e-9);
         }
