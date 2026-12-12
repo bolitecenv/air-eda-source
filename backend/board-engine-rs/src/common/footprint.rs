@@ -1194,6 +1194,55 @@ pub fn courtyard_bounds(corners: &[(f64, f64); 4]) -> (f64, f64, f64, f64) {
     bounds
 }
 
+/// Minimum translation to separate two overlapping rectangular courtyards.
+/// Projection on both rectangles' edge normals also handles containment.
+pub fn courtyard_penetration(a: &[(f64, f64); 4], b: &[(f64, f64); 4]) -> Option<f64> {
+    const EPS: f64 = 1e-6;
+    let mut depth = f64::INFINITY;
+    for corners in [a, b] {
+        for edge in corners[..3].windows(2) {
+            let dx = edge[1].0 - edge[0].0;
+            let dy = edge[1].1 - edge[0].1;
+            let length = dx.hypot(dy);
+            if length == 0.0 {
+                return None;
+            }
+            let project = |rect: &[(f64, f64); 4]| {
+                let values = rect.map(|(x, y)| ((x - a[0].0) * dy - (y - a[0].1) * dx) / length);
+                values.iter().fold((values[0], values[0]), |(lo, hi), &v| {
+                    (lo.min(v), hi.max(v))
+                })
+            };
+            let (a_lo, a_hi) = project(a);
+            let (b_lo, b_hi) = project(b);
+            let overlap = (a_hi - b_lo).min(b_hi - a_lo);
+            if overlap <= EPS {
+                return None;
+            }
+            depth = depth.min(overlap);
+        }
+    }
+    Some(depth)
+}
+
+/// Signed distance between two 4-corner courtyards in canvas units (negative when overlapping).
+pub fn courtyard_signed_gap(a: &[(f64, f64); 4], b: &[(f64, f64); 4]) -> f64 {
+    if let Some(depth) = courtyard_penetration(a, b) {
+        return -depth;
+    }
+    let mut best = f64::INFINITY;
+    for i in 0..4 {
+        let a0 = a[i];
+        let a1 = a[(i + 1) % 4];
+        for j in 0..4 {
+            let (p, q) =
+                crate::common::geometry::closest_points_segment_segment(a0, a1, b[j], b[(j + 1) % 4]);
+            best = best.min((p.0 - q.0).hypot(p.1 - q.1));
+        }
+    }
+    best
+}
+
 /// The 3D model a footprint references, resolved to a file on disk plus the
 /// placement KiCad applies to it (offset in mm, scale, rotation in degrees).
 #[derive(Debug, Serialize)]

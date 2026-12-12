@@ -552,10 +552,30 @@ fn preview_board_changeset_impl(
         &after_connectivity.nets,
     );
     let connectivity_non_regressing = connectivity_non_regressing(&affected_nets);
+    let moved_parts = moved_parts_preview(project, &candidate, library, changeset);
+    let placement_delta = if !moved_parts.is_empty() {
+        let before_pa = crate::board::analyze_board_placement(project, library);
+        let after_pa = crate::board::analyze_board_placement(&candidate, library);
+        Some(PlacementDeltaPreview {
+            total_hpwl_before_mm: before_pa.summary.total_hpwl_mm,
+            total_hpwl_after_mm: after_pa.summary.total_hpwl_mm,
+            signal_hpwl_before_mm: before_pa.summary.signal_hpwl_mm,
+            signal_hpwl_after_mm: after_pa.summary.signal_hpwl_mm,
+            ratsnest_crossings_before: before_pa.summary.ratsnest_crossings,
+            ratsnest_crossings_after: after_pa.summary.ratsnest_crossings,
+            worst_decoupling_before_mm: before_pa.summary.worst_decoupling_mm,
+            worst_decoupling_after_mm: after_pa.summary.worst_decoupling_mm,
+            tight_courtyard_pairs: after_pa.tight_courtyard_pairs,
+            edge_clearances: after_pa.edge_clearances,
+        })
+    } else {
+        None
+    };
     Ok(BoardChangeSetPreviewResponse {
         candidate_id: None,
         base_revision: None,
-        moved_parts: moved_parts_preview(project, &candidate, library, changeset),
+        moved_parts,
+        placement_delta,
         would_apply: true,
         before_issue_counts: issue_counts(&before_issues),
         after_issue_counts: issue_counts(&after_issues),
@@ -1442,6 +1462,8 @@ pub(crate) struct BoardChangeSetPreviewResponse {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) moved_parts: Vec<MovedPartPreview>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) placement_delta: Option<PlacementDeltaPreview>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) silkscreen_change: Option<serde_json::Value>,
     pub(crate) would_apply: bool,
     pub(crate) before_issue_counts: BTreeMap<String, usize>,
@@ -1454,6 +1476,20 @@ pub(crate) struct BoardChangeSetPreviewResponse {
     pub(crate) affected_nets: Vec<AffectedNetPreview>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) diff_pair_metrics: Vec<DiffPairPreviewMetric>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct PlacementDeltaPreview {
+    pub(crate) total_hpwl_before_mm: f64,
+    pub(crate) total_hpwl_after_mm: f64,
+    pub(crate) signal_hpwl_before_mm: f64,
+    pub(crate) signal_hpwl_after_mm: f64,
+    pub(crate) ratsnest_crossings_before: usize,
+    pub(crate) ratsnest_crossings_after: usize,
+    pub(crate) worst_decoupling_before_mm: Option<f64>,
+    pub(crate) worst_decoupling_after_mm: Option<f64>,
+    pub(crate) tight_courtyard_pairs: Vec<board_engine_rs::board::CourtyardGapCheck>,
+    pub(crate) edge_clearances: Vec<board_engine_rs::board::PartEdgeClearanceCheck>,
 }
 
 #[derive(Debug, Clone, Serialize)]

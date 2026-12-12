@@ -3,7 +3,23 @@ use crate::{AppState, ErrorResponse};
 pub(crate) use board_engine_rs::board::render::*;
 
 use crate::auth::State;
-use axum::{extract::Path, http::StatusCode, response::IntoResponse, Json};
+use axum::{
+    extract::{Path, Query},
+    http::StatusCode,
+    response::IntoResponse,
+    Json,
+};
+use serde::Deserialize;
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct BoardRenderQuery {
+    #[serde(default)]
+    show_ratsnest: bool,
+    #[serde(default)]
+    show_courtyards: bool,
+    #[serde(default)]
+    exclude_power_ratsnest: bool,
+}
 
 pub(crate) async fn get_board_render_model(
     Path(id): Path<String>,
@@ -43,6 +59,7 @@ pub(crate) async fn get_board_render_model(
 
 pub(crate) async fn render_board(
     Path(id): Path<String>,
+    Query(query): Query<BoardRenderQuery>,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
     let projects = state.projects.read().await;
@@ -56,5 +73,17 @@ pub(crate) async fn render_board(
             .into_response();
     };
     let library = state.project_footprints(project).await;
-    (StatusCode::OK, Json(render_board_svg(project, &library))).into_response()
+    (
+        StatusCode::OK,
+        Json(render_board_svg_with_options(
+            project,
+            &library,
+            BoardRenderOptions {
+                show_ratsnest: query.show_ratsnest,
+                show_courtyards: query.show_courtyards,
+                exclude_power_ratsnest: query.exclude_power_ratsnest,
+            },
+        )),
+    )
+        .into_response()
 }

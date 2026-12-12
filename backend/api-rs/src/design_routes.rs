@@ -531,6 +531,34 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
             "/api/v1/projects/:id/board/auto-place",
             post(auto_place_board),
         )
+        .route(
+            "/api/v1/projects/:id/board/move-parts",
+            post(move_parts),
+        )
+        .route(
+            "/api/v1/projects/:id/board/place-near-pin",
+            post(place_near_pin),
+        )
+        .route(
+            "/api/v1/projects/:id/board/align-parts",
+            post(align_parts),
+        )
+        .route(
+            "/api/v1/projects/:id/board/snap-to-edge",
+            post(snap_to_edge),
+        )
+        .route(
+            "/api/v1/projects/:id/board/reflow-into-outline",
+            post(reflow_parts_into_outline),
+        )
+        .route(
+            "/api/v1/projects/:id/board/move-refdes",
+            post(board_text::move_refdes),
+        )
+        .route(
+            "/api/v1/projects/:id/board/auto-place-silkscreen",
+            post(board_text::auto_place_silkscreen),
+        )
         .route("/api/v1/projects/:id/fix-shorts", post(fix_shorts_handler))
         .route(
             "/api/v1/projects/:id/autoroute/match-lengths",

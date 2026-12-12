@@ -1057,9 +1057,24 @@ pub struct BoardRenderResponse {
     pub height: f64,
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BoardRenderOptions {
+    pub show_ratsnest: bool,
+    pub show_courtyards: bool,
+    pub exclude_power_ratsnest: bool,
+}
+
 pub fn render_board_svg(
     project: &Project,
     library: &HashMap<String, ComponentFootprint>,
+) -> BoardRenderResponse {
+    render_board_svg_with_options(project, library, BoardRenderOptions::default())
+}
+
+pub fn render_board_svg_with_options(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    options: BoardRenderOptions,
 ) -> BoardRenderResponse {
     let physical = crate::common::copper_graphics::physical_board(project, library);
     let board = physical.as_ref();
@@ -1298,7 +1313,49 @@ pub fn render_board_svg(
             "<path d=\"{path}\" fill=\"none\" stroke=\"#e2e8f0\" stroke-width=\"1.5\"/>\n"
         ));
     }
-    // Refdes labels.
+    if options.show_courtyards {
+        for part in &board.parts {
+            let Some(geom) = resolve_part_geometry(&part.footprint_ref, library) else {
+                continue;
+            };
+            let corners = resolved_courtyard_corners(part, &geom);
+            let pts: String = corners
+                .iter()
+                .map(|&(x, y)| format!("{:.2},{:.2}", x, y))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let color = if part.layer == "back" || part.flipped {
+                "#a78bfa"
+            } else {
+                "#38bdf8"
+            };
+            svg.push_str(&format!(
+                "<polygon class=\"courtyard\" points=\"{pts}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"0.6\" stroke-dasharray=\"2.5,1.5\" opacity=\"0.75\"/>\n"
+            ));
+        }
+    }
+    if options.show_ratsnest {
+        let conn = crate::common::connectivity::board_connectivity(project, library);
+        for open in &conn.open_connections {
+            let is_gnd = crate::board::placement::net_is_gnd(&open.net_name);
+            let is_power = crate::board::placement_analysis::net_is_power(&open.net_name);
+            if options.exclude_power_ratsnest && (is_gnd || is_power) {
+                continue;
+            }
+            let color = if is_gnd {
+                "#94a3b8"
+            } else if is_power {
+                "#f59e0b"
+            } else {
+                "#22d3ee"
+            };
+            svg.push_str(&format!(
+                "<line class=\"ratsnest\" x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"{color}\" stroke-width=\"0.7\" stroke-dasharray=\"2,2\" opacity=\"0.75\"/>\n",
+                open.from_x, open.from_y, open.to_x, open.to_y
+            ));
+        }
+    }
+    // Refdes labels: anchor at the rotated world courtyard rather than unrotated part.x/y.
     for part in &board.parts {
         if board
             .texts
@@ -1307,19 +1364,139 @@ pub fn render_board_svg(
         {
             continue;
         }
+        let (lx, ly) = part_world_bbox(part, library)
+            .map(|(x0, y0, x1, _)| ((x0 + x1) / 2.0, y0 - 2.0))
+            .unwrap_or((part.x, part.y - 2.0));
         let refdes = part
             .refdes
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;");
         svg.push_str(&format!(
-            "<text x=\"{:.2}\" y=\"{:.2}\" fill=\"#e6edf3\" font-size=\"8\" font-family=\"monospace\">{}</text>\n",
-            part.x,
-            part.y - 2.0,
+            "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\" fill=\"#e6edf3\" font-size=\"8\" font-family=\"monospace\">{}</text>\n",
+            lx,
+            ly,
             refdes
         ));
     }
     svg.push_str("</svg>\n");
 
     BoardRenderResponse { svg, width, height }
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+    use crate::{FootprintBody, FootprintModel, FootprintPad};
+    use core_rs::{BoardPart, Component, Net};
+
+    #[test]
+    fn render_board_places_rotated_refdes_at_world_bbox_and_renders_overlays() {
+        let fp = ComponentFootprint {
+            id: "hdr".into(),
+            footprint_ref: Some("HDR".into()),
+            footprint_model: Some(FootprintModel {
+                width: 40.0,
+                height: 20.0,
+                body: FootprintBody {
+                    x: 2.0,
+                    y: 2.0,
+                    width: 36.0,
+                    height: 16.0,
+                    round: None,
+                },
+                pads: vec![FootprintPad {
+                    pin: "1".into(),
+                    x: 5.0,
+                    y: 7.0,
+                    width: 6.0,
+                    height: 6.0,
+                    round: None,
+                    shape: Some("rect".into()),
+                    angle: None,
+                    roundrect_rratio: None,
+                    plated_through: Some(false),
+                    hole_diameter: None,
+                    hole_shape: None,
+                    hole_width: None,
+                    hole_height: None,
+                    opposite_side: None,
+                }],
+                silk: Vec::new(),
+            }),
+            ..Default::default()
+        };
+        let lib = HashMap::from([("HDR".into(), fp)]);
+        let mut p = Project::new("render-opts");
+        p.schematic.components = vec![
+            Component { id: "j1".into(), refdes: "J1".into(), value: "HDR".into(), footprint_ref: Some("HDR".into()), symbol_ref: None },
+            Component { id: "j2".into(), refdes: "J2".into(), value: "HDR".into(), footprint_ref: Some("HDR".into()), symbol_ref: None },
+        ];
+        p.schematic.nets = vec![
+            Net { name: "SIG".into(), pins: vec!["j1:1".into(), "j2:1".into()] },
+            Net { name: "+3V3".into(), pins: vec!["j1:1".into(), "j2:1".into()] },
+        ];
+        p.schematic.synchronize_top_module_from_legacy_view();
+        p.board.parts = vec![
+            BoardPart {
+                id: "p1".into(),
+                component_id: "j1".into(),
+                component_path: None,
+                source_key: None,
+                refdes: "J1".into(),
+                footprint_ref: "HDR".into(),
+                x: 100.0,
+                y: 300.0,
+                layer: "front".into(),
+                rotation: 90.0,
+                flipped: false,
+                lock: None,
+            },
+            BoardPart {
+                id: "p2".into(),
+                component_id: "j2".into(),
+                component_path: None,
+                source_key: None,
+                refdes: "J2".into(),
+                footprint_ref: "HDR".into(),
+                x: 200.0,
+                y: 300.0,
+                layer: "front".into(),
+                rotation: 0.0,
+                flipped: false,
+                lock: None,
+            },
+        ];
+
+        let svg_with_all = render_board_svg_with_options(
+            &p,
+            &lib,
+            BoardRenderOptions {
+                show_courtyards: true,
+                show_ratsnest: true,
+                exclude_power_ratsnest: false,
+            },
+        )
+        .svg;
+        assert!(svg_with_all.contains("class=\"courtyard\""));
+        assert!(svg_with_all.contains("class=\"ratsnest\""));
+        // Rotated J1 world bbox is x=[112, 128], y=[292, 328] -> text x="120.00" y="290.00"
+        assert!(svg_with_all.contains("x=\"120.00\" y=\"290.00\""));
+
+        // Excluding power ratsnest suppresses +3V3 if SIG wasn't connected? Test with SIG-only removed:
+        p.schematic.nets = vec![Net { name: "+3V3".into(), pins: vec!["j1:1".into(), "j2:1".into()] }];
+        p.schematic.synchronize_top_module_from_legacy_view();
+        let svg_no_pwr = render_board_svg_with_options(
+            &p,
+            &lib,
+            BoardRenderOptions {
+                show_courtyards: false,
+                show_ratsnest: true,
+                exclude_power_ratsnest: true,
+            },
+        )
+        .svg;
+        assert!(!svg_no_pwr.contains("class=\"courtyard\""));
+        assert!(!svg_no_pwr.contains("class=\"ratsnest\""));
+    }
 }

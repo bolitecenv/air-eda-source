@@ -26,6 +26,18 @@ test('atomic net batch and asynchronous routing expose compact, complete evidenc
       res.end(JSON.stringify({ started: true }));
     } else if (req.url.endsWith('/board/changeset-preview')) {
       res.end(JSON.stringify({safe_to_apply:true,new_issue_count:0,regression_issue_count:0}));
+    } else if (
+      req.url.endsWith('/board/move-parts') ||
+      req.url.endsWith('/board/place-near-pin') ||
+      req.url.endsWith('/board/align-parts') ||
+      req.url.endsWith('/board/snap-to-edge') ||
+      req.url.endsWith('/board/reflow-into-outline') ||
+      req.url.endsWith('/board/move-refdes') ||
+      req.url.endsWith('/board/auto-place-silkscreen')
+    ) {
+      res.end(JSON.stringify({ ok: true, applied: 1, moved: [] }));
+    } else if (req.url.startsWith('/api/v1/projects/test/board/render')) {
+      res.end(JSON.stringify({ svg: '<svg/>', width: 100, height: 100 }));
     } else if (req.url.endsWith('/board/sync-from-schematic')) {
       res.end(JSON.stringify({ added: 0, kept: 1, removed: 0, traces_pruned: 0, applied: false,
         board: { parts: [{ id: 'u1', footprint_ref: 'manufacturer' }], traces: Array.from({length:400}, (_,i)=>({id:`t${i}`})), vias: [] } }));
@@ -116,6 +128,35 @@ test('atomic net batch and asynchronous routing expose compact, complete evidenc
     assert.deepEqual(calls.at(-2).body, {
       nets: localGroups.map(group => ({ ...group, style: 'wire' })),
     }, 'same-name local groups retain separate wire requests, not one global chain or per-pin labels');
+
+    const batchMoved = await client.callTool({
+      name: 'move_parts',
+      arguments: { project_id: 'test', parts: [{ part_id: 'c1', center_x: 100, center_y: 120, rotation: 90 }], preview: true },
+    });
+    assert.ok(!batchMoved.isError);
+    assert.equal(calls.at(-1).path, '/api/v1/projects/test/board/move-parts');
+    assert.equal(calls.at(-1).body.preview, true);
+
+    const rendered = await client.callTool({
+      name: 'render_board',
+      arguments: { project_id: 'test', show_ratsnest: true, show_courtyards: true, exclude_power_ratsnest: true },
+    });
+    assert.ok(!rendered.isError);
+    assert.equal(calls.at(-1).path, '/api/v1/projects/test/board/render?show_ratsnest=true&show_courtyards=true&exclude_power_ratsnest=true');
+
+    for (const [name, args, suffix] of [
+      ['move_part', { project_id: 'test', part_id: 'u1', center_x: 50, center_y: 60 }, '/board/move-parts'],
+      ['place_near_pin', { project_id: 'test', part_id: 'c1', target_part_id: 'u1', target_pin: '1' }, '/board/place-near-pin'],
+      ['align_parts', { project_id: 'test', part_ids: ['r1', 'r2'], axis: 'y' }, '/board/align-parts'],
+      ['snap_to_edge', { project_id: 'test', part_id: 'j1', edge: 'left', overhang_mm: 1.0 }, '/board/snap-to-edge'],
+      ['reflow_parts_into_outline', { project_id: 'test', margin_mm: 0.5 }, '/board/reflow-into-outline'],
+      ['move_refdes', { project_id: 'test', part_id: 'j5', x: 100, y: 350 }, '/board/move-refdes'],
+      ['auto_place_silkscreen', { project_id: 'test', preview: true }, '/board/auto-place-silkscreen'],
+    ]) {
+      const r = await client.callTool({ name, arguments: args });
+      assert.ok(!r.isError, `${name} should succeed`);
+      assert.ok(calls.at(-1).path.endsWith(suffix));
+    }
 
   } finally {
     await client.close();

@@ -11,3 +11,5 @@ pub mod placement;
 pub use placement::*;
 pub mod placement_analysis;
 pub use placement_analysis::*;
+pub mod placement_tools;
+pub use placement_tools::*;

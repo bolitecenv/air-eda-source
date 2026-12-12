@@ -6,10 +6,15 @@
 //! cardinal rotation hints.
 
 use crate::board::placement::{board_territories, net_is_gnd};
+use crate::board::placement_tools::{is_likely_edge_connector, origin_for_center};
 use crate::common::footprint::{
-    part_world_bbox, resolve_board_pads, resolve_part_geometry, BoardPad,
+    courtyard_bounds, courtyard_signed_gap, part_world_bbox, resolve_board_pads,
+    resolve_part_geometry, resolved_courtyard_corners, BoardPad,
 };
-use crate::common::geometry::transform_footprint_point;
+use crate::common::geometry::{
+    board_outline_polygon, point_in_polygon, segment_polygon_boundary_distance,
+    transform_footprint_point,
+};
 use crate::ComponentFootprint;
 use core_rs::{board_part_component_path, Project};
 use serde::Serialize;
@@ -19,6 +24,8 @@ const CANVAS_PER_MM: f64 = 10.0;
 const DECOUP_GOOD_MM: f64 = 2.5;
 const DECOUP_WARN_MM: f64 = 4.5;
 const SATELLITE_WARN_MM: f64 = 5.0;
+const COURTYARD_CLEARANCE_WARN_MM: f64 = 0.30;
+const EDGE_CLEARANCE_WARN_MM: f64 = 0.50;
 
 fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
@@ -44,6 +51,9 @@ pub struct PlacementAnalysisSummary {
     pub territory_count: usize,
     pub territory_outliers_count: usize,
     pub territory_overlaps_count: usize,
+    pub tight_courtyard_pairs_count: usize,
+    pub edge_clearance_warnings_count: usize,
+    pub parts_outside_outline_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -119,14 +129,51 @@ pub struct PlacementGroupMetric {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct CourtyardGapCheck {
+    pub part_a: String,
+    pub refdes_a: String,
+    pub part_b: String,
+    pub refdes_b: String,
+    pub gap_mm: f64,
+    pub overlap: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PartEdgeClearanceCheck {
+    pub part_id: String,
+    pub refdes: String,
+    pub edge_gap_mm: f64,
+    pub outside: bool,
+    pub edge_connector: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct IcRotationOption {
+    pub rotation: f64,
+    pub wire_mm: f64,
+    pub crossings: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct IcRotationComparison {
+    pub refdes: String,
+    pub part_id: String,
+    pub current_rotation: f64,
+    pub best_rotation: f64,
+    pub options: Vec<IcRotationOption>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct RotationHint {
     pub refdes: String,
     pub part_id: String,
+    pub kind: &'static str,
     pub current_rotation: f64,
     pub suggested_rotation: f64,
     pub current_wire_mm: f64,
     pub suggested_wire_mm: f64,
     pub saving_mm: f64,
+    pub crossings_saved: i32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -138,7 +185,10 @@ pub struct PlacementAnalysisReport {
     pub longest_nets: Vec<NetHpwlMetric>,
     pub distant_satellites: Vec<PassiveSatelliteCheck>,
     pub placement_groups: Vec<PlacementGroupMetric>,
+    pub tight_courtyard_pairs: Vec<CourtyardGapCheck>,
+    pub edge_clearances: Vec<PartEdgeClearanceCheck>,
     pub rotation_hints: Vec<RotationHint>,
+    pub ic_rotation_comparisons: Vec<IcRotationComparison>,
 }
 
 fn seg_crosses(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> bool {
@@ -212,7 +262,7 @@ fn refdes_prefix(refdes: &str) -> String {
         .to_ascii_uppercase()
 }
 
-fn net_is_power(name: &str) -> bool {
+pub(crate) fn net_is_power(name: &str) -> bool {
     if net_is_gnd(name) {
         return true;
     }
@@ -294,7 +344,7 @@ pub fn analyze_board_placement(
     let mut total_hpwl_mm = 0.0_f64;
     let mut signal_hpwl_mm = 0.0_f64;
     let mut net_metrics: Vec<NetHpwlMetric> = Vec::new();
-    let mut signal_edges: Vec<((f64, f64), (f64, f64))> = Vec::new();
+    let mut signal_edges: Vec<(String, (f64, f64), (f64, f64))> = Vec::new();
 
     for (net, net_pads) in &pads_by_net {
         if net_pads.len() < 2 {
@@ -328,7 +378,9 @@ pub fn analyze_board_placement(
                     .iter()
                     .map(|p| (p.cx / CANVAS_PER_MM, p.cy / CANVAS_PER_MM))
                     .collect();
-                signal_edges.extend(mst_edges(&pts));
+                for e in mst_edges(&pts) {
+                    signal_edges.push((net.clone(), e.0, e.1));
+                }
             }
         }
     }
@@ -345,10 +397,10 @@ pub fn analyze_board_placement(
     for i in 0..edge_cap {
         for j in (i + 1)..edge_cap {
             if seg_crosses(
-                signal_edges[i].0,
                 signal_edges[i].1,
-                signal_edges[j].0,
+                signal_edges[i].2,
                 signal_edges[j].1,
+                signal_edges[j].2,
             ) {
                 ratsnest_crossings += 1;
             }
@@ -697,22 +749,108 @@ pub fn analyze_board_placement(
         });
     }
 
-    // 6. Cardinal rotation hints for multi-pin ICs (>= 6 pads)
+    // 6. Tight courtyard spacing (< 0.30 mm) and board outline / chamfer clearance checks (< 0.50 mm)
+    let resolved_courtyards: Vec<(&core_rs::BoardPart, bool, [(f64, f64); 4], (f64, f64, f64, f64))> =
+        project
+            .board
+            .parts
+            .iter()
+            .filter_map(|p| {
+                let geom = resolve_part_geometry(&p.footprint_ref, library)?;
+                let through = geom.pads.iter().any(|pad| pad.plated);
+                let corners = resolved_courtyard_corners(p, &geom);
+                let bounds = courtyard_bounds(&corners);
+                Some((p, through, corners, bounds))
+            })
+            .collect();
+
+    let mut tight_courtyard_pairs: Vec<CourtyardGapCheck> = Vec::new();
+    let warn_canvas = COURTYARD_CLEARANCE_WARN_MM * CANVAS_PER_MM;
+    for i in 0..resolved_courtyards.len() {
+        for j in (i + 1)..resolved_courtyards.len() {
+            let (pa, through_a, corners_a, ba) = &resolved_courtyards[i];
+            let (pb, through_b, corners_b, bb) = &resolved_courtyards[j];
+            if pa.layer != pb.layer && !through_a && !through_b {
+                continue;
+            }
+            if ba.2 + warn_canvas < bb.0
+                || bb.2 + warn_canvas < ba.0
+                || ba.3 + warn_canvas < bb.1
+                || bb.3 + warn_canvas < ba.1
+            {
+                continue;
+            }
+            let gap_mm = courtyard_signed_gap(corners_a, corners_b) / CANVAS_PER_MM;
+            if gap_mm < COURTYARD_CLEARANCE_WARN_MM - 1e-4 {
+                tight_courtyard_pairs.push(CourtyardGapCheck {
+                    part_a: pa.id.clone(),
+                    refdes_a: pa.refdes.clone(),
+                    part_b: pb.id.clone(),
+                    refdes_b: pb.refdes.clone(),
+                    gap_mm: round2(gap_mm),
+                    overlap: gap_mm < -1e-4,
+                });
+            }
+        }
+    }
+    tight_courtyard_pairs.sort_by(|a, b| {
+        a.gap_mm
+            .total_cmp(&b.gap_mm)
+            .then_with(|| a.refdes_a.cmp(&b.refdes_a))
+            .then_with(|| a.refdes_b.cmp(&b.refdes_b))
+    });
+    let tight_courtyard_pairs_count = tight_courtyard_pairs.len();
+    tight_courtyard_pairs.truncate(50);
+
+    let mut edge_clearances: Vec<PartEdgeClearanceCheck> = Vec::new();
+    if let Some(poly) = board_outline_polygon(&project.board) {
+        for (part, _, corners, _) in &resolved_courtyards {
+            let outside = !corners
+                .iter()
+                .all(|&(x, y)| point_in_polygon(x, y, &poly));
+            let mut min_dist = f64::INFINITY;
+            for i in 0..4 {
+                let d = segment_polygon_boundary_distance(corners[i], corners[(i + 1) % 4], &poly);
+                min_dist = min_dist.min(d);
+            }
+            let gap_mm = if outside { -min_dist } else { min_dist } / CANVAS_PER_MM;
+            if outside || gap_mm < EDGE_CLEARANCE_WARN_MM - 1e-4 {
+                edge_clearances.push(PartEdgeClearanceCheck {
+                    part_id: part.id.clone(),
+                    refdes: part.refdes.clone(),
+                    edge_gap_mm: round2(gap_mm),
+                    outside,
+                    edge_connector: is_likely_edge_connector(part),
+                });
+            }
+        }
+    }
+    edge_clearances.sort_by(|a, b| {
+        a.edge_gap_mm
+            .total_cmp(&b.edge_gap_mm)
+            .then_with(|| a.refdes.cmp(&b.refdes))
+    });
+    let edge_clearance_warnings_count = edge_clearances
+        .iter()
+        .filter(|e| !e.edge_connector)
+        .count();
+    let parts_outside_outline_count = edge_clearances
+        .iter()
+        .filter(|e| e.outside && !e.edge_connector)
+        .count();
+
+    // 7. Cardinal rotation hints & 4-way IC comparisons (including crossing deltas) + 2-pin passive 180° hints
     let mut rotation_hints: Vec<RotationHint> = Vec::new();
+    let mut ic_rotation_comparisons: Vec<IcRotationComparison> = Vec::new();
+
     for part in &project.board.parts {
         let Ok(cpath) = board_part_component_path(part) else {
             continue;
         };
         let owner = cpath.to_string();
-        if !ic_owners.contains(&owner) {
-            continue;
-        }
-        let Some(ic_pads) = pads_by_part.get(&owner) else {
+        let Some(owner_pads) = pads_by_part.get(&owner) else {
             continue;
         };
-        if ic_pads.len() < 6 {
-            continue;
-        }
         let Some(geom) = resolve_part_geometry(&part.footprint_ref, library) else {
             continue;
         };
@@ -722,9 +860,18 @@ pub fn analyze_board_placement(
         let body_cx = (bx0 + bx1) / 2.0;
         let body_cy = (by0 + by1) / 2.0;
 
-        // Gather non-GND peer targets for each connected pin of this IC.
-        let mut pin_targets: Vec<(String, Vec<(f64, f64)>)> = Vec::new();
-        for p in ic_pads {
+        let is_ic = ic_owners.contains(&owner) && owner_pads.len() >= 4;
+        let pfx = refdes_prefix(&part.refdes);
+        let is_two_pin_passive = !is_ic
+            && owner_pads.len() == 2
+            && matches!(pfx.as_str(), "R" | "C" | "L" | "D" | "FB");
+        if !is_ic && !is_two_pin_passive {
+            continue;
+        }
+
+        let mut pin_targets: Vec<(String, String, Vec<(f64, f64)>)> = Vec::new();
+        let mut owned_nets: BTreeSet<String> = BTreeSet::new();
+        for p in owner_pads {
             let Some(net) = &p.net else { continue };
             if net.is_empty() || net_is_power(net) {
                 continue;
@@ -732,7 +879,6 @@ pub fn analyze_board_placement(
             let Some(net_pads) = pads_by_net.get(net) else {
                 continue;
             };
-            // Skip high-fanout nets (> 8 pads) so rotation optimizes directed signal pins.
             if net_pads.len() > 8 {
                 continue;
             }
@@ -742,33 +888,29 @@ pub fn analyze_board_placement(
                 .map(|q| (q.cx, q.cy))
                 .collect();
             if !targets.is_empty() {
-                pin_targets.push((p.pin.clone(), targets));
+                owned_nets.insert(net.clone());
+                pin_targets.push((p.pin.clone(), net.clone(), targets));
             }
         }
-        if pin_targets.len() < 2 {
+        if is_ic && pin_targets.len() < 2 {
+            continue;
+        }
+        if is_two_pin_passive && pin_targets.is_empty() {
             continue;
         }
 
-        let eval_rot = |rot: f64| -> f64 {
-            // Keep body center fixed while testing rotation.
+        let external_edges: Vec<((f64, f64), (f64, f64))> = signal_edges
+            .iter()
+            .take(edge_cap)
+            .filter(|(net, _, _)| !owned_nets.contains(net))
+            .map(|(_, a, b)| (*a, *b))
+            .collect();
+
+        let eval_rot = |rot: f64| -> (f64, usize) {
+            let (ox, oy) = origin_for_center(part, Some(&geom), rot, part.flipped, body_cx, body_cy);
             let mut total = 0.0_f64;
-            let (mut min_lx, mut max_lx) = (f64::INFINITY, f64::NEG_INFINITY);
-            let (mut min_ly, mut max_ly) = (f64::INFINITY, f64::NEG_INFINITY);
-            for (cx, cy) in [
-                (0.0, 0.0),
-                (geom.width, 0.0),
-                (0.0, geom.height),
-                (geom.width, geom.height),
-            ] {
-                let (tx, ty) = transform_footprint_point(geom.width, geom.height, rot, part.flipped, cx, cy);
-                min_lx = min_lx.min(tx);
-                max_lx = max_lx.max(tx);
-                min_ly = min_ly.min(ty);
-                max_ly = max_ly.max(ty);
-            }
-            let ox = body_cx - (min_lx + max_lx) / 2.0;
-            let oy = body_cy - (min_ly + max_ly) / 2.0;
-            for (pin, targets) in &pin_targets {
+            let mut local_edges: Vec<((f64, f64), (f64, f64))> = Vec::new();
+            for (pin, _, targets) in &pin_targets {
                 let Some(pad) = geom.pads.iter().find(|gp| gp.pin.trim() == pin.trim()) else {
                     continue;
                 };
@@ -782,46 +924,118 @@ pub fn analyze_board_placement(
                 );
                 let px = ox + lx;
                 let py = oy + ly;
-                let nearest = targets
-                    .iter()
-                    .map(|&(tx, ty)| ((px - tx).abs() + (py - ty).abs()) / CANVAS_PER_MM)
-                    .fold(f64::INFINITY, f64::min);
-                total += nearest;
+                if let Some(&(tx, ty)) = targets.iter().min_by(|a, b| {
+                    let da = (px - a.0).hypot(py - a.1);
+                    let db = (px - b.0).hypot(py - b.1);
+                    da.total_cmp(&db)
+                }) {
+                    total += ((px - tx).abs() + (py - ty).abs()) / CANVAS_PER_MM;
+                    local_edges.push((
+                        (px / CANVAS_PER_MM, py / CANVAS_PER_MM),
+                        (tx / CANVAS_PER_MM, ty / CANVAS_PER_MM),
+                    ));
+                }
             }
-            total
+            let mut crossings = 0usize;
+            for i in 0..local_edges.len() {
+                for j in (i + 1)..local_edges.len() {
+                    if seg_crosses(
+                        local_edges[i].0,
+                        local_edges[i].1,
+                        local_edges[j].0,
+                        local_edges[j].1,
+                    ) {
+                        crossings += 1;
+                    }
+                }
+                for &(ea, eb) in &external_edges {
+                    if seg_crosses(local_edges[i].0, local_edges[i].1, ea, eb) {
+                        crossings += 1;
+                    }
+                }
+            }
+            (total, crossings)
         };
 
         let cur_rot = part.rotation.rem_euclid(360.0);
-        let cur_cost = eval_rot(cur_rot);
+        let (cur_cost, cur_crossings) = eval_rot(cur_rot);
+        let candidates: Vec<f64> = if is_ic {
+            vec![0.0, 90.0, 180.0, 270.0]
+        } else {
+            vec![(cur_rot + 180.0).rem_euclid(360.0)]
+        };
+
+        let mut options: Vec<IcRotationOption> = Vec::new();
+        if is_ic {
+            options.push(IcRotationOption {
+                rotation: cur_rot,
+                wire_mm: round1(cur_cost),
+                crossings: cur_crossings,
+            });
+        }
+
         let mut best_rot = cur_rot;
         let mut best_cost = cur_cost;
-        for cand in [0.0, 90.0, 180.0, 270.0] {
+        let mut best_crossings = cur_crossings;
+        let mut best_score = cur_cost + (cur_crossings as f64) * 3.0;
+        for cand in candidates {
             if (cand - cur_rot).abs() < 1e-3 {
                 continue;
             }
-            let c = eval_rot(cand);
-            if c < best_cost {
-                best_cost = c;
+            let (c_cost, c_cross) = eval_rot(cand);
+            if is_ic {
+                options.push(IcRotationOption {
+                    rotation: cand,
+                    wire_mm: round1(c_cost),
+                    crossings: c_cross,
+                });
+            }
+            let c_score = c_cost + (c_cross as f64) * 3.0;
+            if c_score < best_score - 1e-6 {
+                best_score = c_score;
+                best_cost = c_cost;
                 best_rot = cand;
+                best_crossings = c_cross;
             }
         }
+
+        if is_ic {
+            options.sort_by(|a, b| a.rotation.total_cmp(&b.rotation));
+            ic_rotation_comparisons.push(IcRotationComparison {
+                refdes: part.refdes.clone(),
+                part_id: part.id.clone(),
+                current_rotation: cur_rot,
+                best_rotation: best_rot,
+                options,
+            });
+        }
+
         let saving = cur_cost - best_cost;
-        if saving >= 3.0 && cur_cost > 1e-6 && saving / cur_cost >= 0.12 {
+        let crossings_saved = cur_crossings as i32 - best_crossings as i32;
+        let emit = if is_ic {
+            crossings_saved >= 2
+                || (saving >= 2.0 && cur_cost > 1e-6 && saving / cur_cost >= 0.10)
+        } else {
+            crossings_saved >= 1 || (saving >= 1.5 && crossings_saved >= 0)
+        };
+        if emit && (best_rot - cur_rot).abs() >= 1e-3 {
             rotation_hints.push(RotationHint {
                 refdes: part.refdes.clone(),
                 part_id: part.id.clone(),
+                kind: if is_ic { "ic" } else { "passive" },
                 current_rotation: cur_rot,
                 suggested_rotation: best_rot,
                 current_wire_mm: round1(cur_cost),
                 suggested_wire_mm: round1(best_cost),
                 saving_mm: round1(saving),
+                crossings_saved,
             });
         }
     }
     rotation_hints.sort_by(|a, b| {
-        b.saving_mm
-            .partial_cmp(&a.saving_mm)
-            .unwrap_or(std::cmp::Ordering::Equal)
+        b.crossings_saved
+            .cmp(&a.crossings_saved)
+            .then_with(|| b.saving_mm.total_cmp(&a.saving_mm))
     });
 
     let decoupling_caps_warn = decoupling_checks
@@ -856,6 +1070,9 @@ pub fn analyze_board_placement(
             territory_count: territories.len(),
             territory_outliers_count,
             territory_overlaps_count: territory_overlaps.len(),
+            tight_courtyard_pairs_count,
+            edge_clearance_warnings_count,
+            parts_outside_outline_count,
         },
         decoupling_checks,
         territories,
@@ -863,7 +1080,10 @@ pub fn analyze_board_placement(
         longest_nets,
         distant_satellites,
         placement_groups,
+        tight_courtyard_pairs,
+        edge_clearances,
         rotation_hints,
+        ic_rotation_comparisons,
     }
 }
 
@@ -1064,5 +1284,51 @@ mod tests {
         assert_eq!(report.rotation_hints[0].refdes, "U1");
         assert_eq!(report.rotation_hints[0].suggested_rotation, 180.0);
         assert!(report.rotation_hints[0].saving_mm >= 6.0);
+        assert_eq!(report.ic_rotation_comparisons.len(), 1);
+        assert_eq!(report.ic_rotation_comparisons[0].options.len(), 4);
+    }
+
+    #[test]
+    fn reports_tight_courtyards_chamfer_edges_and_passive_flip_crossings() {
+        use core_rs::{BoardOutline, OutlineCorner, OutlineVertex};
+        let mut lib = HashMap::new();
+        lib.insert(
+            "r2".into(),
+            make_fp("r2", 20.0, 10.0, vec![("1", 2.0, 2.0), ("2", 12.0, 2.0)]),
+        );
+        let mut p = Project::new("tight-edge-passive");
+        // Chamfered rectangle [0,0]..[100,100] with 20-unit (2 mm) corner chamfer
+        p.board.outline = Some(BoardOutline::Polygon {
+            vertices: vec![
+                OutlineVertex { point: [0.0, 0.0], corner: OutlineCorner::Chamfer { size: 20.0 } },
+                OutlineVertex { point: [100.0, 0.0], corner: OutlineCorner::Sharp },
+                OutlineVertex { point: [100.0, 100.0], corner: OutlineCorner::Sharp },
+                OutlineVertex { point: [0.0, 100.0], corner: OutlineCorner::Sharp },
+            ],
+        });
+        p.schematic.components = vec![
+            Component { id: "r1".into(), refdes: "R1".into(), value: "1k".into(), footprint_ref: Some("r2".into()), symbol_ref: None },
+            Component { id: "r2".into(), refdes: "R2".into(), value: "1k".into(), footprint_ref: Some("r2".into()), symbol_ref: None },
+            Component { id: "r3".into(), refdes: "R3".into(), value: "1k".into(), footprint_ref: Some("r2".into()), symbol_ref: None },
+        ];
+        // R1 sits near top-left chamfered corner; R2 sits 0.1 mm (1.0 canvas unit) right of R1.
+        // R3 is flipped 180 deg relative to R1's signal pins -> rotating R3 180 deg removes the crossing!
+        p.schematic.nets = vec![
+            Net { name: "SIG1".into(), pins: vec!["r1:1".into(), "r3:1".into()] },
+            Net { name: "SIG2".into(), pins: vec!["r1:2".into(), "r3:2".into()] },
+        ];
+        p.schematic.synchronize_top_module_from_legacy_view();
+        p.board.parts = vec![
+            BoardPart { id: "p1".into(), component_id: "r1".into(), component_path: None, source_key: None, refdes: "R1".into(), footprint_ref: "r2".into(), x: 5.0, y: 5.0, rotation: 0.0, layer: "front".into(), flipped: false, lock: None },
+            BoardPart { id: "p2".into(), component_id: "r2".into(), component_path: None, source_key: None, refdes: "R2".into(), footprint_ref: "r2".into(), x: 26.0, y: 5.0, rotation: 0.0, layer: "front".into(), flipped: false, lock: None },
+            BoardPart { id: "p3".into(), component_id: "r3".into(), component_path: None, source_key: None, refdes: "R3".into(), footprint_ref: "r2".into(), x: 40.0, y: 60.0, rotation: 180.0, layer: "front".into(), flipped: false, lock: None },
+        ];
+
+        let report = analyze_board_placement(&p, &lib);
+        assert!(report.summary.tight_courtyard_pairs_count >= 1);
+        assert_eq!(report.tight_courtyard_pairs[0].gap_mm, 0.1);
+        assert!(!report.tight_courtyard_pairs[0].overlap);
+        assert!(report.edge_clearances.iter().any(|e| e.refdes == "R1" && e.outside));
+        assert!(report.rotation_hints.iter().any(|h| h.kind == "passive" && h.crossings_saved >= 1));
     }
 }

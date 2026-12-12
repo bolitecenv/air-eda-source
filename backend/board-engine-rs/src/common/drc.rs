@@ -20,36 +20,6 @@ const GEOMETRY_EPSILON: f64 = 1e-6;
 
 mod source_rules;
 
-/// Minimum translation to separate two overlapping rectangular courtyards.
-/// Projection on both rectangles' edge normals also handles containment.
-fn courtyard_penetration(a: &[(f64, f64); 4], b: &[(f64, f64); 4]) -> Option<f64> {
-    let mut depth = f64::INFINITY;
-    for corners in [a, b] {
-        for edge in corners[..3].windows(2) {
-            let dx = edge[1].0 - edge[0].0;
-            let dy = edge[1].1 - edge[0].1;
-            let length = dx.hypot(dy);
-            if length == 0.0 {
-                return None;
-            }
-            let project = |rect: &[(f64, f64); 4]| {
-                let values = rect.map(|(x, y)| ((x - a[0].0) * dy - (y - a[0].1) * dx) / length);
-                values.iter().fold((values[0], values[0]), |(lo, hi), &v| {
-                    (lo.min(v), hi.max(v))
-                })
-            };
-            let (a_lo, a_hi) = project(a);
-            let (b_lo, b_hi) = project(b);
-            let overlap = (a_hi - b_lo).min(b_hi - a_lo);
-            if overlap <= GEOMETRY_EPSILON {
-                return None;
-            }
-            depth = depth.min(overlap);
-        }
-    }
-    Some(depth)
-}
-
 /// P2: copper clearance / short DRC over the placed board. Computed at the API
 /// layer because it needs footprint pad geometry (core-rs can't see it). Checks
 /// (1) same-layer copper track vs track of a different net,

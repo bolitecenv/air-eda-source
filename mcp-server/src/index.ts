@@ -2693,7 +2693,7 @@ server.registerTool(
   {
     annotations: { readOnlyHint: true },
     description:
-      "Read-only quantitative PCB placement audit using resolved pad coordinates: decoupling capacitor distances to their target IC supply pins (good <= 2.5 mm, warn <= 4.5 mm, far > 4.5 mm), territory coherence/fragmentation outliers and overlaps, distant passive satellites (series resistors, crystals, pull-ups), longest non-GND nets by HPWL, ratsnest crossing count, declared placement_group spans, and IC cardinal rotation hints. Run during Stage 3 placement and before routing.",
+      "Read-only quantitative PCB placement audit using resolved pad coordinates: decoupling capacitor distances to their target IC supply pins (good <= 2.5 mm, warn <= 4.5 mm, far > 4.5 mm), territory coherence/fragmentation outliers and overlaps, distant passive satellites (series resistors, crystals, pull-ups), longest non-GND nets by HPWL, ratsnest crossing count, declared placement_group spans, tight_courtyard_pairs (< 0.30 mm gap), board outline/chamfer edge_clearances (< 0.50 mm gap or outside), passive 180° + IC 4-way rotation_hints, and ic_rotation_comparisons (wire_mm + crossings per cardinal angle). Run during Stage 3 placement and before routing.",
     inputSchema: z.object({ project_id: nonEmptyId }),
   },
   tool(async ({ project_id }) =>
@@ -2796,13 +2796,24 @@ server.registerTool(
   {
     description:
       "Render the current board layout to an SVG string (outline, copper front=red/back=blue, pads, " +
-      "vias, refdes labels). Use it to visually check placement/routing. Returns { svg, width, height }; " +
-      "the svg can be shown to the user or saved to a .svg file.",
-    inputSchema: z.object({ project_id: z.string() }),
+      "vias, refdes labels). Optionally overlay unrouted ratsnest lines (show_ratsnest=true, " +
+      "exclude_power_ratsnest=true) and component courtyard polygons (show_courtyards=true). " +
+      "Returns { svg, width, height }; the svg can be shown to the user or saved to a .svg file.",
+    inputSchema: z.object({
+      project_id: z.string(),
+      show_ratsnest: z.boolean().optional().default(false),
+      show_courtyards: z.boolean().optional().default(false),
+      exclude_power_ratsnest: z.boolean().optional().default(false),
+    }),
   },
-  tool(async ({ project_id }) => {
+  tool(async ({ project_id, show_ratsnest, show_courtyards, exclude_power_ratsnest }) => {
+    const query = new URLSearchParams();
+    if (show_ratsnest) query.set("show_ratsnest", "true");
+    if (show_courtyards) query.set("show_courtyards", "true");
+    if (exclude_power_ratsnest) query.set("exclude_power_ratsnest", "true");
+    const qs = query.toString();
     return ok(
-      await get(`/api/v1/projects/${encodeURIComponent(project_id)}/board/render`),
+      await get(`/api/v1/projects/${encodeURIComponent(project_id)}/board/render${qs ? `?${qs}` : ""}`),
     );
   }),
 );
@@ -2924,28 +2935,179 @@ server.registerTool(
   }),
 );
 
+const movePartSpecSchema = z.object({
+  part_id: z.string(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  center_x: z.number().optional().describe("Target courtyard centre X (canvas units, 10 = 1 mm)"),
+  center_y: z.number().optional().describe("Target courtyard centre Y (canvas units, 10 = 1 mm)"),
+  pin1_x: z.number().optional().describe("Target Pad 1 centre X (canvas units)"),
+  pin1_y: z.number().optional().describe("Target Pad 1 centre Y (canvas units)"),
+  dx: z.number().optional().describe("Relative X delta from current centre (canvas units)"),
+  dy: z.number().optional().describe("Relative Y delta from current centre (canvas units)"),
+  rotation: z.number().optional(),
+  flipped: z.boolean().optional(),
+  layer: z.enum(["front", "back"]).optional(),
+  anchor: z.enum(["origin", "center", "pin1"]).optional().describe("How x/y are interpreted (defaults to origin unless center_x/y or pin1_x/y is given)"),
+});
+
 server.registerTool(
   "move_part",
   {
     description:
-      "Update a placed part's position / rotation / side. Only provided fields change. Then re-validate.",
-    inputSchema: z.object({
+      "Update a placed part's position / rotation / side using origin, center (center_x/center_y), " +
+      "pin1 (pin1_x/pin1_y), or delta (dx/dy) coordinates. Returns a compact moved-part summary and placement delta.",
+    inputSchema: movePartSpecSchema.extend({
       project_id: z.string(),
-      part_id: z.string(),
-      x: z.number().optional(),
-      y: z.number().optional(),
-      rotation: z.number().optional(),
-      flipped: z.boolean().optional(),
-      layer: z.enum(["front", "back"]).optional(),
+      preview: z.boolean().optional().default(false),
     }),
   },
-  tool(async ({ project_id, part_id, x, y, rotation, flipped, layer }) => {
-    return applyAndValidate(
-      project_id,
-      [{ op: "move_part", part_id, x, y, rotation, flipped, layer }],
-      `Move ${part_id}`,
+  tool(async ({ project_id, preview, ...spec }) => {
+    return ok(
+      await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/move-parts`, {
+        parts: [spec],
+        preview,
+      }),
     );
   }),
+);
+
+server.registerTool(
+  "move_parts",
+  {
+    description:
+      "Batch move/rotate/flip multiple parts atomically in a single changeset (supports center_x/y, pin1_x/y, dx/dy, anchor, and preview=true) returning compact diff & HPWL/crossing deltas.",
+    inputSchema: z.object({
+      project_id: nonEmptyId,
+      parts: z.array(movePartSpecSchema).min(1),
+      preview: z.boolean().optional().default(false),
+      rationale: z.string().optional(),
+    }),
+  },
+  tool(async ({ project_id, ...body }) =>
+    ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/move-parts`, body)),
+  ),
+);
+
+server.registerTool(
+  "place_near_pin",
+  {
+    description:
+      "Place a part (e.g., decoupling cap or series resistor) right beside a target IC pin, auto-rotating so the matching-net pad (or pin 1) faces the pin while preserving courtyard clearance.",
+    inputSchema: z.object({
+      project_id: nonEmptyId,
+      part_id: nonEmptyId,
+      target_part_id: nonEmptyId,
+      target_pin: z.string().min(1),
+      side: z.enum(["auto", "north", "south", "east", "west"]).optional().default("auto"),
+      clearance_mm: z.number().nonnegative().optional().default(0.25),
+      prefer_net_pad: z.boolean().optional().default(true),
+      preview: z.boolean().optional().default(false),
+    }),
+  },
+  tool(async ({ project_id, ...body }) =>
+    ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/place-near-pin`, body)),
+  ),
+);
+
+server.registerTool(
+  "align_parts",
+  {
+    description:
+      "Align multiple parts along x or y axis (courtyard center) and optionally distribute them evenly (even_center or even_gap with spacing_mm).",
+    inputSchema: z.object({
+      project_id: nonEmptyId,
+      part_ids: z.array(nonEmptyId).min(1),
+      axis: z.enum(["x", "y"]),
+      align: z.enum(["first", "center", "min", "max"]).optional().default("center"),
+      distribute: z.enum(["none", "even_center", "even_gap"]).optional().default("none"),
+      spacing_mm: z.number().nonnegative().optional(),
+      anchor_value: z.number().optional(),
+      preview: z.boolean().optional().default(false),
+    }),
+  },
+  tool(async ({ project_id, ...body }) =>
+    ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/align-parts`, body)),
+  ),
+);
+
+server.registerTool(
+  "snap_to_edge",
+  {
+    description:
+      "Snap an edge connector or component (e.g., USB-C J1, Pmod J2) to top/bottom/left/right board edge with exact overhang_mm.",
+    inputSchema: z.object({
+      project_id: nonEmptyId,
+      part_id: nonEmptyId,
+      edge: z.enum(["top", "bottom", "left", "right"]),
+      overhang_mm: z.number().optional().default(0),
+      along_mm: z.number().optional(),
+      rotation: z.number().optional(),
+      preview: z.boolean().optional().default(false),
+    }),
+  },
+  tool(async ({ project_id, ...body }) =>
+    ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/snap-to-edge`, body)),
+  ),
+);
+
+server.registerTool(
+  "reflow_parts_into_outline",
+  {
+    description:
+      "Nudge unlocked non-connector parts that sit outside or closer than margin_mm to a shrunken/chamfered board outline back inside without overlapping courtyards (defaults to preview=true).",
+    inputSchema: z.object({
+      project_id: nonEmptyId,
+      margin_mm: z.number().nonnegative().optional().default(0.5),
+      include_edge_connectors: z.boolean().optional().default(false),
+      preview: z.boolean().optional().default(true),
+    }),
+  },
+  tool(async ({ project_id, ...body }) =>
+    ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/reflow-into-outline`, body)),
+  ),
+);
+
+server.registerTool(
+  "move_refdes",
+  {
+    description:
+      "Move, rotate, resize, or hide/show an individual part's RefDes label as portable silkscreen artwork (kept attached to the part).",
+    inputSchema: z.object({
+      project_id: nonEmptyId,
+      part_id: nonEmptyId,
+      x: z.number().optional(),
+      y: z.number().optional(),
+      dx: z.number().optional(),
+      dy: z.number().optional(),
+      rotation: z.number().optional(),
+      size_mm: z.number().positive().optional(),
+      line_width_mm: z.number().positive().optional(),
+      visible: z.boolean().optional(),
+    }),
+  },
+  tool(async ({ project_id, ...body }) =>
+    ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/move-refdes`, body)),
+  ),
+);
+
+server.registerTool(
+  "auto_place_silkscreen",
+  {
+    description:
+      "Automatically place RefDes labels for placed parts avoiding pads, mask openings, vias, board edges, courtyards, and other RefDes text.",
+    inputSchema: z.object({
+      project_id: nonEmptyId,
+      part_ids: z.array(nonEmptyId).optional(),
+      text_height_mm: z.number().positive().optional().default(0.8),
+      line_width_mm: z.number().positive().optional().default(0.15),
+      clearance_mm: z.number().nonnegative().optional().default(0.18),
+      preview: z.boolean().optional().default(false),
+    }),
+  },
+  tool(async ({ project_id, ...body }) =>
+    ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/auto-place-silkscreen`, body)),
+  ),
 );
 
 server.registerTool(

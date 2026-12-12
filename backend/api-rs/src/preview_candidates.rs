@@ -588,4 +588,115 @@ mod tests {
             100.0
         );
     }
+
+    #[tokio::test]
+    async fn placement_endpoints_preview_delta_and_render_options_work() {
+        let state = state_with_parts("ptools");
+        {
+            let mut projects = state.projects.write().await;
+            let project = projects.get_mut("ptools").unwrap();
+            project.board.outline = Some(core_rs::BoardOutline::Polygon {
+                vertices: vec![
+                    core_rs::OutlineVertex { point: [0.0, 0.0], corner: Default::default() },
+                    core_rs::OutlineVertex { point: [400.0, 0.0], corner: Default::default() },
+                    core_rs::OutlineVertex { point: [400.0, 300.0], corner: Default::default() },
+                    core_rs::OutlineVertex { point: [0.0, 300.0], corner: Default::default() },
+                ],
+            });
+            project.library.footprints.insert(
+                "R_0603".into(),
+                json!({
+                    "ref": "R_0603", "name": "R_0603", "units": "canvas", "width": 30, "height": 16,
+                    "body": {"x": 2, "y": 2, "width": 26, "height": 12},
+                    "pads": [
+                        {"pin": "1", "x": 4, "y": 4, "width": 6, "height": 8},
+                        {"pin": "2", "x": 20, "y": 4, "width": 6, "height": 8}
+                    ]
+                }),
+            );
+            let mut second = project.board.parts[0].clone();
+            second.id = "bp-r2".into();
+            second.component_id = "r2".into();
+            second.source_key = Some("r2@0".into());
+            second.refdes = "R2".into();
+            second.x = 390.0;
+            second.y = 150.0;
+            project.board.parts.push(second);
+        }
+        let app = crate::build_router().with_state(state);
+
+        // Preview move with center anchor
+        let (s, mv_prev) = call(
+            app.clone(),
+            "POST",
+            "/api/v1/projects/ptools/board/move-parts",
+            json!({
+                "parts": [{"part_id": "bp-r1", "center_x": 150.0, "center_y": 150.0, "rotation": 90.0}],
+                "preview": true
+            }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{mv_prev}");
+        assert_eq!(mv_prev["applied"], 0);
+        assert_eq!(mv_prev["moved"][0]["center"], json!([150.0, 150.0]));
+
+        // Apply align-parts
+        let (s, aligned) = call(
+            app.clone(),
+            "POST",
+            "/api/v1/projects/ptools/board/align-parts",
+            json!({
+                "part_ids": ["bp-r1", "bp-r2"],
+                "axis": "y",
+                "align": "center",
+                "distribute": "even_gap",
+                "spacing_mm": 1.0,
+                "preview": false
+            }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{aligned}");
+        assert_eq!(aligned["applied"], 2);
+
+        // Snap to edge + reflow-into-outline preview + changeset-preview placement_delta
+        let (s, snapped) = call(
+            app.clone(),
+            "POST",
+            "/api/v1/projects/ptools/board/snap-to-edge",
+            json!({ "part_id": "bp-r2", "edge": "right", "overhang_mm": 1.0, "preview": false }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{snapped}");
+        assert!((snapped["moved"][0]["courtyard_bounds"][2].as_f64().unwrap() - 410.0).abs() < 1e-6);
+
+        let (s, reflow) = call(
+            app.clone(),
+            "POST",
+            "/api/v1/projects/ptools/board/reflow-into-outline",
+            json!({ "margin_mm": 0.5, "include_edge_connectors": true, "preview": true }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{reflow}");
+        assert_eq!(reflow["moved"].as_array().unwrap().len(), 1);
+
+        let (s, cprev) = call(
+            app.clone(),
+            "POST",
+            "/api/v1/projects/ptools/board/changeset-preview",
+            move_changeset(120.0),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{cprev}");
+        assert!(cprev["placement_delta"].is_object());
+
+        let (s, ren) = call(
+            app,
+            "GET",
+            "/api/v1/projects/ptools/board/render?show_courtyards=true&show_ratsnest=true",
+            json!(null),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{ren}");
+        assert!(ren["svg"].as_str().unwrap().contains("class=\"courtyard\""));
+    }
 }
