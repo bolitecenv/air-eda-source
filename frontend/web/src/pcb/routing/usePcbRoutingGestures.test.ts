@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { dragValidationRefusal } from './usePcbRoutingGestures';
+import { dragValidationRefusal, snapDragEndpointTarget } from './usePcbRoutingGestures';
+import type { NetAnchor } from '../usePcbConnectivityGeometry';
+import type { PcbSegment, PcbVia } from '../types';
 
 describe('dragValidationRefusal', () => {
   const basePreview = {
@@ -42,5 +44,125 @@ describe('dragValidationRefusal', () => {
     expect(dragValidationRefusal({ preview: basePreview, traces: [] })).toBe(
       '接続またはクリアランスを維持できません',
     );
+  });
+});
+
+describe('snapDragEndpointTarget', () => {
+  const dragged: PcbSegment = {
+    id: 'ar-clean-via-4',
+    kind: 'trace',
+    layer: 'front_copper',
+    netName: 'PIN_20_BOOT1',
+    width: 1.6,
+    x1: 361.75,
+    y1: 111.5,
+    x2: 341.75,
+    y2: 131.5,
+  };
+
+  const netAnchors: NetAnchor[] = [
+    { key: 'u1:19', netName: 'PIN_19', componentId: 'u1', pinNumber: '19', x: 347.5, y: 158.375, padW: 3.0, padH: 14.75, side: 'front', plated: false },
+    { key: 'u1:20', netName: 'PIN_20_BOOT1', componentId: 'u1', pinNumber: '20', x: 342.5, y: 158.375, padW: 3.0, padH: 14.75, side: 'front', plated: false },
+    { key: 'u1:21', netName: 'PIN_21', componentId: 'u1', pinNumber: '21', x: 337.5, y: 158.375, padW: 3.0, padH: 14.75, side: 'front', plated: false },
+    { key: 'back:1', netName: 'PIN_20_BOOT1', componentId: 'u2', pinNumber: '1', x: 350.0, y: 158.375, padW: 3.0, padH: 6.0, side: 'back', plated: false },
+  ];
+
+  it('snaps off-grid pad target U1.20 instead of grid-snapped point and ignores neighboring foreign pads', () => {
+    expect(snapDragEndpointTarget({
+      trace: dragged,
+      endpoint: 'end',
+      point: { x: 340.0, y: 160.0 },
+      raw: { x: 341.8, y: 158.0 },
+      unitsPerPixel: 0.25,
+      netAnchors,
+      vias: [],
+      traces: [dragged],
+    })).toEqual({ x: 342.5, y: 158.375 });
+
+    // Over neighboring U1.19 (foreign net): falls back to grid point.
+    expect(snapDragEndpointTarget({
+      trace: dragged,
+      endpoint: 'end',
+      point: { x: 345.0, y: 160.0 },
+      raw: { x: 347.5, y: 158.375 },
+      unitsPerPixel: 0.25,
+      netAnchors,
+      vias: [],
+      traces: [dragged],
+    })).toEqual({ x: 345.0, y: 160.0 });
+
+    // Over back-only same-net SMD pad: layer mismatch, falls back to grid point.
+    expect(snapDragEndpointTarget({
+      trace: dragged,
+      endpoint: 'end',
+      point: { x: 350.0, y: 160.0 },
+      raw: { x: 350.0, y: 158.375 },
+      unitsPerPixel: 0.25,
+      netAnchors,
+      vias: [],
+      traces: [dragged],
+    })).toEqual({ x: 350.0, y: 160.0 });
+  });
+
+  it('snaps to same-net via or another trace endpoint while ignoring own endpoints', () => {
+    const vias: PcbVia[] = [
+      { id: 'v1', netName: 'PIN_20_BOOT1', x: 342.5, y: 145.5, diameter: 6, drill: 3 },
+    ];
+    const peer: PcbSegment = {
+      id: 'other-trace',
+      kind: 'trace',
+      layer: 'front_copper',
+      netName: 'PIN_20_BOOT1',
+      width: 1.6,
+      x1: 355.0,
+      y1: 120.0,
+      x2: 343.25,
+      y2: 140.25,
+    };
+    const sameCornerConnected: PcbSegment = {
+      id: 'corner-peer',
+      kind: 'trace',
+      layer: 'front_copper',
+      netName: 'PIN_20_BOOT1',
+      width: 1.6,
+      x1: 365.75,
+      y1: 111.5,
+      x2: 361.75,
+      y2: 111.5,
+    };
+
+    expect(snapDragEndpointTarget({
+      trace: dragged,
+      endpoint: 'end',
+      point: { x: 340.0, y: 145.0 },
+      raw: { x: 341.0, y: 145.0 },
+      unitsPerPixel: 0.25,
+      netAnchors: [],
+      vias,
+      traces: [dragged, peer, sameCornerConnected],
+    })).toEqual({ x: 342.5, y: 145.5 });
+
+    expect(snapDragEndpointTarget({
+      trace: dragged,
+      endpoint: 'end',
+      point: { x: 345.0, y: 140.0 },
+      raw: { x: 343.3, y: 140.1 },
+      unitsPerPixel: 0.25,
+      netAnchors: [],
+      vias: [],
+      traces: [dragged, peer, sameCornerConnected],
+    })).toEqual({ x: 343.25, y: 140.25 });
+
+    // Near own fixed vertex (361.75, 111.5): does not get stuck on fixed corner.
+    expect(snapDragEndpointTarget({
+      trace: dragged,
+      endpoint: 'end',
+      point: { x: 360.0, y: 110.0 },
+      raw: { x: 361.7, y: 111.5 },
+      unitsPerPixel: 0.25,
+      netAnchors: [],
+      vias: [],
+      traces: [dragged, sameCornerConnected],
+    })).toEqual({ x: 360.0, y: 110.0 });
   });
 });

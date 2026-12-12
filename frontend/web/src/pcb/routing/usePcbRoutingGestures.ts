@@ -35,6 +35,68 @@ type Params = {
 
 const ROUTE_START_SLACK_PX = 4;
 
+/** Snap a dragged trace endpoint to an eligible same-net pad, via, or other
+ * trace endpoint under the raw pointer before falling back to the grid point. */
+export function snapDragEndpointTarget({
+  trace,
+  endpoint,
+  point,
+  raw,
+  unitsPerPixel,
+  netAnchors,
+  vias,
+  traces,
+}: {
+  trace: PcbSegment;
+  endpoint: 'start' | 'end';
+  point: Point;
+  raw: Point;
+  unitsPerPixel: number;
+  netAnchors: readonly NetAnchor[];
+  vias: readonly PcbVia[];
+  traces: readonly PcbSegment[];
+}): Point {
+  if (!trace.netName) return point;
+  const slack = ROUTE_START_SLACK_PX * unitsPerPixel;
+  const join = endpoint === 'start' ? { x: trace.x1, y: trace.y1 } : { x: trace.x2, y: trace.y2 };
+  const fixed = endpoint === 'start' ? { x: trace.x2, y: trace.y2 } : { x: trace.x1, y: trace.y1 };
+
+  const padTarget = netAnchors
+    .filter((anchor) => (
+      anchor.netName === trace.netName
+      && (anchor.plated
+        || (anchor.side === 'front' && trace.layer === 'front_copper')
+        || (anchor.side === 'back' && trace.layer === 'back_copper'))
+      && Math.abs(anchor.x - raw.x) <= anchor.padW / 2 + slack
+      && Math.abs(anchor.y - raw.y) <= anchor.padH / 2 + slack
+    ))
+    .sort((a, b) => Math.hypot(a.x - raw.x, a.y - raw.y) - Math.hypot(b.x - raw.x, b.y - raw.y))[0];
+  if (padTarget) return { x: padTarget.x, y: padTarget.y };
+
+  const viaTarget = vias
+    .filter((via) => via.netName === trace.netName
+      && Math.hypot(via.x - raw.x, via.y - raw.y) <= (via.diameter ?? 6) / 2 + slack)
+    .sort((a, b) => Math.hypot(a.x - raw.x, a.y - raw.y) - Math.hypot(b.x - raw.x, b.y - raw.y))[0];
+  if (viaTarget) return { x: viaTarget.x, y: viaTarget.y };
+
+  let bestTracePoint: Point | undefined;
+  let bestTraceDist = Infinity;
+  for (const other of traces) {
+    if (other.id === trace.id || other.layer !== trace.layer || other.netName !== trace.netName) continue;
+    const hitRadius = Math.max(other.width, trace.width) / 2 + slack;
+    for (const candidate of [{ x: other.x1, y: other.y1 }, { x: other.x2, y: other.y2 }]) {
+      if (Math.hypot(candidate.x - join.x, candidate.y - join.y) <= 1e-4) continue;
+      if (Math.hypot(candidate.x - fixed.x, candidate.y - fixed.y) <= 1e-4) continue;
+      const dist = Math.hypot(candidate.x - raw.x, candidate.y - raw.y);
+      if (dist <= hitRadius && dist < bestTraceDist) {
+        bestTraceDist = dist;
+        bestTracePoint = candidate;
+      }
+    }
+  }
+  return bestTracePoint ?? point;
+}
+
 /** Why the server refused a bus route, in the editor's words. The server
  * names the member that failed; that is what the operator needs to see. */
 export function busRefusal(body: string): string {
@@ -295,7 +357,12 @@ export function usePcbRoutingGestures({
   }
 
   function dragRouteInput(drag: NonNullable<typeof routeDragRef.current>): DragRouteInput {
-    return { traces: drag.group.map(t => ({ id: t.id, layer: t.layer, width: t.width, net_name: t.netName, x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2 })), picked_id: drag.trace.id, grab_x: drag.raw.x, grab_y: drag.raw.y, cursor_x: drag.raw.x + drag.last.x - drag.start.x, cursor_y: drag.raw.y + drag.last.y - drag.start.y, drag_endpoint: drag.endpoint };
+    const tracesInput = drag.group.map(t => ({ id: t.id, layer: t.layer, width: t.width, net_name: t.netName, x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2 }));
+    if (drag.endpoint) {
+      const join = drag.endpoint === 'start' ? { x: drag.trace.x1, y: drag.trace.y1 } : { x: drag.trace.x2, y: drag.trace.y2 };
+      return { traces: tracesInput, picked_id: drag.trace.id, grab_x: join.x, grab_y: join.y, cursor_x: drag.last.x, cursor_y: drag.last.y, drag_endpoint: drag.endpoint };
+    }
+    return { traces: tracesInput, picked_id: drag.trace.id, grab_x: drag.raw.x, grab_y: drag.raw.y, cursor_x: drag.raw.x + drag.last.x - drag.start.x, cursor_y: drag.raw.y + drag.last.y - drag.start.y };
   }
 
   async function commitConnectedTraceDrag(drag: NonNullable<typeof routeDragRef.current>) {
@@ -412,9 +479,12 @@ export function usePcbRoutingGestures({
       if (Math.hypot(x - drag.raw.x, y - drag.raw.y) > drag.slack) drag.moved = true;
       if (drag.moved) {
         if (drag.trace.layer !== activeLayer) setActiveLayer(drag.trace.layer);
-        if (point.x !== drag.last.x || point.y !== drag.last.y) {
-          drag.last = point;
-          routeDragQueue.current?.submit({ url: `/api/v1/projects/${encodeURIComponent(projectId)}/board/drag-route-preview`, body: dragRouteInput(drag), point });
+        const nextTarget = drag.endpoint
+          ? snapDragEndpointTarget({ trace: drag.trace, endpoint: drag.endpoint, point, raw: { x, y }, unitsPerPixel, netAnchors, vias, traces })
+          : point;
+        if (nextTarget.x !== drag.last.x || nextTarget.y !== drag.last.y) {
+          drag.last = nextTarget;
+          routeDragQueue.current?.submit({ url: `/api/v1/projects/${encodeURIComponent(projectId)}/board/drag-route-preview`, body: dragRouteInput(drag), point: nextTarget });
         }
       }
       return true;
@@ -433,7 +503,12 @@ export function usePcbRoutingGestures({
         setRouteDragPreview([]);
         setRouteDragRemovedIds([]);
         void routeInteraction.routeAt(drag.start, { point: drag.raw, slack: ROUTE_START_SLACK_PX * drag.slack / 3 });
-      } else if (drag.last.x !== drag.start.x || drag.last.y !== drag.start.y) {
+      } else if (drag.endpoint
+        ? Math.hypot(
+            drag.last.x - (drag.endpoint === 'start' ? drag.trace.x1 : drag.trace.x2),
+            drag.last.y - (drag.endpoint === 'start' ? drag.trace.y1 : drag.trace.y2),
+          ) > 1e-6
+        : drag.last.x !== drag.start.x || drag.last.y !== drag.start.y) {
         void commitConnectedTraceDrag(drag);
       } else { setRouteDragPreview([]); setRouteDragRemovedIds([]); }
       return true;

@@ -1415,6 +1415,250 @@ async fn drag_dangling_endpoint_detours_without_leaving_the_old_endpoint() {
 }
 
 #[tokio::test]
+async fn drag_dangling_endpoint_connects_to_fine_pitch_pad_between_neighbors() {
+    let state = via_command_test_state();
+    let mut project = Project::new("fine-pitch-pin20");
+    state.footprints.write().await.insert(
+        "Test:U1TopRow".into(),
+        ComponentFootprint {
+            footprint_ref: Some("Test:U1TopRow".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 20,
+                    "height": 20,
+                    "body": {"x": 0, "y": 0, "width": 20, "height": 20},
+                    "pads": [
+                        {"pin": "19", "x": 16.0, "y": 0.0, "width": 3.0, "height": 14.75},
+                        {"pin": "20", "x": 11.0, "y": 0.0, "width": 3.0, "height": 14.75},
+                        {"pin": "21", "x": 6.0, "y": 0.0, "width": 3.0, "height": 14.75}
+                    ]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    );
+    state.footprints.write().await.insert(
+        "Test:R7Pad".into(),
+        ComponentFootprint {
+            footprint_ref: Some("Test:R7Pad".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 10,
+                    "height": 10,
+                    "body": {"x": 0, "y": 0, "width": 10, "height": 10},
+                    "pads": [{"pin": "1", "x": 2.0, "y": 2.0, "width": 4.0, "height": 4.0}]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    );
+    project.schematic.components.push(
+        serde_json::from_value(
+            serde_json::json!({"id": "U1", "refdes": "U1", "value": "MCU", "footprint_ref": "Test:U1TopRow"}),
+        )
+        .unwrap(),
+    );
+    project.schematic.components.push(
+        serde_json::from_value(
+            serde_json::json!({"id": "R7", "refdes": "R7", "value": "10k", "footprint_ref": "Test:R7Pad"}),
+        )
+        .unwrap(),
+    );
+    project.schematic.nets.push(Net {
+        name: "PIN_19".into(),
+        pins: vec!["U1:19".into()],
+    });
+    project.schematic.nets.push(Net {
+        name: "PIN_20_BOOT1".into(),
+        pins: vec!["U1:20".into(), "R7:1".into()],
+    });
+    project.schematic.nets.push(Net {
+        name: "PIN_21".into(),
+        pins: vec!["U1:21".into()],
+    });
+    project.board.parts.push(BoardPart {
+        id: "U1".into(),
+        component_id: "U1".into(),
+        component_path: None,
+        source_key: None,
+        refdes: "U1".into(),
+        footprint_ref: "Test:U1TopRow".into(),
+        x: 330.0,
+        y: 151.0,
+        rotation: 0.,
+        flipped: false,
+        layer: "front".into(),
+        lock: None,
+    });
+    project.board.parts.push(BoardPart {
+        id: "R7".into(),
+        component_id: "R7".into(),
+        component_path: None,
+        source_key: None,
+        refdes: "R7".into(),
+        footprint_ref: "Test:R7Pad".into(),
+        x: 361.75,
+        y: 107.5,
+        rotation: 0.,
+        flipped: false,
+        layer: "front".into(),
+        lock: None,
+    });
+    project.design_rules.min_clearance = 1.5;
+    let dragged = BoardTrace {
+        id: "ar-clean-via-4".into(),
+        layer: "front_copper".into(),
+        width: 1.6,
+        net_name: Some("PIN_20_BOOT1".into()),
+        x1: 361.75,
+        y1: 111.5,
+        x2: 341.75,
+        y2: 131.5,
+    };
+    project.board.traces = vec![
+        BoardTrace {
+            id: "ar-clean-123".into(),
+            layer: "front_copper".into(),
+            width: 1.6,
+            net_name: Some("PIN_20_BOOT1".into()),
+            x1: 365.75,
+            y1: 111.5,
+            x2: 361.75,
+            y2: 111.5,
+        },
+        dragged.clone(),
+        BoardTrace {
+            id: "ar-PIN_19-24".into(),
+            layer: "front_copper".into(),
+            width: 1.6,
+            net_name: Some("PIN_19".into()),
+            x1: 347.5,
+            y1: 139.75,
+            x2: 347.5,
+            y2: 158.375,
+        },
+        BoardTrace {
+            id: "ar-PIN_21-40".into(),
+            layer: "front_copper".into(),
+            width: 1.6,
+            net_name: Some("PIN_21".into()),
+            x1: 333.75,
+            y1: 139.5,
+            x2: 337.5,
+            y2: 143.25,
+        },
+        BoardTrace {
+            id: "ar-PIN_21-41".into(),
+            layer: "front_copper".into(),
+            width: 1.6,
+            net_name: Some("PIN_21".into()),
+            x1: 337.5,
+            y1: 143.25,
+            x2: 337.5,
+            y2: 158.375,
+        },
+    ];
+    project.board.vias = vec![
+        BoardVia {
+            id: "arv-PIN_19-5".into(),
+            x: 349.75,
+            y: 137.5,
+            diameter: 6.0,
+            drill: 3.0,
+            net_name: Some("PIN_19".into()),
+            stack: None,
+        },
+        BoardVia {
+            id: "arv-PIN_21-8".into(),
+            x: 333.75,
+            y: 139.5,
+            diameter: 6.0,
+            drill: 3.0,
+            net_name: Some("PIN_21".into()),
+            stack: None,
+        },
+    ];
+    state
+        .projects
+        .write()
+        .await
+        .insert(project.id.clone(), project);
+
+    let request = DragRouteRequest {
+        traces: vec![dragged.clone()],
+        picked_id: "ar-clean-via-4".into(),
+        grab_x: 341.75,
+        grab_y: 131.5,
+        cursor_x: 342.5,
+        cursor_y: 158.375,
+        drag_endpoint: Some("end".into()),
+    };
+    let response = preview_drag_route(
+        Path("fine-pitch-pin20".into()),
+        State(state.clone()),
+        Json(request.clone()),
+    )
+    .await
+    .into_response();
+    let status = response.status();
+    let body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["preview"]["safe_to_apply"], true, "{body}");
+    assert_eq!(body["preview"]["new_issue_count"], 0, "{body}");
+    assert_eq!(body["preview"]["regression_issue_count"], 0, "{body}");
+
+    // Also verify A* detour path when a foreign trace forces routing around an obstacle into U1.20.
+    state
+        .projects
+        .write()
+        .await
+        .get_mut("fine-pitch-pin20")
+        .unwrap()
+        .board
+        .traces
+        .push(BoardTrace {
+            id: "mid-blocker".into(),
+            layer: "front_copper".into(),
+            width: 1.6,
+            net_name: Some("OTHER".into()),
+            x1: 340.0,
+            y1: 125.0,
+            x2: 356.0,
+            y2: 125.0,
+        });
+    let detour_response = preview_drag_route(
+        Path("fine-pitch-pin20".into()),
+        State(state.clone()),
+        Json(request),
+    )
+    .await
+    .into_response();
+    let detour_status = detour_response.status();
+    let detour_body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(detour_response.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(detour_status, StatusCode::OK, "{detour_body}");
+    assert_eq!(
+        detour_body["preview"]["safe_to_apply"], true,
+        "{detour_body}"
+    );
+    assert_eq!(
+        detour_body["preview"]["new_issue_count"], 0,
+        "{detour_body}"
+    );
+}
+
+#[tokio::test]
 async fn drag_retracts_fragment_chain_to_actual_diagonal_intersections() {
     let state = via_command_test_state();
     let mut project = Project::new("fragmented-corners");

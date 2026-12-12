@@ -332,10 +332,15 @@ fn interactive_route_segments_on(
     max_cells: Option<usize>,
 ) -> Result<Option<(Vec<InteractiveRouteSegment>, bool)>, String> {
     let start = (r.start.x, r.start.y);
+    let end = (r.end.x, r.end.y);
     let start_is_pad = r
         .endpoint_pad_centres
         .iter()
         .any(|&(x, y)| (x - start.0).hypot(y - start.1) < 1e-6);
+    let end_is_pad = r
+        .endpoint_pad_centres
+        .iter()
+        .any(|&(x, y)| (x - end.0).hypot(y - end.1) < 1e-6);
     let rect = start_is_pad
         .then(|| {
             pads.iter()
@@ -348,7 +353,7 @@ fn interactive_route_segments_on(
         end: r.end,
         start_pad_rect: rect,
         start_is_pad,
-        end_is_pad: false,
+        end_is_pad,
         end_on_copper: true,
     };
     let scene = scene(project, pads, r);
@@ -1203,7 +1208,8 @@ fn endpoint_drag(
             .filter(|p| {
                 p.net.as_deref() == Some(net)
                     && pad_supports_layer(p, &trace.layer)
-                    && p.land().point_sdf(start.0, start.1) <= width / 2.0 + 1e-6
+                    && (p.land().point_sdf(start.0, start.1) <= width / 2.0 + 1e-6
+                        || p.land().point_sdf(target.0, target.1) <= width / 2.0 + 1e-6)
             })
             .map(|p| (p.cx, p.cy))
             .collect();
