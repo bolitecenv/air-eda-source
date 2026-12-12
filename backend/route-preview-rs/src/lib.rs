@@ -23,7 +23,7 @@ pub struct Segment {
     pub x2: f64,
     pub y2: f64,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct OwnCopper {
     pub a: (f64, f64),
     pub b: (f64, f64),
@@ -196,85 +196,17 @@ where
         {
             continue;
         }
+        let a_is_end = |pt: (f64, f64)| {
+            (pt.0 - start.0).hypot(pt.1 - start.1) < 1e-6
+                || (pt.0 - end.0).hypot(pt.1 - end.1) < 1e-6
+        };
         let valid = points.windows(2).all(|pair| {
             let (a, b) = (pair[0], pair[1]);
-            if !scene
-                .keepouts
-                .iter()
-                .all(|(shape, gap)| shape.distance_to_segment(a, b) >= gap - 1e-6)
-            {
-                return false;
-            }
-            if let Some(poly) = &scene.outline {
-                if !point_in_polygon(a.0, a.1, poly) || !point_in_polygon(b.0, b.1, poly) {
-                    return false;
-                }
-                for i in 0..poly.len() {
-                    let p = poly[i];
-                    let q = poly[(i + 1) % poly.len()];
-                    if segment_segment_distance(a, b, (p[0], p[1]), (q[0], q[1]))
-                        < scene.edge - 1e-6
-                    {
-                        return false;
-                    }
-                }
-            }
-            let length = (b.0 - a.0).hypot(b.1 - a.1);
-            for old in &scene.own_copper {
-                let radius = old.radius;
-                let other_a = old.a;
-                let other_b = old.b;
-                if segment_segment_distance(a, b, other_a, other_b) >= radius - 1e-6 {
-                    continue;
-                }
-                let trim = (2.0 * radius + 1.0).min(length);
-                let from = if (a.0 - start.0).hypot(a.1 - start.1) < 1e-6
-                    || (a.0 - end.0).hypot(a.1 - end.1) < 1e-6
-                {
-                    trim
-                } else {
-                    0.0
-                };
-                let to = if (b.0 - start.0).hypot(b.1 - start.1) < 1e-6
-                    || (b.0 - end.0).hypot(b.1 - end.1) < 1e-6
-                {
-                    trim
-                } else {
-                    0.0
-                };
-                if from + to >= length {
-                    let da = point_segment_distance(
-                        a.0, a.1, other_a.0, other_a.1, other_b.0, other_b.1,
-                    );
-                    let db = point_segment_distance(
-                        b.0, b.1, other_a.0, other_a.1, other_b.0, other_b.1,
-                    );
-                    let a_departs_cleanly = from > 0.0
-                        && da <= radius + 1e-6
-                        && db >= length - da - 1e-3
-                        && db > da + 1e-6;
-                    let b_departs_cleanly = to > 0.0
-                        && db <= radius + 1e-6
-                        && da >= length - db - 1e-3
-                        && da > db + 1e-6;
-                    if !(a_departs_cleanly ^ b_departs_cleanly) {
-                        return false;
-                    }
-                    continue;
-                }
-                let p = (
-                    a.0 + (b.0 - a.0) * from / length,
-                    a.1 + (b.1 - a.1) * from / length,
-                );
-                let q = (
-                    b.0 - (b.0 - a.0) * to / length,
-                    b.1 - (b.1 - a.1) * to / length,
-                );
-                if segment_segment_distance(p, q, other_a, other_b) < radius - 1e-6 {
-                    return false;
-                }
-            }
-            true
+            scene.segment_is_clear(a, b)
+                && scene.segment_clears_outline(a, b)
+                && segment_clears_own_copper(scene.own_copper.iter().copied(), a, b, |_, _, _| {
+                    (a_is_end(a), a_is_end(b))
+                })
         });
         if valid {
             let segs: Vec<Segment> = points
@@ -389,4 +321,69 @@ impl Scene {
             .iter()
             .all(|(shape, gap)| shape.distance_to_segment(p, q) >= gap - 1e-6)
     }
+
+    pub fn segment_clears_outline(&self, a: (f64, f64), b: (f64, f64)) -> bool {
+        let Some(poly) = &self.outline else {
+            return true;
+        };
+        point_in_polygon(a.0, a.1, poly)
+            && point_in_polygon(b.0, b.1, poly)
+            && (0..poly.len()).all(|i| {
+                let p = poly[i];
+                let q = poly[(i + 1) % poly.len()];
+                segment_segment_distance(a, b, (p[0], p[1]), (q[0], q[1])) >= self.edge - 1e-6
+            })
+    }
+}
+
+/// True when segment `a..b` avoids colliding with same-net tracks except at
+/// allowed departing ends determined by `trim_ends(da, db, radius)`.
+pub fn segment_clears_own_copper<I, F>(
+    own_copper: I,
+    a: (f64, f64),
+    b: (f64, f64),
+    trim_ends: F,
+) -> bool
+where
+    I: IntoIterator<Item = OwnCopper>,
+    F: Fn(f64, f64, f64) -> (bool, bool),
+{
+    let length = (b.0 - a.0).hypot(b.1 - a.1);
+    for old in own_copper {
+        let radius = old.radius;
+        if segment_segment_distance(a, b, old.a, old.b) >= radius - 1e-6 {
+            continue;
+        }
+        let da = point_segment_distance(a.0, a.1, old.a.0, old.a.1, old.b.0, old.b.1);
+        let db = point_segment_distance(b.0, b.1, old.a.0, old.a.1, old.b.0, old.b.1);
+        let (trim_a, trim_b) = trim_ends(da, db, radius);
+        if !trim_a && !trim_b {
+            return false;
+        }
+        let trim = (2.0 * radius + 1.0).min(length);
+        let from = if trim_a { trim } else { 0.0 };
+        let to = if trim_b { trim } else { 0.0 };
+        if from + to >= length {
+            let a_departs_cleanly =
+                from > 0.0 && da <= radius + 1e-6 && db >= length - da - 1e-3 && db > da + 1e-6;
+            let b_departs_cleanly =
+                to > 0.0 && db <= radius + 1e-6 && da >= length - db - 1e-3 && da > db + 1e-6;
+            if !(a_departs_cleanly ^ b_departs_cleanly) {
+                return false;
+            }
+            continue;
+        }
+        let p = (
+            a.0 + (b.0 - a.0) * from / length,
+            a.1 + (b.1 - a.1) * from / length,
+        );
+        let q = (
+            b.0 - (b.0 - a.0) * to / length,
+            b.1 - (b.1 - a.1) * to / length,
+        );
+        if segment_segment_distance(p, q, old.a, old.b) < radius - 1e-6 {
+            return false;
+        }
+    }
+    true
 }

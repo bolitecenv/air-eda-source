@@ -372,18 +372,24 @@ pub fn compute(
             };
             // Each member first tries a lane that nests beside the members
             // already laid, then the usual short paths and search.
-            let mut segments = quick_leg_through(
-                &working,
-                pads,
-                &resolved,
+            let member_scene = scene(&working, pads, &resolved);
+            let mut segments = crate::leg_through(
+                &member_scene,
+                (resolved.start.x, resolved.start.y),
+                (resolved.end.x, resolved.end.y),
                 bus_lane_candidates((source.x, source.y), target),
             );
             if segments.is_none() {
-                segments = quick_interactive_leg(&working, pads, &resolved);
+                segments = crate::quick_leg(
+                    &member_scene,
+                    (resolved.start.x, resolved.start.y),
+                    (resolved.end.x, resolved.end.y),
+                );
             }
             if segments.is_none() {
-                segments = interactive_route_segments_on(&working, pads, &mut resolved, max_cells)?
-                    .and_then(|(s, complete)| complete.then_some(s));
+                segments =
+                    interactive_route_segments_on(&member_scene, pads, &mut resolved, max_cells)?
+                        .and_then(|(s, complete)| complete.then_some(s));
             }
             let Some(segments) = segments.filter(|s| {
                 !s.is_empty() && (resolved.end.x - target.0).hypot(resolved.end.y - target.1) < 1e-6
@@ -534,16 +540,7 @@ fn scene(project: &Project, pads: &[Pad], r: &ResolvedInteractiveRoute) -> Scene
     let layers = project.board.layer_count.clamp(2, 20);
     Scene {
         keepouts: crate::copper::collect(
-            pads.iter().map(|p| crate::copper::PadCopper {
-                land: p.land(),
-                cx: p.cx,
-                cy: p.cy,
-                w: p.w,
-                h: p.h,
-                side: &p.side,
-                plated: p.plated,
-                net: p.net.as_deref(),
-            }),
+            pads.iter().map(|p| p.geometry.as_pad_copper()),
             &project.board.traces,
             &project.board.vias,
             &project.board.diff_pair_constraints,
@@ -570,32 +567,8 @@ fn scene(project: &Project, pads: &[Pad], r: &ResolvedInteractiveRoute) -> Scene
             .collect(),
     }
 }
-fn quick_leg_through(
-    project: &Project,
-    pads: &[Pad],
-    r: &ResolvedInteractiveRoute,
-    candidates: Vec<Vec<(f64, f64)>>,
-) -> Option<Vec<crate::Segment>> {
-    crate::leg_through(
-        &scene(project, pads, r),
-        (r.start.x, r.start.y),
-        (r.end.x, r.end.y),
-        candidates,
-    )
-}
-fn quick_interactive_leg(
-    project: &Project,
-    pads: &[Pad],
-    r: &ResolvedInteractiveRoute,
-) -> Option<Vec<crate::Segment>> {
-    crate::quick_leg(
-        &scene(project, pads, r),
-        (r.start.x, r.start.y),
-        (r.end.x, r.end.y),
-    )
-}
 fn interactive_route_segments_on(
-    project: &Project,
+    scene: &Scene,
     pads: &[Pad],
     r: &mut ResolvedInteractiveRoute,
     max_cells: Option<usize>,
@@ -620,14 +593,13 @@ fn interactive_route_segments_on(
         end_is_pad: r.end_is_pad,
         end_on_copper: r.end_on_copper,
     };
-    let scene = scene(project, pads, r);
     if let Some(max) = max_cells {
-        let grid = crate::interactive::empty_interactive_grid(&scene, &leg);
+        let grid = crate::interactive::empty_interactive_grid(scene, &leg);
         if grid.cols.saturating_mul(grid.rows) > max {
             return Err(SEARCH_LIMIT.into());
         }
     }
-    let result = crate::interactive::route_on(&scene, &mut leg, true, true);
+    let result = crate::interactive::route_on(scene, &mut leg, true, true);
     r.end = leg.end;
     Ok(result)
 }

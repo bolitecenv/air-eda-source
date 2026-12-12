@@ -4,7 +4,7 @@ import { LocalRoutePreview, requireLocalPreview } from '../compute/localRoutePre
 import { LatestRequestQueue } from '../../common/latestRequestQueue';
 import type { BusAnchor } from './busRouting';
 import { hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace } from '../dragConnectedTrace';
-import type { PcbLayerId, PcbNetSetting, PcbSegment, PcbSelected, PcbTool, PcbVia } from '../types';
+import { padSupportsCopperLayer, type PcbLayerId, type PcbNetSetting, type PcbSegment, type PcbSelected, type PcbTool, type PcbVia } from '../types';
 import type { usePcbBoardState } from '../usePcbBoardState';
 import type { LiveBoardPad, NetAnchor } from '../usePcbConnectivityGeometry';
 import type { usePcbRouteInteraction } from './usePcbRouteInteraction';
@@ -35,6 +35,23 @@ type Params = {
 
 const ROUTE_START_SLACK_PX = 4;
 
+function nearestPadAtPointer(
+  netAnchors: readonly NetAnchor[],
+  layer: PcbLayerId,
+  point: Point,
+  slack: number,
+  netName?: string,
+): NetAnchor | undefined {
+  return netAnchors
+    .filter((anchor) => (
+      (!netName || anchor.netName === netName)
+      && padSupportsCopperLayer(anchor, layer)
+      && Math.abs(anchor.x - point.x) <= anchor.padW / 2 + slack
+      && Math.abs(anchor.y - point.y) <= anchor.padH / 2 + slack
+    ))
+    .sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
+}
+
 /** Snap a dragged trace endpoint to an eligible same-net pad, via, or other
  * trace endpoint under the raw pointer before falling back to the grid point. */
 export function snapDragEndpointTarget({
@@ -61,16 +78,7 @@ export function snapDragEndpointTarget({
   const join = endpoint === 'start' ? { x: trace.x1, y: trace.y1 } : { x: trace.x2, y: trace.y2 };
   const fixed = endpoint === 'start' ? { x: trace.x2, y: trace.y2 } : { x: trace.x1, y: trace.y1 };
 
-  const padTarget = netAnchors
-    .filter((anchor) => (
-      anchor.netName === trace.netName
-      && (anchor.plated
-        || (anchor.side === 'front' && trace.layer === 'front_copper')
-        || (anchor.side === 'back' && trace.layer === 'back_copper'))
-      && Math.abs(anchor.x - raw.x) <= anchor.padW / 2 + slack
-      && Math.abs(anchor.y - raw.y) <= anchor.padH / 2 + slack
-    ))
-    .sort((a, b) => Math.hypot(a.x - raw.x, a.y - raw.y) - Math.hypot(b.x - raw.x, b.y - raw.y))[0];
+  const padTarget = nearestPadAtPointer(netAnchors, trace.layer, raw, slack, trace.netName);
   if (padTarget) return { x: padTarget.x, y: padTarget.y };
 
   const viaTarget = vias
@@ -272,13 +280,7 @@ export function usePcbRoutingGestures({
   }
 
   function padAtPointer(point: Point, unitsPerPixel: number): NetAnchor | undefined {
-    return netAnchors.filter(anchor => (
-      anchor.plated
-      || (anchor.side === 'front' && activeLayer === 'front_copper')
-      || (anchor.side === 'back' && activeLayer === 'back_copper')
-    ) && Math.abs(anchor.x - point.x) <= anchor.padW / 2 + 2 * unitsPerPixel
-      && Math.abs(anchor.y - point.y) <= anchor.padH / 2 + 2 * unitsPerPixel)
-      .sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
+    return nearestPadAtPointer(netAnchors, activeLayer, point, 2 * unitsPerPixel);
   }
 
   const hoverBusPad = busPointer && busAnchors.length >= 2

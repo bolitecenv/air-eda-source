@@ -1,4 +1,4 @@
-import type { PcbLayerId, PcbSegment, PcbVia } from './types';
+import { padSupportsCopperLayer, type PcbLayerId, type PcbSegment, type PcbVia } from './types';
 import type { BoardPadDto } from './useBoardPads';
 import { distancePointToSegment, segmentIntersectsBox } from './pcbGeometry';
 
@@ -49,7 +49,7 @@ export function connectedTraceGroupDrag(trace: PcbSegment, selected: readonly Pc
   for (const {point, trace:t, degree} of nodes.values()) {
     const attached = degree === 1 || all.some(other => !selectedIds.has(other.id) && other.netName === t.netName && other.layer === t.layer && distancePointToSegment(point.x,point.y,other.x1,other.y1,other.x2,other.y2) <= (t.width+other.width)/2 + EPS)
       || vias.some(v => v.netName === t.netName && Math.hypot(v.x-point.x,v.y-point.y) <= (v.diameter ?? 0)/2+t.width/2+EPS)
-      || pads.some(p => p.net === t.netName && (p.plated || (p.side === 'front' && t.layer === 'front_copper') || (p.side === 'back' && t.layer === 'back_copper')) && Math.abs(p.x-point.x) <= p.w/2+t.width/2 && Math.abs(p.y-point.y) <= p.h/2+t.width/2);
+      || pads.some(p => p.net === t.netName && padSupportsCopperLayer(p, t.layer) && Math.abs(p.x-point.x) <= p.w/2+t.width/2 && Math.abs(p.y-point.y) <= p.h/2+t.width/2);
     if (attached) result.push({...t,id:crypto.randomUUID(),x1:point.x,y1:point.y,x2:point.x+ox,y2:point.y+oy});
   }
   if (selected.length === 1 && result.length === 3) {
@@ -71,7 +71,7 @@ export function hasInteriorContacts(trace: PcbSegment, traces: readonly PcbSegme
     if (via.netName === trace.netName && onInterior(via, (via.diameter ?? 0)/2 + trace.width/2)) return true;
   }
   for (const pad of pads) {
-    if (pad.net !== trace.netName || (!pad.plated && ((pad.side === 'front' && trace.layer !== 'front_copper') || (pad.side === 'back' && trace.layer !== 'back_copper')))) continue;
+    if (pad.net !== trace.netName || !padSupportsCopperLayer(pad, trace.layer)) continue;
     const box = [pad.x-pad.w/2-trace.width/2, pad.y-pad.h/2-trace.width/2, pad.x+pad.w/2+trace.width/2, pad.y+pad.h/2+trace.width/2] as const;
     const endpointInside = (p:Point) => p.x>=box[0] && p.x<=box[2] && p.y>=box[1] && p.y<=box[3];
     if (!endpointInside(a) && !endpointInside(b) && segmentIntersectsBox(a.x,a.y,b.x,b.y,...box)) return true;

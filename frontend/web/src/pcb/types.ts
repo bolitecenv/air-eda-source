@@ -71,6 +71,16 @@ export function isCopperLayer(layer: PcbLayerId): boolean {
   return layerGroup(layer) === 'copper';
 }
 
+/** True when a pad carries copper on `layer` (matching backend `endpoints::supports_layer`). */
+export function padSupportsCopperLayer(
+  pad: { plated?: boolean; side?: string },
+  layer: PcbLayerId,
+): boolean {
+  if (layer === 'front_copper') return !!pad.plated || pad.side === 'front';
+  if (layer === 'back_copper') return !!pad.plated || pad.side === 'back';
+  return !!pad.plated;
+}
+
 /// KiCad-style short label (F.Cu / In1.Cu / B.Cu / F.SilkS / Edge.Cuts / …).
 export function layerLabel(layer: PcbLayerId): string {
   switch (layer) {

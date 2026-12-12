@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { connectedTraceDrag, connectedTraceGroupDrag, hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace } from './dragConnectedTrace';
 import { collectSelectedSegmentEndpoints } from './usePcbSelectionDetails';
-import type { PcbSegment } from './types';
+import { padSupportsCopperLayer, type PcbSegment } from './types';
 
 const trace: PcbSegment = {id:'t',layer:'front_copper',netName:'N',width:2,x1:0,y1:0,x2:100,y2:0};
 describe('connected trace dragging', () => {
@@ -85,5 +85,17 @@ describe('collectSelectedSegmentEndpoints', () => {
       { kind: 'trace', id: 'short-1', endpoint: 'start', x: 10, y: 20 },
       { kind: 'trace', id: 'short-1', endpoint: 'end', x: 12, y: 20 },
     ]);
+  });
+});
+
+describe('padSupportsCopperLayer', () => {
+  it('matches front/back SMD and plated through-hole rules across outer and inner layers', () => {
+    expect(padSupportsCopperLayer({ side: 'front', plated: false }, 'front_copper')).toBe(true);
+    expect(padSupportsCopperLayer({ side: 'front', plated: false }, 'back_copper')).toBe(false);
+    expect(padSupportsCopperLayer({ side: 'front', plated: false }, 'in1_copper')).toBe(false);
+    expect(padSupportsCopperLayer({ side: 'back', plated: false }, 'back_copper')).toBe(true);
+    expect(padSupportsCopperLayer({ side: 'back', plated: false }, 'in1_copper')).toBe(false);
+    expect(padSupportsCopperLayer({ side: 'front', plated: true }, 'in1_copper')).toBe(true);
+    expect(padSupportsCopperLayer({ side: 'front', plated: true }, 'back_copper')).toBe(true);
   });
 });
