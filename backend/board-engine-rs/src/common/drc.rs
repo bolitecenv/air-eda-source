@@ -1540,7 +1540,8 @@ fn board_manufacturing_drc_impl(
     connectivity: Option<&BoardConnectivity>,
 ) -> Vec<ValidationIssue> {
     let min_track_width = project.design_rules.min_track_width;
-    const CAP: usize = 40;
+    const THIN_TRACK_CAP: usize = 40;
+    const UNROUTED_NET_CAP: usize = 40;
 
     let mut issues = crate::common::board_graphics::authored_silk_drc(project, library);
     issues.extend(crate::common::assembly_dfm::assembly_dfm_issues(
@@ -1550,7 +1551,7 @@ fn board_manufacturing_drc_impl(
 
     // Manufacturing spacing applies to drilled holes even when their copper
     // belongs to one net. Do not put this behind the electrical same-net
-    // exemption, the parts-empty shortcut, or the unrouted-net display cap.
+    // exemption or the parts-empty shortcut.
     let hole_clearance = project.design_rules.min_via_hole_clearance;
     for (i, first) in board.vias.iter().enumerate() {
         for second in board.vias.iter().skip(i + 1) {
@@ -1597,6 +1598,7 @@ fn board_manufacturing_drc_impl(
             || layer == "back_copper"
             || (layer.starts_with("in") && layer.ends_with("_copper"))
     };
+    let mut thin_track_count = 0usize;
     for trace in board.traces.iter().filter(|t| is_copper(&t.layer)) {
         if trace.width >= min_track_width {
             continue;
@@ -1622,8 +1624,9 @@ fn board_manufacturing_drc_impl(
                     .with_point((trace.x1 + trace.x2) / 2.0, (trace.y1 + trace.y2) / 2.0),
             ),
         });
-        if issues.len() >= CAP {
-            return issues;
+        thin_track_count += 1;
+        if thin_track_count >= THIN_TRACK_CAP {
+            break;
         }
     }
 
@@ -1631,8 +1634,8 @@ fn board_manufacturing_drc_impl(
         return issues;
     }
 
-    // Keep the standalone path lazy: empty boards and the width-issue cap still
-    // return above without paying for a connectivity calculation.
+    // Keep the standalone path lazy: empty boards return above without paying
+    // for a connectivity calculation.
     let computed;
     let connectivity = match connectivity {
         Some(connectivity) => connectivity,
@@ -1641,6 +1644,7 @@ fn board_manufacturing_drc_impl(
             &computed
         }
     };
+    let mut unrouted_net_count = 0usize;
     for net in &connectivity.nets {
         if net.completion >= 1.0 {
             continue;
@@ -1666,7 +1670,8 @@ fn board_manufacturing_drc_impl(
                 None => IssueLocation::net(&net.net_name),
             }),
         });
-        if issues.len() >= CAP {
+        unrouted_net_count += 1;
+        if unrouted_net_count >= UNROUTED_NET_CAP {
             break;
         }
     }
@@ -1838,6 +1843,112 @@ mod drill_spacing_tests {
         assert!(board_manufacturing_drc(&restored, &HashMap::new()).is_empty());
         p.design_rules.min_via_hole_clearance = -1.0;
         assert!(p.design_rules.validate().is_err());
+    }
+
+    #[test]
+    fn unrouted_nets_are_not_truncated_by_thin_tracks_or_dfm_cap() {
+        use crate::{FootprintBody, FootprintModel, FootprintPad};
+        use core_rs::{BoardPart, Component, Net};
+
+        let pad = |pin: &str, x: f64| FootprintPad {
+            pin: pin.into(),
+            x,
+            y: 5.0,
+            width: 6.0,
+            height: 6.0,
+            round: None,
+            shape: Some("rect".into()),
+            angle: None,
+            roundrect_rratio: None,
+            plated_through: Some(false),
+            hole_diameter: None,
+            hole_shape: None,
+            hole_width: None,
+            hole_height: None,
+            opposite_side: None,
+        };
+        let library = HashMap::from([(
+            "TEST_3PIN".into(),
+            ComponentFootprint {
+                footprint_ref: Some("TEST_3PIN".into()),
+                footprint_model: Some(FootprintModel {
+                    width: 40.0,
+                    height: 16.0,
+                    body: FootprintBody {
+                        x: 2.0,
+                        y: 2.0,
+                        width: 36.0,
+                        height: 12.0,
+                        round: None,
+                    },
+                    pads: vec![pad("1", 5.0), pad("2", 17.0), pad("3", 29.0)],
+                    silk: vec![],
+                }),
+                ..Default::default()
+            },
+        )]);
+
+        let mut p = Project::new("unrouted-cap");
+        for (id, refdes, x) in [("c1", "U1", 100.0), ("c2", "U2", 200.0)] {
+            p.schematic.components.push(Component {
+                id: id.into(),
+                refdes: refdes.into(),
+                value: "IC".into(),
+                footprint_ref: Some("TEST_3PIN".into()),
+                symbol_ref: None,
+            });
+            p.board.parts.push(BoardPart {
+                id: format!("part-{id}"),
+                component_id: id.into(),
+                component_path: None,
+                source_key: Some(format!("{id}@0")),
+                refdes: refdes.into(),
+                footprint_ref: "TEST_3PIN".into(),
+                x,
+                y: 100.0,
+                layer: "front".into(),
+                rotation: 0.0,
+                flipped: false,
+                lock: None,
+            });
+        }
+        for (name, pin) in [("NET_A", "1"), ("NET_B", "2"), ("NET_C", "3")] {
+            p.schematic.nets.push(Net {
+                name: name.into(),
+                pins: vec![format!("c1:{pin}"), format!("c2:{pin}")],
+            });
+        }
+        p.schematic.synchronize_top_module_from_legacy_view();
+
+        for i in 0..45 {
+            let y = 10.0 + (i as f64) * 5.0;
+            p.board.traces.push(BoardTrace {
+                id: format!("thin-{i}"),
+                layer: "front_copper".into(),
+                width: 0.5,
+                net_name: None,
+                x1: 10.0,
+                y1: y,
+                x2: 30.0,
+                y2: y,
+            });
+        }
+
+        let issues = board_manufacturing_drc(&p, &library);
+        assert_eq!(
+            issues
+                .iter()
+                .filter(|i| i.code == "BOARD_TRACK_TOO_THIN")
+                .count(),
+            40
+        );
+        assert_eq!(
+            issues
+                .iter()
+                .filter(|i| i.code == "BOARD_NET_UNROUTED")
+                .count(),
+            3
+        );
     }
 }
 
