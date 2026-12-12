@@ -235,7 +235,7 @@ pub fn compute(
         Err(err) => {
             if request.traces.len() == 1 {
                 if let Some(clamped_delta) =
-                    find_clamped_slide_delta(project, pads, picked, &ids, delta)
+                    find_clamped_slide_delta(project, pads, picked, &ids, fraction, delta)
                 {
                     if let Ok(candidate) = compute_slide_drag(
                         project,
@@ -258,6 +258,143 @@ pub fn compute(
     }
 }
 
+/// Compute a 45° chamfered middle segment when a fixed endpoint sits on a terminal
+/// pad or via, avoiding a 90° sideways stub across the pad.
+#[allow(clippy::too_many_arguments)]
+fn terminal_chamfered_full(
+    trace: &BoardTrace,
+    terminals: &TerminalCopper<'_>,
+    left_is_none: bool,
+    right_is_none: bool,
+    translated: ((f64, f64), (f64, f64)),
+    full: ((f64, f64), (f64, f64)),
+    perp_delta: (f64, f64),
+) -> Option<((f64, f64), (f64, f64))> {
+    let (tx, ty) = (trace.x2 - trace.x1, trace.y2 - trace.y1);
+    let norm = tx.hypot(ty);
+    let perp_norm = perp_delta.0.hypot(perp_delta.1);
+    if norm < 1e-5 || perp_norm <= 1e-6 {
+        return None;
+    }
+    let (ux, uy) = (tx / norm, ty / norm);
+    let left_fixed = left_is_none && terminals.point_touches((trace.x1, trace.y1), trace.width);
+    let right_fixed = right_is_none && terminals.point_touches((trace.x2, trace.y2), trace.width);
+    if !left_fixed && !right_fixed {
+        return None;
+    }
+    let diag_len = perp_norm * std::f64::consts::SQRT_2;
+    let left_pt = if left_fixed {
+        let pt = (
+            translated.0 .0 + perp_norm * ux,
+            translated.0 .1 + perp_norm * uy,
+        );
+        if diag_len >= SHORT_SEGMENT - 1e-6 || terminals.segment_inside((trace.x1, trace.y1), pt) {
+            pt
+        } else {
+            full.0
+        }
+    } else {
+        full.0
+    };
+    let right_pt = if right_fixed {
+        let pt = (
+            translated.1 .0 - perp_norm * ux,
+            translated.1 .1 - perp_norm * uy,
+        );
+        if diag_len >= SHORT_SEGMENT - 1e-6 || terminals.segment_inside((trace.x2, trace.y2), pt) {
+            pt
+        } else {
+            full.1
+        }
+    } else {
+        full.1
+    };
+    if (left_pt.0 - full.0 .0).hypot(left_pt.1 - full.0 .1) < 1e-6
+        && (right_pt.0 - full.1 .0).hypot(right_pt.1 - full.1 .1) < 1e-6
+    {
+        return None;
+    }
+    let signed_len = (right_pt.0 - left_pt.0) * ux + (right_pt.1 - left_pt.1) * uy;
+    (signed_len >= SHORT_SEGMENT - 1e-6).then_some((left_pt, right_pt))
+}
+
+/// Merge collinear adjacent output segments created during a drag when their
+/// shared vertex has no terminal pad/via or branching trace.
+fn merge_collinear_traces(
+    segs: &mut Vec<BoardTrace>,
+    working_traces: &[BoardTrace],
+    terminals: &TerminalCopper<'_>,
+) {
+    loop {
+        let mut merged = false;
+        'outer: for i in 0..segs.len() {
+            for j in (i + 1)..segs.len() {
+                let a = &segs[i];
+                let b = &segs[j];
+                if a.layer != b.layer
+                    || a.net_name != b.net_name
+                    || (a.width - b.width).abs() >= 1e-9
+                {
+                    continue;
+                }
+                let a_pts = [(a.x1, a.y1), (a.x2, a.y2)];
+                let b_pts = [(b.x1, b.y1), (b.x2, b.y2)];
+                for (ai, &ap) in a_pts.iter().enumerate() {
+                    for (bi, &bp) in b_pts.iter().enumerate() {
+                        if (ap.0 - bp.0).hypot(ap.1 - bp.1) >= 1e-6 {
+                            continue;
+                        }
+                        let other_a = a_pts[1 - ai];
+                        let other_b = b_pts[1 - bi];
+                        let Some(ua) = context::unit_vec(other_a.0 - ap.0, other_a.1 - ap.1) else {
+                            continue;
+                        };
+                        let Some(ub) = context::unit_vec(other_b.0 - bp.0, other_b.1 - bp.1) else {
+                            continue;
+                        };
+                        if ua.0 * ub.0 + ua.1 * ub.1 > -1.0 + 1e-6 {
+                            continue;
+                        }
+                        if terminals.point_touches(ap, a.width) {
+                            continue;
+                        }
+                        let other_local_touches = segs.iter().enumerate().any(|(k, seg)| {
+                            k != i
+                                && k != j
+                                && seg.layer == a.layer
+                                && seg.net_name == a.net_name
+                                && point_segment_distance(ap.0, ap.1, seg)
+                                    <= (a.width + seg.width) / 2.0 + 1e-6
+                        });
+                        if other_local_touches {
+                            continue;
+                        }
+                        let external_touches = working_traces.iter().any(|t| {
+                            t.layer == a.layer
+                                && t.net_name == a.net_name
+                                && point_segment_distance(ap.0, ap.1, t)
+                                    <= (a.width + t.width) / 2.0 + 1e-6
+                        });
+                        if external_touches {
+                            continue;
+                        }
+                        segs[i].x1 = other_a.0;
+                        segs[i].y1 = other_a.1;
+                        segs[i].x2 = other_b.0;
+                        segs[i].y2 = other_b.1;
+                        segs.remove(j);
+                        merged = true;
+                        break 'outer;
+                    }
+                }
+            }
+        }
+        if !merged {
+            break;
+        }
+    }
+}
+
 /// Find the furthest perpendicular slide fraction in `(0, 1)` that stays clear
 /// of foreign obstacles, board outline, and own copper while maintaining a
 /// connected non-short segment (hugging obstacle clearance instead of failing).
@@ -266,6 +403,7 @@ fn find_clamped_slide_delta(
     pads: &[BoardPad],
     picked: &BoardTrace,
     ids: &BTreeSet<String>,
+    fraction: f64,
     delta: (f64, f64),
 ) -> Option<(f64, f64)> {
     let net = picked.net_name.as_deref()?;
@@ -274,6 +412,7 @@ fn find_clamped_slide_delta(
     if norm < 1e-5 {
         return None;
     }
+    let (ux, uy) = (tx / norm, ty / norm);
     let along = (delta.0 * tx + delta.1 * ty) / (norm * norm);
     let perp = (delta.0 - along * tx, delta.1 - along * ty);
     let perp_norm = perp.0.hypot(perp.1);
@@ -330,6 +469,15 @@ fn find_clamped_slide_delta(
         if signed_len < SHORT_SEGMENT - 1e-6 {
             return false;
         }
+        let chamfered_full = terminal_chamfered_full(
+            picked,
+            &terminals,
+            left.is_none(),
+            right.is_none(),
+            translated,
+            full,
+            trial_delta,
+        );
 
         let is_removed = |id: &str| {
             ids.contains(id)
@@ -339,110 +487,168 @@ fn find_clamped_slide_delta(
                     .is_some_and(|r| r.0.iter().any(|o| o.id == id))
         };
 
-        let middle_keepouts =
-            keepouts.get_or_collect(project, pads, net, &picked.layer, picked.width);
-        let remaining_own = project
-            .board
-            .traces
-            .iter()
-            .filter(|t| {
-                !is_removed(&t.id) && t.layer == picked.layer && t.net_name.as_deref() == Some(net)
-            })
-            .map(|t| crate::OwnCopper {
-                a: (t.x1, t.y1),
-                b: (t.x2, t.y2),
-                radius: (t.width + picked.width) / 2.0,
-            });
-        let middle_ok = keepouts_clear_segment(middle_keepouts, full.0, full.1)
-            && outline_clear_segment(outline.as_ref(), edge, full.0, full.1)
-            && crate::segment_clears_own_copper(
-                remaining_own,
-                full.0,
-                full.1,
-                |da, db, radius| (da <= radius + 1e-6, db <= radius + 1e-6),
-            );
-        if !middle_ok {
-            return false;
+        let remaining_own = |extra_width: Option<f64>| {
+            project
+                .board
+                .traces
+                .iter()
+                .filter(|t| {
+                    !is_removed(&t.id)
+                        && t.layer == picked.layer
+                        && t.net_name.as_deref() == Some(net)
+                })
+                .map(|t| crate::OwnCopper {
+                    a: (t.x1, t.y1),
+                    b: (t.x2, t.y2),
+                    radius: (t.width + extra_width.unwrap_or(picked.width)) / 2.0,
+                })
+                .collect::<Vec<_>>()
+        };
+        let middle_segment_ok =
+            |mk: &[(crate::CopperShape, f64)], a: (f64, f64), b: (f64, f64)| -> bool {
+                let own = remaining_own(None);
+                keepouts_clear_segment(mk, a, b)
+                    && outline_clear_segment(outline.as_ref(), edge, a, b)
+                    && crate::segment_clears_own_copper(own, a, b, |da, db, radius| {
+                        (da <= radius + 1e-6, db <= radius + 1e-6)
+                    })
+            };
+
+        let candidate_full = chamfered_full.unwrap_or(full);
+        let full_middle_ok = {
+            let mk = keepouts.get_or_collect(project, pads, net, &picked.layer, picked.width);
+            middle_segment_ok(mk, candidate_full.0, candidate_full.1)
+        };
+        if full_middle_ok {
+            let mut full_legs_ok = true;
+            for (chain, orig_end, end) in [
+                (left.as_ref(), (picked.x1, picked.y1), candidate_full.0),
+                (right.as_ref(), (picked.x2, picked.y2), candidate_full.1),
+            ] {
+                match chain {
+                    Some(c) => {
+                        if !c.4 && (c.1 .0 - end.0).hypot(c.1 .1 - end.1) >= 1e-6 {
+                            let leg_width = c.3;
+                            let leg_edge = leg_width / 2.0 + project.design_rules.min_edge_clearance;
+                            let leg_keepouts = keepouts.get_or_collect(
+                                project,
+                                pads,
+                                net,
+                                &picked.layer,
+                                leg_width,
+                            );
+                            let mut own = remaining_own(Some(leg_width));
+                            own.push(crate::OwnCopper {
+                                a: candidate_full.0,
+                                b: candidate_full.1,
+                                radius: (picked.width + leg_width) / 2.0,
+                            });
+                            if !straight_leg_is_clear_with(
+                                leg_keepouts,
+                                outline.as_ref(),
+                                leg_edge,
+                                own,
+                                c.1,
+                                end,
+                            ) {
+                                full_legs_ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    None => {
+                        if (orig_end.0 - end.0).hypot(orig_end.1 - end.1) >= 1e-6 {
+                            let leg_keepouts = keepouts.get_or_collect(
+                                project,
+                                pads,
+                                net,
+                                &picked.layer,
+                                picked.width,
+                            );
+                            let mut leg_scene =
+                                build_scene(leg_keepouts, project, net, &picked.layer, picked.width);
+                            let mut own = remaining_own(None);
+                            own.push(crate::OwnCopper {
+                                a: candidate_full.0,
+                                b: candidate_full.1,
+                                radius: picked.width,
+                            });
+                            leg_scene.own_copper = own;
+                            if quick_interactive_leg(&leg_scene, &terminals, orig_end, end).is_none()
+                            {
+                                full_legs_ok = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if full_legs_ok {
+                return true;
+            }
         }
 
-        for (chain, orig_end, end) in [
-            (left.as_ref(), (picked.x1, picked.y1), full.0),
-            (right.as_ref(), (picked.x2, picked.y2), full.1),
+        // Candidate 2: local anchor window so a segment can jog around a partial
+        // obstacle (such as a via near one end) while hugging along its clear span.
+        let waypoint = (
+            picked.x1 + fraction * tx + trial_delta.0,
+            picked.y1 + fraction * ty + trial_delta.1,
+        );
+        let full_vec = (full.1 .0 - full.0 .0, full.1 .1 - full.0 .1);
+        let full_len2 = full_vec.0 * full_vec.0 + full_vec.1 * full_vec.1;
+        let anchor = if full_len2 > 1e-10 {
+            let s = (((waypoint.0 - full.0 .0) * full_vec.0
+                + (waypoint.1 - full.0 .1) * full_vec.1)
+                / full_len2)
+                .clamp(0.0, 1.0);
+            (full.0 .0 + s * full_vec.0, full.0 .1 + s * full_vec.1)
+        } else {
+            waypoint
+        };
+        let full_len = (full.1 .0 - full.0 .0) * ux + (full.1 .1 - full.0 .1) * uy;
+        let anchor_s = (anchor.0 - full.0 .0) * ux + (anchor.1 - full.0 .1) * uy;
+        let half = (SHORT_SEGMENT / 2.0).max(1.5);
+        let s0 = (anchor_s - half).max(0.0);
+        let s1 = (anchor_s + half).min(full_len);
+        if s1 - s0 < SHORT_SEGMENT - 1e-6 {
+            return false;
+        }
+        let win_start = (full.0 .0 + s0 * ux, full.0 .1 + s0 * uy);
+        let win_end = (full.0 .0 + s1 * ux, full.0 .1 + s1 * uy);
+        let win_middle_ok = {
+            let mk = keepouts.get_or_collect(project, pads, net, &picked.layer, picked.width);
+            middle_segment_ok(mk, win_start, win_end)
+        };
+        if !win_middle_ok {
+            return false;
+        }
+        for (start, target, leg_width) in [
+            (
+                left.as_ref().map_or((picked.x1, picked.y1), |p| p.1),
+                win_start,
+                left.as_ref().map_or(picked.width, |p| p.3),
+            ),
+            (
+                right.as_ref().map_or((picked.x2, picked.y2), |p| p.1),
+                win_end,
+                right.as_ref().map_or(picked.width, |p| p.3),
+            ),
         ] {
-            match chain {
-                Some(c) => {
-                    if !c.4 && (c.1 .0 - end.0).hypot(c.1 .1 - end.1) >= 1e-6 {
-                        let leg_width = c.3;
-                        let leg_edge = leg_width / 2.0 + project.design_rules.min_edge_clearance;
-                        let leg_keepouts =
-                            keepouts.get_or_collect(project, pads, net, &picked.layer, leg_width);
-                        let own = project
-                            .board
-                            .traces
-                            .iter()
-                            .filter(|t| {
-                                !is_removed(&t.id)
-                                    && t.layer == picked.layer
-                                    && t.net_name.as_deref() == Some(net)
-                            })
-                            .map(|t| crate::OwnCopper {
-                                a: (t.x1, t.y1),
-                                b: (t.x2, t.y2),
-                                radius: (t.width + leg_width) / 2.0,
-                            })
-                            .chain(std::iter::once(crate::OwnCopper {
-                                a: full.0,
-                                b: full.1,
-                                radius: (picked.width + leg_width) / 2.0,
-                            }));
-                        if !straight_leg_is_clear_with(
-                            leg_keepouts,
-                            outline.as_ref(),
-                            leg_edge,
-                            own,
-                            c.1,
-                            end,
-                        ) {
-                            return false;
-                        }
-                    }
-                }
-                None => {
-                    if (orig_end.0 - end.0).hypot(orig_end.1 - end.1) >= 1e-6 {
-                        let leg_keepouts = keepouts.get_or_collect(
-                            project,
-                            pads,
-                            net,
-                            &picked.layer,
-                            picked.width,
-                        );
-                        let mut leg_scene =
-                            build_scene(leg_keepouts, project, net, &picked.layer, picked.width);
-                        leg_scene.own_copper = project
-                            .board
-                            .traces
-                            .iter()
-                            .filter(|t| {
-                                !is_removed(&t.id)
-                                    && t.layer == picked.layer
-                                    && t.net_name.as_deref() == Some(net)
-                            })
-                            .map(|t| crate::OwnCopper {
-                                a: (t.x1, t.y1),
-                                b: (t.x2, t.y2),
-                                radius: (t.width + picked.width) / 2.0,
-                            })
-                            .chain(std::iter::once(crate::OwnCopper {
-                                a: full.0,
-                                b: full.1,
-                                radius: picked.width,
-                            }))
-                            .collect();
-                        if quick_interactive_leg(&leg_scene, &terminals, orig_end, end).is_none() {
-                            return false;
-                        }
-                    }
-                }
+            if (start.0 - target.0).hypot(start.1 - target.1) < 1e-6 {
+                continue;
+            }
+            let leg_keepouts =
+                keepouts.get_or_collect(project, pads, net, &picked.layer, leg_width);
+            let mut leg_scene = build_scene(leg_keepouts, project, net, &picked.layer, leg_width);
+            let mut own = remaining_own(Some(leg_width));
+            own.push(crate::OwnCopper {
+                a: win_start,
+                b: win_end,
+                radius: (picked.width + leg_width) / 2.0,
+            });
+            leg_scene.own_copper = own;
+            if quick_interactive_leg(&leg_scene, &terminals, start, target).is_none() {
+                return false;
             }
         }
         true
@@ -630,7 +836,21 @@ fn compute_slide_drag(
                     |da, db, radius| (da <= radius + 1e-6, db <= radius + 1e-6),
                 )
         };
-        let Some((middle_start, middle_end)) = std::iter::once(full)
+        let chamfered_full = terminal_chamfered_full(
+            trace,
+            &terminals,
+            left.is_none(),
+            right.is_none(),
+            translated,
+            full,
+            perp_delta,
+        );
+        let first_candidate = chamfered_full.into_iter().chain(
+            chamfered_full
+                .is_none()
+                .then_some(full),
+        );
+        let Some((middle_start, middle_end)) = first_candidate
             .chain(fallbacks)
             .find(|(start, end)| middle_clear(*start, *end))
         else {
@@ -646,12 +866,9 @@ fn compute_slide_drag(
             x2: middle_end.0,
             y2: middle_end.1,
         };
+        let temp_middle_id = middle.id.clone();
         working.board.traces.push(middle.clone());
-        operations.push(ChangeSetOperation::AddTrace {
-            trace: middle.clone(),
-        });
-        let middle_index = output.len();
-        output.push(middle);
+        let mut trace_segs = vec![middle];
         for (start, target, leg_width, reuse, slid_collinear) in [
             (
                 left.as_ref().map_or((trace.x1, trace.y1), |p| p.1),
@@ -746,18 +963,16 @@ fn compute_slide_drag(
             // retrace to its off-grid endpoint. Trim both to the shared vertex
             // before assigning IDs, so native DRC never sees contained copper.
             if (leg_width - trace.width).abs() < 1e-9
-                && trim_middle_retrace(&mut output[middle_index], &mut segments)
+                && trim_middle_retrace(&mut trace_segs[0], &mut segments)
             {
-                let revised = &output[middle_index];
-                if let Some(saved) = working.board.traces.iter_mut().find(|t| t.id == revised.id) {
+                let revised = &trace_segs[0];
+                if let Some(saved) = working
+                    .board
+                    .traces
+                    .iter_mut()
+                    .find(|t| t.id == temp_middle_id)
+                {
                     *saved = revised.clone();
-                }
-                for operation in &mut operations {
-                    if let ChangeSetOperation::AddTrace { trace } = operation {
-                        if trace.id == revised.id {
-                            *trace = revised.clone();
-                        }
-                    }
                 }
             }
             for segment in segments {
@@ -772,11 +987,19 @@ fn compute_slide_drag(
                     y2: segment.y2,
                 };
                 working.board.traces.push(replacement.clone());
-                operations.push(ChangeSetOperation::AddTrace {
-                    trace: replacement.clone(),
-                });
-                output.push(replacement);
+                trace_segs.push(replacement);
             }
+        }
+        let added_ids: BTreeSet<String> = trace_segs.iter().map(|s| s.id.clone()).collect();
+        working.board.traces.retain(|t| !added_ids.contains(&t.id));
+        merge_collinear_traces(&mut trace_segs, &working.board.traces, &terminals);
+        for mut final_seg in trace_segs {
+            final_seg.id = next_board_id(&working.board, "drag-trace");
+            working.board.traces.push(final_seg.clone());
+            operations.push(ChangeSetOperation::AddTrace {
+                trace: final_seg.clone(),
+            });
+            output.push(final_seg);
         }
     }
     let removed_trace_ids = operations

@@ -2049,6 +2049,205 @@ async fn dragging_diagonal_toward_parallel_neighbor_hugs_clearance() {
     }
 }
 
+#[tokio::test]
+async fn dragging_vertical_pad_trace_toward_neighbor_keeps_pad_exit_and_hugs_below_via() {
+    let state = via_command_test_state();
+    let fp = |w: f64, h: f64, plated: bool| -> ComponentFootprint {
+        ComponentFootprint {
+            footprint_ref: Some("Test:Custom".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 10,
+                    "height": 10,
+                    "body": {"x": 0, "y": 0, "width": 10, "height": 10},
+                    "pads": [{"pin": "1", "x": 5, "y": 5, "width": w, "height": h, "plated_through": plated, "hole_diameter": if plated { 1.5 } else { 0.0 }}]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        }
+    };
+    {
+        let mut fps = state.footprints.write().await;
+        fps.insert("Test:R12".into(), fp(9.5, 8.0, false));
+        fps.insert("Test:Pad".into(), fp(3.0, 3.0, false));
+        fps.insert("Test:ThtPad".into(), fp(4.0, 4.0, true));
+    }
+    let mut project = Project::new("btn1-hug-pin27");
+    project.design_rules.min_clearance = 1.5;
+    project.design_rules.min_via_track_clearance = 2.0;
+    project.design_rules.jlcdfm_assembly_checks = true;
+    for (id, fp_ref, x, y) in [
+        ("R12", "Test:R12", 268.0, 95.25),
+        ("SW3", "Test:Pad", 249.0, 76.25),
+        ("U1_29", "Test:Pad", 308.375, 192.5),
+        ("U1_27", "Test:Pad", 308.375, 182.5),
+        ("J4_6", "Test:ThtPad", 277.75, 67.5),
+    ] {
+        project.schematic.components.push(
+            serde_json::from_value(serde_json::json!({
+                "id": id, "refdes": id, "value": "p", "footprint_ref": fp_ref
+            }))
+            .unwrap(),
+        );
+        project.board.parts.push(BoardPart {
+            id: id.into(),
+            component_id: id.into(),
+            component_path: None,
+            source_key: None,
+            refdes: id.into(),
+            footprint_ref: fp_ref.into(),
+            x: x - 5.0,
+            y: y - 5.0,
+            rotation: 0.,
+            flipped: false,
+            layer: "front".into(),
+            lock: None,
+        });
+    }
+    project.schematic.nets.push(Net {
+        name: "BTN1".into(),
+        pins: vec!["R12:1".into(), "SW3:1".into(), "U1_29:1".into()],
+    });
+    project.schematic.nets.push(Net {
+        name: "PIN_27".into(),
+        pins: vec!["J4_6:1".into(), "U1_27:1".into()],
+    });
+    let via = BoardVia {
+        id: "arv-PIN_27-50".into(),
+        x: 277.75,
+        y: 113.5,
+        diameter: 6.0,
+        drill: 3.0,
+        net_name: Some("PIN_27".into()),
+        stack: None,
+    };
+    project.board.vias.push(via.clone());
+
+    let trace = |id: &str, layer: &str, net: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        id: id.into(),
+        layer: layer.into(),
+        width: 1.6,
+        net_name: Some(net.into()),
+        x1,
+        y1,
+        x2,
+        y2,
+    };
+    let picked = trace("drag-trace-16", "front_copper", "BTN1", 268.168, 95.25, 268.168, 172.304);
+    let pin27_front = vec![
+        trace("ar-clean-135", "front_copper", "PIN_27", 277.75, 113.5, 277.75, 177.5),
+        trace("ar-clean-136", "front_copper", "PIN_27", 277.75, 177.5, 282.75, 182.5),
+        trace("ar-clean-137", "front_copper", "PIN_27", 282.75, 182.5, 308.375, 182.5),
+    ];
+    project.board.traces = vec![
+        trace("ar-BTN1-145", "front_copper", "BTN1", 268.0, 95.25, 249.0, 76.25),
+        picked.clone(),
+        trace("drag-trace-15", "front_copper", "BTN1", 268.168, 172.304, 288.364, 192.5),
+        trace("drag-trace-17", "front_copper", "BTN1", 308.375, 192.5, 288.364, 192.5),
+        trace("ar-PIN_27-483", "back_copper", "PIN_27", 277.75, 67.5, 277.75, 113.5),
+    ];
+    project.board.traces.extend(pin27_front.clone());
+    state
+        .projects
+        .write()
+        .await
+        .insert(project.id.clone(), project);
+
+    // Case A: dx = 3.0 -> clean 45-degree chamfer from R12.2 pad, zero 90-degree stub across the pad.
+    let res_a = preview_drag_route(
+        Path("btn1-hug-pin27".into()),
+        State(state.clone()),
+        Json(DragRouteRequest {
+            drag_endpoint: None,
+            traces: vec![picked.clone()],
+            picked_id: picked.id.clone(),
+            grab_x: picked.x1,
+            grab_y: 135.0,
+            cursor_x: picked.x1 + 3.0,
+            cursor_y: 135.0,
+        }),
+    )
+    .await
+    .into_response();
+    let status_a = res_a.status();
+    let body_a: serde_json::Value =
+        serde_json::from_slice(&axum::body::to_bytes(res_a.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(status_a, StatusCode::OK, "{body_a}");
+    assert_eq!(body_a["preview"]["safe_to_apply"], true, "{body_a}");
+    assert_eq!(body_a["preview"]["regression_issue_count"], 0, "{body_a}");
+    let routed_a = body_a["traces"].as_array().unwrap();
+    assert_eq!(routed_a.len(), 3, "{body_a}");
+    assert!(
+        !routed_a.iter().any(|t| (t["y1"].as_f64().unwrap() - 95.25).abs() < 1e-3
+            && (t["y2"].as_f64().unwrap() - 95.25).abs() < 1e-3),
+        "must leave R12.2 at 45° instead of a 90° horizontal pad stub: {body_a}"
+    );
+
+    // Case B: dx = 8.0 -> clears arv-PIN_27-50 via, jogs below it, hugs PIN_27 vertical trace at > 274, merges collinear segments.
+    let res_b = preview_drag_route(
+        Path("btn1-hug-pin27".into()),
+        State(state.clone()),
+        Json(DragRouteRequest {
+            drag_endpoint: None,
+            traces: vec![picked.clone()],
+            picked_id: picked.id.clone(),
+            grab_x: picked.x1,
+            grab_y: 135.0,
+            cursor_x: picked.x1 + 8.0,
+            cursor_y: 135.0,
+        }),
+    )
+    .await
+    .into_response();
+    let status_b = res_b.status();
+    let body_b: serde_json::Value =
+        serde_json::from_slice(&axum::body::to_bytes(res_b.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(status_b, StatusCode::OK, "{body_b}");
+    assert_eq!(body_b["preview"]["safe_to_apply"], true, "{body_b}");
+    assert_eq!(body_b["preview"]["regression_issue_count"], 0, "{body_b}");
+    let routed_b = body_b["traces"].as_array().unwrap();
+    assert_eq!(routed_b.len(), 4, "collinear vertical legs must be merged: {body_b}");
+    let max_vertical_x = routed_b
+        .iter()
+        .filter(|t| (t["x1"].as_f64().unwrap() - t["x2"].as_f64().unwrap()).abs() < 1e-3)
+        .map(|t| t["x1"].as_f64().unwrap())
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!(
+        max_vertical_x > 274.0,
+        "expected vertical trace to hug PIN_27 past 274.0, got {max_vertical_x}: {body_b}"
+    );
+    assert!(
+        !routed_b.iter().any(|t| (t["y1"].as_f64().unwrap() - 95.25).abs() < 1e-3
+            && (t["y2"].as_f64().unwrap() - 95.25).abs() < 1e-3),
+        "must not draw horizontal stub at R12.2: {body_b}"
+    );
+    for moved in routed_b {
+        let a = (moved["x1"].as_f64().unwrap(), moved["y1"].as_f64().unwrap());
+        let b = (moved["x2"].as_f64().unwrap(), moved["y2"].as_f64().unwrap());
+        for neighbor in &pin27_front {
+            let d = segment_segment_distance(
+                a,
+                b,
+                (neighbor.x1, neighbor.y1),
+                (neighbor.x2, neighbor.y2),
+            );
+            assert!(
+                d >= 1.6 + 1.5 - 1e-6,
+                "clearance to {} violated (dist={d}): {moved}",
+                neighbor.id
+            );
+        }
+        let d_via = segment_segment_distance(a, b, (via.x, via.y), (via.x, via.y));
+        assert!(
+            d_via >= 3.0 + 0.8 + 2.0 - 1e-6,
+            "clearance to via violated (dist={d_via}): {moved}"
+        );
+    }
+}
+
 #[test]
 fn dragging_keeps_branched_or_pad_bound_corners_fixed() {
     let mut project = Project::new("fixed-corner");
