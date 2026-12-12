@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useText } from '../../common/language';
 import { LocalBoardCompute } from '../compute/localBoardCompute';
 import type { BoardDto } from '../boardSync';
 import { isCopperLayer } from '../types';
@@ -34,6 +35,7 @@ export function usePcbAutoRoute({
   applyServerBoard: (board: BoardDto, status: string, recordHistory?: boolean) => void;
   setStatus: (status: string) => void;
 }) {
+  const uiText = useText();
   const [autoRouteMode, setAutoRouteMode] = useState<'astar'>('astar');
   const [autoRouteMultiLayer, setAutoRouteMultiLayer] = useState(true);
   const [autoRouteOptimize, setAutoRouteOptimize] = useState(true);
@@ -47,7 +49,7 @@ export function usePcbAutoRoute({
   const generation = useRef(0);
   const cancelAutoRoute = () => {
     generation.current++; compute.current.cancel(); setAutoRouteRunning(false); setAutoRoutePartial(null);
-    setAutoRouteProgress(null); setStatus('計算を中止しました');
+    setAutoRouteProgress(null); setStatus(uiText('計算を中止しました', 'Cancelled calculation'));
   };
   useEffect(() => {
     setAutoRouteRunning(false); setAutoRouteProgress(null); setAutoRoutePartial(null);
@@ -55,14 +57,14 @@ export function usePcbAutoRoute({
   }, [projectId]);
   const autoPlace = async () => {
     if (autoRouteRunning) return;
-    const run = ++generation.current; setAutoRouteRunning(true); setStatus('自動配置を計算中…');
+    const run = ++generation.current; setAutoRouteRunning(true); setStatus(uiText('自動配置を計算中…', 'Running auto-placement…'));
     try {
       await persistCurrentBoard();
       if (run !== generation.current) return;
       const { result, board } = await compute.current.commit<{ placed: number; skipped_unresolved: string[] }>(projectId, { kind: 'auto_place', options: { replace: true } });
       if (run !== generation.current) return;
-      applyServerBoard(board, `自動配置完了: ${result.placed} 部品`);
-    } catch (error) { if (run === generation.current) setStatus(`自動配置に失敗: ${(error as Error).message}`); }
+      applyServerBoard(board, uiText(`自動配置完了: ${result.placed} 部品`, `Auto-placement finished: ${result.placed} parts`));
+    } catch (error) { if (run === generation.current) setStatus(uiText(`自動配置に失敗: ${(error as Error).message}`, `Auto-placement failed: ${(error as Error).message}`)); }
     finally { if (run === generation.current) setAutoRouteRunning(false); }
   };
 
@@ -83,12 +85,12 @@ export function usePcbAutoRoute({
       current_net: '',
       trial: 1,
       trials: 1,
-      message: '自動配線を開始中…',
+      message: uiText('自動配線を開始中…', 'Starting auto-route…'),
       partial_traces: [],
       partial_vias: [],
     });
     setAutoRoutePartial(null);
-    setStatus('自動配線を開始…');
+    setStatus(uiText('自動配線を開始…', 'Starting auto-route…'));
     try {
       await persistCurrentBoard();
       let lengthTargets: Record<string, number> | undefined;
@@ -107,13 +109,19 @@ export function usePcbAutoRoute({
         if (run !== generation.current) return;
         setAutoRouteProgress(progress);
         setAutoRoutePartial({ traces: progress.partial_traces ?? [], vias: progress.partial_vias ?? [] });
-        setStatus(`自動配線中… ${progress.current_net || ''} (${progress.routed}/${progress.total_conns})`);
+        setStatus(uiText(
+          `自動配線中… ${progress.current_net || ''} (${progress.routed}/${progress.total_conns})`,
+          `Auto-routing… ${progress.current_net || ''} (${progress.routed}/${progress.total_conns})`,
+        ));
       });
       if (run !== generation.current) return;
-      applyServerBoard(board, `自動配線完了: ${result.nets_routed} ネットを接続`);
+      applyServerBoard(board, uiText(`自動配線完了: ${result.nets_routed} ネットを接続`, `Auto-route finished: ${result.nets_routed} net(s) routed`));
       setAutoRouteProgress(null);
     } catch (error) {
-      if (run === generation.current) { setAutoRouteProgress(null); setStatus(`自動配線に失敗: ${(error as Error).message}`); }
+      if (run === generation.current) {
+        setAutoRouteProgress(null);
+        setStatus(uiText(`自動配線に失敗: ${(error as Error).message}`, `Auto-route failed: ${(error as Error).message}`));
+      }
     } finally {
       if (run === generation.current) { setAutoRouteRunning(false); setAutoRoutePartial(null); }
     }

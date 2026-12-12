@@ -1,5 +1,6 @@
 import { usePcbPlacementRepair } from './placement/usePcbPlacementRepair';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useText } from '../common/language';
 import { snapToGrid } from '../common/canvas';
 import {
   buildPolylineSegments,
@@ -49,6 +50,7 @@ const VIA_DISPLAY_KEY = 'air-eda:pcb:via-display';
 const ZONE_PICK_SLACK_PX = 5;
 
 export function usePcbController({ projectId, project, libraryParts, setProject, autoSyncEnabled = true }: PcbControllerParams) {
+  const uiText = useText();
   const {
     hydrated,
     layers,
@@ -151,7 +153,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     outlinePath,
   } = boardState;
   const outlineTool=usePcbOutlineTool({projectId,enabled:activeTool==='outline',savedOutline:project?.board?.outline,
-    flush:flushPendingWrite,onApplied:(next)=>{setProject?.(next);applyServerBoard(next.board ?? {},'基板外形を更新しました',false);}});
+    flush:flushPendingWrite,onApplied:(next)=>{setProject?.(next);applyServerBoard(next.board ?? {},uiText('基板外形を更新しました', 'Updated board outline'),false);}});
   const {
     cancelLengthMatching,
     matchLengths,
@@ -503,7 +505,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     edgeClearance = 2.5,
   ): Promise<boolean> {
     if (!netName) {
-      setStatus('ベタを入れるネットを選んでください');
+      setStatus(uiText('ベタを入れるネットを選んでください', 'Select a net to pour copper'));
       return false;
     }
     try {
@@ -528,7 +530,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       applyServerBoard(board, `Poured ${netName} on ${layerLongLabel(layer)}`);
       return true;
     } catch (error) {
-      setStatus(`ベタを作成できませんでした: ${(error as Error).message}`);
+      setStatus(uiText(`ベタを作成できませんでした: ${(error as Error).message}`, `Failed to create copper pour: ${(error as Error).message}`));
       return false;
     }
   }
@@ -550,7 +552,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       if (!board) throw new Error('server returned no board');
       applyServerBoard(board, 'Removed copper pour');
     } catch (error) {
-      setStatus(`ベタを削除できませんでした: ${(error as Error).message}`);
+      setStatus(uiText(`ベタを削除できませんでした: ${(error as Error).message}`, `Failed to remove copper pour: ${(error as Error).message}`));
     }
   }
 
@@ -678,7 +680,10 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
 
     if (activeTool === 'via_place') {
       if (!isCopperLayer(activeLayer)) {
-        setStatus(`ビアは銅層で配置します（現在の層: ${layerLongLabel(activeLayer)}）`);
+        setStatus(uiText(
+          `ビアは銅層で配置します（現在の層: ${layerLongLabel(activeLayer)}）`,
+          `Place vias on a copper layer (current: ${layerLongLabel(activeLayer)})`,
+        ));
         return;
       }
       void (async () => {
@@ -689,13 +694,13 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
           });
           if (!response.ok) throw new Error(`${response.status}`);
           const result = await response.json() as { board: BoardDto };
-          applyServerBoard(result.board, 'ビアを配置しました', false);
+          applyServerBoard(result.board, uiText('ビアを配置しました', 'Via placed'), false);
           clearPrimarySelection();
           routeInteraction.cancelRoute();
           setPendingDrawStart(null);
           setDrawChainStart(null);
         } catch (error) {
-          setStatus(`ビアを配置できませんでした: ${(error as Error).message}`);
+          setStatus(uiText(`ビアを配置できませんでした: ${(error as Error).message}`, `Failed to place via: ${(error as Error).message}`));
         }
       })();
       return;
@@ -703,12 +708,12 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
 
     if (activeTool === 'autoroute') {
       // Auto-Route is configured and launched from its panel, not by canvas gestures.
-      setStatus('右のパネルで自動配線の設定を選び、Run Auto-Route を押してください');
+      setStatus(uiText('右のパネルで自動配線の設定を選び、Run Auto-Route を押してください', 'Configure autoroute settings in the right panel and click Run Auto-Route'));
       return;
     }
 
     if (activeLayer === 'board_outline' && project?.board?.outline) {
-      setStatus('基板外形ツールで外形を編集してください');setActiveTool('outline');return;
+      setStatus(uiText('基板外形ツールで外形を編集してください', 'Use the Board Outline tool to edit the board outline'));setActiveTool('outline');return;
     }
     const effectiveMode = pendingDrawStart ? resolveEffectiveRouteMode(pendingDrawStart, point, routeMode) : routeMode;
     const clickResult = resolvePolylineRoutingClick({
@@ -733,7 +738,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     if (clickResult.closed) {
       setPendingDrawStart(clickResult.pendingStart);
       setDrawChainStart(clickResult.drawChainStart);
-      setStatus('線を閉じました');
+      setStatus(uiText('線を閉じました', 'Closed polyline'));
       return;
     }
 
@@ -860,7 +865,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     if (!projectId) {
       return;
     }
-    setStatus('DRC実行中...');
+    setStatus(uiText('DRC実行中...', 'Running DRC...'));
     try {
       const response = await fetch(`/api/v1/projects/${projectId}/board/design-check`);
       if (!response.ok) {
@@ -877,7 +882,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     } catch (error) {
       setDrcIssues([]);
       setDrcHasRun(false);
-      setStatus(`DRCを実行できませんでした: ${(error as Error).message}`);
+      setStatus(uiText(`DRCを実行できませんでした: ${(error as Error).message}`, `Failed to run DRC: ${(error as Error).message}`));
     }
   }
 

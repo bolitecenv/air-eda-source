@@ -1,5 +1,6 @@
 import { LocalBoardCompute } from '../compute/localBoardCompute';
 import { useEffect, useRef, useState } from 'react';
+import { useText } from '../../common/language';
 import type { BoardDto } from '../boardSync';
 import type { DiffPair, DiffPairMatchResult } from '../types';
 
@@ -32,6 +33,7 @@ export function usePcbLengthMatching({
   applyServerBoard: (board: BoardDto, status: string, recordHistory?: boolean) => void;
   setStatus: (status: string) => void;
 }) {
+  const uiText = useText();
   const compute = useRef(new LocalBoardCompute());
   const generation = useRef(0);
   useEffect(() => {
@@ -61,7 +63,10 @@ export function usePcbLengthMatching({
   }, [projectId, routingRevision]);
   const availableNets = routingSummary.nets;
 
-  const cancelLengthMatching = () => { generation.current++; compute.current.cancel(); setLengthMatchBusy(false); setDiffPairBusy(false); setStatus('計算を中止しました'); };
+  const cancelLengthMatching = () => {
+    generation.current++; compute.current.cancel(); setLengthMatchBusy(false); setDiffPairBusy(false);
+    setStatus(uiText('計算を中止しました', 'Cancelled calculation'));
+  };
 
   const matchLengths = async () => {
     if (lengthMatchBusy || diffPairBusy) return;
@@ -72,7 +77,7 @@ export function usePcbLengthMatching({
         ? raw.split(',').map((name) => name.trim()).filter(Boolean)
         : availableNets.filter((name) => name.startsWith(raw));
       if (nets.length === 0) {
-        setStatus(`等長配線: ネットが見つかりません (${raw})`);
+        setStatus(uiText(`等長配線: ネットが見つかりません (${raw})`, `Length matching: no nets found (${raw})`));
         return;
       }
     }
@@ -82,15 +87,24 @@ export function usePcbLengthMatching({
       : 10;
     const run = ++generation.current;
     setLengthMatchBusy(true);
-    setStatus(`等長配線を実行中… (${nets ? nets.length : '全ネット'})`);
+    setStatus(uiText(
+      `等長配線を実行中… (${nets ? nets.length : '全ネット'})`,
+      `Matching lengths… (${nets ? nets.length : 'all nets'})`,
+    ));
     try {
       await persistCurrentBoard(); if (run !== generation.current) return;
       const { result, board } = await compute.current.commit<MatchLengthsResult>(projectId, { kind: 'match_lengths', options: { nets, target, tolerance } });
       if (run !== generation.current) return;
       setLengthMatchResult(result);
-      applyServerBoard(board, `等長配線完了: ${result.nets_matched} nets に +${result.traces_added} セグメント追加 (target ${(result.target / 10).toFixed(1)}mm)`);
+      applyServerBoard(
+        board,
+        uiText(
+          `等長配線完了: ${result.nets_matched} nets に +${result.traces_added} セグメント追加 (target ${(result.target / 10).toFixed(1)}mm)`,
+          `Length matching complete: +${result.traces_added} segments across ${result.nets_matched} net(s) (target ${(result.target / 10).toFixed(1)}mm)`,
+        ),
+      );
     } catch (error) {
-      if (run === generation.current) setStatus(`等長配線失敗: ${(error as Error).message}`);
+      if (run === generation.current) setStatus(uiText(`等長配線失敗: ${(error as Error).message}`, `Length matching failed: ${(error as Error).message}`));
     } finally {
       if (run === generation.current) setLengthMatchBusy(false);
     }
@@ -114,7 +128,10 @@ export function usePcbLengthMatching({
     const pairs = diffPairs.length > 0 ? diffPairs : detectDiffPairs();
     const manualNames = diffPairManual.split(',').map((name) => name.trim()).filter(Boolean);
     if (pairs.length === 0 && manualNames.length < 2) {
-      setStatus('差動ペア: ペアが見つかりません（_P/_N など、または手動指定してください）');
+      setStatus(uiText(
+        '差動ペア: ペアが見つかりません（_P/_N など、または手動指定してください）',
+        'Diff pairs: none found (name them _P/_N or enter them manually)',
+      ));
       return;
     }
     const offset = diffPairOffset.trim() ? (parseFloat(diffPairOffset) || 0) * 10 : 0;
@@ -123,7 +140,10 @@ export function usePcbLengthMatching({
       : 5;
     const run = ++generation.current;
     setDiffPairBusy(true);
-    setStatus(`差動ペア等長化を実行中… (${pairs.length || manualNames.length / 2} ペア候補)`);
+    setStatus(uiText(
+      `差動ペア等長化を実行中… (${pairs.length || manualNames.length / 2} ペア候補)`,
+      `Matching differential pairs… (${pairs.length || manualNames.length / 2} candidate pair(s))`,
+    ));
     try {
       await persistCurrentBoard(); if (run !== generation.current) return;
       const computed = await compute.current.commit<{ results: Array<{ base: string; plus: string; minus: string; before_plus: number; after_plus: number; before_minus: number; after_minus: number; traces_added: number }> }>(projectId, { kind: 'match_diff_pairs', options: { manual_names: manualNames, offset, tolerance } });
@@ -140,7 +160,14 @@ export function usePcbLengthMatching({
         tracesAdded: result.traces_added,
       }));
       setDiffPairResult(results);
-      applyServerBoard(data.board, `差動ペア等長化完了: ${results.length} ペア, +${results.reduce((sum, result) => sum + result.tracesAdded, 0)} セグメント`);
+      const totalAdded = results.reduce((sum, result) => sum + result.tracesAdded, 0);
+      applyServerBoard(
+        data.board,
+        uiText(
+          `差動ペア等長化完了: ${results.length} ペア, +${totalAdded} セグメント`,
+          `Diff-pair matching complete: ${results.length} pair(s), +${totalAdded} segment(s)`,
+        ),
+      );
       setDiffPairs(results.map((result) => ({
         base: result.base,
         plus: result.plus,
@@ -149,7 +176,7 @@ export function usePcbLengthMatching({
         lenMinus: result.afterMinus,
       })));
     } catch (error) {
-      if (run === generation.current) setStatus(`差動ペア等長化失敗: ${(error as Error).message}`);
+      if (run === generation.current) setStatus(uiText(`差動ペア等長化失敗: ${(error as Error).message}`, `Diff-pair matching failed: ${(error as Error).message}`));
     } finally {
       if (run === generation.current) setDiffPairBusy(false);
     }

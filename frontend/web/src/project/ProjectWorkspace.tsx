@@ -154,7 +154,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
       }
     }
     if (partIds.length === 0) {
-      setStatus('この部品はまだ PCB に配置されていません');
+      setStatus(uiText('この部品はまだ PCB に配置されていません', 'This component has not been placed on the PCB yet'));
       return;
     }
     setPcbFocus({ partIds, nonce: Date.now() });
@@ -218,7 +218,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
   async function createEmptyModule() {
     const name = newModuleName.trim();
     if (!name) {
-      setStatus('モジュール名を入力してください');
+      setStatus(uiText('モジュール名を入力してください', 'Enter a module name'));
       return;
     }
     // IDs and first interface version are internal identity, not information
@@ -236,7 +236,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
     });
     setNewModuleName('');
     setShowCreateModule(false);
-    setStatus(`モジュールを配置します: ${name}`);
+    setStatus(uiText(`モジュールを配置します: ${name}`, `Place module: ${name}`));
   }
 
   function placeModuleInstance(draft: ModulePlacementDraft, at: SchematicPoint) {
@@ -391,12 +391,12 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
         cloudSyncSlot={cloudSyncSlot}
         onExit={handleExit} onOpenSettings={() => setShowSettings(true)}>
         <p className="project-view-mode" role="status">{summary ? readOnly ? uiText('閲覧のみ', 'Read only') : uiText('編集可能', 'Editable') : summaryError ? uiText('権限を確認できません（閲覧のみ）', 'Access could not be verified (read only)') : uiText('権限を確認中…', 'Checking access…')}</p>
-        {agentSimulations > 0 ? <p className="project-view-mode" role="status">AIの回路シミュレーションをこの画面で計算中</p> : null}
+        {agentSimulations > 0 ? <p className="project-view-mode" role="status">{uiText('AIの回路シミュレーションをこの画面で計算中', 'Running AI circuit simulation here')}</p> : null}
         <ProjectNavigation readOnly={readOnly} activePage={activePage} onSelectPage={setActivePage} />
       </ProjectSidebar>
       <section className={`main-area ${fullHeightEditorActive ? 'main-area-schematic' : ''} ${libraryEditorActive ? 'main-area-library' : ''}`}>
         <div className={`main-content ${fullHeightEditorActive ? 'main-content-schematic' : ''} ${libraryEditorActive ? 'main-content-library' : ''}`}>
-          {readOnly && editingPage ? <p className="panel">この画面の操作には編集権限が必要です。回路図・PCB・部品表・保存版は閲覧できます。</p> : null}
+          {readOnly && editingPage ? <p className="panel">{uiText('この画面の操作には編集権限が必要です。回路図・PCB・部品表・保存版は閲覧できます。', 'Edit access is required for this view. You can still view the schematic, PCB, BOM, and saved versions.')}</p> : null}
           {activePage === 'main' ? (
             <ProjectOverview project={project} projectId={projectId} summary={summary} summaryError={summaryError} liveSync={liveSync} status={status} busy={busy} onLiveSync={setLiveSync} onReload={handleReloadAll} onSelectPage={setActivePage}>
               {project?.import_report ? <ImportReport report={project.import_report} projectId={readOnly ? undefined : projectId} onUpdated={reloadProject} artwork={{ texts: project.board.texts?.length ?? 0, maskGraphics: project.board.mask_graphics?.length ?? 0, zones: project.board.imported_zone_fills?.zones.length ?? 0, holes: project.board.imported_zone_fills?.zones.reduce((n,z)=>n+z.regions.reduce((m,r)=>m+r.holes.length,0),0) ?? 0 }} zoneSettings={project.board.imported_zone_fills?.zones.map((zone)=>{const placed=project.board.zones?.find((z)=>z.id===zone.zone_id);return {id:zone.zone_id,net:placed?.net_name??'',layer:placed?.layer??'',priority:zone.priority,connection:zone.pad_connection,gap:zone.thermal_gap,spoke:zone.spoke_width,minimum:zone.min_thickness};})} /> : null}
@@ -426,7 +426,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
                   <div className="overlay-content controls control-grid">
                     <label>Name<input autoFocus value={newModuleName} onChange={(event) => setNewModuleName(event.target.value)} /></label>
                     <div className="actions"><button type="button" onClick={() => void createEmptyModule()} disabled={busy}>Place on Sheet</button><button type="button" onClick={() => setShowCreateModule(false)}>Cancel</button></div>
-                    <p className="hint">ID と初期設定は自動で作成されます。続けてシート上をクリックして配置してください。</p>
+                    <p className="hint">{uiText('ID と初期設定は自動で作成されます。続けてシート上をクリックして配置してください。', 'ID and initial settings are created automatically. Click the sheet to place it.')}</p>
                   </div>
                 </div>
               </div>
@@ -455,28 +455,28 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
                 void applyModuleOperation(
                   { op: 'update_module', module_id: moduleId, name, description: null },
                   `rename module ${moduleId}`,
-                  `モジュール名を変更しました: ${name}`,
+                  uiText(`モジュール名を変更しました: ${name}`, `Renamed module: ${name}`),
                 );
               }}
               onAddModulePort={(moduleId, port) => {
                 void applyModuleOperation(
                   { op: 'add_module_port', module_id: moduleId, port },
                   `add port ${port.id} to ${moduleId}`,
-                  `ポートを追加しました: ${port.name}`,
+                  uiText(`ポートを追加しました: ${port.name}`, `Added port: ${port.name}`),
                 );
               }}
               onUpdateModulePort={(moduleId, portId, port) => {
                 void applyModuleOperation(
                   { op: 'update_module_port', module_id: moduleId, port_id: portId, port },
                   `update port ${portId} in ${moduleId}`,
-                  `ポートを更新しました: ${port.name}`,
+                  uiText(`ポートを更新しました: ${port.name}`, `Updated port: ${port.name}`),
                 );
               }}
               onRemoveModulePort={(moduleId, portId) => {
                 void applyModuleOperation(
                   { op: 'remove_module_port', module_id: moduleId, port_id: portId },
                   `remove port ${portId} from ${moduleId}`,
-                  `ポートを削除しました: ${portId}`,
+                  uiText(`ポートを削除しました: ${portId}`, `Removed port: ${portId}`),
                 );
               }}
               onConnectModulePort={(moduleId, portId, netName) => {
@@ -488,7 +488,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
                     endpoint: { kind: 'module_port', port_id: portId },
                   },
                   `connect port ${portId} to ${netName}`,
-                  `ポートを接続しました: ${portId} → ${netName}`,
+                  uiText(`ポートを接続しました: ${portId} → ${netName}`, `Connected port: ${portId} → ${netName}`),
                 );
               }}
               onDisconnectModulePort={(moduleId, portId, netName) => {
@@ -500,7 +500,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
                     endpoint: { kind: 'module_port', port_id: portId },
                   },
                   `disconnect port ${portId} from ${netName}`,
-                  `ポートを切り離しました: ${portId} ← ${netName}`,
+                  uiText(`ポートを切り離しました: ${portId} ← ${netName}`, `Disconnected port: ${portId} ← ${netName}`),
                 );
               }}
               onAcceptInstanceVersion={(parentModuleId, instanceId, version) => {
@@ -512,14 +512,14 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
                     expected_interface_version: version,
                   },
                   `accept interface v${version} for ${instanceId}`,
-                  `インターフェース v${version} を受け入れました: ${instanceId}`,
+                  uiText(`インターフェース v${version} を受け入れました: ${instanceId}`, `Accepted interface v${version}: ${instanceId}`),
                 );
               }}
               onAddDesignRule={(rule) => {
                 void applyModuleOperation(
                   { op: 'update_constraint', rule },
                   `record design rule: ${rule}`,
-                  `設計ルールを記録しました`,
+                  uiText('設計ルールを記録しました', 'Recorded design rule'),
                 );
               }}
               onUndo={() => { void schematic.undo(); }}

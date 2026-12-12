@@ -342,7 +342,7 @@ export function PcbWorkspace(props: Props) {
   // The status line sits on the canvas, where the pointer is. It used to be
   // the last line of the scrolling side panel, below the fold, so a refused
   // zone or a blocked via looked like the editor ignoring the click.
-  const statusIsError = /fail|refused|error|できません|取り消せません|失敗|ありません/i.test(controller.status);
+  const statusIsError = /fail|refused|error|cannot|can't|unable|no clear|not found|no room|violat|blocked|missing|select .* only|できません|取り消せません|失敗|ありません/i.test(controller.status);
   const routeHint = controller.activeTool === 'route' && controller.routeInProgress
     ? uiText(
       `${routeLayerKey.toUpperCase()}: ${controller.routeViaUndoable ? '直前のビアを取り消す' : 'ビアを打って層を切替'} ／ ダブルクリック・Esc: 終了`,
@@ -865,18 +865,29 @@ export function PcbWorkspace(props: Props) {
               </div>
               {!viewOnly && staleZoneIds.size > 0 ? (
                 <button type="button" className="pcb-zone-stale-badge" disabled={controller.zoneTool.busy} onClick={() => { void controller.zoneTool.refill(); }}>
-                  {controller.zoneTool.busy ? '再充填中…' : `ベタが未更新です（${staleZoneIds.size}）— B で再充填`}
+                  {controller.zoneTool.busy
+                    ? uiText('再充填中…', 'Refilling…')
+                    : uiText(`ベタが未更新です（${staleZoneIds.size}）— B で再充填`, `Zones out of date (${staleZoneIds.size}) — press B to refill`)}
                 </button>
               ) : null}
               {controller.missingGeometryRefs.length > 0 || controller.unassignedRefdes.length > 0 ? (
                 <div className={`pcb-geometry-banner${controller.geometryErrors.length || controller.unassignedRefdes.length ? ' pcb-geometry-banner-error' : ''}`}>
                   {controller.unassignedRefdes.length > 0 && <span>
-                    {controller.unassignedRefdes.join('、')} のフットプリントが未割り当てです。回路図の「Footprints」で割り当ててください。
+                    {uiText(
+                      `${controller.unassignedRefdes.join('、')} のフットプリントが未割り当てです。回路図の「Footprints」で割り当ててください。`,
+                      `Footprint unassigned for ${controller.unassignedRefdes.join(', ')}. Assign it in Schematic → Footprints.`,
+                    )}
                   </span>}
                   {controller.missingGeometryRefs.length > 0 && <span>
                     {controller.geometryErrors.length > 0
-                      ? `フットプリント形状を取得できませんでした: ${controller.geometryErrors.join(', ')}`
-                      : `⏳ フットプリント形状を取得中… (${controller.missingGeometryRefs.length}件)`}
+                      ? uiText(
+                        `フットプリント形状を取得できませんでした: ${controller.geometryErrors.join(', ')}`,
+                        `Failed to load footprint geometry: ${controller.geometryErrors.join(', ')}`,
+                      )
+                      : uiText(
+                        `⏳ フットプリント形状を取得中… (${controller.missingGeometryRefs.length}件)`,
+                        `⏳ Loading footprint geometry… (${controller.missingGeometryRefs.length})`,
+                      )}
                   </span>}
                   {controller.geometryErrors.length > 0 ? (
                     <button type="button" className="pcb-geometry-retry" onClick={controller.retryGeometry}>
@@ -924,7 +935,7 @@ export function PcbWorkspace(props: Props) {
                   if (!viewOnly) controller.endPointerAction();
                 }}
                 role="img"
-                aria-label={props.readOnly ? "PCB 閲覧ビュー" : analysis ? "解析用基板ビュー" : "PCB editor"}
+                aria-label={props.readOnly ? uiText('PCB 閲覧ビュー', 'PCB read-only view') : analysis ? uiText('解析用基板ビュー', 'Analysis board view') : 'PCB editor'}
               >
                 <defs>
                   <pattern
@@ -1241,7 +1252,7 @@ export function PcbWorkspace(props: Props) {
                         handleSelectDrcIssue(marker.primaryIssue);
                       }}
                     >
-                      <title>{marker.count > 1 ? `(${marker.count}件) ${marker.primaryIssue.message}` : marker.primaryIssue.message}</title>
+                      <title>{marker.count > 1 ? `(${uiText(`${marker.count}件`, `${marker.count}`)}) ${marker.primaryIssue.message}` : marker.primaryIssue.message}</title>
                       <circle
                         cx={marker.x}
                         cy={marker.y}
@@ -1347,7 +1358,7 @@ export function PcbWorkspace(props: Props) {
 
               {sharedItems.length > 0 ? (
                 <div className="pcb-selection-summary" role="status" aria-label="PCB selection">
-                  <strong>{sharedItems.length}件選択中</strong>
+                  <strong>{uiText(`${sharedItems.length}件選択中`, `${sharedItems.length} selected`)}</strong>
                   <span>{selectionKinds.join(' · ')}</span>
                 </div>
               ) : null}
@@ -1393,8 +1404,8 @@ export function PcbWorkspace(props: Props) {
               <div className="pcb-layer-list" role="group" aria-label="Part text">
                 {(
                   [
-                    ['front', '表の部品'],
-                    ['back', '裏の部品'],
+                    ['front', uiText('表の部品', 'Front parts')],
+                    ['back', uiText('裏の部品', 'Back parts')],
                   ] as const
                 ).map(([side, label]) => (
                   <button
@@ -1412,10 +1423,10 @@ export function PcbWorkspace(props: Props) {
                 ))}
                 {(
                   [
-                    ['refdes', 'リファレンス'],
-                    ['footprint', 'フットプリント名'],
-                    ['padNumbers', 'パッド番号'],
-                    ['netNames', 'ネット名'],
+                    ['refdes', uiText('リファレンス', 'RefDes')],
+                    ['footprint', uiText('フットプリント名', 'Footprint')],
+                    ['padNumbers', uiText('パッド番号', 'Pad numbers')],
+                    ['netNames', uiText('ネット名', 'Net names')],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -1434,20 +1445,24 @@ export function PcbWorkspace(props: Props) {
               </div>
               <h4 className="pcb-right-nav-subtitle">{uiText('ビア表示', 'Via display')}</h4>
               <div className="pcb-layer-list" role="group" aria-label="Via display">
-                {VIA_DISPLAY_KINDS.map(({ kind, label, color }) => {
+                {VIA_DISPLAY_KINDS.map(({ kind, label, enLabel, color }) => {
                   const on = controller.viaDisplay[kind];
+                  const kindLabel = uiText(label, enLabel);
                   return (
                     <button
                       key={kind}
                       type="button"
                       className="pcb-layer-button"
                       aria-pressed={on}
-                      title={`${label}を${on ? '非表示' : uiText('表示', 'Display')}にする。ブラインド/ベリードとマイクロは、つなぐ最初と最後の層の色で塗り分けます`}
+                      title={uiText(
+                        `${label}を${on ? '非表示' : '表示'}にする。ブラインド/ベリードとマイクロは、つなぐ最初と最後の層の色で塗り分けます`,
+                        `${on ? 'Hide' : 'Show'} ${enLabel}. Blind/buried and microvias are colored by their start and end layers.`,
+                      )}
                       onClick={() => controller.setViaDisplay((previous) => ({ ...previous, [kind]: !previous[kind] }))}
                     >
                       <span className="pcb-layer-button-name">
                         <i aria-hidden="true" className="pcb-via-kind-swatch" style={{ color }} />
-                        {label}
+                        {kindLabel}
                       </span>
                       <span className={`pcb-layer-visibility ${on ? 'pcb-layer-visibility-on' : 'pcb-layer-visibility-off'}`}>
                         {on ? 'ON' : 'OFF'}
@@ -1459,7 +1474,10 @@ export function PcbWorkspace(props: Props) {
                   type="button"
                   className="pcb-layer-button"
                   aria-pressed={controller.viaDisplay.dimOffLayer}
-                  title="作業レイヤーに届かないビアを暗く描く（KiCad のハイコントラスト表示）"
+                  title={uiText(
+                    '作業レイヤーに届かないビアを暗く描く（KiCad のハイコントラスト表示）',
+                    'Dim vias that do not reach the active layer (KiCad high-contrast mode)',
+                  )}
                   onClick={() => controller.setViaDisplay((previous) => ({ ...previous, dimOffLayer: !previous.dimOffLayer }))}
                 >
                   <span className="pcb-layer-button-name">{uiText('作業層以外のビアを暗く', 'Dim vias outside the active layer')}</span>
@@ -1472,8 +1490,21 @@ export function PcbWorkspace(props: Props) {
               <div className="pcb-layer-list" role="group" aria-label="Pour display">
                 {(
                   [
-                    ['ベタ接続マーカー', 'ベタだけに接続する配線端に印を付ける', controller.pourEntryMarkers, controller.setPourEntryMarkers],
-                    ['アクティブ層ベタを不透明', 'アクティブ層のベタを配線と同じ不透明度で描く（KiCad の塗りつぶしゾーン）', controller.solidActivePours, controller.setSolidActivePours],
+                    [
+                      uiText('ベタ接続マーカー', 'Zone entry markers'),
+                      uiText('ベタだけに接続する配線端に印を付ける', 'Mark trace ends that connect only to a zone pour'),
+                      controller.pourEntryMarkers,
+                      controller.setPourEntryMarkers,
+                    ],
+                    [
+                      uiText('アクティブ層ベタを不透明', 'Solid active-layer zones'),
+                      uiText(
+                        'アクティブ層のベタを配線と同じ不透明度で描く（KiCad の塗りつぶしゾーン）',
+                        'Draw active-layer zones opaque like tracks (KiCad solid zones)',
+                      ),
+                      controller.solidActivePours,
+                      controller.setSolidActivePours,
+                    ],
                   ] as Array<[string, string, boolean, (next: boolean) => void]>
                 ).map(([label, title, on, set]) => (
                   <button
@@ -1498,7 +1529,7 @@ export function PcbWorkspace(props: Props) {
                   className="pcb-layer-button"
                   aria-pressed={seeThrough.enabled}
                   onClick={toggleSeeThrough}
-                  title={`切替: ${seeThroughKey.toUpperCase()}`}
+                  title={uiText(`切替: ${seeThroughKey.toUpperCase()}`, `Toggle: ${seeThroughKey.toUpperCase()}`)}
                 >
                   <span className="pcb-layer-button-name">{uiText('透過表示', 'See-through view')}</span>
                   <span className={`pcb-layer-visibility ${seeThrough.enabled ? 'pcb-layer-visibility-on' : 'pcb-layer-visibility-off'}`}>
@@ -1511,10 +1542,10 @@ export function PcbWorkspace(props: Props) {
                       [
                         ['tracks', uiText('配線', 'Route')],
                         ['vias', uiText('ビア', 'Via')],
-                        ['pads', 'パッド'],
+                        ['pads', uiText('パッド', 'Pads')],
                         ['zones', uiText('ベタ', 'Zone')],
-                        ['bodies', '部品ボディ'],
-                        ['inactive', '非アクティブ'],
+                        ['bodies', uiText('部品ボディ', 'Part bodies')],
+                        ['inactive', uiText('非アクティブ', 'Inactive')],
                       ] as Array<[SeeThroughOpacity, string]>
                     ).map(([key, label]) => (
                       <label key={key} className="pcb-opacity-row">
@@ -1537,11 +1568,11 @@ export function PcbWorkspace(props: Props) {
                 ) : null}
               </div>
               <p className="pcb-layer-help">{uiText('ズーム:', 'Zoom:')} {zoomLevel.toFixed(2)}{uiText('x（Shift + ホイール）', 'x (Shift + wheel)')}</p>
-              <p className="pcb-layer-help">{uiText('スナップ/グリッド:', 'Snap/grid:')} {(visibleGridStep / 10).toFixed(2)} mm{autoGridSnapByZoom ? '（自動）' : ''}</p>
+              <p className="pcb-layer-help">{uiText('スナップ/グリッド:', 'Snap/grid:')} {(visibleGridStep / 10).toFixed(2)} mm{autoGridSnapByZoom ? uiText('（自動）', ' (auto)') : ''}</p>
               </>}
               edit={<>
-              {controller.activeTool === 'via_place' ? <><h4>{uiText('ビアを配置', 'Place a via')}</h4><p className="pcb-inspector-hint">銅層を選び、基板上をクリックして配置します。Escで終了します。</p></> : null}
-              {controller.activeTool === 'draw_line' ? <><h4>{uiText('線を描く', 'Draw a line')}</h4><p className="pcb-inspector-hint">作業レイヤーに始点・終点をクリックして線を描きます。Escで終了します。</p></> : null}
+              {controller.activeTool === 'via_place' ? <><h4>{uiText('ビアを配置', 'Place a via')}</h4><p className="pcb-inspector-hint">{uiText('銅層を選び、基板上をクリックして配置します。Escで終了します。', 'Choose a copper layer and click the board to place a via. Esc to finish.')}</p></> : null}
+              {controller.activeTool === 'draw_line' ? <><h4>{uiText('線を描く', 'Draw a line')}</h4><p className="pcb-inspector-hint">{uiText('作業レイヤーに始点・終点をクリックして線を描きます。Escで終了します。', 'Click start and end points on the active layer to draw a line. Esc to finish.')}</p></> : null}
               {controller.activeTool==='outline'?<PcbOutlinePanel tool={controller.outlineTool}/>:null}
               {(() => {
                 const zone = controller.activeTool !== 'zone'
@@ -1569,8 +1600,8 @@ export function PcbWorkspace(props: Props) {
               {controller.textTool.enabled ? <PcbTextPanel tool={controller.textTool} layer={controller.activeLayer} onDelete={controller.deleteSelectedItem} /> : null}
               {controller.activeTool === 'route' ? (
                 <>
-                  <p className="pcb-layer-help">バス配線: Shift＋クリックで開始パッドを複数選び、クリックで一括配線。Escで終了。</p>
-                  <p className="pcb-layer-help">まとめて移動: Moveで配線を複数選択し、Routeでつかんでドラッグ。</p>
+                  <p className="pcb-layer-help">{uiText('バス配線: Shift＋クリックで開始パッドを複数選び、クリックで一括配線。Escで終了。', 'Bus routing: Shift+click start pads, then click to route together. Esc to finish.')}</p>
+                  <p className="pcb-layer-help">{uiText('まとめて移動: Moveで配線を複数選択し、Routeでつかんでドラッグ。', 'Group drag: select traces in Move mode, then grab and drag in Route mode.')}</p>
                   <h4 className="pcb-right-nav-subtitle">{uiText('配線モード', 'Routing mode')}</h4>
                   <div className="pcb-mode-row">
                     {routeModes.map((mode) => (
@@ -1620,7 +1651,7 @@ export function PcbWorkspace(props: Props) {
 
               {controller.selectedPart ? (
                 <>
-                  <h4 className="pcb-right-nav-subtitle">位置</h4>
+                  <h4 className="pcb-right-nav-subtitle">{uiText('位置', 'Position')}</h4>
                   <div className="pcb-part-lock-row">
                     <span>
                       {controller.selectedPart.locked
@@ -1635,7 +1666,7 @@ export function PcbWorkspace(props: Props) {
                       {controller.selectedPart.locked ? 'Release' : 'Lock'}
                     </button>
                   </div>
-                  <h4 className="pcb-right-nav-subtitle">ピンとパッドの対応</h4>
+                  <h4 className="pcb-right-nav-subtitle">{uiText('ピンとパッドの対応', 'Pin-to-pad mapping')}</h4>
                   <div className="pcb-pin-map-panel">
                     <p className="pcb-pin-map-title">{controller.selectedPart.refdes} / {controller.selectedPart.footprint}</p>
                     {controller.selectedPartPinPadMap.length === 0 ? (
@@ -1664,8 +1695,8 @@ export function PcbWorkspace(props: Props) {
 
                 {controller.activeTool === 'move' && !controller.selectedPart && !controller.textTool.enabled && !controller.zoneTool.editingZoneId ? <p className="pcb-inspector-hint">{uiText('部品を選択すると詳細を表示します。配線や外形などのツールを選ぶと、その編集設定に切り替わります。', 'Select a part to see its properties, or choose a tool to edit its settings.')}</p> : null}
               {controller.allZones.length > 0 ? (
-                <section aria-label="ゾーンの充填">
-                  <h4 className="pcb-right-nav-subtitle">ベタの充填</h4>
+                <section aria-label={uiText('ゾーンの充填', 'Zone fill')}>
+                  <h4 className="pcb-right-nav-subtitle">{uiText('ベタの充填', 'Zone fill')}</h4>
                   <div className="pcb-layer-list">
                   {/* KiCad's Unfill / Fill All: keep every zone outline, and
                       take the copper out while routing or fixing a mistake. */}
@@ -1673,21 +1704,21 @@ export function PcbWorkspace(props: Props) {
                     type="button"
                     className="pcb-layer-button"
                     disabled={controller.zoneTool.busy || controller.zones.length === 0}
-                    title="ゾーンの外形は残して、ベタ（銅箔）をすべて外す。DRC・Gerber にも入りません"
+                    title={uiText('ゾーンの外形は残して、ベタ（銅箔）をすべて外す。DRC・Gerber にも入りません', 'Keep zone outlines and remove all copper fill (excluded from DRC and Gerber)')}
                     onClick={() => { void controller.zoneTool.unfill(); }}
                   >
-                    <span className="pcb-layer-button-name">すべてのベタを外す</span>
+                    <span className="pcb-layer-button-name">{uiText('すべてのベタを外す', 'Unfill all zones')}</span>
                     <span className="pcb-layer-visibility">{controller.zones.length}</span>
                   </button>
                   <button
                     type="button"
                     className="pcb-layer-button"
                     disabled={controller.zoneTool.busy}
-                    title="外したゾーンも含めて、すべてのゾーンにベタを入れる（いまの配線で充填）"
+                    title={uiText('外したゾーンも含めて、すべてのゾーンにベタを入れる（いまの配線で充填）', 'Fill all zones, including unfilled outlines, against current routing')}
                     onClick={() => { void controller.zoneTool.refill(undefined, true); }}
                   >
-                    <span className="pcb-layer-button-name">すべてのベタを入れる</span>
-                    <span className="pcb-layer-visibility">{controller.unfilledZones.length > 0 ? `外し中 ${controller.unfilledZones.length}` : 'B'}</span>
+                    <span className="pcb-layer-button-name">{uiText('すべてのベタを入れる', 'Fill all zones')}</span>
+                    <span className="pcb-layer-visibility">{controller.unfilledZones.length > 0 ? uiText(`外し中 ${controller.unfilledZones.length}`, `Unfilled ${controller.unfilledZones.length}`) : 'B'}</span>
                   </button>
                   </div>
                 </section>
@@ -1698,7 +1729,7 @@ export function PcbWorkspace(props: Props) {
           </>
         ) : viewMode === 'view_3d' ? (
           <div className="pcb-editor-canvas-wrap pcb-editor-canvas-wrap-3d">
-            <Suspense fallback={<div className="pcb-3d-loading">3Dビューアを読み込み中…</div>}>
+            <Suspense fallback={<div className="pcb-3d-loading">{uiText('3Dビューアを読み込み中…', 'Loading 3D viewer…')}</div>}>
             <Pcb3dView
               parts={controller.parts}
               traces={rendered3dTraces}

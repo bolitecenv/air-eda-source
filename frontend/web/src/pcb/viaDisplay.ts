@@ -1,3 +1,4 @@
+import type { Language } from '../common/language';
 import type { PcbLayerId, PcbVia } from './types';
 
 /// How a via is shown, KiCad-style: through vias, blind/buried vias and
@@ -21,18 +22,20 @@ export const VIA_DISPLAY_DEFAULTS: ViaDisplaySettings = {
   dimOffLayer: true,
 };
 
-export const VIA_DISPLAY_KINDS: ReadonlyArray<{ kind: ViaDisplayKind; label: string; color: string }> = [
-  { kind: 'through', label: '貫通ビア', color: '#2dd4bf' },
-  { kind: 'blind_buried', label: 'ブラインド/ベリードビア', color: '#d4a373' },
-  { kind: 'micro', label: 'マイクロビア', color: '#e2e8f0' },
+export const VIA_DISPLAY_KINDS: ReadonlyArray<{ kind: ViaDisplayKind; label: string; enLabel: string; color: string }> = [
+  { kind: 'through', label: '貫通ビア', enLabel: 'Through via', color: '#2dd4bf' },
+  { kind: 'blind_buried', label: 'ブラインド/ベリードビア', enLabel: 'Blind / buried via', color: '#d4a373' },
+  { kind: 'micro', label: 'マイクロビア', enLabel: 'Microvia', color: '#e2e8f0' },
 ];
 
 export function viaKindColor(kind: ViaDisplayKind): string {
   return VIA_DISPLAY_KINDS.find((entry) => entry.kind === kind)?.color ?? '#2dd4bf';
 }
 
-export function viaKindLabel(kind: ViaDisplayKind): string {
-  return VIA_DISPLAY_KINDS.find((entry) => entry.kind === kind)?.label ?? 'ビア';
+export function viaKindLabel(kind: ViaDisplayKind, language: Language = 'ja'): string {
+  const entry = VIA_DISPLAY_KINDS.find((candidate) => candidate.kind === kind);
+  if (!entry) return language === 'en' ? 'Via' : 'ビア';
+  return language === 'en' ? entry.enLabel : entry.label;
 }
 
 export function loadViaDisplay(raw: string | null): ViaDisplaySettings {

@@ -401,7 +401,7 @@ export function usePcbBoardState({
   const finishBoardGesture = () => {
     if (!dirtyRef.current) return;
     void persistCurrentBoard().catch((error) => {
-      setStatus(`プロジェクトに保存できませんでした: ${(error as Error).message}`);
+      setStatus(text(`プロジェクトに保存できませんでした: ${(error as Error).message}`, `Failed to save to project: ${(error as Error).message}`));
     });
   };
 
@@ -427,7 +427,7 @@ export function usePcbBoardState({
       autosaveTimerRef.current = null;
       if (!dirtyRef.current) return;
       void persistCurrentBoard().catch((error) => {
-        setStatus(`プロジェクトに保存できませんでした: ${(error as Error).message}`);
+        setStatus(text(`プロジェクトに保存できませんでした: ${(error as Error).message}`, `Failed to save to project: ${(error as Error).message}`));
       });
     }, autosaveDelay.current);
     autosaveTimerRef.current = timer;
@@ -441,7 +441,10 @@ export function usePcbBoardState({
 
   const loadFromProjectBoard = async () => {
     if (!serverBoard) {
-      setStatus('このプロジェクトにはまだ基板レイアウトがありません（API/MCP で作成してから Load してください）');
+      setStatus(text(
+        'このプロジェクトにはまだ基板レイアウトがありません（API/MCP で作成してから Load してください）',
+        'This project does not have a board layout yet (create it via API/MCP and click Load)',
+      ));
       return;
     }
     try {
@@ -458,12 +461,15 @@ export function usePcbBoardState({
   };
 
   const saveToProjectBoard = async () => {
-    setStatus('基板をプロジェクトに保存しています…');
+    setStatus(text('基板をプロジェクトに保存しています…', 'Saving board to project…'));
     try {
       const board = await persistCurrentBoard();
-      setStatus(`プロジェクトに保存しました: 部品 ${board.parts?.length ?? 0}、配線 ${board.traces?.length ?? 0}`);
+      setStatus(text(
+        `プロジェクトに保存しました: 部品 ${board.parts?.length ?? 0}、配線 ${board.traces?.length ?? 0}`,
+        `Saved to project: ${board.parts?.length ?? 0} parts, ${board.traces?.length ?? 0} traces`,
+      ));
     } catch (error) {
-      setStatus(`プロジェクトに保存できませんでした: ${(error as Error).message}`);
+      setStatus(text(`プロジェクトに保存できませんでした: ${(error as Error).message}`, `Failed to save to project: ${(error as Error).message}`));
     }
   };
 

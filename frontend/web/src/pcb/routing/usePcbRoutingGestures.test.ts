@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blocksDragForInteriorContacts, dragValidationRefusal, snapDragEndpointTarget } from './usePcbRoutingGestures';
+import { blocksDragForInteriorContacts, busRefusal, dragValidationRefusal, snapDragEndpointTarget } from './usePcbRoutingGestures';
 import type { LiveBoardPad, NetAnchor } from '../usePcbConnectivityGeometry';
 import type { PcbSegment, PcbVia } from '../types';
 
@@ -44,6 +44,39 @@ describe('dragValidationRefusal', () => {
     expect(dragValidationRefusal({ preview: basePreview, traces: [] })).toBe(
       '接続またはクリアランスを維持できません',
     );
+  });
+
+  it('localizes drag validation refusal messages in English', () => {
+    expect(
+      dragValidationRefusal({
+        preview: { ...basePreview, regression_issues: [{ code: 'DFM_TRACE_SPACING', message: '0.05 mm' }] },
+        traces: [],
+      }, 'en'),
+    ).toBe('Cannot maintain clearance (DFM_TRACE_SPACING: 0.05 mm)');
+    expect(
+      dragValidationRefusal({
+        preview: { ...basePreview, regression_issues: [{ code: 'DFM_SHORT_SEGMENT' }] },
+        traces: [],
+      }, 'en'),
+    ).toContain('under 0.3 mm');
+    expect(
+      dragValidationRefusal({
+        preview: { ...basePreview, regression_issues: [{ code: 'DFM_ACUTE_CORNER' }] },
+        traces: [],
+      }, 'en'),
+    ).toContain('acute corner');
+    expect(dragValidationRefusal({ preview: basePreview, traces: [] }, 'en')).toBe(
+      'Cannot maintain connections or clearance',
+    );
+  });
+});
+
+describe('busRefusal', () => {
+  it('localizes bus refusal messages in Japanese and English', () => {
+    expect(busRefusal(JSON.stringify({ error: 'no clear route for SDA' }))).toContain('SDA の経路が見つかりません');
+    expect(busRefusal(JSON.stringify({ error: 'no clear route for SDA' }), 'en')).toContain('No clear route found for SDA');
+    expect(busRefusal(JSON.stringify({ error: 'no room for the via row' }), 'en')).toContain('No room for the via row');
+    expect(busRefusal('', 'en')).toBe('No clear route around obstacles.');
   });
 });
 

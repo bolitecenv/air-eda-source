@@ -1,5 +1,6 @@
 import { LocalRoutePreview, requireLocalPreview } from '../compute/localRoutePreview';
 import { useEffect, useRef, useState } from 'react';
+import { type Language, useLanguage, useText } from '../../common/language';
 import type { NetAnchor } from '../usePcbConnectivityGeometry';
 import { copperStackup, isCopperLayer, layerLongLabel } from '../types';
 import type { PcbLayerId, PcbSegment, PcbVia } from '../types';
@@ -170,7 +171,12 @@ export type RouteStartPlan = {
   status: string;
 };
 
-export function routeStartPlan(target: RouteStartTarget, activeLayer: PcbLayerId): RouteStartPlan {
+export function routeStartPlan(
+  target: RouteStartTarget,
+  activeLayer: PcbLayerId,
+  language: Language = 'ja',
+): RouteStartPlan {
+  const en = language === 'en';
   if (target.kind === 'via') {
     // A through via has copper on every layer: the route leaves it on the
     // active layer, and the server re-resolves its net and centre by ID.
@@ -184,7 +190,7 @@ export function routeStartPlan(target: RouteStartTarget, activeLayer: PcbLayerId
       continuation: null,
       startViaId: via.id,
       startIsAnchor: false,
-      status: `${via.netName} をビアから配線中`,
+      status: en ? `Routing ${via.netName} from via` : `${via.netName} をビアから配線中`,
     };
   }
   if (target.kind === 'trace_end') {
@@ -202,9 +208,13 @@ export function routeStartPlan(target: RouteStartTarget, activeLayer: PcbLayerId
       continuation: { trace_id: trace.id, endpoint },
       startViaId: null,
       startIsAnchor: false,
-      status: layer === activeLayer
-        ? `${trace.netName} を配線の端から配線中`
-        : `${trace.netName} を ${layerLongLabel(layer)} で配線中（配線がその層にあります）`,
+      status: en
+        ? (layer === activeLayer
+          ? `Routing ${trace.netName} from trace end`
+          : `Routing ${trace.netName} on ${layerLongLabel(layer)} (trace is on that layer)`)
+        : (layer === activeLayer
+          ? `${trace.netName} を配線の端から配線中`
+          : `${trace.netName} を ${layerLongLabel(layer)} で配線中（配線がその層にあります）`),
     };
   }
   const { anchor } = target;
@@ -225,9 +235,13 @@ export function routeStartPlan(target: RouteStartTarget, activeLayer: PcbLayerId
     continuation: null,
     startViaId: null,
     startIsAnchor: true,
-    status: layer === activeLayer
-      ? `${anchor.netName} を配線中`
-      : `${anchor.netName} を ${layerLongLabel(layer)} で配線中（パッドがその面にあります）`,
+    status: en
+      ? (layer === activeLayer
+        ? `Routing ${anchor.netName}`
+        : `Routing ${anchor.netName} on ${layerLongLabel(layer)} (pad is on that side)`)
+      : (layer === activeLayer
+        ? `${anchor.netName} を配線中`
+        : `${anchor.netName} を ${layerLongLabel(layer)} で配線中（パッドがその面にあります）`),
   };
 }
 
@@ -275,6 +289,10 @@ export function usePcbRouteInteraction({
   applyServerBoard: (board: BoardDto, status: string, recordHistory?: boolean) => void;
   setStatus: (status: string) => void;
 }) {
+  const language = useLanguage();
+  const uiText = useText();
+  const uiTextRef = useRef(uiText);
+  uiTextRef.current = uiText;
   const [pendingStart, setPendingStart] = useState<Point | null>(null);
   const [pendingRouteLayer, setPendingRouteLayer] = useState<PcbLayerId | null>(null);
   const [pendingRouteNetName, setPendingRouteNetName] = useState<string | null>(null);
@@ -331,7 +349,10 @@ export function usePcbRouteInteraction({
         if (stillWanted()) {
           setPreviewSegments([]);
           setPreviewBlocked(true);
-          setStatus(`経路プレビューを取得できませんでした: ${(error as Error).message}`);
+          setStatus(uiTextRef.current(
+            `経路プレビューを取得できませんでした: ${(error as Error).message}`,
+            `Failed to load route preview: ${(error as Error).message}`,
+          ));
         }
       }
     });
@@ -352,12 +373,19 @@ export function usePcbRouteInteraction({
       });
       if (!response.ok) throw new Error(await refusalReason(response));
       const result = await response.json() as { board: BoardDto; restored_layer?: PcbLayerId };
-      applyServerBoard(result.board, '配線を中止しました。使わなかったビアは取り消しました', false);
+      applyServerBoard(
+        result.board,
+        uiText('配線を中止しました。使わなかったビアは取り消しました', 'Routing cancelled. Removed unused via'),
+        false,
+      );
       // Back on the layer the route was on before that via, as the layer key's undo does.
       const restoredLayer = restoredRouteLayer(result.restored_layer);
       if (restoredLayer) setActiveLayer(restoredLayer);
     } catch (error) {
-      setStatus(`配線を中止しました（ビアは残っています: ${(error as Error).message}）`);
+      setStatus(uiText(
+        `配線を中止しました（ビアは残っています: ${(error as Error).message}）`,
+        `Routing cancelled (via remains: ${(error as Error).message})`,
+      ));
     }
   };
 
@@ -396,8 +424,11 @@ export function usePcbRouteInteraction({
     const legs = committedLegsRef.current;
     cancelRoute({ dropUnusedVia: true });
     setStatus(legs > 0
-      ? '配線を中止しました。確定済みの配線・ビアは残っています（Cmd/Ctrl+Z で取り消せます）'
-      : '配線を中止しました');
+      ? uiText(
+        '配線を中止しました。確定済みの配線・ビアは残っています（Cmd/Ctrl+Z で取り消せます）',
+        'Routing cancelled. Committed traces and vias remain (Cmd/Ctrl+Z to undo)',
+      )
+      : uiText('配線を中止しました', 'Routing cancelled'));
   };
 
   // Layer buttons may be used instead of V. A plated source pad already
@@ -464,13 +495,20 @@ export function usePcbRouteInteraction({
       });
       if (!response.ok) throw new Error(await refusalReason(response));
       const result = await response.json() as { board: BoardDto; continuation: InteractiveRouteContinuation };
-      applyServerBoard(result.board, `ビアを配置し ${layerLongLabel(nextLayer)} に切り替えました（同じキーをもう一度押すと取り消し）`, false);
+      applyServerBoard(
+        result.board,
+        uiText(
+          `ビアを配置し ${layerLongLabel(nextLayer)} に切り替えました（同じキーをもう一度押すと取り消し）`,
+          `Via placed and switched to ${layerLongLabel(nextLayer)} (press key again to undo)`,
+        ),
+        false,
+      );
       setPendingContinuation(result.continuation);
       setPendingRouteLayer(nextLayer);
       setPendingStartIsAnchor(false);
       return result.continuation;
     } catch (error) {
-      setStatus(`ビアを配置できませんでした: ${(error as Error).message}`);
+      setStatus(uiText(`ビアを配置できませんでした: ${(error as Error).message}`, `Failed to place via: ${(error as Error).message}`));
       return null;
     }
   };
@@ -489,11 +527,11 @@ export function usePcbRouteInteraction({
       };
       const restoredLayer = restoredRouteLayer(result.restored_layer);
       if (!restoredLayer) throw new Error('invalid restored layer');
-      applyServerBoard(result.board, 'ビアを取り消しました', false);
+      applyServerBoard(result.board, uiText('ビアを取り消しました', 'Via undone'), false);
       setPendingContinuation(result.continuation);
       return restoredLayer;
     } catch (error) {
-      setStatus(`ビアを取り消せませんでした: ${(error as Error).message}`);
+      setStatus(uiText(`ビアを取り消せませんでした: ${(error as Error).message}`, `Failed to undo via: ${(error as Error).message}`));
       return null;
     }
   };
@@ -505,7 +543,10 @@ export function usePcbRouteInteraction({
   const routeAt = async (point: Point, hit?: { point: Point; slack: number }, clickCount = 1) => {
     if (layerBusyRef.current) return;
     if (!isCopperLayer(activeLayer)) {
-      setStatus(`配線は銅層で行います（現在の層: ${layerLongLabel(activeLayer)}）`);
+      setStatus(uiText(
+        `配線は銅層で行います（現在の層: ${layerLongLabel(activeLayer)}）`,
+        `Routing requires a copper layer (current: ${layerLongLabel(activeLayer)})`,
+      ));
       return;
     }
     if (commitBusyRef.current) {
@@ -522,10 +563,13 @@ export function usePcbRouteInteraction({
         slack: hit?.slack ?? 1,
       });
       if (!target) {
-        setStatus('パッド・ビア・配線の端をクリックして配線を開始してください');
+        setStatus(uiText(
+          'パッド・ビア・配線の端をクリックして配線を開始してください',
+          'Click a pad, via, or trace end to start routing',
+        ));
         return;
       }
-      const plan = routeStartPlan(target, activeLayer);
+      const plan = routeStartPlan(target, activeLayer, language);
       routeSessionRef.current = newRouteSession();
       if (plan.layer !== activeLayer) setActiveLayer(plan.layer);
       setPendingStart(plan.start);
@@ -544,12 +588,12 @@ export function usePcbRouteInteraction({
     const clickedAnchor = nearestAnchor(point.x, point.y);
     if (pendingRouteAnchorKey && clickedAnchor && routeAnchorKey(clickedAnchor) === pendingRouteAnchorKey) {
       cancelRoute();
-      setStatus('配線を終了しました');
+      setStatus(uiText('配線を終了しました', 'Routing finished'));
       return;
     }
     if (clickCount >= 2) {
       cancelRoute();
-      setStatus('ダブルクリックで配線を終了しました');
+      setStatus(uiText('ダブルクリックで配線を終了しました', 'Routing finished on double-click'));
       return;
     }
 
@@ -567,7 +611,7 @@ export function usePcbRouteInteraction({
       const segments = await requireLocalPreview<RoutingSegment[]>({
         contextKey: 'commit', url: `/api/v1/projects/${projectId}/board/interactive-route`, body: JSON.stringify(intent),
       });
-      if (!segments.length) throw new Error('この位置を通る経路がありません');
+      if (!segments.length) throw new Error(uiText('この位置を通る経路がありません', 'No clear route through this position'));
       const response = await fetch(`/api/v1/projects/${projectId}/board/interactive-route/commit`, {
         method: 'POST', headers: routeWriteHeaders(routeSessionRef.current), body: JSON.stringify(intent),
       });
@@ -585,13 +629,16 @@ export function usePcbRouteInteraction({
       if (routeLegFinishes(result)) {
         cancelRoute();
         setStatus(result.completed
-          ? `${routeNetName} の配線が完了しました`
-          : `配線を終了しました: ${routeNetName} の既存の銅に接続`);
+          ? uiText(`${routeNetName} の配線が完了しました`, `Completed routing ${routeNetName}`)
+          : uiText(
+            `配線を終了しました: ${routeNetName} の既存の銅に接続`,
+            `Finished route: connected to existing ${routeNetName} copper`,
+          ));
         return;
       }
       if (finishRequested) {
         cancelRoute();
-        setStatus('ダブルクリックで配線を終了しました');
+        setStatus(uiText('ダブルクリックで配線を終了しました', 'Routing finished on double-click'));
         return;
       }
       committedLegsRef.current = legsSoFar;
@@ -608,7 +655,10 @@ export function usePcbRouteInteraction({
         setPendingRouteSourceAnchor(nextSourceAnchor);
         setPendingContinuation(viaContinuation);
         setPendingStartIsAnchor(false);
-        setStatus(`ビアを配置し ${layerLongLabel(activeLayer)} に切り替えました。クリックで配線を続けます`);
+        setStatus(uiText(
+          `ビアを配置し ${layerLongLabel(activeLayer)} に切り替えました。クリックで配線を続けます`,
+          `Via placed and switched to ${layerLongLabel(activeLayer)}. Click to continue routing`,
+        ));
         return;
       }
       setPendingStart(endPoint);
@@ -619,11 +669,17 @@ export function usePcbRouteInteraction({
       setPendingContinuation(result.continuation ?? null);
       setPendingStartIsAnchor(nextStartIsAnchor);
       setStatus(endAnchor
-        ? `${routeNetName} を配線中（同じピンの再クリック・ダブルクリック・Esc で終了）`
-        : `${routeNetName} を配線中（ダブルクリックまたは Esc で終了）`);
+        ? uiText(
+          `${routeNetName} を配線中（同じピンの再クリック・ダブルクリック・Esc で終了）`,
+          `Routing ${routeNetName} (click same pin again, double-click, or Esc to finish)`,
+        )
+        : uiText(
+          `${routeNetName} を配線中（ダブルクリックまたは Esc で終了）`,
+          `Routing ${routeNetName} (double-click or Esc to finish)`,
+        ));
       return;
     } catch (error) {
-      setStatus(`配線を確定できませんでした: ${(error as Error).message}`);
+      setStatus(uiText(`配線を確定できませんでした: ${(error as Error).message}`, `Failed to commit route: ${(error as Error).message}`));
       return;
     } finally {
       commitBusyRef.current = false;
@@ -655,13 +711,20 @@ export function usePcbRouteInteraction({
             });
             if (!preview.ok) throw new Error(await refusalReason(preview));
             const candidate = await preview.json() as { candidate_id: string };
-            if (!candidate.candidate_id) throw new Error('取り消し候補を取得できませんでした');
+            if (!candidate.candidate_id) throw new Error(uiText('取り消し候補を取得できませんでした', 'Failed to obtain undo candidate'));
             const applied = await fetch(`${base}/candidates/${encodeURIComponent(candidate.candidate_id)}/apply`, {
               method: 'POST', headers: routeWriteHeaders(routeSessionRef.current), body: '{}',
             });
             if (!applied.ok) throw new Error(await refusalReason(applied));
             const result = await applied.json() as { result: { project: { board: BoardDto } } };
-            applyServerBoard(result.result.project.board, `ビアを取り消し、${layerLongLabel(newPadVia.layer)} に戻りました`, false);
+            applyServerBoard(
+              result.result.project.board,
+              uiText(
+                `ビアを取り消し、${layerLongLabel(newPadVia.layer)} に戻りました`,
+                `Via undone, returned to ${layerLongLabel(newPadVia.layer)}`,
+              ),
+              false,
+            );
             setPendingStartViaId(null);
             setPendingStartIsAnchor(true);
             setPendingRouteSourceAnchor(newPadVia.anchor);
@@ -670,14 +733,17 @@ export function usePcbRouteInteraction({
             committedLegsRef.current = Math.max(0, committedLegsRef.current - 1);
             setNewPadVia(null);
           } catch (error) {
-            setStatus(`ビアを取り消せませんでした: ${(error as Error).message}`);
+            setStatus(uiText(`ビアを取り消せませんでした: ${(error as Error).message}`, `Failed to undo via: ${(error as Error).message}`));
           }
           return;
         }
         if (!pendingContinuation?.via_id && startsOnPlatedPad(pendingStart,pendingRouteNetName,nearestAnchor(pendingStart.x,pendingStart.y))) {
           setPendingRouteLayer(nextLayer);
           setActiveLayer(nextLayer);
-          setStatus(`スルーホールパッドから ${layerLongLabel(nextLayer)} で配線します`);
+          setStatus(uiText(
+            `スルーホールパッドから ${layerLongLabel(nextLayer)} で配線します`,
+            `Routing from through-hole pad on ${layerLongLabel(nextLayer)}`,
+          ));
           return;
         }
         if (pendingStartViaId && !pendingContinuation) {
@@ -685,7 +751,10 @@ export function usePcbRouteInteraction({
           // so V only picks the layer the first leg leaves on.
           setPendingRouteLayer(nextLayer);
           setActiveLayer(nextLayer);
-          setStatus(`ビアから ${layerLongLabel(nextLayer)} で配線します`);
+          setStatus(uiText(
+            `ビアから ${layerLongLabel(nextLayer)} で配線します`,
+            `Routing from via on ${layerLongLabel(nextLayer)}`,
+          ));
           return;
         }
         if (pendingContinuation?.via_id) {
@@ -693,12 +762,18 @@ export function usePcbRouteInteraction({
           if (!restoredLayer) return;
           setPendingRouteLayer(restoredLayer);
           setActiveLayer(restoredLayer);
-          setStatus(`ビアを取り消し、${layerLongLabel(restoredLayer)} に戻りました`);
+          setStatus(uiText(
+            `ビアを取り消し、${layerLongLabel(restoredLayer)} に戻りました`,
+            `Via undone, returned to ${layerLongLabel(restoredLayer)}`,
+          ));
           return;
         }
         if (!pendingContinuation) {
           if (!pendingStartIsAnchor || pendingStartViaId) {
-            setStatus('ビアを打つには、先に1区間クリックして確定してください');
+            setStatus(uiText(
+              'ビアを打つには、先に1区間クリックして確定してください',
+              'Click once to commit a route segment before placing a via',
+            ));
             return;
           }
           // Nothing routed yet from a surface-mount pad: the via goes on the
@@ -711,7 +786,14 @@ export function usePcbRouteInteraction({
             });
             if (!response.ok) throw new Error(await refusalReason(response));
             const result = await response.json() as { board: BoardDto; via_id: string };
-            applyServerBoard(result.board, `パッド上にビアを配置し ${layerLongLabel(nextLayer)} に切り替えました（もう一度 V で取り消し）`, false);
+            applyServerBoard(
+              result.board,
+              uiText(
+                `パッド上にビアを配置し ${layerLongLabel(nextLayer)} に切り替えました（もう一度 V で取り消し）`,
+                `Via placed on pad and switched to ${layerLongLabel(nextLayer)} (press V again to undo)`,
+              ),
+              false,
+            );
             committedLegsRef.current += 1;
             setNewPadVia({ id: result.via_id, layer: pendingRouteLayer ?? activeLayer, anchor: pendingRouteSourceAnchor });
             setPendingStartViaId(result.via_id);
@@ -720,7 +802,7 @@ export function usePcbRouteInteraction({
             setPendingRouteLayer(nextLayer);
             setActiveLayer(nextLayer);
           } catch (error) {
-            setStatus(`ビアを配置できませんでした: ${(error as Error).message}`);
+            setStatus(uiText(`ビアを配置できませんでした: ${(error as Error).message}`, `Failed to place via: ${(error as Error).message}`));
           }
           return;
         }
@@ -731,7 +813,7 @@ export function usePcbRouteInteraction({
         return;
       }
       setActiveLayer(nextLayer);
-      setStatus(`アクティブ層: ${layerLongLabel(nextLayer)}`);
+      setStatus(uiText(`アクティブ層: ${layerLongLabel(nextLayer)}`, `Active layer: ${layerLongLabel(nextLayer)}`));
     } finally {
       layerBusyRef.current = false;
       setLayerOperation(n => n + 1);

@@ -1,6 +1,7 @@
 import { LocalBoardCompute } from '../compute/localBoardCompute';
 import { previewFromDto, type LengthTuneDto } from '../../common/lengthTuning';
 import { useEffect, useRef, useState } from 'react';
+import { useText } from '../../common/language';
 import type { BoardDto } from '../boardSync';
 import type { PcbLayerId } from '../types';
 import {
@@ -27,6 +28,7 @@ export function usePcbLengthTuning({
   clearSelection: () => void;
   setStatus: (status: string) => void;
 }) {
+  const uiText = useText();
   const compute = useRef(new LocalBoardCompute());
   useEffect(() => { compute.current.cancel(); requestSequenceRef.current++; setTunePreview(null); }, [projectId, routingRevision]);
   useEffect(() => () => compute.current.dispose(), []);
@@ -46,7 +48,7 @@ export function usePcbLengthTuning({
   const targetAndTolerance = (): { target: number; tolerance: number } | null => {
     const targetMm = parseFloat(lengthTuneTarget);
     if (!lengthTuneTarget.trim() || Number.isNaN(targetMm) || targetMm <= 0) {
-      setStatus('等張配線: 先にターゲット長 (mm) を指定してください');
+      setStatus(uiText('等張配線: 先にターゲット長 (mm) を指定してください', 'Length tuning: set a target length (mm) first'));
       return null;
     }
     const toleranceMm = parseFloat(lengthTuneTolerance);
@@ -71,10 +73,15 @@ export function usePcbLengthTuning({
         if (requestSequence !== requestSequenceRef.current) return;
         clearSelection();
         adoptPreview(run, geometry, intent.target);
-        setStatus(`等張配線: ${run.netName} を選択。ドラッグでメアンダ調整（目標 ${(intent.target / 10).toFixed(1)}mm）`);
+        setStatus(uiText(
+          `等張配線: ${run.netName} を選択。ドラッグでメアンダ調整（目標 ${(intent.target / 10).toFixed(1)}mm）`,
+          `Length tuning: ${run.netName} selected. Drag to shape meander (target ${(intent.target / 10).toFixed(1)}mm)`,
+        ));
       })
       .catch((error: unknown) => {
-        if (requestSequence === requestSequenceRef.current) setStatus(`等張配線: ${(error as Error).message}`);
+        if (requestSequence === requestSequenceRef.current) {
+          setStatus(uiText(`等張配線: ${(error as Error).message}`, `Length tuning: ${(error as Error).message}`));
+        }
       });
   };
 
@@ -92,7 +99,9 @@ export function usePcbLengthTuning({
         if (requestSequence === requestSequenceRef.current) adoptPreview(refreshedRun, geometry, intent.target);
       })
       .catch((error: unknown) => {
-        if (requestSequence === requestSequenceRef.current) setStatus(`等張配線: ${(error as Error).message}`);
+        if (requestSequence === requestSequenceRef.current) {
+          setStatus(uiText(`等張配線: ${(error as Error).message}`, `Length tuning: ${(error as Error).message}`));
+        }
       });
   };
 
@@ -113,18 +122,23 @@ export function usePcbLengthTuning({
     const requestSequence = ++requestSequenceRef.current;
     void preview(projectId, { traceId: run.id, ...pointer, ...intent })
       .then(() => {
-        if (requestSequence !== requestSequenceRef.current) throw new DOMException("計算を中止しました", "AbortError");
+        if (requestSequence !== requestSequenceRef.current) {
+          throw new DOMException(uiText('計算を中止しました', 'Cancelled calculation'), 'AbortError');
+        }
         return commitLengthTune(projectId, { traceId: run.id, ...pointer, ...intent });
       })
       .then(({ board, run: committedRun, geometry }) => {
         if (requestSequence !== requestSequenceRef.current) return;
         applyServerBoard(board as BoardDto, 'Length tune saved to project');
-        setStatus(`等張配線完了: ${committedRun.netName} → ${(geometry.netLen / 10).toFixed(1)}mm / 目標 ${(intent.target / 10).toFixed(1)}mm（Δ ${(geometry.delta / 10).toFixed(1)}mm）`);
+        setStatus(uiText(
+          `等張配線完了: ${committedRun.netName} → ${(geometry.netLen / 10).toFixed(1)}mm / 目標 ${(intent.target / 10).toFixed(1)}mm（Δ ${(geometry.delta / 10).toFixed(1)}mm）`,
+          `Length tuning complete: ${committedRun.netName} → ${(geometry.netLen / 10).toFixed(1)}mm / target ${(intent.target / 10).toFixed(1)}mm (Δ ${(geometry.delta / 10).toFixed(1)}mm)`,
+        ));
         clearLengthTune();
       })
       .catch((error: unknown) => {
         if (requestSequence === requestSequenceRef.current) {
-          setStatus(`等張配線の保存に失敗: ${(error as Error).message}`);
+          setStatus(uiText(`等張配線の保存に失敗: ${(error as Error).message}`, `Failed to save length tuning: ${(error as Error).message}`));
           clearLengthTune();
         }
       });
