@@ -119,6 +119,40 @@ impl<'a> TerminalCopper<'a> {
             .map(|p| (p.cx, p.cy))
             .collect()
     }
+
+    /// True when `trace` physically touches a same-net pad or via that also
+    /// contains `target`, so omitting a pad-interior stub at `far` cannot
+    /// disconnect `trace` from `target`.
+    pub(super) fn trace_touches_anchor_of(
+        &self,
+        trace: &BoardTrace,
+        target: (f64, f64),
+    ) -> bool {
+        let half = trace.width / 2.0 + 1e-6;
+        self.pads.iter().any(|p| {
+            let land = p.land();
+            land.point_sdf(target.0, target.1) <= 1e-6
+                && (land.point_sdf(trace.x1, trace.y1) <= half
+                    || land.point_sdf(trace.x2, trace.y2) <= half
+                    || {
+                        let b = p.bounds();
+                        crate::geometry::segment_rect_distance(
+                            (trace.x1, trace.y1),
+                            (trace.x2, trace.y2),
+                            p.cx,
+                            p.cy,
+                            (b[2] - b[0]) / 2.0,
+                            (b[3] - b[1]) / 2.0,
+                        ) <= half
+                    })
+        }) || self.vias.iter().any(|v| {
+            let r = v.diameter / 2.0;
+            (v.x - target.0).hypot(v.y - target.1) <= r + 1e-6
+                && crate::geometry::point_segment_distance(
+                    v.x, v.y, trace.x1, trace.y1, trace.x2, trace.y2,
+                ) <= r + half
+        })
+    }
 }
 
 /// Foreign-copper keepouts are invariant under same-net trace edits because

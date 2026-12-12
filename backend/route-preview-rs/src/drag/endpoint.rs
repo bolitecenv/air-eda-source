@@ -805,6 +805,7 @@ pub(super) fn endpoint_drag(
                         && t.net_name.as_deref() == Some(net)
                         && point_segment_distance(far.0, far.1, t)
                             <= (t.width + other.width) / 2.0 + 1e-6
+                        && !terminals.trace_touches_anchor_of(t, target)
                 });
             if skip_terminal_leg {
                 None
@@ -1076,18 +1077,13 @@ pub(super) fn endpoint_drag(
         working.board.traces.retain(|t| t.id != prefix.id);
         merge_preserved_prefix(prefix, &mut emitted);
     }
-    let mut output = Vec::new();
-    if let Some(mut prefix) = preserved_prefix {
-        prefix.id = next_board_id(&working.board, "drag-trace");
-        working.board.traces.push(prefix.clone());
-        operations.push(ChangeSetOperation::AddTrace {
-            trace: prefix.clone(),
-        });
-        output.push(prefix);
+    let mut trace_segs = Vec::new();
+    if let Some(prefix) = preserved_prefix {
+        trace_segs.push(prefix);
     }
     for (width, segment) in emitted {
-        let replacement = BoardTrace {
-            id: next_board_id(&working.board, "drag-trace"),
+        trace_segs.push(BoardTrace {
+            id: String::new(),
             layer: trace.layer.clone(),
             width,
             net_name: trace.net_name.clone(),
@@ -1095,7 +1091,17 @@ pub(super) fn endpoint_drag(
             y1: segment.y1,
             x2: segment.x2,
             y2: segment.y2,
-        };
+        });
+    }
+    super::merge_collinear_with_board(
+        &mut trace_segs,
+        &mut working.board.traces,
+        &mut operations,
+        &terminals,
+    );
+    let mut output = Vec::new();
+    for mut replacement in trace_segs {
+        replacement.id = next_board_id(&working.board, "drag-trace");
         working.board.traces.push(replacement.clone());
         operations.push(ChangeSetOperation::AddTrace {
             trace: replacement.clone(),
@@ -1105,9 +1111,16 @@ pub(super) fn endpoint_drag(
     if output.is_empty() {
         return Err("endpoint route is empty".into());
     }
+    let removed_trace_ids = operations
+        .iter()
+        .filter_map(|op| match op {
+            ChangeSetOperation::RemoveTrace { trace_id } => Some(trace_id.clone()),
+            _ => None,
+        })
+        .collect();
     Ok(Candidate {
         traces: output,
-        removed_trace_ids: removed,
+        removed_trace_ids,
         operations,
         quick_legs: 0,
     })

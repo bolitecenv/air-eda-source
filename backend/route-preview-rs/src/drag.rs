@@ -418,6 +418,91 @@ fn merge_collinear_traces(
     }
 }
 
+/// Merge collinear output segments among themselves and absorb collinear
+/// untouched board neighbors when the shared vertex has no terminal or branch.
+fn merge_collinear_with_board(
+    segs: &mut Vec<BoardTrace>,
+    working_traces: &mut Vec<BoardTrace>,
+    operations: &mut Vec<ChangeSetOperation>,
+    terminals: &TerminalCopper<'_>,
+) {
+    loop {
+        merge_collinear_traces(segs, working_traces, terminals);
+        let mut merged_board = false;
+        'outer: for i in 0..segs.len() {
+            for j in 0..working_traces.len() {
+                let seg = &segs[i];
+                let ext = &working_traces[j];
+                if seg.layer != ext.layer
+                    || seg.net_name != ext.net_name
+                    || (seg.width - ext.width).abs() >= 1e-9
+                {
+                    continue;
+                }
+                let s_pts = [(seg.x1, seg.y1), (seg.x2, seg.y2)];
+                let e_pts = [(ext.x1, ext.y1), (ext.x2, ext.y2)];
+                for (si, &sp) in s_pts.iter().enumerate() {
+                    for (ei, &ep) in e_pts.iter().enumerate() {
+                        if (sp.0 - ep.0).hypot(sp.1 - ep.1) >= 1e-6 {
+                            continue;
+                        }
+                        let other_s = s_pts[1 - si];
+                        let other_e = e_pts[1 - ei];
+                        let Some(us) = context::unit_vec(other_s.0 - sp.0, other_s.1 - sp.1)
+                        else {
+                            continue;
+                        };
+                        let Some(ue) = context::unit_vec(other_e.0 - ep.0, other_e.1 - ep.1)
+                        else {
+                            continue;
+                        };
+                        if us.0 * ue.0 + us.1 * ue.1 > -1.0 + 1e-6 {
+                            continue;
+                        }
+                        if terminals.point_touches(sp, seg.width) {
+                            continue;
+                        }
+                        let other_local_touches = segs.iter().enumerate().any(|(k, other)| {
+                            k != i
+                                && other.layer == seg.layer
+                                && other.net_name == seg.net_name
+                                && point_segment_distance(sp.0, sp.1, other)
+                                    <= (seg.width + other.width) / 2.0 + 1e-6
+                        });
+                        if other_local_touches {
+                            continue;
+                        }
+                        let other_board_touches =
+                            working_traces.iter().enumerate().any(|(m, other)| {
+                                m != j
+                                    && other.layer == seg.layer
+                                    && other.net_name == seg.net_name
+                                    && point_segment_distance(sp.0, sp.1, other)
+                                        <= (seg.width + other.width) / 2.0 + 1e-6
+                            });
+                        if other_board_touches {
+                            continue;
+                        }
+                        segs[i].x1 = other_s.0;
+                        segs[i].y1 = other_s.1;
+                        segs[i].x2 = other_e.0;
+                        segs[i].y2 = other_e.1;
+                        let removed = working_traces.remove(j);
+                        operations.push(ChangeSetOperation::RemoveTrace {
+                            trace_id: removed.id,
+                        });
+                        merged_board = true;
+                        break 'outer;
+                    }
+                }
+            }
+        }
+        if !merged_board {
+            break;
+        }
+    }
+}
+
 /// Find the furthest perpendicular slide fraction in `(0, 1)` that stays clear
 /// of foreign obstacles, board outline, and own copper while maintaining a
 /// connected non-short segment (hugging obstacle clearance instead of failing).
@@ -1065,9 +1150,15 @@ fn compute_slide_drag(
             break;
         }
         working.board.traces.truncate(saved_traces_len);
-        let Some(trace_segs) = chosen_segs else {
+        let Some(mut trace_segs) = chosen_segs else {
             return Err(format!("no clear dragged segment for {net}"));
         };
+        merge_collinear_with_board(
+            &mut trace_segs,
+            &mut working.board.traces,
+            &mut operations,
+            &terminals,
+        );
         for mut final_seg in trace_segs {
             final_seg.id = next_board_id(&working.board, "drag-trace");
             working.board.traces.push(final_seg.clone());

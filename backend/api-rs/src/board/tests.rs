@@ -5784,3 +5784,178 @@ async fn drag_context_is_read_only_and_final_preview_rejects_stale_selected_copp
         changed
     );
 }
+
+#[tokio::test]
+async fn drag_endpoint_merges_collinear_neighbor_and_skips_pad_interior_sliver() {
+    let state = via_command_test_state();
+    let fp = |w: f64, h: f64| -> ComponentFootprint {
+        ComponentFootprint {
+            footprint_ref: Some("Test:Custom".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 10,
+                    "height": 10,
+                    "body": {"x": 0, "y": 0, "width": 10, "height": 10},
+                    "pads": [{"pin": "2", "x": 5, "y": 5, "width": w, "height": h, "plated_through": false, "hole_diameter": 0.0}]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        }
+    };
+    {
+        let mut fps = state.footprints.write().await;
+        fps.insert("Test:R12".into(), fp(9.5, 8.0));
+        fps.insert("Test:Pad".into(), fp(3.0, 3.0));
+    }
+    let mut project = Project::new("btn1-endpoint-collinear-sliver");
+    project.design_rules.min_clearance = 1.5;
+    for (id, fp_ref, x, y) in [
+        ("R12", "Test:R12", 268.0, 95.25),
+        ("SW3", "Test:Pad", 249.0, 76.25),
+        ("U1_29", "Test:Pad", 288.3640549782069, 192.50000000000003),
+    ] {
+        project.schematic.components.push(
+            serde_json::from_value(serde_json::json!({
+                "id": id, "refdes": id, "value": "p", "footprint_ref": fp_ref
+            }))
+            .unwrap(),
+        );
+        project.board.parts.push(BoardPart {
+            id: id.into(),
+            component_id: id.into(),
+            component_path: None,
+            source_key: None,
+            refdes: id.into(),
+            footprint_ref: fp_ref.into(),
+            x: x - 5.0,
+            y: y - 5.0,
+            rotation: 0.,
+            flipped: false,
+            layer: "front".into(),
+            lock: None,
+        });
+    }
+    project.schematic.nets.push(Net {
+        name: "BTN1".into(),
+        pins: vec!["R12:2".into(), "SW3:2".into(), "U1_29:2".into()],
+    });
+    let trace = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        id: id.into(),
+        layer: "front_copper".into(),
+        width: 1.6,
+        net_name: Some("BTN1".into()),
+        x1,
+        y1,
+        x2,
+        y2,
+    };
+    let selected = trace(
+        "drag-trace-16",
+        271.7214670255604,
+        98.8030626881731,
+        271.7214670255604,
+        119.37274027866567,
+    );
+    project.board.traces = vec![
+        trace("ar-BTN1-145", 268.0, 95.25, 249.0, 76.25),
+        trace(
+            "drag-trace-15",
+            274.6295920194017,
+            122.28086527250696,
+            274.6295920194017,
+            178.7655370411948,
+        ),
+        trace(
+            "drag-trace-19",
+            288.3640549782069,
+            192.50000000000003,
+            274.6295920194017,
+            178.7655370411948,
+        ),
+        trace(
+            "drag-trace-20",
+            274.6295920194017,
+            122.28086527250696,
+            271.7214670255604,
+            119.37274027866567,
+        ),
+        selected.clone(),
+        trace(
+            "drag-trace-18",
+            268.1684043373873,
+            95.25,
+            271.7214670255604,
+            98.8030626881731,
+        ),
+    ];
+    let project_id = project.id.clone();
+    state.projects.write().await.insert(project_id.clone(), project);
+
+    let response = preview_drag_route(
+        Path(project_id),
+        State(state),
+        Json(DragRouteRequest {
+            drag_endpoint: Some("start".into()),
+            traces: vec![selected],
+            picked_id: "drag-trace-16".into(),
+            grab_x: 271.7214670255604,
+            grab_y: 98.8030626881731,
+            cursor_x: 268.0,
+            cursor_y: 95.25,
+        }),
+    )
+    .await
+    .into_response();
+    let status = response.status();
+    let body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["preview"]["safe_to_apply"], true, "{body}");
+    assert_eq!(body["preview"]["regression_issue_count"], 0, "{body}");
+
+    let removed: Vec<&str> = body["removed_trace_ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(removed.contains(&"drag-trace-16"), "{body}");
+    assert!(removed.contains(&"drag-trace-18"), "{body}");
+    assert!(removed.contains(&"drag-trace-20"), "{body}");
+
+    let added = body["traces"].as_array().unwrap();
+    assert_eq!(added.len(), 2, "expected merged diagonal + vertical only: {body}");
+    for seg in added {
+        let len = (seg["x2"].as_f64().unwrap() - seg["x1"].as_f64().unwrap())
+            .hypot(seg["y2"].as_f64().unwrap() - seg["y1"].as_f64().unwrap());
+        assert!(len >= 1.0, "unexpected short sliver generated: {seg}");
+    }
+    let endpoints: Vec<((f64, f64), (f64, f64))> = added
+        .iter()
+        .map(|s| {
+            (
+                (s["x1"].as_f64().unwrap(), s["y1"].as_f64().unwrap()),
+                (s["x2"].as_f64().unwrap(), s["y2"].as_f64().unwrap()),
+            )
+        })
+        .collect();
+    let has_merged_diag = endpoints.iter().any(|&(a, b)| {
+        ((a.0 - 274.6295920194017).hypot(a.1 - 122.28086527250696) < 1e-4
+            && (b.0 - 268.0).hypot(b.1 - 115.65127325310527) < 1e-4)
+            || ((b.0 - 274.6295920194017).hypot(b.1 - 122.28086527250696) < 1e-4
+                && (a.0 - 268.0).hypot(a.1 - 115.65127325310527) < 1e-4)
+    });
+    let has_vertical = endpoints.iter().any(|&(a, b)| {
+        ((a.0 - 268.0).hypot(a.1 - 115.65127325310527) < 1e-4
+            && (b.0 - 268.0).hypot(b.1 - 95.25) < 1e-4)
+            || ((b.0 - 268.0).hypot(b.1 - 115.65127325310527) < 1e-4
+                && (a.0 - 268.0).hypot(a.1 - 95.25) < 1e-4)
+    });
+    assert!(has_merged_diag, "missing merged diagonal: {body}");
+    assert!(has_vertical, "missing vertical leg to R12.2: {body}");
+}
