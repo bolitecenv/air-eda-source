@@ -157,6 +157,53 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     boardOutline,
     outlinePath,
   } = boardState;
+  const soldermaskExpansion =
+    boardState.serverBoard?.soldermask_expansion ?? project?.board?.soldermask_expansion ?? 0.5;
+  const setSoldermaskExpansion = async (expansion: number) => {
+    await flushPendingWrite();
+    try {
+      const response = await fetch(`/api/v1/projects/${projectId}/changesets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: `soldermask-${Date.now()}`,
+          author: 'pcb-editor',
+          rationale: 'Update board solder mask expansion',
+          created_at: new Date().toISOString(),
+          operations: [{ op: 'set_board_soldermask_expansion', expansion }],
+        }),
+      });
+      if (!response.ok) {
+        const body = await response.text().catch(() => '');
+        let message = `HTTP ${response.status}`;
+        try {
+          const parsed = JSON.parse(body) as { error?: string };
+          if (parsed.error) message = parsed.error;
+        } catch {
+          if (body) message = body;
+        }
+        setStatus(uiText(`ソルダーマスク拡張の更新に失敗しました: ${message}`, `Failed to update solder mask expansion: ${message}`));
+        return;
+      }
+      const data = (await response.json()) as { project?: PcbProjectInput };
+      if (data.project) {
+        setProject?.(data.project);
+        applyServerBoard(
+          data.project.board ?? {},
+          uiText(
+            `ソルダーマスク拡張を ${(expansion / 10).toFixed(2)} mm に更新しました`,
+            `Updated solder mask expansion to ${(expansion / 10).toFixed(2)} mm`,
+          ),
+          false,
+        );
+      }
+    } catch (error) {
+      setStatus(uiText(
+        `ソルダーマスク拡張の更新に失敗しました: ${error instanceof Error ? error.message : String(error)}`,
+        `Failed to update solder mask expansion: ${error instanceof Error ? error.message : String(error)}`,
+      ));
+    }
+  };
   const outlineTool = usePcbOutlineTool({
     projectId,
     enabled: activeTool === 'outline',
@@ -1063,6 +1110,8 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     setStatus,
     flushPendingWrite,
     designRules,
+    soldermaskExpansion,
+    setSoldermaskExpansion,
     layers,
     layerCount,
     setLayerCount,

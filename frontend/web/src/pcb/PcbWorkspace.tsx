@@ -2140,7 +2140,11 @@ export function PcbWorkspace(props: Props) {
               </div>
               <div className="pcb-settings-section">
                 <span className="pcb-settings-title">Design Rules</span>
-                <PcbDesignRulesPanel rules={controller.designRules} />
+                <PcbDesignRulesPanel
+                  rules={controller.designRules}
+                  soldermaskExpansion={controller.soldermaskExpansion}
+                  onSoldermaskExpansionChange={controller.setSoldermaskExpansion}
+                />
               </div>
             </div>
           </Modal>

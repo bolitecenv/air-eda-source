@@ -1,7 +1,15 @@
 import type { DesignRulesConfig, PcbDesignRules } from '../usePcbDesignRules';
 import { PcbMmInput } from './PcbMmInput';
 
-export function PcbDesignRulesPanel({ rules }: { rules: PcbDesignRules }) {
+export function PcbDesignRulesPanel({
+  rules,
+  soldermaskExpansion,
+  onSoldermaskExpansionChange,
+}: {
+  rules: PcbDesignRules;
+  soldermaskExpansion?: number;
+  onSoldermaskExpansionChange?: (units: number) => void;
+}) {
   const { config, loading, error, applyPreset, updateField } = rules;
 
   if (loading && !config) return <p className="pcb-drc-clean">Loading design rules…</p>;
@@ -60,6 +68,21 @@ export function PcbDesignRulesPanel({ rules }: { rules: PcbDesignRules }) {
         <DesignRuleField label="Default Width" value={config.default_track_width} field="default_track_width" onChange={updateField} />
         <DesignRuleField label="Min Width" value={config.min_track_width} field="min_track_width" onChange={updateField} />
         <DesignRuleField label="Pour Clearance" value={config.default_pour_clearance} field="default_pour_clearance" onChange={updateField} />
+        {onSoldermaskExpansionChange ? (
+          <>
+            <div className="pcb-dr-section-title">Solder Mask</div>
+            <label className="pcb-dr-field">
+              <span className="pcb-dr-field-label">Expansion</span>
+              <PcbMmInput
+                className="pcb-dr-field-input"
+                value={soldermaskExpansion ?? 0.5}
+                min={0}
+                onCommit={onSoldermaskExpansionChange}
+              />
+              <span className="pcb-dr-field-unit">mm</span>
+            </label>
+          </>
+        ) : null}
       </div>
     </div>
   );
