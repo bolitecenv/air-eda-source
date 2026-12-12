@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPointOnAnchorPad, pickRouteStart, restoredRouteLayer, routeAnchorKey, routeLegFinishes, routeStartPlan, startsOnPlatedPad } from './usePcbRouteInteraction';
+import { isPointOnAnchorPad, nextPendingViaLayer, pickRouteStart, resolvePendingViaEndpoint, restoredRouteLayer, routeAnchorKey, routeLegFinishes, routeStartPlan, startsOnPlatedPad } from './usePcbRouteInteraction';
 import type { NetAnchor } from '../usePcbConnectivityGeometry';
 import type { PcbSegment, PcbVia } from '../types';
 
@@ -186,5 +186,26 @@ describe('isPointOnAnchorPad', () => {
     };
     expect(isPointOnAnchorPad({ x: 100, y: 207 }, rotatedPad)).toBe(true);
     expect(isPointOnAnchorPad({ x: 105, y: 200 }, rotatedPad)).toBe(false);
+  });
+});
+
+describe('pending via placement helpers', () => {
+  it('cycles through stackup layers and wraps back to null to cancel', () => {
+    expect(nextPendingViaLayer('front_copper', null, 2)).toBe('back_copper');
+    expect(nextPendingViaLayer('front_copper', 'back_copper', 2)).toBeNull();
+
+    expect(nextPendingViaLayer('front_copper', null, 4)).toBe('in1_copper');
+    expect(nextPendingViaLayer('front_copper', 'in1_copper', 4)).toBe('in2_copper');
+    expect(nextPendingViaLayer('front_copper', 'in2_copper', 4)).toBe('back_copper');
+    expect(nextPendingViaLayer('front_copper', 'back_copper', 4)).toBeNull();
+  });
+
+  it('places pending via at the end of preview segments or falls back to pendingStart', () => {
+    expect(resolvePendingViaEndpoint([], { x: 10, y: 20 })).toEqual({ x: 10, y: 20 });
+    expect(resolvePendingViaEndpoint([
+      { x1: 10, y1: 20, x2: 25, y2: 20 },
+      { x1: 25, y1: 20, x2: 35, y2: 30 },
+    ], { x: 10, y: 20 })).toEqual({ x: 35, y: 30 });
+    expect(resolvePendingViaEndpoint([], null)).toBeNull();
   });
 });

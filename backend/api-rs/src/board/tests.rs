@@ -6142,3 +6142,127 @@ async fn drag_endpoint_merges_collinear_neighbor_and_skips_pad_interior_sliver()
     assert!(has_merged_diag, "missing merged diagonal: {body}");
     assert!(has_vertical, "missing vertical leg to R12.2: {body}");
 }
+
+#[tokio::test]
+async fn interactive_via_and_place_via_reject_0603_inter_pad_clearance_violation() {
+    let state = via_command_test_state();
+    // Mirror an 0603 SMD resistor (pads at dx = +/-8.0, size 7.5 x 9.0 -> 0.85 mm gap).
+    // Placing a 0.6 mm diameter via at the midpoint leaves only 0.125 mm copper-to-pad clearance
+    // (failing both min_clearance = 0.127 mm on same-net and min_via_pad_clearance = 0.20 mm).
+    state.footprints.write().await.insert(
+        "Test:R0603".into(),
+        ComponentFootprint {
+            footprint_ref: Some("Test:R0603".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 24,
+                    "height": 12,
+                    "body": {"x": 0, "y": 0, "width": 16, "height": 8},
+                    "pads": [
+                        {"pin": "1", "x": 0.25, "y": 1.5, "width": 7.5, "height": 9.0, "plated_through": false},
+                        {"pin": "2", "x": 16.25, "y": 1.5, "width": 7.5, "height": 9.0, "plated_through": false}
+                    ]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    );
+    let mut project = Project::new("r8-via-gap");
+    project.schematic.components.push(
+        serde_json::from_value(serde_json::json!({
+            "id": "r8", "refdes": "R8", "value": "10k", "footprint_ref": "Test:R0603"
+        }))
+        .unwrap(),
+    );
+    project.schematic.nets.push(Net {
+        name: "NET_A".into(),
+        pins: vec!["r8:1".into()],
+    });
+    project.schematic.nets.push(Net {
+        name: "NET_B".into(),
+        pins: vec!["r8:2".into()],
+    });
+    project.board.parts.push(BoardPart {
+        id: "p-r8".into(),
+        component_id: "r8".into(),
+        component_path: None,
+        source_key: None,
+        refdes: "R8".into(),
+        footprint_ref: "Test:R0603".into(),
+        x: 88.0,
+        y: 94.0,
+        rotation: 0.0,
+        flipped: false,
+        layer: "front".into(),
+        lock: None,
+    });
+    // Trace from pad 1 (92, 100) into the center gap at (100, 100).
+    project.board.traces.push(BoardTrace {
+        id: "lead-r8".into(),
+        layer: "front_copper".into(),
+        width: 2.0,
+        net_name: Some("NET_A".into()),
+        x1: 92.0,
+        y1: 100.0,
+        x2: 100.0,
+        y2: 100.0,
+    });
+
+    let pads = resolve_board_pads(&project, &*state.footprints.read().await);
+    let snapshot_req = InteractiveRouteRequest {
+        x1: 92.0,
+        y1: 100.0,
+        x2: 92.0,
+        y2: 100.0,
+        requested_layer: Some("front_copper".into()),
+        width_override: None,
+        source_anchor: None,
+        start_is_anchor: false,
+        continuation: None,
+        start_via_id: None,
+    };
+    let resolved = resolve_interactive_route_with_target(&project, &pads, &snapshot_req, false)
+        .expect("should resolve snapshot from R8.1");
+    let snapshot = interactive_route_snapshot(&project, &pads, &resolved);
+    let snap_violation = snapshot
+        .check_via(100.0, 100.0)
+        .expect("WASM snapshot should flag via in R8 pad gap");
+    assert_eq!(
+        snap_violation.kind,
+        route_preview_rs::via_clearance::ViaViolationKind::PadClearance
+    );
+
+    state
+        .projects
+        .write()
+        .await
+        .insert(project.id.clone(), project);
+
+    // Interactive route via commit at (100, 100) must fail with HTTP 422.
+    let via_resp = commit_interactive_route_via(
+        Path("r8-via-gap".into()),
+        State(state.clone()),
+        Json(InteractiveRouteViaRequest {
+            continuation: InteractiveRouteContinuation {
+                trace_id: "lead-r8".into(),
+                endpoint: "end".into(),
+                via_id: None,
+            },
+            requested_layer: "back_copper".into(),
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(via_resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Direct place_board_via at (100, 100) must also fail with HTTP 422.
+    let direct_resp = place_board_via(
+        Path("r8-via-gap".into()),
+        State(state.clone()),
+        Json(PlaceBoardViaRequest { x: 100.0, y: 100.0 }),
+    )
+    .await
+    .into_response();
+    assert_eq!(direct_resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}

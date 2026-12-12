@@ -1,4 +1,5 @@
-import { LocalRoutePreview, requireLocalPreview } from '../compute/localRoutePreview';
+import { LocalRoutePreview, requireLocalPreviewWithVia } from '../compute/localRoutePreview';
+import type { ViaClearanceViolation } from '../compute/routePreviewWasm';
 import { useEffect, useRef, useState } from 'react';
 import { type Language, useLanguage, useText } from '../../common/language';
 import type { NetAnchor } from '../usePcbConnectivityGeometry';
@@ -38,6 +39,90 @@ type InteractiveRouteCommitResponse = Omit<InteractiveRouteResponse, 'segments'>
   /// server split there if it was reached part-way along).
   end_connected?: boolean;
 };
+
+export type PendingViaPreview = {
+  x: number;
+  y: number;
+  targetLayer: PcbLayerId;
+  diameter: number;
+  drill: number;
+  violation?: ViaClearanceViolation | null;
+};
+
+export function formatViaViolation(
+  violation: ViaClearanceViolation,
+  uiText: (ja: string, en: string) => string,
+): string {
+  const gapMm = (violation.gap / 10).toFixed(3);
+  const reqMm = (violation.required / 10).toFixed(3);
+  const target = violation.target ? ` (${violation.target})` : '';
+  switch (violation.kind) {
+    case 'pad_short':
+      return uiText(`ビアがパッドと重なります${target}`, `Via overlaps pad${target}`);
+    case 'pad_clearance':
+      return uiText(
+        `ビアとパッドの間隔が不足しています (${gapMm} mm < ${reqMm} mm)${target}`,
+        `Via-to-pad clearance ${gapMm} mm < ${reqMm} mm${target}`,
+      );
+    case 'same_net_pad_slit':
+      return uiText(
+        `同ネットパッドとの隙間が狭すぎます (${gapMm} mm < ${reqMm} mm)${target}`,
+        `Same-net pad slit ${gapMm} mm < ${reqMm} mm${target}`,
+      );
+    case 'track_short':
+      return uiText(`ビアが配線と重なります${target}`, `Via overlaps trace${target}`);
+    case 'track_clearance':
+      return uiText(
+        `ビアと配線の間隔が不足しています (${gapMm} mm < ${reqMm} mm)${target}`,
+        `Via-to-track clearance ${gapMm} mm < ${reqMm} mm${target}`,
+      );
+    case 'via_short':
+      return uiText(`既存のビアと重なります${target}`, `Via overlaps existing via${target}`);
+    case 'via_clearance':
+      return uiText(
+        `ビア同士の間隔が不足しています (${gapMm} mm < ${reqMm} mm)${target}`,
+        `Via-to-via clearance ${gapMm} mm < ${reqMm} mm${target}`,
+      );
+    case 'outside_outline':
+      return uiText('ビアが基板外形外です', 'Via is outside board outline');
+    case 'edge_clearance':
+      return uiText(
+        `ビアと基板端の間隔が不足しています (${gapMm} mm < ${reqMm} mm)`,
+        `Via-to-edge clearance ${gapMm} mm < ${reqMm} mm`,
+      );
+  }
+}
+
+/** Advance the target layer for an armed pending via, wrapping past the current
+ * layer to cancel pending-via placement (`null`). */
+export function nextPendingViaLayer(
+  currentLayer: PcbLayerId,
+  pendingViaLayer: PcbLayerId | null,
+  layerCount: number,
+): PcbLayerId | null {
+  const stackup = copperStackup(layerCount);
+  if (stackup.length < 2) return null;
+  if (pendingViaLayer === null) {
+    const index = stackup.indexOf(currentLayer);
+    const next = stackup[(index + 1) % stackup.length];
+    return next && next !== currentLayer ? next : null;
+  }
+  const pendingIndex = stackup.indexOf(pendingViaLayer);
+  if (pendingIndex < 0) return null;
+  const next = stackup[(pendingIndex + 1) % stackup.length];
+  return !next || next === currentLayer ? null : next;
+}
+
+/** Where a pending via attaches right now: the end of the live route
+ * candidate, falling back to the route start when the cursor is still there. */
+export function resolvePendingViaEndpoint(
+  previewSegments: readonly RoutingSegment[],
+  pendingStart: Point | null,
+): Point | null {
+  const last = previewSegments[previewSegments.length - 1];
+  if (last) return { x: last.x2, y: last.y2 };
+  return pendingStart;
+}
 
 /** A committed leg ends the route when it finished the net or joined this
  * net's existing copper, as KiCad stops once a track reaches same-net copper.
@@ -289,6 +374,7 @@ export function usePcbRouteInteraction({
   nearestAnchor,
   vias = [],
   traces = [],
+  viaSize,
   applyServerBoard,
   setStatus,
 }: {
@@ -305,6 +391,7 @@ export function usePcbRouteInteraction({
   /** Saved vias and copper traces a new route may also start from. */
   vias?: PcbVia[];
   traces?: PcbSegment[];
+  viaSize?: (netName: string | null) => { diameter: number; drill: number };
   applyServerBoard: (board: BoardDto, status: string, recordHistory?: boolean) => void;
   setStatus: (status: string) => void;
 }) {
@@ -324,6 +411,10 @@ export function usePcbRouteInteraction({
   // A newly placed pad via is reversible until the first outgoing leg.
   // Saved vias used as route starts must never be removed by the layer key.
   const [newPadVia, setNewPadVia] = useState<{ id: string; layer: PcbLayerId; anchor: RouteAnchorIntent | null } | null>(null);
+  /// When set during routing, a live via preview tracks the candidate end until
+  /// left-click commits both the candidate leg and the via at that endpoint.
+  const [pendingViaTargetLayer, setPendingViaTargetLayer] = useState<PcbLayerId | null>(null);
+  const [pendingViaViolation, setPendingViaViolation] = useState<ViaClearanceViolation | null>(null);
   const layerBusyRef = useRef(false);
   const queuedLayerToggleRef = useRef(false);
   const [layerOperation, setLayerOperation] = useState(0);
@@ -352,7 +443,13 @@ export function usePcbRouteInteraction({
   if (routingRevisionRef.current.value !== routingRevision) {
     routingRevisionRef.current = { value: routingRevision, serial: routingRevisionRef.current.serial + 1 };
   }
-  const previewQueueRef = useRef<LatestRequestQueue<{ contextKey: string; url: string; body: string }> | null>(null);
+  const previewQueueRef = useRef<LatestRequestQueue<{
+    contextKey: string;
+    url: string;
+    body: string;
+    checkVia?: boolean;
+    viaFallback?: { x: number; y: number };
+  }> | null>(null);
   if (previewQueueRef.current === null) {
     previewQueueRef.current = new LatestRequestQueue(async (request, generation) => {
       const stillWanted = () =>
@@ -360,12 +457,15 @@ export function usePcbRouteInteraction({
       try {
         localPreviewRef.current ??= new LocalRoutePreview();
         const local = await localPreviewRef.current.preview(request);
+        const violation = request.checkVia ? (localPreviewRef.current.lastViaViolation ?? null) : null;
         if (!stillWanted()) return;
         if (local === null) return;
+        setPendingViaViolation(violation);
         setPreviewSegments(local);
         setPreviewBlocked(local.length === 0);
       } catch (error) {
         if (stillWanted()) {
+          setPendingViaViolation(null);
           setPreviewSegments([]);
           setPreviewBlocked(true);
           setStatus(uiTextRef.current(
@@ -431,6 +531,8 @@ export function usePcbRouteInteraction({
     setPendingStartIsAnchor(false);
     setPendingStartViaId(null);
     setNewPadVia(null);
+    setPendingViaTargetLayer(null);
+    setPendingViaViolation(null);
   };
 
   /// Esc or a tool change: drop the route in progress. Committed legs stay,
@@ -469,6 +571,7 @@ export function usePcbRouteInteraction({
       previewQueueRef.current?.invalidate();
       setPreviewSegments([]);
       setPreviewBlocked(false);
+      setPendingViaViolation(null);
       return;
     }
     const layer = pendingRouteLayer ?? activeLayer;
@@ -488,6 +591,10 @@ export function usePcbRouteInteraction({
       previewContextRef.current = contextKey;
       setPreviewSegments([]);
       setPreviewBlocked(false);
+      setPendingViaViolation(null);
+    }
+    if (pendingViaTargetLayer === null) {
+      setPendingViaViolation(null);
     }
     // Coordinates are pointer intent. Shared Rust resolves pads/vias/tracks
     // and routes around foreign copper. Commit resolves this intent again
@@ -496,10 +603,12 @@ export function usePcbRouteInteraction({
       contextKey,
       url: `/api/v1/projects/${projectId}/board/interactive-route`,
       body: JSON.stringify({ ...leg, x2: previewCursor.x, y2: previewCursor.y }),
+      checkVia: pendingViaTargetLayer !== null,
+      viaFallback: pendingStart,
     });
   }, [
     activeLayer, pendingContinuation, pendingRouteLayer, pendingRouteSourceAnchor, pendingStart,
-    pendingStartIsAnchor, pendingStartViaId, previewCursor, projectId, routingRevision,
+    pendingStartIsAnchor, pendingStartViaId, pendingViaTargetLayer, previewCursor, projectId, routingRevision,
   ]);
 
   const commitVia = async (
@@ -529,6 +638,36 @@ export function usePcbRouteInteraction({
     } catch (error) {
       setStatus(uiText(`ビアを配置できませんでした: ${(error as Error).message}`, `Failed to place via: ${(error as Error).message}`));
       return null;
+    }
+  };
+
+  const placeViaOnStartPad = async (nextLayer: PcbLayerId) => {
+    if (!pendingStart) return;
+    try {
+      const response = await fetch(`/api/v1/projects/${projectId}/board/via`, {
+        method: 'POST', headers: routeWriteHeaders(routeSessionRef.current),
+        body: JSON.stringify({ x: pendingStart.x, y: pendingStart.y }),
+      });
+      if (!response.ok) throw new Error(await refusalReason(response));
+      const result = await response.json() as { board: BoardDto; via_id: string };
+      applyServerBoard(
+        result.board,
+        uiText(
+          `パッド上にビアを配置し ${layerLongLabel(nextLayer)} に切り替えました（もう一度 V で取り消し）`,
+          `Via placed on pad and switched to ${layerLongLabel(nextLayer)} (press V again to undo)`,
+        ),
+        false,
+      );
+      committedLegsRef.current += 1;
+      setNewPadVia({ id: result.via_id, layer: pendingRouteLayer ?? activeLayer, anchor: pendingRouteSourceAnchor });
+      setPendingStartViaId(result.via_id);
+      setPendingStartIsAnchor(false);
+      setPendingRouteSourceAnchor(null);
+      setPendingRouteLayer(nextLayer);
+      setActiveLayer(nextLayer);
+      setPendingViaTargetLayer(null);
+    } catch (error) {
+      setStatus(uiText(`ビアを配置できませんでした: ${(error as Error).message}`, `Failed to place via: ${(error as Error).message}`));
     }
   };
 
@@ -611,6 +750,29 @@ export function usePcbRouteInteraction({
       && routeAnchorKey(clickedAnchor) === pendingRouteAnchorKey
       && isPointOnAnchorPad(point, clickedAnchor)
     ) {
+      if (pendingViaTargetLayer !== null) {
+        if (pendingContinuation) {
+          const targetLayer = pendingViaTargetLayer;
+          const placed = await commitVia(targetLayer);
+          setPendingViaTargetLayer(null);
+          if (placed) setActiveLayer(targetLayer);
+          return;
+        }
+        if (startsOnPlatedPad(pendingStart, pendingRouteNetName, clickedAnchor)) {
+          setPendingRouteLayer(pendingViaTargetLayer);
+          setActiveLayer(pendingViaTargetLayer);
+          setPendingViaTargetLayer(null);
+          setStatus(uiText(
+            `スルーホールパッドから ${layerLongLabel(pendingViaTargetLayer)} で配線します`,
+            `Routing from through-hole pad on ${layerLongLabel(pendingViaTargetLayer)}`,
+          ));
+          return;
+        }
+        if (pendingStartIsAnchor && !pendingStartViaId) {
+          await placeViaOnStartPad(pendingViaTargetLayer);
+          return;
+        }
+      }
       cancelRoute();
       setStatus(uiText('配線を終了しました', 'Routing finished'));
       return;
@@ -632,10 +794,18 @@ export function usePcbRouteInteraction({
         start_is_anchor: pendingStartIsAnchor, continuation: pendingContinuation,
         start_via_id: pendingStartViaId,
       };
-      const segments = await requireLocalPreview<RoutingSegment[]>({
-        contextKey: 'commit', url: `/api/v1/projects/${projectId}/board/interactive-route`, body: JSON.stringify(intent),
+      const { result: segments, viaViolation } = await requireLocalPreviewWithVia<RoutingSegment[]>({
+        contextKey: 'commit',
+        url: `/api/v1/projects/${projectId}/board/interactive-route`,
+        body: JSON.stringify(intent),
+        checkVia: pendingViaTargetLayer !== null,
+        viaFallback: pendingStart,
       });
       if (!segments.length) throw new Error(uiText('この位置を通る経路がありません', 'No clear route through this position'));
+      if (pendingViaTargetLayer !== null && viaViolation !== null) {
+        setPendingViaViolation(viaViolation);
+        throw new Error(formatViaViolation(viaViolation, uiText));
+      }
       const response = await fetch(`/api/v1/projects/${projectId}/board/interactive-route/commit`, {
         method: 'POST', headers: routeWriteHeaders(routeSessionRef.current), body: JSON.stringify(intent),
       });
@@ -669,19 +839,33 @@ export function usePcbRouteInteraction({
       const nextAnchorKey = endAnchor ? routeAnchorKey(endAnchor) : pendingRouteAnchorKey;
       const nextSourceAnchor = endAnchor ? routeAnchorIntent(endAnchor) : pendingRouteSourceAnchor;
       const nextStartIsAnchor = !!endAnchor;
-      if (autoViaEnabled && sourceLayer !== activeLayer) {
-        const viaContinuation = await commitVia(activeLayer, result.continuation ?? null);
-        if (!viaContinuation) return;
+      const viaTargetLayer = pendingViaTargetLayer && pendingViaTargetLayer !== sourceLayer
+        ? pendingViaTargetLayer
+        : (autoViaEnabled && sourceLayer !== activeLayer ? activeLayer : null);
+      if (viaTargetLayer) {
+        const viaContinuation = await commitVia(viaTargetLayer, result.continuation ?? null);
+        setPendingViaTargetLayer(null);
+        if (!viaContinuation) {
+          setPendingStart(endPoint);
+          setPendingRouteLayer(sourceLayer);
+          setPendingRouteNetName(routeNetName);
+          setPendingRouteAnchorKey(nextAnchorKey);
+          setPendingRouteSourceAnchor(nextSourceAnchor);
+          setPendingContinuation(result.continuation ?? null);
+          setPendingStartIsAnchor(nextStartIsAnchor);
+          return;
+        }
+        setActiveLayer(viaTargetLayer);
         setPendingStart(endPoint);
-        setPendingRouteLayer(activeLayer);
+        setPendingRouteLayer(viaTargetLayer);
         setPendingRouteNetName(routeNetName);
         setPendingRouteAnchorKey(nextAnchorKey);
         setPendingRouteSourceAnchor(nextSourceAnchor);
         setPendingContinuation(viaContinuation);
         setPendingStartIsAnchor(false);
         setStatus(uiText(
-          `ビアを配置し ${layerLongLabel(activeLayer)} に切り替えました。クリックで配線を続けます`,
-          `Via placed and switched to ${layerLongLabel(activeLayer)}. Click to continue routing`,
+          `ビアを配置し ${layerLongLabel(viaTargetLayer)} に切り替えました。クリックで配線を続けます`,
+          `Via placed and switched to ${layerLongLabel(viaTargetLayer)}. Click to continue routing`,
         ));
         return;
       }
@@ -723,117 +907,96 @@ export function usePcbRouteInteraction({
       const index = stackup.indexOf(activeLayer);
       const nextLayer = stackup[(index + 1) % stackup.length] ?? 'front_copper';
       if (routeToolActive && pendingStart) {
-        if (newPadVia && pendingStartViaId === newPadVia.id) {
-          try {
-            // Preview this exact removal on the current server revision, then
-            // apply its single-use candidate. No history rewind or board PUT.
-            const base = `/api/v1/projects/${encodeURIComponent(projectId)}/board`;
-            const preview = await fetch(`${base}/changeset-preview`, {
-              method: 'POST', headers: routeWriteHeaders(routeSessionRef.current),
-              body: JSON.stringify({ id: `undo-${newPadVia.id}`, author: 'web', created_at: new Date().toISOString(),
-                rationale: 'V: take back the unused pad via', operations: [{ op: 'remove_via', via_id: newPadVia.id }] }),
-            });
-            if (!preview.ok) throw new Error(await refusalReason(preview));
-            const candidate = await preview.json() as { candidate_id: string };
-            if (!candidate.candidate_id) throw new Error(uiText('取り消し候補を取得できませんでした', 'Failed to obtain undo candidate'));
-            const applied = await fetch(`${base}/candidates/${encodeURIComponent(candidate.candidate_id)}/apply`, {
-              method: 'POST', headers: routeWriteHeaders(routeSessionRef.current), body: '{}',
-            });
-            if (!applied.ok) throw new Error(await refusalReason(applied));
-            const result = await applied.json() as { result: { project: { board: BoardDto } } };
-            applyServerBoard(
-              result.result.project.board,
-              uiText(
-                `ビアを取り消し、${layerLongLabel(newPadVia.layer)} に戻りました`,
-                `Via undone, returned to ${layerLongLabel(newPadVia.layer)}`,
-              ),
-              false,
-            );
-            setPendingStartViaId(null);
-            setPendingStartIsAnchor(true);
-            setPendingRouteSourceAnchor(newPadVia.anchor);
-            setPendingRouteLayer(newPadVia.layer);
-            setActiveLayer(newPadVia.layer);
-            committedLegsRef.current = Math.max(0, committedLegsRef.current - 1);
-            setNewPadVia(null);
-          } catch (error) {
-            setStatus(uiText(`ビアを取り消せませんでした: ${(error as Error).message}`, `Failed to undo via: ${(error as Error).message}`));
+        const currentLayer = pendingRouteLayer ?? activeLayer;
+        if (pendingViaTargetLayer !== null) {
+          const next = nextPendingViaLayer(currentLayer, pendingViaTargetLayer, layerCount);
+          setPendingViaTargetLayer(next);
+          setStatus(next
+            ? uiText(
+              `ビア配置モード（→ ${layerLongLabel(next)}）: 位置を合わせてクリックで確定`,
+              `Via placement (→ ${layerLongLabel(next)}): click to place at route end`,
+            )
+            : uiText('ビア配置をキャンセルしました', 'Cancelled pending via placement'));
+          return;
+        }
+        if (previewSegments.length === 0) {
+          if (newPadVia && pendingStartViaId === newPadVia.id) {
+            try {
+              // Preview this exact removal on the current server revision, then
+              // apply its single-use candidate. No history rewind or board PUT.
+              const base = `/api/v1/projects/${encodeURIComponent(projectId)}/board`;
+              const preview = await fetch(`${base}/changeset-preview`, {
+                method: 'POST', headers: routeWriteHeaders(routeSessionRef.current),
+                body: JSON.stringify({ id: `undo-${newPadVia.id}`, author: 'web', created_at: new Date().toISOString(),
+                  rationale: 'V: take back the unused pad via', operations: [{ op: 'remove_via', via_id: newPadVia.id }] }),
+              });
+              if (!preview.ok) throw new Error(await refusalReason(preview));
+              const candidate = await preview.json() as { candidate_id: string };
+              if (!candidate.candidate_id) throw new Error(uiText('取り消し候補を取得できませんでした', 'Failed to obtain undo candidate'));
+              const applied = await fetch(`${base}/candidates/${encodeURIComponent(candidate.candidate_id)}/apply`, {
+                method: 'POST', headers: routeWriteHeaders(routeSessionRef.current), body: '{}',
+              });
+              if (!applied.ok) throw new Error(await refusalReason(applied));
+              const result = await applied.json() as { result: { project: { board: BoardDto } } };
+              applyServerBoard(
+                result.result.project.board,
+                uiText(
+                  `ビアを取り消し、${layerLongLabel(newPadVia.layer)} に戻りました`,
+                  `Via undone, returned to ${layerLongLabel(newPadVia.layer)}`,
+                ),
+                false,
+              );
+              setPendingStartViaId(null);
+              setPendingStartIsAnchor(true);
+              setPendingRouteSourceAnchor(newPadVia.anchor);
+              setPendingRouteLayer(newPadVia.layer);
+              setActiveLayer(newPadVia.layer);
+              committedLegsRef.current = Math.max(0, committedLegsRef.current - 1);
+              setNewPadVia(null);
+            } catch (error) {
+              setStatus(uiText(`ビアを取り消せませんでした: ${(error as Error).message}`, `Failed to undo via: ${(error as Error).message}`));
+            }
+            return;
           }
-          return;
-        }
-        if (!pendingContinuation?.via_id && startsOnPlatedPad(pendingStart,pendingRouteNetName,nearestAnchor(pendingStart.x,pendingStart.y))) {
-          setPendingRouteLayer(nextLayer);
-          setActiveLayer(nextLayer);
-          setStatus(uiText(
-            `スルーホールパッドから ${layerLongLabel(nextLayer)} で配線します`,
-            `Routing from through-hole pad on ${layerLongLabel(nextLayer)}`,
-          ));
-          return;
-        }
-        if (pendingStartViaId && !pendingContinuation) {
-          // Nothing routed yet from a saved via: it already joins every layer,
-          // so V only picks the layer the first leg leaves on.
-          setPendingRouteLayer(nextLayer);
-          setActiveLayer(nextLayer);
-          setStatus(uiText(
-            `ビアから ${layerLongLabel(nextLayer)} で配線します`,
-            `Routing from via on ${layerLongLabel(nextLayer)}`,
-          ));
-          return;
-        }
-        if (pendingContinuation?.via_id) {
-          const restoredLayer = await undoVia();
-          if (!restoredLayer) return;
-          setPendingRouteLayer(restoredLayer);
-          setActiveLayer(restoredLayer);
-          setStatus(uiText(
-            `ビアを取り消し、${layerLongLabel(restoredLayer)} に戻りました`,
-            `Via undone, returned to ${layerLongLabel(restoredLayer)}`,
-          ));
-          return;
-        }
-        if (!pendingContinuation) {
-          if (!pendingStartIsAnchor || pendingStartViaId) {
+          if (!pendingContinuation?.via_id && startsOnPlatedPad(pendingStart, pendingRouteNetName, nearestAnchor(pendingStart.x, pendingStart.y))) {
+            setPendingRouteLayer(nextLayer);
+            setActiveLayer(nextLayer);
             setStatus(uiText(
-              'ビアを打つには、先に1区間クリックして確定してください',
-              'Click once to commit a route segment before placing a via',
+              `スルーホールパッドから ${layerLongLabel(nextLayer)} で配線します`,
+              `Routing from through-hole pad on ${layerLongLabel(nextLayer)}`,
             ));
             return;
           }
-          // Nothing routed yet from a surface-mount pad: the via goes on the
-          // pad itself (a via-in-pad), as KiCad places it at the route start,
-          // and the route leaves it on the next layer.
-          try {
-            const response = await fetch(`/api/v1/projects/${projectId}/board/via`, {
-              method: 'POST', headers: routeWriteHeaders(routeSessionRef.current),
-              body: JSON.stringify({ x: pendingStart.x, y: pendingStart.y }),
-            });
-            if (!response.ok) throw new Error(await refusalReason(response));
-            const result = await response.json() as { board: BoardDto; via_id: string };
-            applyServerBoard(
-              result.board,
-              uiText(
-                `パッド上にビアを配置し ${layerLongLabel(nextLayer)} に切り替えました（もう一度 V で取り消し）`,
-                `Via placed on pad and switched to ${layerLongLabel(nextLayer)} (press V again to undo)`,
-              ),
-              false,
-            );
-            committedLegsRef.current += 1;
-            setNewPadVia({ id: result.via_id, layer: pendingRouteLayer ?? activeLayer, anchor: pendingRouteSourceAnchor });
-            setPendingStartViaId(result.via_id);
-            setPendingStartIsAnchor(false);
-            setPendingRouteSourceAnchor(null);
+          if (pendingStartViaId && !pendingContinuation) {
+            // Nothing routed yet from a saved via: it already joins every layer,
+            // so V only picks the layer the first leg leaves on.
             setPendingRouteLayer(nextLayer);
             setActiveLayer(nextLayer);
-          } catch (error) {
-            setStatus(uiText(`ビアを配置できませんでした: ${(error as Error).message}`, `Failed to place via: ${(error as Error).message}`));
+            setStatus(uiText(
+              `ビアから ${layerLongLabel(nextLayer)} で配線します`,
+              `Routing from via on ${layerLongLabel(nextLayer)}`,
+            ));
+            return;
           }
-          return;
+          if (pendingContinuation?.via_id) {
+            const restoredLayer = await undoVia();
+            if (!restoredLayer) return;
+            setPendingRouteLayer(restoredLayer);
+            setActiveLayer(restoredLayer);
+            setStatus(uiText(
+              `ビアを取り消し、${layerLongLabel(restoredLayer)} に戻りました`,
+              `Via undone, returned to ${layerLongLabel(restoredLayer)}`,
+            ));
+            return;
+          }
         }
-        // commitVia reports its own outcome, including the server's reason.
-        if (!await commitVia(nextLayer)) return;
-        setPendingRouteLayer(nextLayer);
-        setActiveLayer(nextLayer);
+        const target = nextPendingViaLayer(currentLayer, null, layerCount);
+        if (!target) return;
+        setPendingViaTargetLayer(target);
+        setStatus(uiText(
+          `ビア配置モード（→ ${layerLongLabel(target)}）: 位置を合わせてクリックで確定（もう一度押すとキャンセル）`,
+          `Via placement (→ ${layerLongLabel(target)}): click to place at route end (press again to cancel)`,
+        ));
         return;
       }
       setActiveLayer(nextLayer);
@@ -855,12 +1018,28 @@ export function usePcbRouteInteraction({
 
   const routePreview = (): RoutingSegment[] => previewSegments;
 
+  const pendingViaPreview: PendingViaPreview | null = (() => {
+    if (!pendingStart || !pendingViaTargetLayer) return null;
+    const endpoint = resolvePendingViaEndpoint(previewSegments, pendingStart);
+    if (!endpoint) return null;
+    const size = viaSize?.(pendingRouteNetName) ?? { diameter: DEFAULT_VIA_DIAMETER, drill: 3 };
+    return {
+      x: endpoint.x,
+      y: endpoint.y,
+      targetLayer: pendingViaTargetLayer,
+      diameter: size.diameter > 0 ? size.diameter : DEFAULT_VIA_DIAMETER,
+      drill: size.drill > 0 ? size.drill : 3,
+      violation: pendingViaViolation,
+    };
+  })();
+
   return {
     previewBlocked,
     pendingStart,
     pendingRouteNetName,
+    pendingViaPreview,
     /// The layer key would take back the via it just placed.
-    viaUndoable: Boolean(pendingStart && (pendingContinuation?.via_id || newPadVia)),
+    viaUndoable: Boolean(pendingStart && !pendingViaTargetLayer && previewSegments.length === 0 && (pendingContinuation?.via_id || newPadVia)),
     routeAt,
     cancelRoute,
     abortRoute,

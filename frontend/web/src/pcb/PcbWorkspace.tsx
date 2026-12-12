@@ -37,6 +37,7 @@ import type { DrcIssue, PcbRouteMode,PcbSelectionFilterKind,PcbTool } from './ty
 import { copperStackup,isCopperLayer,layerLabel } from './types';
 import { usePartTextVisibility } from './usePartTextVisibility';
 import { usePcbBoardLayers } from './rendering/usePcbBoardLayers';
+import { formatViaViolation } from './routing/usePcbRouteInteraction';
 import { usePcbController } from './usePcbController';
 import { resolveRouteClearance } from './usePcbDesignRules';
 import { usePcbFocus } from './usePcbFocus';
@@ -358,10 +359,20 @@ export function PcbWorkspace(props: Props) {
     return () => window.clearTimeout(timer);
   }, [statusIsError, controller.status, controller.setStatus]);
   const routeHint = controller.activeTool === 'route' && controller.routeInProgress
-    ? uiText(
-      `${routeLayerKey.toUpperCase()}: ${controller.routeViaUndoable ? '直前のビアを取り消す' : 'ビアを打って層を切替'} ／ ダブルクリック・Esc: 終了`,
-      `${routeLayerKey.toUpperCase()}: ${controller.routeViaUndoable ? 'Undo previous via' : 'Drop via & switch layer'} / Double-click or Esc: Finish`,
-    )
+    ? controller.pendingViaPreview
+      ? controller.pendingViaPreview.violation
+        ? uiText(
+          `ビア配置不可: ${formatViaViolation(controller.pendingViaPreview.violation, uiText)} ／ ${routeLayerKey.toUpperCase()}: 切替・解除 ／ Esc: 終了`,
+          `Via blocked: ${formatViaViolation(controller.pendingViaPreview.violation, uiText)} / ${routeLayerKey.toUpperCase()}: cycle or cancel / Esc: Finish`,
+        )
+        : uiText(
+          `ビア位置を決定（→ ${layerLabel(controller.pendingViaPreview.targetLayer)}）: クリックで配置 ／ ${routeLayerKey.toUpperCase()}: 切替・解除 ／ Esc: 終了`,
+          `Position via (→ ${layerLabel(controller.pendingViaPreview.targetLayer)}): Click to place / ${routeLayerKey.toUpperCase()}: cycle or cancel / Esc: Finish`,
+        )
+      : uiText(
+        `${routeLayerKey.toUpperCase()}: ${controller.routeViaUndoable ? '直前のビアを取り消す' : 'ビア配置位置を選択'} ／ ダブルクリック・Esc: 終了`,
+        `${routeLayerKey.toUpperCase()}: ${controller.routeViaUndoable ? 'Undo previous via' : 'Choose via position'} / Double-click or Esc: Finish`,
+      )
     : controller.activeTool === 'route' && controller.busAnchors.length >= 2
       ? uiText(
         `束 ${controller.busAnchors.length} 本 ／ クリック: 配線 ／ ${routeLayerKey.toUpperCase()}・層ボタン: 束ごとビアでその層へ ／ Esc: 終了`,
@@ -1298,32 +1309,51 @@ export function PcbWorkspace(props: Props) {
                   </g> : null;
                 })() : null}
 
-                {/* Draw a KiCad-style true clearance boundary around route candidates:
-                    a uniform translucent band plus a crisp outer contour at exact
-                    traceWidth / 2 + clearance from the centerline. */}
-                {(controller.activeTool === 'route' || controller.routeDragRemovedIds.length > 0) && controller.previewSegments.length > 0 ? (() => {
-                  const bands = controller.previewSegments.flatMap((segment) => {
-                    const traceW = 'width' in segment && typeof segment.width === 'number' && segment.width > 0
-                      ? segment.width
-                      : controller.traceWidth;
-                    const segNet = 'netName' in segment && typeof segment.netName === 'string'
-                      ? segment.netName
-                      : routingNetName;
-                    const clearance = resolveRouteClearance(controller.designRules.config, segNet);
-                    const outerW = clearance > 0 ? traceW + 2 * clearance : 0;
-                    return outerW > 0 ? [{ x1: segment.x1, y1: segment.y1, x2: segment.x2, y2: segment.y2, outerW }] : [];
-                  });
-                  if (!bands.length) return null;
+                {/* Draw a KiCad-style true clearance boundary around route candidates
+                    and any armed pending via: a uniform translucent band plus a
+                    crisp outer contour at exact clearance from the centerline. */}
+                {(() => {
+                  const viaPreview = controller.activeTool === 'route' ? controller.pendingViaPreview : null;
+                  const showRouteClearance = (controller.activeTool === 'route' || controller.routeDragRemovedIds.length > 0) && controller.previewSegments.length > 0;
+                  const bands = showRouteClearance
+                    ? controller.previewSegments.flatMap((segment) => {
+                      const traceW = 'width' in segment && typeof segment.width === 'number' && segment.width > 0
+                        ? segment.width
+                        : controller.traceWidth;
+                      const segNet = 'netName' in segment && typeof segment.netName === 'string'
+                        ? segment.netName
+                        : routingNetName;
+                      const clearance = resolveRouteClearance(controller.designRules.config, segNet);
+                      const outerW = clearance > 0 ? traceW + 2 * clearance : 0;
+                      return outerW > 0 ? [{ x1: segment.x1, y1: segment.y1, x2: segment.x2, y2: segment.y2, outerW }] : [];
+                    })
+                    : [];
+                  const viaClearance = viaPreview
+                    ? Math.max(
+                      controller.designRules.config?.min_via_track_clearance ?? 0,
+                      controller.designRules.config?.min_via_pad_clearance ?? 0,
+                      controller.designRules.config?.min_via_clearance ?? 0,
+                      resolveRouteClearance(controller.designRules.config, routingNetName),
+                    )
+                    : 0;
+                  const viaOuterR = viaPreview ? viaPreview.diameter / 2 + viaClearance : 0;
+                  if (!bands.length && viaOuterR <= 0) return null;
                   const outlinePx = Math.max(0.25, 1.1 * cursorScale);
-                  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, maxOuterW = 0;
+                  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
                   for (const band of bands) {
-                    minX = Math.min(minX, band.x1, band.x2);
-                    minY = Math.min(minY, band.y1, band.y2);
-                    maxX = Math.max(maxX, band.x1, band.x2);
-                    maxY = Math.max(maxY, band.y1, band.y2);
-                    maxOuterW = Math.max(maxOuterW, band.outerW);
+                    const r = band.outerW / 2;
+                    minX = Math.min(minX, band.x1 - r, band.x2 - r);
+                    minY = Math.min(minY, band.y1 - r, band.y2 - r);
+                    maxX = Math.max(maxX, band.x1 + r, band.x2 + r);
+                    maxY = Math.max(maxY, band.y1 + r, band.y2 + r);
                   }
-                  const pad = maxOuterW / 2 + outlinePx + 2;
+                  if (viaPreview && viaOuterR > 0) {
+                    minX = Math.min(minX, viaPreview.x - viaOuterR);
+                    minY = Math.min(minY, viaPreview.y - viaOuterR);
+                    maxX = Math.max(maxX, viaPreview.x + viaOuterR);
+                    maxY = Math.max(maxY, viaPreview.y + viaOuterR);
+                  }
+                  const pad = outlinePx + 2;
                   minX -= pad;
                   minY -= pad;
                   maxX += pad;
@@ -1353,6 +1383,14 @@ export function PcbWorkspace(props: Props) {
                               strokeLinecap="round"
                             />
                           ))}
+                          {viaPreview && viaOuterR > 0 ? (
+                            <circle
+                              cx={viaPreview.x}
+                              cy={viaPreview.y}
+                              r={viaOuterR}
+                              fill="white"
+                            />
+                          ) : null}
                           {bands.map((band, index) => (
                             <line
                               key={`mask-inner-${index}`}
@@ -1365,6 +1403,14 @@ export function PcbWorkspace(props: Props) {
                               strokeLinecap="round"
                             />
                           ))}
+                          {viaPreview && viaOuterR > outlinePx ? (
+                            <circle
+                              cx={viaPreview.x}
+                              cy={viaPreview.y}
+                              r={viaOuterR - outlinePx}
+                              fill="black"
+                            />
+                          ) : null}
                         </mask>
                       </defs>
                       <g className="pcb-route-clearance-fill" opacity="0.14">
@@ -1380,6 +1426,14 @@ export function PcbWorkspace(props: Props) {
                             strokeLinecap="round"
                           />
                         ))}
+                        {viaPreview && viaOuterR > 0 ? (
+                          <circle
+                            cx={viaPreview.x}
+                            cy={viaPreview.y}
+                            r={viaOuterR}
+                            fill="#cbd5e1"
+                          />
+                        ) : null}
                       </g>
                       <rect
                         className="pcb-route-preview-halo"
@@ -1393,7 +1447,7 @@ export function PcbWorkspace(props: Props) {
                       />
                     </g>
                   );
-                })() : null}
+                })()}
                 {controller.previewSegments.map((segment, index) => (
                   <line
                     key={`preview-${index}`}
@@ -1408,6 +1462,38 @@ export function PcbWorkspace(props: Props) {
                     strokeLinecap="round"
                   />
                 ))}
+                {controller.activeTool === 'route' && controller.pendingViaPreview ? (
+                  <g className="pcb-route-via-preview" pointerEvents="none">
+                    {controller.pendingViaPreview.violation ? (
+                      <circle
+                        cx={controller.pendingViaPreview.x}
+                        cy={controller.pendingViaPreview.y}
+                        r={controller.pendingViaPreview.diameter / 2 + Math.max(1.0, controller.pendingViaPreview.violation.required)}
+                        fill="rgba(239, 68, 68, 0.14)"
+                        stroke="#ef4444"
+                        strokeWidth={Math.max(0.35, 1.3 * cursorScale)}
+                        strokeDasharray="1.8 1.2"
+                      />
+                    ) : null}
+                    <circle
+                      cx={controller.pendingViaPreview.x}
+                      cy={controller.pendingViaPreview.y}
+                      r={controller.pendingViaPreview.diameter / 2}
+                      fill={controller.pendingViaPreview.violation ? '#ef4444' : layerColor(controller.pendingViaPreview.targetLayer)}
+                      fillOpacity={controller.pendingViaPreview.violation ? '0.92' : '0.88'}
+                      stroke={controller.pendingViaPreview.violation ? '#fecaca' : '#f8fafc'}
+                      strokeWidth={Math.max(0.3, 1.2 * cursorScale)}
+                    />
+                    <circle
+                      cx={controller.pendingViaPreview.x}
+                      cy={controller.pendingViaPreview.y}
+                      r={controller.pendingViaPreview.drill / 2}
+                      fill="#0b1117"
+                      stroke={controller.pendingViaPreview.violation ? '#fecaca' : '#e2e8f0'}
+                      strokeWidth={Math.max(0.2, 0.7 * cursorScale)}
+                    />
+                  </g>
+                ) : null}
 
                 {controller.routeRubberBand ? (
                   <line

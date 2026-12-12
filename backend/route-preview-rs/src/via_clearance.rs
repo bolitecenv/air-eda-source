@@ -1,0 +1,586 @@
+//! Single-source-of-truth single-via copper & edge clearance checks.
+//! Shared across board DRC/DFM (`board-engine-rs`), backend enforcement (`api-rs`),
+//! and browser WASM live via-placement preview (`route-preview-rs`).
+
+use crate::geometry::{point_in_polygon, point_polygon_boundary_distance, point_segment_distance};
+use crate::land::Land;
+use serde::{Deserialize, Serialize};
+
+pub const VIA_CLEARANCE_EPSILON: f64 = 1e-6;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViaViolationKind {
+    PadShort,
+    PadClearance,
+    SameNetPadSlit,
+    TrackShort,
+    TrackClearance,
+    ViaShort,
+    ViaClearance,
+    OutsideOutline,
+    EdgeClearance,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ViaClearanceViolation {
+    pub kind: ViaViolationKind,
+    /// Signed copper-to-copper / copper-to-edge gap in canvas units (10 = 1 mm).
+    pub gap: f64,
+    /// Required minimum clearance in canvas units.
+    pub required: f64,
+    /// Optional human-readable offending object label (e.g. "R8.1" or net name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+}
+
+impl ViaClearanceViolation {
+    pub fn is_overlap(&self) -> bool {
+        self.gap <= 0.0 || matches!(self.kind, ViaViolationKind::OutsideOutline)
+    }
+
+    pub fn format_message(&self) -> String {
+        let gap_mm = self.gap / 10.0;
+        let req_mm = self.required / 10.0;
+        let target = self
+            .target
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(|s| format!(" ({s})"))
+            .unwrap_or_default();
+        match self.kind {
+            ViaViolationKind::PadShort => {
+                format!("Via overlaps pad{target}")
+            }
+            ViaViolationKind::PadClearance => {
+                format!(
+                    "Via-to-pad clearance is {gap_mm:.3} mm (requires >= {req_mm:.3} mm){target}"
+                )
+            }
+            ViaViolationKind::SameNetPadSlit => {
+                format!(
+                    "Via-to-pad neck/slit is {gap_mm:.3} mm (requires >= {req_mm:.3} mm){target}"
+                )
+            }
+            ViaViolationKind::TrackShort => {
+                format!("Via overlaps trace{target}")
+            }
+            ViaViolationKind::TrackClearance => {
+                format!(
+                    "Via-to-track clearance is {gap_mm:.3} mm (requires >= {req_mm:.3} mm){target}"
+                )
+            }
+            ViaViolationKind::ViaShort => {
+                format!("Via overlaps existing via{target}")
+            }
+            ViaViolationKind::ViaClearance => {
+                format!(
+                    "Via-to-via clearance is {gap_mm:.3} mm (requires >= {req_mm:.3} mm){target}"
+                )
+            }
+            ViaViolationKind::OutsideOutline => {
+                "Via is outside the board outline".to_string()
+            }
+            ViaViolationKind::EdgeClearance => {
+                format!(
+                    "Via-to-edge clearance is {gap_mm:.3} mm (requires >= {req_mm:.3} mm)"
+                )
+            }
+        }
+    }
+}
+
+/// Signed gap between a via circle and a pad land (negative even when the via center lies deep inside).
+pub fn via_pad_signed_gap(vx: f64, vy: f64, via_diameter: f64, pad: &Land) -> f64 {
+    pad.point_sdf(vx, vy) - via_diameter / 2.0
+}
+
+/// External center gap between a via circle and a pad land, matching `measurements::land_round().external_center_gap()`.
+pub fn via_pad_external_gap(vx: f64, vy: f64, via_diameter: f64, pad: &Land) -> f64 {
+    pad.point_sdf(vx, vy).max(0.0) - via_diameter / 2.0
+}
+
+/// Pure single-via vs pad clearance check.
+pub fn check_via_vs_pad(
+    vx: f64,
+    vy: f64,
+    via_diameter: f64,
+    pad: &Land,
+    min_clearance: f64,
+    same_net: bool,
+    epsilon: f64,
+) -> Option<(ViaViolationKind, f64)> {
+    if same_net {
+        let gap = via_pad_signed_gap(vx, vy, via_diameter, pad);
+        if gap > epsilon && gap < min_clearance - epsilon {
+            Some((ViaViolationKind::SameNetPadSlit, gap))
+        } else {
+            None
+        }
+    } else {
+        let gap = via_pad_external_gap(vx, vy, via_diameter, pad);
+        if gap <= 0.0 {
+            Some((ViaViolationKind::PadShort, gap))
+        } else if gap < min_clearance - epsilon {
+            Some((ViaViolationKind::PadClearance, gap))
+        } else {
+            None
+        }
+    }
+}
+
+/// Copper-to-copper gap between a via barrel/pad and a track segment.
+pub fn via_track_gap(
+    vx: f64,
+    vy: f64,
+    via_diameter: f64,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    width: f64,
+) -> f64 {
+    point_segment_distance(vx, vy, x1, y1, x2, y2) - width / 2.0 - via_diameter / 2.0
+}
+
+/// Pure single-via vs track clearance check.
+pub fn check_via_vs_track(
+    vx: f64,
+    vy: f64,
+    via_diameter: f64,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    width: f64,
+    min_clearance: f64,
+    same_net: bool,
+    epsilon: f64,
+) -> Option<(ViaViolationKind, f64)> {
+    if same_net {
+        return None;
+    }
+    let gap = via_track_gap(vx, vy, via_diameter, x1, y1, x2, y2, width);
+    if gap <= 0.0 {
+        Some((ViaViolationKind::TrackShort, gap))
+    } else if gap < min_clearance - epsilon {
+        Some((ViaViolationKind::TrackClearance, gap))
+    } else {
+        None
+    }
+}
+
+/// Copper-to-copper gap between two circular via lands.
+pub fn via_via_gap(vx1: f64, vy1: f64, d1: f64, vx2: f64, vy2: f64, d2: f64) -> f64 {
+    (vx1 - vx2).hypot(vy1 - vy2) - d1 / 2.0 - d2 / 2.0
+}
+
+/// Pure single-via vs via clearance check.
+pub fn check_via_vs_via(
+    vx1: f64,
+    vy1: f64,
+    d1: f64,
+    vx2: f64,
+    vy2: f64,
+    d2: f64,
+    min_clearance: f64,
+    epsilon: f64,
+) -> Option<(ViaViolationKind, f64)> {
+    let gap = via_via_gap(vx1, vy1, d1, vx2, vy2, d2);
+    if gap <= 0.0 {
+        Some((ViaViolationKind::ViaShort, gap))
+    } else if gap + epsilon < min_clearance {
+        Some((ViaViolationKind::ViaClearance, gap))
+    } else {
+        None
+    }
+}
+
+/// Pure single-via vs board outline clearance check.
+pub fn check_via_vs_outline(
+    vx: f64,
+    vy: f64,
+    via_diameter: f64,
+    outline: &[[f64; 2]],
+    min_edge_clearance: f64,
+    epsilon: f64,
+) -> Option<(ViaViolationKind, f64)> {
+    if outline.len() < 3 {
+        return None;
+    }
+    let gap = point_polygon_boundary_distance(vx, vy, outline) - via_diameter / 2.0;
+    if !point_in_polygon(vx, vy, outline) || gap <= 0.0 {
+        Some((ViaViolationKind::OutsideOutline, gap))
+    } else if gap < min_edge_clearance - epsilon {
+        Some((ViaViolationKind::EdgeClearance, gap))
+    } else {
+        None
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ViaCheckPad {
+    pub land: Land,
+    pub same_net: bool,
+    pub plated: bool,
+    /// `"front"`, `"back"`, or `"both"`.
+    pub side: String,
+    pub clearance: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ViaCheckTrace {
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+    pub width: f64,
+    pub layer_index: usize,
+    pub clearance: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ViaCheckVia {
+    pub x: f64,
+    pub y: f64,
+    pub diameter: f64,
+    pub same_net: bool,
+    pub min_layer: usize,
+    pub max_layer: usize,
+    pub clearance: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// Compact obstacle set attached to routing `Snapshot` for instant browser WASM
+/// and native backend single-via clearance verification.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ViaClearanceScene {
+    pub via_diameter: f64,
+    pub layer_count: usize,
+    pub min_layer: usize,
+    pub max_layer: usize,
+    pub edge_clearance: f64,
+    #[serde(default)]
+    pub pads: Vec<ViaCheckPad>,
+    #[serde(default)]
+    pub traces: Vec<ViaCheckTrace>,
+    #[serde(default)]
+    pub vias: Vec<ViaCheckVia>,
+}
+
+impl ViaClearanceScene {
+    fn layer_in_span(layer_idx: usize, span: (usize, usize)) -> bool {
+        layer_idx >= span.0 && layer_idx <= span.1
+    }
+
+    fn spans_overlap(a: (usize, usize), b: (usize, usize)) -> bool {
+        a.0 <= b.1 && b.0 <= a.1
+    }
+
+    fn pad_meets_span(pad: &ViaCheckPad, span: (usize, usize), layer_count: usize) -> bool {
+        if pad.plated {
+            return true;
+        }
+        let front = span.0 == 0;
+        let back = span.1 >= layer_count.saturating_sub(1);
+        match pad.side.as_str() {
+            "front" => front,
+            "back" => back,
+            _ => front || back,
+        }
+    }
+
+    fn record_worst(
+        best: &mut Option<ViaClearanceViolation>,
+        candidate: ViaClearanceViolation,
+    ) {
+        let replace = match best {
+            None => true,
+            Some(prev) => {
+                match (candidate.is_overlap(), prev.is_overlap()) {
+                    (true, false) => true,
+                    (false, true) => false,
+                    (true, true) => candidate.gap < prev.gap,
+                    (false, false) => (candidate.required - candidate.gap) > (prev.required - prev.gap),
+                }
+            }
+        };
+        if replace {
+            *best = Some(candidate);
+        }
+    }
+
+    /// Check candidate via with scene's default diameter & span.
+    pub fn check(
+        &self,
+        vx: f64,
+        vy: f64,
+        outline: Option<&[[f64; 2]]>,
+    ) -> Option<ViaClearanceViolation> {
+        self.check_with_spec(
+            vx,
+            vy,
+            self.via_diameter,
+            (self.min_layer, self.max_layer),
+            self.layer_count,
+            outline,
+        )
+    }
+
+    /// Check candidate via with explicit diameter & layer span.
+    pub fn check_with_spec(
+        &self,
+        vx: f64,
+        vy: f64,
+        via_diameter: f64,
+        span: (usize, usize),
+        layer_count: usize,
+        outline: Option<&[[f64; 2]]>,
+    ) -> Option<ViaClearanceViolation> {
+        if !vx.is_finite() || !vy.is_finite() || via_diameter <= 0.0 {
+            return None;
+        }
+        let mut best: Option<ViaClearanceViolation> = None;
+
+        if let Some(poly) = outline {
+            if let Some((kind, gap)) = check_via_vs_outline(
+                vx,
+                vy,
+                via_diameter,
+                poly,
+                self.edge_clearance,
+                VIA_CLEARANCE_EPSILON,
+            ) {
+                Self::record_worst(
+                    &mut best,
+                    ViaClearanceViolation {
+                        kind,
+                        gap,
+                        required: self.edge_clearance,
+                        target: None,
+                    },
+                );
+            }
+        }
+
+        for pad in &self.pads {
+            if !Self::pad_meets_span(pad, span, layer_count) {
+                continue;
+            }
+            if let Some((kind, gap)) = check_via_vs_pad(
+                vx,
+                vy,
+                via_diameter,
+                &pad.land,
+                pad.clearance,
+                pad.same_net,
+                VIA_CLEARANCE_EPSILON,
+            ) {
+                Self::record_worst(
+                    &mut best,
+                    ViaClearanceViolation {
+                        kind,
+                        gap,
+                        required: pad.clearance,
+                        target: pad.label.clone(),
+                    },
+                );
+            }
+        }
+
+        for trace in &self.traces {
+            if !Self::layer_in_span(trace.layer_index, span) {
+                continue;
+            }
+            if let Some((kind, gap)) = check_via_vs_track(
+                vx,
+                vy,
+                via_diameter,
+                trace.x1,
+                trace.y1,
+                trace.x2,
+                trace.y2,
+                trace.width,
+                trace.clearance,
+                false,
+                VIA_CLEARANCE_EPSILON,
+            ) {
+                Self::record_worst(
+                    &mut best,
+                    ViaClearanceViolation {
+                        kind,
+                        gap,
+                        required: trace.clearance,
+                        target: trace.label.clone(),
+                    },
+                );
+            }
+        }
+
+        for via in &self.vias {
+            if !Self::spans_overlap(span, (via.min_layer, via.max_layer)) {
+                continue;
+            }
+            // Coincident same-net via reuses the existing barrel rather than colliding.
+            if via.same_net && (vx - via.x).hypot(vy - via.y) <= 1e-4 {
+                continue;
+            }
+            if let Some((kind, gap)) = check_via_vs_via(
+                vx,
+                vy,
+                via_diameter,
+                via.x,
+                via.y,
+                via.diameter,
+                via.clearance,
+                VIA_CLEARANCE_EPSILON,
+            ) {
+                Self::record_worst(
+                    &mut best,
+                    ViaClearanceViolation {
+                        kind,
+                        gap,
+                        required: via.clearance,
+                        target: via.label.clone(),
+                    },
+                );
+            }
+        }
+
+        best
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect_land(cx: f64, cy: f64, w: f64, h: f64) -> Land {
+        Land {
+            x: cx,
+            y: cy,
+            hx: w / 2.0,
+            hy: h / 2.0,
+            r: 0.0,
+            angle: 0.0,
+            right_triangle: false,
+        }
+    }
+
+    #[test]
+    fn detects_0603_inter_pad_slit_and_clearance_violation() {
+        // 0603 resistor: 8.5 canvas units = 0.85 mm gap between inner pad edges
+        // (pad 1 at x=-8.0, w=7.5 -> right edge -4.25; pad 2 at x=+8.0, w=7.5 -> left edge +4.25).
+        // A 0.6 mm (6.0 canvas units) via centered at x=0 leaves only (8.5 - 6.0)/2 = 1.25 (0.125 mm)
+        // to each pad (< 0.127 mm min_clearance and < 0.20 mm min_via_pad_clearance).
+        let scene = ViaClearanceScene {
+            via_diameter: 6.0,
+            layer_count: 2,
+            min_layer: 0,
+            max_layer: 1,
+            edge_clearance: 3.0,
+            pads: vec![
+                ViaCheckPad {
+                    land: rect_land(-8.0, 0.0, 7.5, 9.0),
+                    same_net: true,
+                    plated: false,
+                    side: "front".into(),
+                    clearance: 1.27,
+                    label: Some("R8.1".into()),
+                },
+                ViaCheckPad {
+                    land: rect_land(8.0, 0.0, 7.5, 9.0),
+                    same_net: false,
+                    plated: false,
+                    side: "front".into(),
+                    clearance: 2.0,
+                    label: Some("R8.2".into()),
+                },
+            ],
+            traces: vec![],
+            vias: vec![],
+        };
+        let v = scene.check(0.0, 0.0, None).expect("0603 gap should reject via");
+        assert_eq!(v.kind, ViaViolationKind::PadClearance);
+        assert_eq!(v.target.as_deref(), Some("R8.2"));
+        assert!((v.gap - 1.25).abs() < 1e-6);
+
+        // Even if both pads are same-net, the 0.125 mm hairline slit < 0.127 mm min_clearance is caught.
+        let mut same_net_scene = scene.clone();
+        same_net_scene.pads[1].same_net = true;
+        same_net_scene.pads[1].clearance = 1.27;
+        let v_slit = same_net_scene
+            .check(0.0, 0.0, None)
+            .expect("same-net slit should reject via");
+        assert_eq!(v_slit.kind, ViaViolationKind::SameNetPadSlit);
+        assert!((v_slit.gap - 1.25).abs() < 1e-6);
+
+        // Via-in-pad centered inside R8.1 (same_net) is allowed (gap <= 0).
+        assert!(same_net_scene.check(-8.0, 0.0, None).is_none());
+    }
+
+    #[test]
+    fn checks_tracks_vias_and_board_outline() {
+        let outline = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
+        let scene = ViaClearanceScene {
+            via_diameter: 6.0,
+            layer_count: 2,
+            min_layer: 0,
+            max_layer: 1,
+            edge_clearance: 3.0,
+            pads: vec![],
+            traces: vec![ViaCheckTrace {
+                x1: 20.0,
+                y1: 20.0,
+                x2: 80.0,
+                y2: 20.0,
+                width: 2.5,
+                layer_index: 0,
+                clearance: 2.0,
+                label: Some("SIG".into()),
+            }],
+            vias: vec![ViaCheckVia {
+                x: 50.0,
+                y: 50.0,
+                diameter: 6.0,
+                same_net: false,
+                min_layer: 0,
+                max_layer: 1,
+                clearance: 2.0,
+                label: Some("NET2".into()),
+            }],
+        };
+
+        // Too close to track: distance 5 -> gap = 5 - 1.25 - 3.0 = 0.75 < 2.0
+        let vt = scene.check(30.0, 25.0, Some(&outline)).unwrap();
+        assert_eq!(vt.kind, ViaViolationKind::TrackClearance);
+        assert!((vt.gap - 0.75).abs() < 1e-6);
+
+        // Too close to via: dist 7 -> gap = 1.0 < 2.0
+        let vv = scene.check(57.0, 50.0, Some(&outline)).unwrap();
+        assert_eq!(vv.kind, ViaViolationKind::ViaClearance);
+
+        // Existing same-net via at exact location is allowed to snap/reuse,
+        // while a different-net via at exact location is ViaShort.
+        assert_eq!(
+            scene.check(50.0, 50.0, Some(&outline)).unwrap().kind,
+            ViaViolationKind::ViaShort
+        );
+
+        // Too close to board edge: center at y = 4.5, radius = 3.0 -> gap = 1.5 < 3.0
+        let ve = scene.check(15.0, 4.5, Some(&outline)).unwrap();
+        assert_eq!(ve.kind, ViaViolationKind::EdgeClearance);
+
+        // Outside board outline
+        let vo = scene.check(105.0, 50.0, Some(&outline)).unwrap();
+        assert_eq!(vo.kind, ViaViolationKind::OutsideOutline);
+
+        // Clear spot passes
+        assert!(scene.check(30.0, 70.0, Some(&outline)).is_none());
+    }
+}

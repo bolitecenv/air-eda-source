@@ -1,9 +1,22 @@
 import { apiError } from '../../common/projectTransfer';
 import { computeError } from './computeError';
 import type { RoutingSegment } from '../../common/routing';
+import type { ViaClearanceViolation } from './routePreviewWasm';
 
-export type PreviewInput = { contextKey: string; url: string; body: string; point?: { x: number; y: number } };
-type WorkerReply<T> = { id: number; segments: T | null; error?: string };
+export type PreviewInput = {
+  contextKey: string;
+  url: string;
+  body: string;
+  point?: { x: number; y: number };
+  checkVia?: boolean;
+  viaFallback?: { x: number; y: number };
+};
+type WorkerReply<T> = {
+  id: number;
+  segments: T | null;
+  viaViolation?: ViaClearanceViolation | null;
+  error?: string;
+};
 const SNAPSHOT_TTL_MS = 15_000;
 
 /** One prepared leg per editor; only cursor coordinates change during a gesture. */
@@ -14,6 +27,7 @@ export class LocalRoutePreview<T = RoutingSegment[]> {
   private sequence = 0;
   private epoch = 0;
   private abort: AbortController | null = null;
+  private viaViolationValue: ViaClearanceViolation | null = null;
   private pending: { id: number; resolve: (segments: T | null) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
 
   constructor(
@@ -25,6 +39,7 @@ export class LocalRoutePreview<T = RoutingSegment[]> {
     this.epoch++;
     this.context = null;
     this.failure = null;
+    this.viaViolationValue = null;
     this.abort?.abort();
     this.abort = null;
     // A synchronous WASM search cannot receive a cancel message while running.
@@ -61,14 +76,20 @@ export class LocalRoutePreview<T = RoutingSegment[]> {
       reject(error);
     }
   }
+  get lastViaViolation(): ViaClearanceViolation | null {
+    return this.viaViolationValue;
+  }
+
   async preview(request: PreviewInput): Promise<T | null> {
     if (this.failure) throw this.failure;
     const epoch = this.epoch;
+    this.viaViolationValue = null;
     try {
       if (!this.worker) {
         this.worker = this.createWorker();
         this.worker.onmessage = (event: MessageEvent<WorkerReply<T>>) => {
           if (event.data.id !== this.pending?.id) return;
+          this.viaViolationValue = event.data.viaViolation ?? null;
           if (event.data.error || event.data.segments === null) this.fail(computeError(event.data.error?.includes('mismatch') ? 'version' : 'unavailable'));
           else this.finish(event.data.segments);
         };
@@ -102,7 +123,13 @@ export class LocalRoutePreview<T = RoutingSegment[]> {
       const segments = await new Promise<T | null>((resolve, reject) => {
         const timer = setTimeout(() => this.fail(computeError('timeout')), 3_000);
         this.pending = { id, resolve, reject, timer };
-        this.worker!.postMessage({ id, snapshot, x, y });
+        this.worker!.postMessage({
+          id,
+          snapshot,
+          x,
+          y,
+          ...(request.checkVia ? { checkVia: true, viaFallback: request.viaFallback } : {}),
+        });
       });
       if (epoch !== this.epoch) return null;
       if (!this.failure) this.context = { key: request.contextKey, loadedAt: snapshot === undefined ? this.context!.loadedAt : Date.now() };
@@ -124,5 +151,16 @@ export async function requireLocalPreview<T>(request: PreviewInput): Promise<T> 
     const result = await client.preview(request);
     if (result === null) throw computeError();
     return result;
+  } finally { client.dispose(); }
+}
+
+export async function requireLocalPreviewWithVia<T>(
+  request: PreviewInput,
+): Promise<{ result: T; viaViolation: ViaClearanceViolation | null }> {
+  const client = new LocalRoutePreview<T>();
+  try {
+    const result = await client.preview(request);
+    if (result === null) throw computeError();
+    return { result, viaViolation: client.lastViaViolation };
   } finally { client.dispose(); }
 }

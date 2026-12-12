@@ -11,6 +11,7 @@ pub mod grid;
 pub mod interactive;
 pub mod land;
 pub mod layers;
+pub mod via_clearance;
 use geometry::*;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
@@ -50,6 +51,9 @@ pub struct Snapshot {
     /// Same-net vias and active-layer traces for local endpoint resolution.
     #[serde(default)]
     pub copper: endpoints::Copper,
+    /// Single-via clearance obstacle scene for live preview & endpoint checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via_clearance: Option<via_clearance::ViaClearanceScene>,
 }
 impl Snapshot {
     pub fn preview(&self, x: f64, y: f64) -> Option<Vec<Segment>> {
@@ -118,6 +122,15 @@ impl Snapshot {
         // An exhausted search is a handled, empty preview, not a reason to
         // repeat the same expensive search on the server.
         Some(interactive::route_leg(&scene, &mut leg).unwrap_or_default())
+    }
+
+    pub fn check_via(&self, x: f64, y: f64) -> Option<via_clearance::ViaClearanceViolation> {
+        if self.engine_build != ENGINE_BUILD || !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        self.via_clearance
+            .as_ref()?
+            .check(x, y, self.scene.outline.as_deref())
     }
 }
 

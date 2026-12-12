@@ -8,6 +8,7 @@ use crate::common::measurements::{self as measure, Copper, StrokeKernel};
 use crate::common::pour_geometry::{pour_contacts_trace, resolved_copper_regions, CopperRegion};
 use crate::ComponentFootprint;
 use core_rs::{BoardTrace, BoardVia, IssueLocation, IssueObject, Project, ValidationIssue};
+use route_preview_rs::via_clearance::{check_via_vs_pad, ViaViolationKind};
 use std::collections::{BTreeSet, HashMap};
 
 const MASK_CLEARANCE: f64 = 0.9; // JLCPCB LDI opening-to-trace/pour minimum, 0.09 mm.
@@ -782,44 +783,53 @@ pub fn geometry_issues(
             }
         }
         for v in &project.board.vias {
-            let gap =
-                measure::land_round::<Copper, Copper>(Land::from_pad(p), [v.x, v.y], v.diameter)
-                    .signed_gap()
-                    .canvas();
-            let minimum = if same(&p.net, &v.net_name) {
+            let same_net = same(&p.net, &v.net_name);
+            let minimum = if same_net {
                 project.design_rules.min_clearance
             } else {
                 project.design_rules.min_via_pad_clearance
             };
-            if gap > EPS
-                && gap < minimum - EPS
-                && !(same(&p.net, &v.net_name)
-                    && filled.iter().any(|r| {
-                        Some(&r.net_name) == p.net.as_ref()
-                            && r.layer == side(*back)
-                            && r.covers_trace(&BoardTrace {
-                                id: String::new(),
-                                net_name: p.net.clone(),
-                                layer: r.layer.clone(),
-                                width: 0.002,
-                                x1: v.x,
-                                y1: v.y,
-                                x2: p.cx,
-                                y2: p.cy,
-                            })
-                    }))
-            {
-                out.push(clearance_issue(
-                    "DFM_PAD_SPACING",
-                    "Via annulus to pad copper spacing",
-                    [via_object(v), pad_object(p)],
-                    side(*back),
-                    gap,
-                    minimum,
-                    IssueLocation::default()
-                        .with_via(&v.id)
-                        .with_point(v.x, v.y),
-                ));
+            if let Some((kind, gap)) = check_via_vs_pad(
+                v.x,
+                v.y,
+                v.diameter,
+                &Land::from_pad(p).routing_land(),
+                minimum,
+                same_net,
+                EPS,
+            ) {
+                if matches!(
+                    kind,
+                    ViaViolationKind::SameNetPadSlit | ViaViolationKind::PadClearance
+                ) && gap > EPS
+                    && !(same_net
+                        && filled.iter().any(|r| {
+                            Some(&r.net_name) == p.net.as_ref()
+                                && r.layer == side(*back)
+                                && r.covers_trace(&BoardTrace {
+                                    id: String::new(),
+                                    net_name: p.net.clone(),
+                                    layer: r.layer.clone(),
+                                    width: 0.002,
+                                    x1: v.x,
+                                    y1: v.y,
+                                    x2: p.cx,
+                                    y2: p.cy,
+                                })
+                        }))
+                {
+                    out.push(clearance_issue(
+                        "DFM_PAD_SPACING",
+                        "Via annulus to pad copper spacing",
+                        [via_object(v), pad_object(p)],
+                        side(*back),
+                        gap,
+                        minimum,
+                        IssueLocation::default()
+                            .with_via(&v.id)
+                            .with_point(v.x, v.y),
+                    ));
+                }
             }
         }
     }

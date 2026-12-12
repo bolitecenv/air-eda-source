@@ -1,11 +1,30 @@
 import type { RoutingSegment } from '../../common/routing';
 
+export type ViaViolationKind =
+  | 'pad_short'
+  | 'pad_clearance'
+  | 'same_net_pad_slit'
+  | 'track_short'
+  | 'track_clearance'
+  | 'via_short'
+  | 'via_clearance'
+  | 'outside_outline'
+  | 'edge_clearance';
+
+export type ViaClearanceViolation = {
+  kind: ViaViolationKind;
+  gap: number;
+  required: number;
+  target?: string;
+};
+
 /** Rust-owned buffers. Calls run sequentially inside a dedicated Worker. */
 type RouteExports = {
   memory: WebAssembly.Memory;
   input_buffer: (length: number) => number;
   load_snapshot: () => number;
   preview: (x: number, y: number) => number;
+  check_via?: (x: number, y: number) => number;
   output_pointer: () => number;
 };
 export class RoutePreviewWasm {
@@ -22,6 +41,12 @@ export class RoutePreviewWasm {
     // A WASM call may grow memory: always obtain the current buffer afterwards.
     const bytes = new Uint8Array(this.wasm.memory.buffer, this.wasm.output_pointer(), length);
     return JSON.parse(new TextDecoder().decode(bytes)) as T | null;
+  }
+  checkVia(x: number, y: number): ViaClearanceViolation | null {
+    if (!this.wasm.check_via) return null;
+    const length = this.wasm.check_via(x, y);
+    const bytes = new Uint8Array(this.wasm.memory.buffer, this.wasm.output_pointer(), length);
+    return JSON.parse(new TextDecoder().decode(bytes)) as ViaClearanceViolation | null;
   }
   static async instantiate(bytes: BufferSource) {
     const { instance } = await WebAssembly.instantiate(bytes, {});

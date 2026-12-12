@@ -8,6 +8,9 @@ use core_rs::{
     BoardTrace, BoardVia, IssueCollision, IssueDetail, IssueLocation, IssueObject, Project,
     ValidationIssue, ValidationSeverity,
 };
+use route_preview_rs::via_clearance::{
+    check_via_vs_outline, check_via_vs_pad, check_via_vs_track, check_via_vs_via, ViaViolationKind,
+};
 use std::collections::{BTreeSet, HashMap};
 
 /// Geometry is calculated from f64 route offsets. Treat a sub-nanometre canvas
@@ -494,21 +497,26 @@ fn board_copper_drc_with_limit(
                 }
                 continue;
             }
-            let gap = measure::round_copper_stroke_gap(
-                [via.x, via.y],
-                via.diameter_on(&trace.layer),
-                [trace.x1, trace.y1],
-                [trace.x2, trace.y2],
+            let via_diam = via.diameter_on(&trace.layer);
+            if let Some((kind, gap)) = check_via_vs_track(
+                via.x,
+                via.y,
+                via_diam,
+                trace.x1,
+                trace.y1,
+                trace.x2,
+                trace.y2,
                 trace.width,
-            )
-            .canvas();
-            let detail = || {
+                via_track_clr,
+                false,
+                0.0,
+            ) {
                 let on_trace = closest_point_on_segment(
                     (via.x, via.y),
                     (trace.x1, trace.y1),
                     (trace.x2, trace.y2),
                 );
-                collision_detail(
+                let detail = collision_detail(
                     "via_track",
                     Some(&trace.layer),
                     via_object(via),
@@ -521,50 +529,50 @@ fn board_copper_drc_with_limit(
                         "min_via_track_clearance",
                     )),
                     Some(((via.x, via.y), on_trace)),
-                )
-            };
-            if gap <= 0.0 {
-                issues.push(ValidationIssue {
-                    detail: detail(),
-                    code: "BOARD_VIA_SHORT".to_string(),
-                    severity: ValidationSeverity::Error,
-                    message: format!(
-                        "Via of net {} touches track of net {} at ({:.0},{:.0})",
-                        via.net_name.as_deref().unwrap_or("?"),
-                        trace.net_name.as_deref().unwrap_or("?"),
-                        via.x,
-                        via.y
-                    ),
-                    hint: Some(
-                        "Move the via or reroute the track to maintain clearance".to_string(),
-                    ),
-                    location: Some(
-                        IssueLocation::default()
-                            .with_via(&via.id)
-                            .with_point(via.x, via.y),
-                    ),
-                });
-            } else if gap < via_track_clr {
-                issues.push(ValidationIssue {
-                    detail: detail(),
-                    code: "BOARD_VIA_TRACK_CLEARANCE".to_string(),
-                    severity: ValidationSeverity::Warning,
-                    message: format!(
-                        "Via of net {} is only {:.2} mm from track of net {}",
-                        via.net_name.as_deref().unwrap_or("?"),
-                        gap / 10.0,
-                        trace.net_name.as_deref().unwrap_or("?")
-                    ),
-                    hint: Some(format!(
-                        "Increase via-to-track clearance to ≥ {:.2} mm",
-                        via_track_clr / 10.0
-                    )),
-                    location: Some(
-                        IssueLocation::default()
-                            .with_via(&via.id)
-                            .with_point(via.x, via.y),
-                    ),
-                });
+                );
+                match kind {
+                    ViaViolationKind::TrackShort => issues.push(ValidationIssue {
+                        detail,
+                        code: "BOARD_VIA_SHORT".to_string(),
+                        severity: ValidationSeverity::Error,
+                        message: format!(
+                            "Via of net {} touches track of net {} at ({:.0},{:.0})",
+                            via.net_name.as_deref().unwrap_or("?"),
+                            trace.net_name.as_deref().unwrap_or("?"),
+                            via.x,
+                            via.y
+                        ),
+                        hint: Some(
+                            "Move the via or reroute the track to maintain clearance".to_string(),
+                        ),
+                        location: Some(
+                            IssueLocation::default()
+                                .with_via(&via.id)
+                                .with_point(via.x, via.y),
+                        ),
+                    }),
+                    ViaViolationKind::TrackClearance => issues.push(ValidationIssue {
+                        detail,
+                        code: "BOARD_VIA_TRACK_CLEARANCE".to_string(),
+                        severity: ValidationSeverity::Warning,
+                        message: format!(
+                            "Via of net {} is only {:.2} mm from track of net {}",
+                            via.net_name.as_deref().unwrap_or("?"),
+                            gap / 10.0,
+                            trace.net_name.as_deref().unwrap_or("?")
+                        ),
+                        hint: Some(format!(
+                            "Increase via-to-track clearance to ≥ {:.2} mm",
+                            via_track_clr / 10.0
+                        )),
+                        location: Some(
+                            IssueLocation::default()
+                                .with_via(&via.id)
+                                .with_point(via.x, via.y),
+                        ),
+                    }),
+                    _ => {}
+                }
             }
             if issues.len() >= cap {
                 break 'outer_vt;
@@ -593,12 +601,17 @@ fn board_copper_drc_with_limit(
             }
             let via_pad_clr =
                 classes.between(via_pad_clr, via.net_name.as_deref(), pad.net.as_deref());
-            let gap =
-                measure::land_round::<Copper, Copper>(pad.land(), [via.x, via.y], via_diameter)
-                    .external_center_gap()
-                    .canvas();
-            let detail = || {
-                collision_detail(
+            let pad_land = pad.land();
+            if let Some((kind, gap)) = check_via_vs_pad(
+                via.x,
+                via.y,
+                via_diameter,
+                &pad_land.routing_land(),
+                via_pad_clr,
+                false,
+                0.0,
+            ) {
+                let detail = collision_detail(
                     "via_pad",
                     None,
                     via_object(via),
@@ -610,53 +623,50 @@ fn board_copper_drc_with_limit(
                         via_pad_clr,
                         "min_via_pad_clearance",
                     )),
-                    Some((
-                        (via.x, via.y),
-                        pad.land().line_pair((via.x, via.y), (via.x, via.y)).1,
-                    )),
-                )
-            };
-            if gap <= 0.0 {
-                issues.push(ValidationIssue {
-                    detail: detail(),
-                    code: "BOARD_VIA_PAD_SHORT".to_string(),
-                    severity: ValidationSeverity::Error,
-                    message: format!(
-                        "Via of net {} overlaps pad {}.{} (net {})",
-                        via.net_name.as_deref().unwrap_or("?"),
-                        pad.refdes,
-                        pad.pin,
-                        pad.net.as_deref().unwrap_or("-")
-                    ),
-                    hint: Some("Move the via away from the pad".to_string()),
-                    location: Some(
-                        IssueLocation::default()
-                            .with_via(&via.id)
-                            .with_point(via.x, via.y),
-                    ),
-                });
-            } else if gap < via_pad_clr {
-                issues.push(ValidationIssue {
-                    detail: detail(),
-                    code: "BOARD_VIA_PAD_CLEARANCE".to_string(),
-                    severity: ValidationSeverity::Warning,
-                    message: format!(
-                        "Via of net {} is only {:.2} mm from pad {}.{}",
-                        via.net_name.as_deref().unwrap_or("?"),
-                        gap / 10.0,
-                        pad.refdes,
-                        pad.pin
-                    ),
-                    hint: Some(format!(
-                        "Increase via-to-pad clearance to ≥ {:.2} mm",
-                        via_pad_clr / 10.0
-                    )),
-                    location: Some(
-                        IssueLocation::default()
-                            .with_via(&via.id)
-                            .with_point(via.x, via.y),
-                    ),
-                });
+                    Some(((via.x, via.y), pad_land.line_pair((via.x, via.y), (via.x, via.y)).1)),
+                );
+                match kind {
+                    ViaViolationKind::PadShort => issues.push(ValidationIssue {
+                        detail,
+                        code: "BOARD_VIA_PAD_SHORT".to_string(),
+                        severity: ValidationSeverity::Error,
+                        message: format!(
+                            "Via of net {} overlaps pad {}.{} (net {})",
+                            via.net_name.as_deref().unwrap_or("?"),
+                            pad.refdes,
+                            pad.pin,
+                            pad.net.as_deref().unwrap_or("-")
+                        ),
+                        hint: Some("Move the via away from the pad".to_string()),
+                        location: Some(
+                            IssueLocation::default()
+                                .with_via(&via.id)
+                                .with_point(via.x, via.y),
+                        ),
+                    }),
+                    ViaViolationKind::PadClearance => issues.push(ValidationIssue {
+                        detail,
+                        code: "BOARD_VIA_PAD_CLEARANCE".to_string(),
+                        severity: ValidationSeverity::Warning,
+                        message: format!(
+                            "Via of net {} is only {:.2} mm from pad {}.{}",
+                            via.net_name.as_deref().unwrap_or("?"),
+                            gap / 10.0,
+                            pad.refdes,
+                            pad.pin
+                        ),
+                        hint: Some(format!(
+                            "Increase via-to-pad clearance to ≥ {:.2} mm",
+                            via_pad_clr / 10.0
+                        )),
+                        location: Some(
+                            IssueLocation::default()
+                                .with_via(&via.id)
+                                .with_point(via.x, via.y),
+                        ),
+                    }),
+                    _ => {}
+                }
             }
             if issues.len() >= cap {
                 break 'outer_vp;
@@ -698,9 +708,17 @@ fn board_copper_drc_with_limit(
                     .max_by(|a, b| (a.0 + a.1).total_cmp(&(b.0 + b.1)))
                     .unwrap_or((v1.diameter, v2.diameter))
             };
-            let gap = measure::round_copper_spacing([v1.x, v1.y], d1, [v2.x, v2.y], d2).canvas();
-            let detail = || {
-                collision_detail(
+            if let Some((kind, gap)) = check_via_vs_via(
+                v1.x,
+                v1.y,
+                d1,
+                v2.x,
+                v2.y,
+                d2,
+                via_clearance,
+                GEOMETRY_EPSILON,
+            ) {
+                let detail = collision_detail(
                     "via_via",
                     None,
                     via_object(v1),
@@ -713,63 +731,63 @@ fn board_copper_drc_with_limit(
                         "min_via_clearance",
                     )),
                     Some(((v1.x, v1.y), (v2.x, v2.y))),
-                )
-            };
-            if gap <= 0.0 {
-                issues.push(ValidationIssue {
-                    detail: detail(),
-                    code: if same_net {
-                        "BOARD_VIA_VIA_OVERLAP"
-                    } else {
-                        "BOARD_VIA_VIA_SHORT"
-                    }
-                    .to_string(),
-                    severity: ValidationSeverity::Error,
-                    message: if same_net {
-                        format!(
-                            "Same-net via lands {} and {} ({}) touch or overlap by {:.4} mm",
-                            v1.id,
-                            v2.id,
-                            v1.net_name.as_deref().unwrap_or("?"),
-                            -gap / 10.0
-                        )
-                    } else {
-                        format!(
-                            "Vias of nets {} and {} overlap at ({:.0},{:.0})",
+                );
+                match kind {
+                    ViaViolationKind::ViaShort => issues.push(ValidationIssue {
+                        detail,
+                        code: if same_net {
+                            "BOARD_VIA_VIA_OVERLAP"
+                        } else {
+                            "BOARD_VIA_VIA_SHORT"
+                        }
+                        .to_string(),
+                        severity: ValidationSeverity::Error,
+                        message: if same_net {
+                            format!(
+                                "Same-net via lands {} and {} ({}) touch or overlap by {:.4} mm",
+                                v1.id,
+                                v2.id,
+                                v1.net_name.as_deref().unwrap_or("?"),
+                                -gap / 10.0
+                            )
+                        } else {
+                            format!(
+                                "Vias of nets {} and {} overlap at ({:.0},{:.0})",
+                                v1.net_name.as_deref().unwrap_or("?"),
+                                v2.net_name.as_deref().unwrap_or("?"),
+                                (v1.x + v2.x) / 2.0,
+                                (v1.y + v2.y) / 2.0
+                            )
+                        },
+                        hint: Some("Move one via to separate the barrels".to_string()),
+                        location: Some(
+                            IssueLocation::default()
+                                .with_via(&v1.id)
+                                .with_point(v1.x, v1.y),
+                        ),
+                    }),
+                    ViaViolationKind::ViaClearance => issues.push(ValidationIssue {
+                        detail,
+                        code: "BOARD_VIA_VIA_CLEARANCE".to_string(),
+                        severity: ValidationSeverity::Warning,
+                        message: format!(
+                            "Vias of nets {} and {} are only {:.2} mm apart",
                             v1.net_name.as_deref().unwrap_or("?"),
                             v2.net_name.as_deref().unwrap_or("?"),
-                            (v1.x + v2.x) / 2.0,
-                            (v1.y + v2.y) / 2.0
-                        )
-                    },
-                    hint: Some("Move one via to separate the barrels".to_string()),
-                    location: Some(
-                        IssueLocation::default()
-                            .with_via(&v1.id)
-                            .with_point(v1.x, v1.y),
-                    ),
-                });
-            } else if gap + GEOMETRY_EPSILON < via_clearance {
-                issues.push(ValidationIssue {
-                    detail: detail(),
-                    code: "BOARD_VIA_VIA_CLEARANCE".to_string(),
-                    severity: ValidationSeverity::Warning,
-                    message: format!(
-                        "Vias of nets {} and {} are only {:.2} mm apart",
-                        v1.net_name.as_deref().unwrap_or("?"),
-                        v2.net_name.as_deref().unwrap_or("?"),
-                        gap / 10.0
-                    ),
-                    hint: Some(format!(
-                        "Increase via-to-via clearance to ≥ {:.2} mm",
-                        via_clearance / 10.0
-                    )),
-                    location: Some(
-                        IssueLocation::default()
-                            .with_via(&v1.id)
-                            .with_point(v1.x, v1.y),
-                    ),
-                });
+                            gap / 10.0
+                        ),
+                        hint: Some(format!(
+                            "Increase via-to-via clearance to ≥ {:.2} mm",
+                            via_clearance / 10.0
+                        )),
+                        location: Some(
+                            IssueLocation::default()
+                                .with_via(&v1.id)
+                                .with_point(v1.x, v1.y),
+                        ),
+                    }),
+                    _ => {}
+                }
             }
             if issues.len() >= cap {
                 break 'outer_vv;
@@ -854,10 +872,10 @@ fn board_copper_drc_with_limit(
                 }
             }
             for via in &vias {
-                let gap =
-                    point_polygon_boundary_distance(via.x, via.y, &outline) - via.diameter / 2.;
-                let outside = !point_in_polygon(via.x, via.y, &outline) || gap <= 0.;
-                if outside || gap < edge_clearance {
+                if let Some((kind, gap)) =
+                    check_via_vs_outline(via.x, via.y, via.diameter, &outline, edge_clearance, 0.0)
+                {
+                    let outside = matches!(kind, ViaViolationKind::OutsideOutline);
                     issues.push(ValidationIssue{detail:None,code:if outside{"BOARD_VIA_OUTSIDE_OUTLINE"}else{"BOARD_VIA_EDGE_CLEARANCE"}.into(),severity:if outside{ValidationSeverity::Error}else{ValidationSeverity::Warning},message:format!("Via {} is outside or too close to the board edge ({:.3} mm)",via.id,gap/10.),hint:Some("Keep the via inside the outline with the configured copper-to-edge clearance".into()),location:Some(IssueLocation::default().with_via(&via.id).with_point(via.x,via.y))});
                 }
             }

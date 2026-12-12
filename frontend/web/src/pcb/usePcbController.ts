@@ -389,6 +389,13 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     nearestAnchor: findNearestAnchor,
     vias,
     traces,
+    viaSize: (netName) => {
+      const netSetting = netName ? netSettings[netName] : undefined;
+      return {
+        diameter: netSetting?.viaDiameter ?? designRules.config?.default_via_diameter ?? 6,
+        drill: netSetting?.viaDrill ?? designRules.config?.default_via_drill ?? 3,
+      };
+    },
     applyServerBoard,
     setStatus,
   });
@@ -1150,6 +1157,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     toggleRouteLayer,
     selectLayer,
     routeInProgress: routeInteraction.pendingStart !== null,
+    pendingViaPreview: routeInteraction.pendingViaPreview,
     routeViaUndoable: routeInteraction.viaUndoable,
     syncPartsFromSchematic,
     loadFromProjectBoard,

@@ -1112,6 +1112,136 @@ pub(crate) async fn interactive_route_context(
         .into_response()
 }
 
+fn build_via_clearance_scene(
+    project: &Project,
+    pads: &[BoardPad],
+    net_name: &str,
+    via_diameter: f64,
+    span: (usize, usize),
+) -> route_preview_rs::via_clearance::ViaClearanceScene {
+    let dr = &project.design_rules;
+    let layer_count = project.board.layer_count.clamp(2, 20);
+    let max_layer_idx = layer_count.saturating_sub(1);
+    let nets = pads
+        .iter()
+        .filter_map(|p| p.net.as_deref())
+        .chain(
+            project
+                .board
+                .traces
+                .iter()
+                .filter_map(|t| t.net_name.as_deref()),
+        )
+        .chain(
+            project
+                .board
+                .vias
+                .iter()
+                .filter_map(|v| v.net_name.as_deref()),
+        )
+        .chain(std::iter::once(net_name));
+    let classes = dr.net_class_clearances(nets);
+
+    let via_pads = pads
+        .iter()
+        .filter_map(|p| {
+            let land = physical_pad_land(p)?;
+            let same_net = p.net.as_deref() == Some(net_name);
+            let clearance = if same_net {
+                dr.min_clearance
+            } else {
+                classes.between(dr.min_via_pad_clearance, Some(net_name), p.net.as_deref())
+            };
+            Some(route_preview_rs::via_clearance::ViaCheckPad {
+                land,
+                same_net,
+                plated: p.plated,
+                side: p.side.clone(),
+                clearance,
+                label: Some(format!("{}.{}", p.refdes, p.pin)),
+            })
+        })
+        .collect();
+
+    let via_traces = project
+        .board
+        .traces
+        .iter()
+        .filter(|t| t.layer.ends_with("_copper") && t.net_name.as_deref() != Some(net_name))
+        .map(|t| {
+            let clearance = classes.between(
+                dr.min_via_track_clearance,
+                Some(net_name),
+                t.net_name.as_deref(),
+            );
+            route_preview_rs::via_clearance::ViaCheckTrace {
+                x1: t.x1,
+                y1: t.y1,
+                x2: t.x2,
+                y2: t.y2,
+                width: t.width,
+                layer_index: layer_index(&t.layer, layer_count),
+                clearance,
+                label: t.net_name.clone(),
+            }
+        })
+        .collect();
+
+    let via_vias = project
+        .board
+        .vias
+        .iter()
+        .map(|v| {
+            let same_net = v.net_name.as_deref() == Some(net_name);
+            let clearance = if same_net {
+                dr.min_via_clearance
+            } else {
+                classes.between(dr.min_via_clearance, Some(net_name), v.net_name.as_deref())
+            };
+            let (lo, hi) = v.layer_span();
+            route_preview_rs::via_clearance::ViaCheckVia {
+                x: v.x,
+                y: v.y,
+                diameter: v.max_diameter(),
+                same_net,
+                min_layer: lo.min(max_layer_idx),
+                max_layer: hi.min(max_layer_idx),
+                clearance,
+                label: v.net_name.clone(),
+            }
+        })
+        .collect();
+
+    route_preview_rs::via_clearance::ViaClearanceScene {
+        via_diameter,
+        layer_count,
+        min_layer: span.0.min(max_layer_idx),
+        max_layer: span.1.min(max_layer_idx),
+        edge_clearance: dr.min_edge_clearance,
+        pads: via_pads,
+        traces: via_traces,
+        vias: via_vias,
+    }
+}
+
+fn check_via_placement(
+    project: &Project,
+    pads: &[BoardPad],
+    net_name: &str,
+    x: f64,
+    y: f64,
+    diameter: f64,
+) -> Result<(), String> {
+    let layer_count = project.board.layer_count.clamp(2, 20);
+    let span = (0, layer_count.saturating_sub(1));
+    let scene = build_via_clearance_scene(project, pads, net_name, diameter, span);
+    let outline = board_outline_polygon(&project.board);
+    if let Some(violation) = scene.check(x, y, outline.as_deref()) {
+        return Err(violation.format_message());
+    }
+    Ok(())
+}
+
 fn interactive_route_snapshot(
     project: &Project,
     pads: &[BoardPad],
@@ -1129,6 +1259,17 @@ fn interactive_route_snapshot(
             land: physical_pad_land(p),
         })
         .collect();
+    let layer_count = project.board.layer_count.clamp(2, 20);
+    let via_diameter = resolve_via_dimensions(project, &resolved.net_name)
+        .map(|(d, _)| d)
+        .unwrap_or(project.design_rules.min_via_diameter);
+    let via_clearance = build_via_clearance_scene(
+        project,
+        pads,
+        &resolved.net_name,
+        via_diameter,
+        (0, layer_count.saturating_sub(1)),
+    );
     route_preview_rs::Snapshot {
         engine_build: route_preview_rs::ENGINE_BUILD.into(),
         start: (resolved.start.x, resolved.start.y),
@@ -1137,6 +1278,7 @@ fn interactive_route_snapshot(
         copper: route_endpoint_copper(project, &resolved.net_name, &resolved.layer),
         pads: target_pads,
         layer: resolved.layer.clone(),
+        via_clearance: Some(via_clearance),
     }
 }
 
@@ -1945,6 +2087,13 @@ pub(crate) async fn commit_interactive_route_via(
                 .into_response()
         }
     };
+    if let Err(error) = check_via_placement(project, &pads, &net_name, x, y, diameter) {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(ErrorResponse { error }),
+        )
+            .into_response();
+    }
     let via = BoardVia {
         id: next_board_id(&project.board, "via"),
         x,
@@ -2157,12 +2306,13 @@ pub(crate) async fn place_board_via(
             .into_response();
     };
     let library = state.project_footprints(project).await;
-    let net = resolve_board_pads(project, &library)
-        .into_iter()
+    let pads = resolve_board_pads(project, &library);
+    let net = pads
+        .iter()
         .filter(|pad| {
             (pad.cx - request.x).hypot(pad.cy - request.y) <= INTERACTIVE_ROUTE_ANCHOR_RADIUS
         })
-        .find_map(|pad| pad.net)
+        .find_map(|pad| pad.net.clone())
         .or_else(|| {
             project
                 .board
@@ -2193,6 +2343,15 @@ pub(crate) async fn place_board_via(
                 .into_response()
         }
     };
+    if let Err(error) =
+        check_via_placement(project, &pads, &net_name, request.x, request.y, diameter)
+    {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(ErrorResponse { error }),
+        )
+            .into_response();
+    }
     let via = BoardVia {
         id: next_board_id(&project.board, "via"),
         x: request.x,
