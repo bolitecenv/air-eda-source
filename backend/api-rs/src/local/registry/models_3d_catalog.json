@@ -1,11 +1,18 @@
 {
   "schema": 1,
-  "version": "v1.0.0",
+  "version": "v1.1.0",
   "repository": "bolitecenv/air-eda-3d-models",
   "packs": {
+    "air-connectors": {
+      "title": "AIR-eda Standard Connectors (USB-C / PMOD Right-Angle Pin Sockets)",
+      "sha256": "82d92255e91228818ac29b3eed6c9c767ba350627472c0169eec877a46f0ea28",
+      "bytes": 119711,
+      "model_count": 2,
+      "footprint_count": 2
+    },
     "air-vendor": {
       "title": "AIR-eda Custom & Vendor Packages (Renesas / TI / Bourns / Vishay)",
-      "sha256": "04e6195b249e745ae59a5f2cd01aed3fe78d9e198ea705f82f3c36e8e87a3e12",
+      "sha256": "dffe1d9735272181cbaa20202281ffa807331a95f60a413287b26321aef7f14b",
       "bytes": 272339,
       "model_count": 6,
       "footprint_count": 6
@@ -27,6 +34,22 @@
       "license": "CC0-1.0",
       "author": "AIR-eda",
       "source": "AIR-eda parametric B-Rep STEP (TI DGN0008G MSOP-8 PowerPAD)"
+    },
+    "8fede080cd08d9e3923bce16bf548809f0d3a1367447ed0ab1e86cf10542422d": {
+      "path": "models/air-connectors/usb-c-hro-type-c-31-m-12/model.step",
+      "pack": "air-connectors",
+      "bytes": 312131,
+      "license": "CC0-1.0",
+      "author": "AIR-eda",
+      "source": "AIR-eda parametric B-Rep STEP (HRO TYPE-C-31-M-12 USB-C Receptacle)"
+    },
+    "91cbf4d7f4c8ed7f8b322f5f17122d001ac70dc112a1f5ceadc62556bc820366": {
+      "path": "models/air-connectors/pmod-pinsocket-2x06-horizontal/model.step",
+      "pack": "air-connectors",
+      "bytes": 324393,
+      "license": "CC0-1.0",
+      "author": "AIR-eda",
+      "source": "AIR-eda parametric B-Rep STEP (PMOD 2x6 2.54mm Horizontal Pin Socket)"
     },
     "b686a7e440234c7ca1daa305218b5a74713be0c284a3b2b953ef287a2c014f9e": {
       "path": "models/air-vendor/renesas-lqfp48-7x7/model.step",
@@ -154,6 +177,42 @@
     },
     "AIR_Resistor:R_Vishay_WSLP1206_0m002-0m0059": {
       "sha256": "c793694b9fc1a33ec1bc791388240afd616fec4169c94be2c9090b7cb080d4d6",
+      "offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "Connector_PinSocket_2.54mm:PinSocket_2x06_P2.54mm_Horizontal": {
+      "sha256": "91cbf4d7f4c8ed7f8b322f5f17122d001ac70dc112a1f5ceadc62556bc820366",
+      "offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rotate": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12": {
+      "sha256": "8fede080cd08d9e3923bce16bf548809f0d3a1367447ed0ab1e86cf10542422d",
       "offset": [
         0.0,
         0.0,

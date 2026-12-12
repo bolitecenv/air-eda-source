@@ -1254,7 +1254,6 @@ fn gen_pin_header(name: &str, fp: &LocalFootprint) -> ParametricOutcome {
         let housing_depth = pitch.clamp(1.2, 2.6);
         let housing_h = (n_rows as f64) * pitch;
         let housing_start = front_row + pitch * 0.55;
-        let housing_end = housing_start + housing_depth;
         let body_far = if dir_x > 0.0 {
             fp.body_max[0]
         } else if dir_x < 0.0 {
@@ -1264,9 +1263,11 @@ fn gen_pin_header(name: &str, fp: &LocalFootprint) -> ParametricOutcome {
         } else {
             -fp.body_min[1]
         };
-        let pin_tip = body_far.max(housing_end + pitch * 2.1);
+
+        let pin_tip = body_far.max(housing_start + housing_depth + pitch * 2.1);
 
         // Black plastic housing block
+        let housing_end = housing_start + housing_depth;
         let (hmin, hmax) = if dir_x != 0.0 {
             let x0 = housing_start * dir_x;
             let x1 = housing_end * dir_x;
@@ -1327,6 +1328,195 @@ fn gen_pin_header(name: &str, fp: &LocalFootprint) -> ParametricOutcome {
             ));
         }
         return build_model("pin_header_horizontal", solids);
+    }
+
+    // Horizontal right-angle PinSocket: rear plastic shroud + perforated front cavities + L-shaped tails.
+    if is_horiz && is_socket {
+        let vx = bc[0] - pc[0];
+        let vy = bc[1] - pc[1];
+        let (dir_x, dir_y) = if vx.abs() >= vy.abs() {
+            (if vx >= 0.0 { 1.0 } else { -1.0 }, 0.0)
+        } else {
+            (0.0, if vy >= 0.0 { 1.0 } else { -1.0 })
+        };
+        let mut row_coords: Vec<f64> = pins
+            .iter()
+            .map(|p| p.cx * dir_x + p.cy * dir_y)
+            .collect();
+        row_coords.sort_by(f64::total_cmp);
+        let mut rows = Vec::<f64>::new();
+        for v in row_coords {
+            if rows.last().is_none_or(|&last| (v - last).abs() > pitch * 0.4) {
+                rows.push(v);
+            }
+        }
+        let n_rows = rows.len().max(1);
+        let front_row = *rows.last().unwrap_or(&0.0);
+        let housing_h = (n_rows as f64) * pitch;
+        let housing_start = front_row + pitch * 0.55;
+        let body_far = if dir_x > 0.0 {
+            fp.body_max[0]
+        } else if dir_x < 0.0 {
+            -fp.body_min[0]
+        } else if dir_y > 0.0 {
+            fp.body_max[1]
+        } else {
+            -fp.body_min[1]
+        };
+        let sock_depth = if pitch <= 1.5 {
+            4.6
+        } else if pitch <= 2.1 {
+            6.5
+        } else {
+            8.5
+        };
+        let housing_end = body_far.max(housing_start + sock_depth);
+        let pocket_depth = (pitch * 0.65).clamp(0.9, 1.8).min((housing_end - housing_start) * 0.45);
+        let pocket_u0 = housing_end - pocket_depth;
+
+        let mut col_coords: Vec<f64> = pins
+            .iter()
+            .map(|p| if dir_x != 0.0 { p.cy } else { p.cx })
+            .collect();
+        col_coords.sort_by(f64::total_cmp);
+        let mut cols = Vec::<f64>::new();
+        for v in col_coords {
+            if cols.last().is_none_or(|&last| (v - last).abs() > pitch * 0.4) {
+                cols.push(v);
+            }
+        }
+        let vmin = cols.first().copied().unwrap_or(0.0) - pitch * 0.5;
+        let vmax = cols.last().copied().unwrap_or(0.0) + pitch * 0.5;
+        let uv_rect = |ua: f64, ub: f64, va: f64, vb: f64| -> ([f64; 2], [f64; 2]) {
+            if dir_x != 0.0 {
+                let x0 = (ua * dir_x).min(ub * dir_x);
+                let x1 = (ua * dir_x).max(ub * dir_x);
+                ([x0, va.min(vb)], [x1, va.max(vb)])
+            } else {
+                let y0 = (ua * dir_y).min(ub * dir_y);
+                let y1 = (ua * dir_y).max(ub * dir_y);
+                ([va.min(vb), y0], [va.max(vb), y1])
+            }
+        };
+
+        // Rear solid housing body
+        let (rmin, rmax) = uv_rect(housing_start, pocket_u0, vmin, vmax);
+        solids.push(rect_solid("socket_rear", rmin, rmax, 0.0, housing_h, COL_HOUSING_BLACK));
+
+        // Perforated front mating face + internal gold spring contacts
+        let hole_s = (pitch * 0.48).clamp(0.65, 1.30).min(pitch * 0.75);
+        let wall_t = (pitch - hole_s) * 0.5;
+        let (fmin, fmax) = uv_rect(pocket_u0, housing_end, vmin, vmax);
+        solids.push(rect_solid("face_bot", fmin, fmax, 0.0, wall_t, COL_HOUSING_BLACK));
+        for r in 1..n_rows {
+            let z_mid = (r as f64) * pitch;
+            solids.push(rect_solid(
+                &format!("face_row_div_{r}"),
+                fmin,
+                fmax,
+                z_mid - wall_t,
+                z_mid + wall_t,
+                COL_HOUSING_BLACK,
+            ));
+        }
+        solids.push(rect_solid(
+            "face_top",
+            fmin,
+            fmax,
+            housing_h - wall_t,
+            housing_h,
+            COL_HOUSING_BLACK,
+        ));
+
+        for r in 0..n_rows {
+            let z0 = (r as f64) * pitch + wall_t;
+            let z1 = ((r + 1) as f64) * pitch - wall_t;
+            let z_mid = 0.5 * (z0 + z1);
+            let mut v_cursor = vmin;
+            for (c_idx, &vc) in cols.iter().enumerate() {
+                let hole_v0 = vc - hole_s * 0.5;
+                let hole_v1 = vc + hole_s * 0.5;
+                if hole_v0 - v_cursor > 1e-4 {
+                    let (wmin, wmax) = uv_rect(pocket_u0, housing_end, v_cursor, hole_v0);
+                    solids.push(rect_solid(
+                        &format!("septum_{r}_{c_idx}"),
+                        wmin,
+                        wmax,
+                        z0,
+                        z1,
+                        COL_HOUSING_BLACK,
+                    ));
+                }
+                let cw = hole_s * 0.55;
+                let ch = hole_s * 0.35;
+                let (cmin, cmax) = uv_rect(
+                    pocket_u0,
+                    housing_end - pocket_depth * 0.35,
+                    vc - cw * 0.5,
+                    vc + cw * 0.5,
+                );
+                solids.push(rect_solid(
+                    &format!("contact_{r}_{c_idx}"),
+                    cmin,
+                    cmax,
+                    z_mid - ch * 0.5,
+                    z_mid + ch * 0.5,
+                    COL_METAL_GOLD,
+                ));
+                v_cursor = hole_v1;
+            }
+            if vmax - v_cursor > 1e-4 {
+                let (wmin, wmax) = uv_rect(pocket_u0, housing_end, v_cursor, vmax);
+                solids.push(rect_solid(
+                    &format!("septum_{r}_end"),
+                    wmin,
+                    wmax,
+                    z0,
+                    z1,
+                    COL_HOUSING_BLACK,
+                ));
+            }
+        }
+
+        // L-shaped THT solder tails entering rear housing
+        let tail_z0 = if tail_len > 0.0 { -tail_len } else { 0.0 };
+        for (i, p) in pins.iter().enumerate() {
+            let along = p.cx * dir_x + p.cy * dir_y;
+            let row_idx = rows
+                .iter()
+                .enumerate()
+                .min_by(|(_, a), (_, b)| (*a - along).abs().total_cmp(&(*b - along).abs()))
+                .map(|(idx, _)| idx)
+                .unwrap_or(0);
+            let level = (n_rows - 1 - row_idx) as f64;
+            let z_center = (level + 0.5) * pitch;
+            let z_top = z_center + pin_w * 0.5;
+            let z_bot = z_center - pin_w * 0.5;
+            solids.push(rect_solid(
+                &format!("pin_{i}_v"),
+                [p.cx - pin_w * 0.5, p.cy - pin_w * 0.5],
+                [p.cx + pin_w * 0.5, p.cy + pin_w * 0.5],
+                tail_z0,
+                z_top,
+                COL_METAL_SILVER,
+            ));
+            let v_coord = if dir_x != 0.0 { p.cy } else { p.cx };
+            let (lmin, lmax) = uv_rect(
+                along - pin_w * 0.5,
+                housing_start + 0.3,
+                v_coord - pin_w * 0.5,
+                v_coord + pin_w * 0.5,
+            );
+            solids.push(rect_solid(
+                &format!("pin_{i}_h"),
+                lmin,
+                lmax,
+                z_bot,
+                z_top,
+                COL_METAL_SILVER,
+            ));
+        }
+        return build_model("pin_socket_horizontal", solids);
     }
 
     // Vertical PinHeader or PinSocket
@@ -1467,24 +1657,71 @@ fn gen_usb(name: &str, fp: &LocalFootprint) -> ParametricOutcome {
         }
     };
 
+    let wall_t = if name_l.contains("usb_c") { 0.36 } else { wall_t };
     let hw = shell_w * 0.5;
-    let mut solids = Vec::with_capacity(14);
-    // Hollow metallic receptacle shell (bottom, top, left wall, right wall, rear wall)
-    let (lo, hi) = uv_rect(u0, u1, -hw, hw);
-    solids.push(rrect_solid("shell_bot", lo, hi, 0.35, 0.0, wall_t, COL_METAL_STEEL));
-    solids.push(rrect_solid("shell_top", lo, hi, 0.35, shell_h - wall_t, shell_h, COL_METAL_STEEL));
-    let (lo, hi) = uv_rect(u0, u1, -hw, -hw + wall_t);
-    solids.push(rect_solid("shell_left", lo, hi, wall_t, shell_h - wall_t, COL_METAL_STEEL));
-    let (lo, hi) = uv_rect(u0, u1, hw - wall_t, hw);
-    solids.push(rect_solid("shell_right", lo, hi, wall_t, shell_h - wall_t, COL_METAL_STEEL));
-    let (lo, hi) = uv_rect(u0, u0 + 1.1, -hw + wall_t, hw - wall_t);
+    let r_out = if name_l.contains("usb_c") {
+        (shell_h * 0.38).min(hw * 0.45)
+    } else {
+        (shell_h * 0.16).min(0.45)
+    };
+    let v_out = |z: f64| -> f64 {
+        let zc = z.clamp(0.0, shell_h);
+        let straight_hw = (hw - r_out).max(0.5);
+        if zc < r_out {
+            let dz = r_out - zc;
+            straight_hw + (r_out * r_out - dz * dz).max(0.0).sqrt()
+        } else if zc > shell_h - r_out {
+            let dz = zc - (shell_h - r_out);
+            straight_hw + (r_out * r_out - dz * dz).max(0.0).sqrt()
+        } else {
+            hw
+        }
+    };
+
+    let mut solids = Vec::with_capacity(48);
+    // Smooth stadium / obround metallic receptacle shell with flush corners
+    let v_bot = v_out(wall_t * 0.5);
+    let (lo, hi) = uv_rect(u0, u1, -v_bot, v_bot);
+    solids.push(rect_solid("shell_bot", lo, hi, 0.0, wall_t, COL_METAL_STEEL));
+    let v_top = v_out(shell_h - wall_t * 0.5);
+    let (lo, hi) = uv_rect(u0, u1, -v_top, v_top);
+    solids.push(rect_solid("shell_top", lo, hi, shell_h - wall_t, shell_h, COL_METAL_STEEL));
+
+    let mut push_side_band = |idx_tag: &str, z_lo: f64, z_hi: f64, slices: usize| {
+        if z_hi - z_lo <= 1e-4 {
+            return;
+        }
+        let step = (z_hi - z_lo) / slices as f64;
+        for s in 0..slices {
+            let za = z_lo + (s as f64) * step;
+            let zb = z_lo + ((s + 1) as f64) * step;
+            let vo = v_out(0.5 * (za + zb));
+            let vi = (vo - wall_t).max(0.5);
+            let (l_lo, l_hi) = uv_rect(u0, u1, -vo, -vi);
+            solids.push(rect_solid(&format!("shell_l_{idx_tag}_{s}"), l_lo, l_hi, za, zb, COL_METAL_STEEL));
+            let (r_lo, r_hi) = uv_rect(u0, u1, vi, vo);
+            solids.push(rect_solid(&format!("shell_r_{idx_tag}_{s}"), r_lo, r_hi, za, zb, COL_METAL_STEEL));
+        }
+    };
+    push_side_band("bot", wall_t, r_out, 3);
+    push_side_band("mid", r_out.max(wall_t), (shell_h - r_out).min(shell_h - wall_t), 1);
+    push_side_band("top", shell_h - r_out, shell_h - wall_t, 3);
+
+    // Subtle front mating lip collar
+    let (lo, hi) = uv_rect(u1 - 0.30, u1, -(hw - r_out).max(1.0), (hw - r_out).max(1.0));
+    solids.push(rect_solid("front_lip", lo, hi, shell_h, shell_h + 0.08, COL_METAL_STEEL));
+
+    // Rear insulator and central tongue with gold contacts
+    let inner_hw = (hw - r_out * 0.55).max(1.5);
+    let (lo, hi) = uv_rect(u0, u0 + 1.15, -inner_hw, inner_hw);
     solids.push(rect_solid("rear_insulator", lo, hi, wall_t, shell_h - wall_t, COL_HOUSING_BLACK));
 
-    // Internal central tongue (for USB-C/Micro)
-    let tongue_w = (shell_w - 2.0 * wall_t - 1.2).max(2.5);
-    let tongue_t = (shell_h * 0.18).clamp(0.45, 0.70);
+    let tongue_w = (shell_w - 2.0 * wall_t - 1.5).clamp(2.5, 6.7);
+    let tongue_t = (shell_h * 0.20).clamp(0.50, 0.70);
     let mid_z = shell_h * 0.5;
-    let (lo, hi) = uv_rect(u0 + 1.0, u1 - 1.0, -tongue_w * 0.5, tongue_w * 0.5);
+    let t_u0 = u0 + 1.15;
+    let t_u1 = (u1 - 0.85).max(t_u0 + 0.5);
+    let (lo, hi) = uv_rect(t_u0, t_u1, -tongue_w * 0.5, tongue_w * 0.5);
     solids.push(rect_solid(
         "tongue",
         lo,
@@ -1493,33 +1730,83 @@ fn gen_usb(name: &str, fp: &LocalFootprint) -> ParametricOutcome {
         mid_z + tongue_t * 0.5,
         COL_HOUSING_BLACK,
     ));
-
-    // Rear SMD signal lead bar
-    if !smd_sigs.is_empty() {
-        let smin_v = smd_sigs
-            .iter()
-            .map(|p| if front_is_y { p.min_x() } else { p.min_y() })
-            .fold(f64::INFINITY, f64::min)
-            - v_center;
-        let smax_v = smd_sigs
-            .iter()
-            .map(|p| if front_is_y { p.max_x() } else { p.max_y() })
-            .fold(f64::NEG_INFINITY, f64::max)
-            - v_center;
-        let (lo, hi) = uv_rect(u0 - 0.6, u0 + 0.1, smin_v, smax_v);
-        solids.push(rect_solid("smd_leads", lo, hi, 0.0, 0.35, COL_METAL_SILVER));
+    let n_contacts = if name_l.contains("usb_c") { 8 } else { 5 };
+    let contact_span = (tongue_w - 0.9).max(1.5);
+    let contact_pitch = contact_span / (n_contacts.max(2) - 1) as f64;
+    let contact_w = (contact_pitch * 0.42).clamp(0.14, 0.28);
+    for c_idx in 0..n_contacts {
+        let vc = -0.5 * contact_span + (c_idx as f64) * contact_pitch;
+        let (lo, hi) = uv_rect(t_u0 + 0.25, t_u1 - 0.20, vc - contact_w * 0.5, vc + contact_w * 0.5);
+        solids.push(rect_solid(
+            &format!("tongue_ct_top_{c_idx}"),
+            lo,
+            hi,
+            mid_z + tongue_t * 0.5,
+            mid_z + tongue_t * 0.5 + 0.05,
+            COL_METAL_GOLD,
+        ));
+        solids.push(rect_solid(
+            &format!("tongue_ct_bot_{c_idx}"),
+            lo,
+            hi,
+            mid_z - tongue_t * 0.5 - 0.05,
+            mid_z - tongue_t * 0.5,
+            COL_METAL_GOLD,
+        ));
     }
 
-    // Through-hole shield mounting legs
+    // Individual rear SMD signal leads + slim rear carrier bar
+    if !smd_sigs.is_empty() {
+        let sign = if front_is_y { open_dy } else { open_dx };
+        let mut lead_entries: Vec<(f64, f64, f64)> = Vec::new();
+        for p in &smd_sigs {
+            let v_val = (if front_is_y { p.cx } else { p.cy }) - v_center;
+            let v_w = if front_is_y { p.w } else { p.h };
+            let u_center = (if front_is_y { p.cy } else { p.cx }) * sign;
+            let u_len = if front_is_y { p.h } else { p.w };
+            let u_rear = u_center - 0.5 * u_len;
+            if let Some(existing) = lead_entries.iter_mut().find(|e| (e.0 - v_val).abs() < 0.15) {
+                existing.1 = existing.1.max(v_w);
+                existing.2 = existing.2.min(u_rear);
+            } else {
+                lead_entries.push((v_val, v_w, u_rear));
+            }
+        }
+        lead_entries.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut min_v = f64::INFINITY;
+        let mut max_v = f64::NEG_INFINITY;
+        for (idx, (vc, vw, u_rear)) in lead_entries.iter().enumerate() {
+            let lw = (vw * 0.65).clamp(0.18, 0.42);
+            let lu0 = (u_rear + 0.12).min(u0 - 0.20);
+            min_v = min_v.min(vc - lw * 0.5);
+            max_v = max_v.max(vc + lw * 0.5);
+            let (lo, hi) = uv_rect(lu0, u0 + 0.05, vc - lw * 0.5, vc + lw * 0.5);
+            solids.push(rect_solid(&format!("smd_lead_{idx}"), lo, hi, 0.0, 0.30, COL_METAL_SILVER));
+        }
+        if min_v < max_v {
+            let (lo, hi) = uv_rect(u0 - 0.45, u0, min_v - 0.25, max_v + 0.25);
+            solids.push(rect_solid("lead_carrier", lo, hi, 0.30, 0.95, COL_HOUSING_BLACK));
+        }
+    }
+
+    // Through-hole shield mounting legs aligned flush within [-hw, +hw]
+    let tab_w = 0.36;
     for (i, p) in fp.pads.iter().filter(|p| p.tht && !p.npth).enumerate() {
-        let tw = (p.w * 0.45).clamp(0.30, 0.70);
-        let th = (p.h * 0.55).clamp(0.40, 1.30);
+        let th = (if front_is_y { p.h } else { p.w } * 0.55).clamp(0.40, 1.30);
+        let pv = (if front_is_y { p.cx } else { p.cy }) - v_center;
+        let clamped_v = if pv >= 0.0 {
+            pv.min(hw - tab_w * 0.5)
+        } else {
+            pv.max(-hw + tab_w * 0.5)
+        };
+        let cu = (if front_is_y { p.cy } else { p.cx }) * (if front_is_y { open_dy } else { open_dx });
+        let (lo, hi) = uv_rect(cu - th * 0.5, cu + th * 0.5, clamped_v - tab_w * 0.5, clamped_v + tab_w * 0.5);
         solids.push(rect_solid(
             &format!("shield_tab_{i}"),
-            [p.cx - tw * 0.5, p.cy - th * 0.5],
-            [p.cx + tw * 0.5, p.cy + th * 0.5],
-            -1.4,
-            0.45,
+            lo,
+            hi,
+            -1.35,
+            r_out.max(0.45),
             COL_METAL_STEEL,
         ));
     }
@@ -2015,5 +2302,87 @@ mod tests {
             ),
             ParametricOutcome::None
         ));
+    }
+
+    #[test]
+    fn horizontal_pin_socket_extends_horizontally_with_cavities_and_l_pins() {
+        let mut pads = Vec::new();
+        for row in 0..6 {
+            let y = 9.5 + row as f64 * 25.4;
+            pads.push(pad(&(row * 2 + 1).to_string(), 122.0, y, 17.0, 17.0, true));
+            pads.push(pad(&(row * 2 + 2).to_string(), 96.6, y, 17.0, 17.0, true));
+        }
+        let m = FootprintModel {
+            width: 148.5,
+            height: 162.5,
+            body: FootprintBody {
+                x: 3.6,
+                y: 4.1,
+                width: 138.6,
+                height: 154.8,
+                round: None,
+            },
+            pads,
+            silk: vec![],
+        };
+        let ParametricOutcome::Model(sock) = generate(
+            "Connector_PinSocket_2.54mm:PinSocket_2x06_P2.54mm_Horizontal",
+            None,
+            &m,
+            [130.5, 18.0],
+        ) else {
+            panic!("expected horizontal pin socket");
+        };
+        assert_eq!(sock.family, "pin_socket_horizontal");
+        assert!((sock.height_mm - 5.08).abs() < 1e-6);
+        assert!(sock.bounds[0][0] <= -12.0, "socket should extend horizontally toward mating edge");
+        assert!(sock.solids.iter().any(|s| s.name.starts_with("contact_")));
+        assert!(sock.solids.iter().any(|s| s.name.ends_with("_h")));
+    }
+
+    #[test]
+    fn usb_c_receptacle_has_stadium_shell_and_individual_smd_leads() {
+        let mut pads = vec![
+            pad("S1", 5.0, 10.9, 10.0, 21.0, true),
+            pad("S1", 5.0, 55.2, 10.0, 16.0, true),
+            pad("S1", 91.4, 10.9, 10.0, 21.0, true),
+            pad("S1", 91.4, 55.2, 10.0, 16.0, true),
+        ];
+        for (pin, x, w) in [
+            ("A1", 17.7, 6.0),
+            ("A4", 25.7, 6.0),
+            ("A5", 39.2, 3.0),
+            ("A7", 54.2, 3.0),
+            ("A9", 74.7, 6.0),
+            ("A12", 82.7, 6.0),
+        ] {
+            pads.push(pad(pin, x, 5.0, w, 14.5, false));
+        }
+        let m = FootprintModel {
+            width: 106.4,
+            height: 94.2,
+            body: FootprintBody {
+                x: 3.0,
+                y: 3.0,
+                width: 100.4,
+                height: 89.3,
+                round: None,
+            },
+            pads,
+            silk: vec![],
+        };
+        let ParametricOutcome::Model(usb) = generate(
+            "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12",
+            None,
+            &m,
+            [53.2, 52.7],
+        ) else {
+            panic!("expected USB-C parametric model");
+        };
+        assert_eq!(usb.family, "usb_receptacle");
+        let lead_count = usb.solids.iter().filter(|s| s.name.starts_with("smd_lead_")).count();
+        assert_eq!(lead_count, 6);
+        assert!(usb.solids.iter().any(|s| s.name.starts_with("shell_l_bot_")));
+        assert!(usb.solids.iter().any(|s| s.name.starts_with("tongue_ct_top_")));
     }
 }

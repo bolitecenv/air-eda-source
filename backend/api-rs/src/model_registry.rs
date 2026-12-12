@@ -459,6 +459,17 @@ mod tests {
         assert_eq!(resolved.pack, "air-vendor");
         assert_eq!(resolved.license, "CC0-1.0");
         assert!(valid_sha256(&resolved.sha256));
+
+        for fp in [
+            "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12",
+            "Connector_PinSocket_2.54mm:PinSocket_2x06_P2.54mm_Horizontal",
+        ] {
+            let conn = lookup_footprint(&tmp, fp)
+                .unwrap_or_else(|| panic!("bundled catalog should resolve {fp}"));
+            assert_eq!(conn.pack, "air-connectors");
+            assert_eq!(conn.license, "CC0-1.0");
+            assert!(valid_sha256(&conn.sha256));
+        }
         let _ = fs::remove_dir_all(&tmp);
     }
 
