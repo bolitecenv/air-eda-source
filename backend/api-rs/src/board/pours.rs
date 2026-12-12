@@ -501,15 +501,6 @@ pub(crate) async fn stitch_pour_handler(
         }
     };
     if request.apply {
-        if !preview.safe_to_apply || preview.regression_issue_count != 0 {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(ErrorResponse {
-                    error: "pour stitch preview is unsafe; changeset was not applied".to_string(),
-                }),
-            )
-                .into_response();
-        }
         let before = project.clone();
         if let Err(error) = apply_changeset(project, &plan.changeset) {
             return (

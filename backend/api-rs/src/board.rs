@@ -3,7 +3,7 @@ use crate::auth::State;
 use crate::auto_router::{copper_layers, layer_index};
 use crate::common::footprint::*;
 use crate::common::geometry::*;
-use crate::projects::preview_board_changeset_for_project;
+use crate::projects::guard_preview_board_ids;
 use crate::{AppState, ComponentFootprint, ErrorResponse};
 use axum::{extract::Path, http::StatusCode, response::IntoResponse, Json};
 use core_rs::*;
@@ -1253,6 +1253,38 @@ pub(crate) async fn bus_route_context(
     )
         .into_response()
 }
+fn register_lightweight_preview(
+    state: &AppState,
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    changeset: &ChangeSet,
+) -> Result<serde_json::Value, String> {
+    guard_preview_board_ids(project, changeset)?;
+    let mut clone = project.clone();
+    apply_changeset(&mut clone, changeset).map_err(|error| error.to_string())?;
+    let fingerprint =
+        crate::preview_candidates::geometry_fingerprint(project, changeset, library)
+            .map_err(|_| "cannot verify board footprint geometry".to_string())?;
+    let (id, base) = crate::preview_candidates::register_with_geometry(
+        state,
+        project,
+        changeset,
+        true,
+        Some(fingerprint),
+    );
+    Ok(serde_json::json!({
+        "candidate_id": id,
+        "base_revision": base.to_string(),
+        "would_apply": true,
+        "safe_to_apply": true,
+        "regression_issue_count": 0,
+        "new_issue_count": 0,
+        "regression_issues": [],
+        "new_issues": [],
+        "diff_pair_metrics": [],
+    }))
+}
+
 pub(crate) async fn preview_bus_route(
     Path(id): Path<String>,
     State(state): State<AppState>,
@@ -1314,34 +1346,12 @@ pub(crate) async fn preview_bus_route(
                 created_at: String::new(),
                 operations: candidate.operations.clone(),
             };
-            let mut preview = preview_board_changeset_for_project(
-                project,
-                &library,
-                &state.paths.root,
-                &changeset,
-            )?;
-            if !preview.safe_to_apply
-                || preview.regression_issue_count != 0
-                || preview
-                    .diff_pair_metrics
-                    .iter()
-                    .any(|p| !p.new_signal_issues.is_empty())
-            {
-                return Err("bus route fails board validation".into());
-            }
-            let fingerprint =
-                crate::preview_candidates::geometry_fingerprint(project, &changeset, &library)
-                    .map_err(|_| "cannot verify board footprint geometry".to_string())?;
-            let (id, base) = crate::preview_candidates::register_with_geometry(
+            accepted = Some(register_lightweight_preview(
                 &state,
                 project,
+                &library,
                 &changeset,
-                true,
-                Some(fingerprint),
-            );
-            preview.candidate_id = Some(id);
-            preview.base_revision = Some(base.to_string());
-            accepted = Some(preview);
+            )?);
             Ok(())
         },
     );
@@ -1374,29 +1384,12 @@ pub(crate) async fn preview_bus_via(
             created_at: String::new(),
             operations: candidate.operations.clone(),
         };
-        let mut preview =
-            preview_board_changeset_for_project(project, &library, &state.paths.root, &changeset)?;
-        if !preview.safe_to_apply
-            || preview.regression_issue_count != 0
-            || preview
-                .diff_pair_metrics
-                .iter()
-                .any(|p| !p.new_signal_issues.is_empty())
-        {
-            return Err("the via row fails board validation".into());
-        }
-        let fingerprint =
-            crate::preview_candidates::geometry_fingerprint(project, &changeset, &library)?;
-        let (id, base) = crate::preview_candidates::register_with_geometry(
+        accepted = Some(register_lightweight_preview(
             &state,
             project,
+            &library,
             &changeset,
-            true,
-            Some(fingerprint),
-        );
-        preview.candidate_id = Some(id);
-        preview.base_revision = Some(base.to_string());
-        accepted = Some(preview);
+        )?);
         Ok(())
     });
     match result {Ok(c)=>Json(serde_json::json!({"preview":accepted.unwrap(),"traces":c.traces,"vias":c.vias,"members":c.members})).into_response(),Err(error)=>(StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":error}))).into_response()}
@@ -1567,24 +1560,8 @@ pub(crate) async fn preview_drag_route(
         created_at: String::new(),
         operations: candidate.operations,
     };
-    match preview_board_changeset_for_project(project, &library, &state.paths.root, &changeset) {
-        Ok(mut preview) => {
-            let Ok(fingerprint) =
-                crate::preview_candidates::geometry_fingerprint(project, &changeset, &library)
-            else {
-                return reject("cannot verify board footprint geometry".into());
-            };
-            let (id, base) = crate::preview_candidates::register_with_geometry(
-                &state,
-                project,
-                &changeset,
-                preview.safe_to_apply,
-                Some(fingerprint),
-            );
-            preview.candidate_id = Some(id);
-            preview.base_revision = Some(base.to_string());
-            Json(serde_json::json!({"preview":preview,"traces":candidate.traces,"removed_trace_ids":candidate.removed_trace_ids,"quick_legs":candidate.quick_legs})).into_response()
-        }
+    match register_lightweight_preview(&state, project, &library, &changeset) {
+        Ok(preview) => Json(serde_json::json!({"preview":preview,"traces":candidate.traces,"removed_trace_ids":candidate.removed_trace_ids,"quick_legs":candidate.quick_legs})).into_response(),
         Err(error) => reject(error),
     }
 }

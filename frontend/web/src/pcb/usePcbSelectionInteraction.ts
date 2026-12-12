@@ -40,6 +40,7 @@ type DragState = {
   additive?: boolean;
   historyToken?: string;
   changed?: boolean;
+  lockNotified?: boolean;
 };
 
 const sameItem = (a: SelectedItem, b: SelectedItem) => a.kind === b.kind && a.id === b.id;
@@ -61,6 +62,7 @@ export function usePcbSelectionInteraction({
   finishBoardGesture,
   translateSelectedItem,
   moveSegmentEndpoint,
+  onLockedPartDrag,
 }: {
   parts: readonly PcbPart[];
   traces: readonly PcbSegment[];
@@ -79,6 +81,7 @@ export function usePcbSelectionInteraction({
   finishBoardGesture: () => void;
   translateSelectedItem: (selected: SelectedItem, selectedItems: readonly SelectedItem[], dx: number, dy: number) => void;
   moveSegmentEndpoint: (target: { kind: 'trace' | 'drawing'; id: string; endpoint: SegmentEndpoint }, point: Point) => void;
+  onLockedPartDrag?: (lockedParts: PcbPart[]) => void;
 }) {
   const [selected, setSelected] = useState<PcbSelected>(null);
   const [selectedPartIds, setSelectedPartIds] = useState<string[]>([]);
@@ -258,9 +261,32 @@ export function usePcbSelectionInteraction({
     const dx = point.x - (dragState.lastX ?? point.x);
     const dy = point.y - (dragState.lastY ?? point.y);
     if (dx === 0 && dy === 0) return true;
+    const movingGroup = dragState.movingItems ?? selectedItems;
+    const inGroup = movingGroup.some((item) => sameItem(item, dragState.selected!));
+    const targets = inGroup ? movingGroup : [dragState.selected];
+    const lockedParts = targets
+      .filter((item) => item.kind === 'part')
+      .map((item) => parts.find((part) => part.id === item.id))
+      .filter((part): part is PcbPart => Boolean(part?.locked));
+    const hasMovable = targets.some((item) => item.kind !== 'part' || !parts.find((part) => part.id === item.id)?.locked);
+    if (lockedParts.length > 0 && !dragState.lockNotified) {
+      onLockedPartDrag?.(lockedParts);
+    }
+    if (!hasMovable) {
+      if (!dragState.lockNotified) {
+        setDragState((previous) => previous ? { ...previous, lockNotified: true } : null);
+      }
+      return true;
+    }
     markDirty(dragState.historyToken);
-    translateSelectedItem(dragState.selected, dragState.movingItems ?? selectedItems, dx, dy);
-    setDragState((previous) => previous ? { ...previous, lastX: point.x, lastY: point.y, changed: true } : null);
+    translateSelectedItem(dragState.selected, movingGroup, dx, dy);
+    setDragState((previous) => previous ? {
+      ...previous,
+      lastX: point.x,
+      lastY: point.y,
+      changed: true,
+      lockNotified: previous.lockNotified || lockedParts.length > 0,
+    } : null);
     return true;
   };
 

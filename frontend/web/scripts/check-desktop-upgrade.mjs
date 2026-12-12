@@ -107,7 +107,6 @@ try {
   await page.getByRole('button',{name:'RC ローパスフィルタ',exact:true}).click();
   await page.getByRole('button',{name:'PCB',exact:true}).click();
   await expect(page.locator('.pcb-part-body')).toHaveCount(6);
-  await page.getByTitle('Save to Project').click();
   await page.getByRole('button',{name:/^(回路図|Schematic)$/}).click();
   await expect(page.locator('.comp-ref')).toHaveCount(6);
   const after = await project();

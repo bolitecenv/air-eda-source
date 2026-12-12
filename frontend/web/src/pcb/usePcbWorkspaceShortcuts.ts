@@ -24,7 +24,7 @@ type Options = {
     | 'zones'
   >;
   props: Pick<PcbWorkspaceProps, 'projectId' | 'setProject' | 'onShowInSchematic'>;
-  viewMode: 'layout_2d' | 'view_3d' | 'preview_fab';
+  viewMode: 'layout_2d' | 'view_3d';
   toggleSeeThrough: () => void;
   fitBoard?: () => void;
   enabled?: boolean;

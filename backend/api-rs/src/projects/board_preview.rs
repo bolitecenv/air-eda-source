@@ -380,6 +380,7 @@ pub(crate) fn preview_board_changeset_for_project(
 }
 /// Only the computation adapter calls this after checking every placement
 /// against the expanded schematic. All DRC and progress gates remain shared.
+#[allow(dead_code)]
 pub(crate) fn preview_board_computation_for_project(
     project: &Project,
     library: &HashMap<String, ComponentFootprint>,

@@ -15,12 +15,12 @@ export function PcbOutlinePanel({ tool }: { tool: Tool }) {
     <p className="pcb-layer-help">{tool.drawing
       ? uiText('基板をクリックして頂点を追加。始点クリックまたはダブルクリックで閉じます。', 'Click the board to add vertices. Click the first point or double-click to close.')
       : tool.mode === 'circle'
-        ? uiText('基板クリックで中心を指定。寸法はmmです。', 'Click the board to set the center. Dimensions are in mm.')
+        ? uiText('中心点や外周をドラッグして移動・サイズ変更できます（数値入力も可）。離すとそのまま適用されます。', 'Drag the center or circumference to move or resize (or enter values). Applies immediately on release.')
         : tool.mode === 'rectangle'
           ? (tool.rectAnchorSet
             ? uiText('対角の位置をクリックすると、その2点で矩形の大きさが決まります（数値入力でも指定できます）。', 'Click the opposite corner to define the rectangle (or enter numeric values).')
-            : uiText('基板をクリックして1つ目の角を指定し、続けて対角をクリック。角を選択してC/R加工できます。', 'Click the board to set the first corner, then click the opposite corner. Select a corner to chamfer or fillet.'))
-          : uiText('頂点を選択して位置やC/R加工を編集。寸法はmmです。', 'Select a vertex to edit its position or chamfer/fillet. Dimensions are in mm.')}</p>
+            : uiText('辺や頂点を直接ドラッグしてサイズ変更できます。角を選択してC/R加工、または2点クリックで描き直しもできます。', 'Drag edges or vertices directly to resize, select a corner to chamfer/fillet, or click two corners to redraw.'))
+          : uiText('頂点や辺をドラッグして移動・変形できます。頂点を選択して数値やC/R加工も編集できます。', 'Drag vertices or edges to reshape, or select a vertex to edit coordinates or chamfer/fillet.')}</p>
     {rect ? <div className="pcb-setting-stack">{number(uiText('左上 X (mm)', 'Left X (mm)'), rect[0], v => setRect(0, v))}{number(uiText('左上 Y (mm)', 'Top Y (mm)'), rect[1], v => setRect(1, v))}{number(uiText('外形の幅 (mm)', 'Width (mm)'), rect[2], v => setRect(2, v), 0.1)}{number(uiText('外形の高さ (mm)', 'Height (mm)'), rect[3], v => setRect(3, v), 0.1)}</div> : null}
     {tool.draft.kind === 'circle' ? <div className="pcb-setting-stack">
       {number(uiText('中心 X (mm)', 'Center X (mm)'), tool.draft.center[0], v => { if (tool.draft.kind === 'circle') tool.change({ ...tool.draft, center: [v, tool.draft.center[1]] }); })}
@@ -40,7 +40,7 @@ export function PcbOutlinePanel({ tool }: { tool: Tool }) {
     </> : null}
     {tool.error ? <p className="pcb-text-error" role="alert">{tool.error}</p> : null}
     {tool.review ? <div role="status" className="pcb-outline-review"><strong>{safe ? uiText('DRC差分なし・適用できます', 'No DRC regression — ready to apply') : uiText('外形を調整してください', 'Adjust outline')}</strong>{tool.review.preview.new_issues.slice(0, 6).map((i, index) => <p key={index}>{i.code}: {i.message}</p>)}</div> : null}
-    {!tool.review && !tool.drawing ? <p className="pcb-layer-help">{uiText('「外形をプレビュー」で確認すると適用できます。位置や寸法を変えたら、もう一度プレビューしてください。', 'Run "Preview outline" before applying. Preview again after changing position or dimensions.')}</p> : null}
-    <div className="pcb-mode-row"><button className="pcb-mode-button" disabled={tool.busy || !tool.geometry || tool.drawing} onClick={() => void tool.submit()}>{uiText('外形をプレビュー', 'Preview outline')}</button><button className="pcb-mode-button" disabled={tool.busy || !safe || tool.drawing} onClick={() => void tool.submit(true)}>{uiText('外形を適用', 'Apply outline')}</button></div>
+    {!tool.review && !tool.drawing ? <p className="pcb-layer-help">{uiText('数値変更後は「外形を適用」で反映できます（DRC差分を見たい場合のみプレビューを使用）。', 'Click "Apply outline" after editing values (use Preview only if you want to inspect DRC deltas).')}</p> : null}
+    <div className="pcb-mode-row"><button className="pcb-mode-button" disabled={tool.busy || !tool.draftPath || tool.drawing} onClick={() => void tool.submit()}>{uiText('外形をプレビュー', 'Preview outline')}</button><button className="pcb-mode-button" disabled={tool.busy || !tool.draftPath || tool.drawing} onClick={() => void tool.submit(true)}>{uiText('外形を適用', 'Apply outline')}</button></div>
   </section>;
 }

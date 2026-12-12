@@ -1424,11 +1424,10 @@ server.registerTool(
   {
     description:
       "Apply a change exactly as preview_board_changeset, preview_part_move, preview_placement_autoroute or " +
-      "preview_project_changeset reviewed it, " +
+      "preview_project_changeset prepared it, " +
       "by the candidate_id that preview returned. The server applies its stored operations, so nothing is " +
-      "re-sent or rebuilt. A changeset consisting only of remove_trace/remove_via can be applied even when " +
-      "connectivity decreases; report the preview impact. Other unsafe candidates are refused (409). Refused when the project changed " +
-      "after the preview (base_revision != current_revision) — preview again against the current board. " +
+      "re-sent or rebuilt. Preview DRC/safety flags are advisory and do not block apply. Refused only when the project changed " +
+      "after the preview (base_revision != current_revision) or footprint geometry changed — preview again against the current board. " +
       "A candidate applies once; it is held in memory and lost on server restart. Re-validates afterwards.",
     inputSchema: z.object({ project_id: nonEmptyId, candidate_id: nonEmptyId }),
   },
@@ -2829,18 +2828,15 @@ server.registerTool("preview_board_outline", {
   annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},
 },tool(async({project_id,outline})=>ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/outline/preview`,{outline}))));
 server.registerTool("apply_board_outline", {
-  description:"Apply the identical previewed exact board profile using its base_revision and plan_hash. Atomically replaces legacy Edge.Cuts, records undo/snapshot and repeats DRC. Re-preview after any design or outline change.",
-  inputSchema:z.object({project_id:nonEmptyId,outline:boardOutlineSchema,expected_revision:nonEmptyId,expected_plan_hash:nonEmptyId}),
+  description:"Apply an exact board profile directly without requiring a DRC pass. Optional expected_revision/expected_plan_hash enforce optimistic concurrency if provided. Atomically replaces legacy Edge.Cuts and records undo/snapshot.",
+  inputSchema:z.object({project_id:nonEmptyId,outline:boardOutlineSchema,expected_revision:nonEmptyId.optional(),expected_plan_hash:nonEmptyId.optional()}),
 },tool(async({project_id,...request})=>ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/outline`,request))));
 server.registerTool("set_board_outline", {
-  description:"Set a rectangular native board profile with optional equal C chamfers. Canvas units: 10 = 1 mm. Legacy corner_radius means C setback, preserved for compatibility. Performs exact read-only DRC preview before applying; returns an unsafe preview without mutation. Use preview_board_outline/apply_board_outline for circles or per-corner C/R.",
+  description:"Set a rectangular native board profile with optional equal C chamfers directly without running a blocking DRC preview. Canvas units: 10 = 1 mm. Legacy corner_radius means C setback, preserved for compatibility. Use apply_board_outline for circles or per-corner C/R.",
   inputSchema:z.object({project_id:nonEmptyId,x:z.number().finite(),y:z.number().finite(),width:z.number().finite().positive(),height:z.number().finite().positive(),corner_radius:z.number().finite().nonnegative().default(0)}),
 },tool(async({project_id,x,y,width,height,corner_radius})=>{
   const outline={kind:"polygon",vertices:[[x,y],[x+width,y],[x+width,y+height],[x,y+height]].map(point=>({point,corner:corner_radius>0?{kind:"chamfer",size:corner_radius}:{kind:"sharp"}}))};
-  const path=`/api/v1/projects/${encodeURIComponent(project_id)}/board/outline`;
-  const result=await post<{base_revision:string;plan_hash:string;preview:{safe_to_apply:boolean;new_issue_count:number;regression_issue_count:number}}>(`${path}/preview`,{outline});
-  if(!result.preview.safe_to_apply || result.preview.regression_issue_count!==0)return ok({...result,applied:false});
-  return ok(await post(path,{outline,expected_revision:result.base_revision,expected_plan_hash:result.plan_hash}));
+  return ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/outline`,{outline}));
 }));
 
 server.registerTool(
@@ -3731,7 +3727,7 @@ server.registerTool(
   "stitch_pour_vias",
   {
     description:
-      "Plan or apply through-vias that stitch SMD pads to copper pours. zone_ids order sets plane priority. Optional extra_operations can atomically add/remove a zone or replace a reviewed greedy stitch; planning runs on that cloned intermediate state. Default apply=false returns the exact combined changeset and preview; apply=true is accepted only when safe_to_apply with zero regressions.",
+      "Plan or apply through-vias that stitch SMD pads to copper pours. zone_ids order sets plane priority. Optional extra_operations can atomically add/remove a zone or replace a reviewed greedy stitch; planning runs on that cloned intermediate state. Default apply=false returns the exact combined changeset and advisory preview; apply=true applies directly regardless of DRC preview status.",
     inputSchema: z.object({
       project_id: z.string(),
       zone_ids: z.array(z.string().min(1)).optional().describe("Optional unique pour zone IDs in planning-priority order; omit for all eligible zones in stable ID order"),
@@ -3846,9 +3842,9 @@ server.registerTool(
       replace_existing: z.boolean().default(false),
       remove_trace_ids: z.array(nonEmptyId).default([]).describe("Selectively remove existing traces on this pair; cannot combine with replace_existing"),
       remove_via_ids: z.array(nonEmptyId).default([]).describe("Selectively remove existing vias on this pair; cannot combine with replace_existing"),
-      pre_operations: z.array(z.record(z.string(), z.unknown())).default([]).describe("Bounded placement/footprint and non-pair copper operations before the paired route; full board+project preview required"),
+      pre_operations: z.array(z.record(z.string(), z.unknown())).default([]).describe("Bounded placement/footprint and non-pair copper operations before the paired route"),
       post_operations: z.array(z.record(z.string(), z.unknown())).default([]).describe("Bounded scalar/legend and unchanged-pin part/sourcing operations after the paired route"),
-      candidate_id: z.string().optional().describe("Safe atomic preview candidate; required for compound route apply"),
+      candidate_id: z.string().optional().describe("Optional atomic preview candidate_id; when omitted, compound route applies directly"),
     }),
   },
   tool(async ({ project_id, constraint_id, pre_operations, post_operations, candidate_id, ...route }) => {
@@ -3888,9 +3884,9 @@ server.registerTool(
       replace_existing: z.boolean().default(false).describe("Remove both member nets' existing traces before routing"),
       remove_trace_ids: z.array(nonEmptyId).default([]).describe("Selectively remove existing traces on this pair; cannot combine with replace_existing"),
       remove_via_ids: z.array(nonEmptyId).default([]).describe("Selectively remove existing vias on this pair; cannot combine with replace_existing"),
-      pre_operations: z.array(z.record(z.string(), z.unknown())).default([]).describe("Bounded placement/footprint and non-pair copper operations before the paired route; full board+project preview required"),
+      pre_operations: z.array(z.record(z.string(), z.unknown())).default([]).describe("Bounded placement/footprint and non-pair copper operations before the paired route"),
       post_operations: z.array(z.record(z.string(), z.unknown())).default([]).describe("Bounded scalar/legend and unchanged-pin part/sourcing operations after the paired route"),
-      candidate_id: z.string().optional().describe("Safe atomic preview candidate; required for compound route apply"),
+      candidate_id: z.string().optional().describe("Optional atomic preview candidate_id; when omitted, compound route applies directly"),
     }),
   },
   tool(async ({ project_id, constraint_id, pre_operations, post_operations, candidate_id, ...route }) => {

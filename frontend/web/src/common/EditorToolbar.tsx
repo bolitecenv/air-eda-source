@@ -98,9 +98,16 @@ export const toolbarIcons = {
   tag: <path d="M4 4 H12 L20 12 L12 20 L4 12 Z M8 8 H8.01" {...stroke} />,
   sync: <path d="M20 11 A8 8 0 0 0 5.6 6.6 L4 8.5 M4 4 V8.5 H8.5 M4 13 A8 8 0 0 0 18.4 17.4 L20 15.5 M20 20 V15.5 H15.5" {...stroke} />,
   autoPlace: <path d="M4 4 H10 V10 H4 Z M14 4 H20 V10 H14 Z M4 14 H10 V20 H4 Z M14 17 H20 M17 14 V20" {...stroke} />,
+  cleanup: <path d="M15 4 L20 9 L12 17 H5 L4 15 L15 4 Z M10 9 L15 14 M4 20 H20" {...stroke} />,
   load: <path d="M12 4 V15 M7.5 10.5 L12 15 L16.5 10.5 M4 15 V20 H20 V15" {...stroke} />,
   save: <path d="M12 15 V4 M7.5 8.5 L12 4 L16.5 8.5 M4 15 V20 H20 V15" {...stroke} />,
   layers: <path d="M12 4 L21 9 L12 14 L3 9 Z M3 14 L12 19 L21 14" {...stroke} />,
+  view2d: (
+    <>
+      <rect x="2.5" y="4" width="19" height="16" rx="2.5" {...stroke} />
+      <text x="12" y="15.2" textAnchor="middle" fontSize="9.5" fontWeight="700" fontFamily="ui-sans-serif, system-ui, sans-serif" fill="currentColor" stroke="none">2D</text>
+    </>
+  ),
   cube: <path d="M12 3 L20 7.5 V16.5 L12 21 L4 16.5 V7.5 Z M4 7.5 L12 12 L20 7.5 M12 12 V21" {...stroke} />,
   preview: (
     <path

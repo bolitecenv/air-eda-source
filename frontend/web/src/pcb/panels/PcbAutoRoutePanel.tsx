@@ -96,6 +96,15 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
             : `Run Auto-Route${controller.ratsnestConnectionCount > 0 ? ` (${controller.ratsnestConnectionCount})` : ''}`}
         </button>
         {controller.autoRouteRunning ? <button type="button" className="pcb-sync-button" onClick={controller.cancelAutoRoute}>{uiText('計算を中止', 'Cancel computation')}</button> : null}
+        <button
+          type="button"
+          className="pcb-sync-button"
+          disabled={controller.autoRouteRunning || controller.unconnectedCopperCount === 0}
+          title={uiText('パッドやベタにつながっていない途切れ配線・孤立ビアを一括消去します', 'Remove dangling traces and isolated vias not connected to pads or pours')}
+          onClick={controller.cleanupUnconnectedCopper}
+        >
+          {uiText(`未接続配線を消去 (${controller.unconnectedCopperCount})`, `Clean up unconnected traces (${controller.unconnectedCopperCount})`)}
+        </button>
         <div className="pcb-setting-group">
           <h4>{uiText('選択部品の移動と再配線', 'Move and reroute selected parts')}</h4>
           <label className="pcb-setting-row"><span>{uiText('対象', 'Target')}</span><select aria-label={uiText('移動後の配線対象', 'Reroute after move')} value={controller.repairMode} onChange={e => controller.setRepairMode(e.target.value as 'move_repair' | 'placement_route')}>
@@ -106,10 +115,10 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
           <button type="button" className="pcb-sync-button" disabled={controller.repairBusy || !controller.selectedPartIds.length} onClick={controller.previewPlacementRepair}>{uiText('配置と配線をプレビュー', 'Preview placement and routing')}</button>
           {controller.repairBusy ? <button type="button" className="pcb-sync-button" onClick={controller.cancelPlacementRepair}>{uiText('計算を中止', 'Cancel computation')}</button> : null}
           {controller.repairPlan ? <>
-            <p>{controller.repairPlan.preview.safe_to_apply ? uiText('検証済みの候補です', 'Verified candidate') : uiText('接続性またはデザインルールに問題があります', 'Connectivity or design rule issues found')}</p>
+            <p>{controller.repairPlan.preview.safe_to_apply ? uiText('検証済みの候補です', 'Candidate ready') : uiText('候補を作成しました（DRCチェックは後で実施できます）', 'Candidate ready (run DRC later to check rules)')}</p>
             {controller.repairPreviewMoves.map(move => <p key={move.refdes}>{move.refdes}: X {((move.x ?? 0) / 10).toFixed(2)} / Y {((move.y ?? 0) / 10).toFixed(2)} mm</p>)}
             <p>{uiText(`追加配線 ${controller.repairPreviewTraces.length} 本`, `Added traces: ${controller.repairPreviewTraces.length}`)}</p>
-            <button type="button" className="pcb-sync-button pcb-sync-button-primary" disabled={controller.repairBusy || !controller.repairPlan.preview.safe_to_apply} onClick={controller.applyPlacementRepair}>{uiText('配置と配線を適用', 'Apply placement and routing')}</button>
+            <button type="button" className="pcb-sync-button pcb-sync-button-primary" disabled={controller.repairBusy || !controller.repairPlan.preview.candidate_id} onClick={controller.applyPlacementRepair}>{uiText('配置と配線を適用', 'Apply placement and routing')}</button>
           </> : null}
         </div>
         {controller.autoRouteProgress ? (

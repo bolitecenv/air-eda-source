@@ -122,31 +122,31 @@ pub(crate) async fn apply_outline(
     let Some(project) = projects.get_mut(&id) else {
         return failure(StatusCode::NOT_FOUND, "Project not found");
     };
-    if request.expected_revision.as_deref()
-        != Some(crate::project_revision(project).to_string().as_str())
-        || request.expected_plan_hash.as_deref() != Some(hash(project, &request.outline).as_str())
+    let current_revision = crate::project_revision(project).to_string();
+    let current_hash = hash(project, &request.outline);
+    if request
+        .expected_revision
+        .as_deref()
+        .is_some_and(|expected| expected != current_revision.as_str())
+        || request
+            .expected_plan_hash
+            .as_deref()
+            .is_some_and(|expected| expected != current_hash.as_str())
     {
         return failure(
             StatusCode::CONFLICT,
             "Project or outline changed; preview again",
         );
     }
-    let library = state.project_footprints(project).await;
     let cs = changeset(&request.outline);
-    let preview =
-        match preview_board_changeset_for_project(project, &library, &state.paths.root, &cs) {
-            Ok(p) => p,
-            Err(e) => return failure(StatusCode::UNPROCESSABLE_ENTITY, e),
-        };
-    if !preview.safe_to_apply || preview.regression_issue_count != 0 {
-        return failure(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Outline would introduce a board issue; adjust the outline and preview again",
-        );
-    }
-    match apply_changeset_to_project(&state,&id,project,&cs).await {
-        Ok(revision)=>(StatusCode::OK,crate::revision_header(revision),Json(json!({"project":project,"geometry":geometry(&request.outline).unwrap(),"preview":preview}))).into_response(),
-        Err(error)=>failure(StatusCode::UNPROCESSABLE_ENTITY,error)
+    match apply_changeset_to_project(&state, &id, project, &cs).await {
+        Ok(revision) => (
+            StatusCode::OK,
+            crate::revision_header(revision),
+            Json(json!({"project": project, "geometry": geometry(&request.outline).unwrap()})),
+        )
+            .into_response(),
+        Err(error) => failure(StatusCode::UNPROCESSABLE_ENTITY, error),
     }
 }
 
@@ -254,9 +254,14 @@ mod tests {
         );
         let request = json!({"outline":circle,"expected_revision":preview["base_revision"],"expected_plan_hash":preview["plan_hash"]});
         assert_eq!(
-            call(&app, "POST", "/board/outline", json!({"outline":circle}))
-                .await
-                .0,
+            call(
+                &app,
+                "POST",
+                "/board/outline",
+                json!({"outline":circle,"expected_revision":"stale"})
+            )
+            .await
+            .0,
             StatusCode::CONFLICT
         );
         let (status, applied) = call(&app, "POST", "/board/outline", request.clone()).await;
@@ -307,7 +312,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
     #[tokio::test]
-    async fn circle_and_corner_cuts_reject_existing_copper_outside_actual_profile() {
+    async fn circle_and_corner_cuts_report_copper_outside_preview_without_blocking_apply() {
         let (state, app, root) = setup().await;
         state
             .projects
@@ -357,13 +362,21 @@ mod tests {
                     .any(|i| i["code"] == "BOARD_COPPER_OUTSIDE_OUTLINE"),
                 "{preview}"
             );
-            let(status,_)=call(&app,"POST","/board/outline",json!({"outline":shape,"expected_revision":preview["base_revision"],"expected_plan_hash":preview["plan_hash"]})).await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
             assert_eq!(
                 serde_json::to_value(&state.projects.read().await["outline-test"]).unwrap(),
                 baseline
             );
         }
+        let direct_shape = BoardOutline::rectangle(0., 0., 100., 100., OutlineCorner::Chamfer { size: 30. });
+        let (status, applied) = call(
+            &app,
+            "POST",
+            "/board/outline",
+            json!({"outline": direct_shape}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert!(state.projects.read().await["outline-test"].board.outline.is_some());
         let invalid = call(
             &app,
             "POST",

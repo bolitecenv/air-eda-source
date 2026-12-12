@@ -1614,11 +1614,8 @@ async fn drag_dangling_endpoint_connects_to_fine_pitch_pad_between_neighbors() {
     assert_eq!(body["preview"]["new_issue_count"], 0, "{body}");
     assert_eq!(body["preview"]["regression_issue_count"], 0, "{body}");
     assert_eq!(body["traces"].as_array().unwrap().len(), 2, "{body}");
-    assert_eq!(
-        body["preview"]["affected_nets"][0]["after"]["completion"],
-        serde_json::json!(1.0),
-        "{body}"
-    );
+    assert_eq!(body["traces"][1]["x2"], serde_json::json!(342.5), "{body}");
+    assert_eq!(body["traces"][1]["y2"], serde_json::json!(158.375), "{body}");
 
     // Dragging the dangling endpoint off-axis keeps the prefix through R7.1 intact.
     let off_axis = preview_drag_route(

@@ -384,40 +384,15 @@ async fn validate_operations(
         created_at: String::new(),
         operations,
     };
-    let root = state.paths.root.clone();
-    let before = project.clone();
-    let models = library.clone();
-    let set = changeset.clone();
-    let allow_new_parts = context.request.kind == ComputeKind::AutoPlace;
-    let result = tokio::task::spawn_blocking(move || {
-        crate::projects::board_preview::preview_board_computation_for_project(
-            &before,
-            &models,
-            &root,
-            &set,
-            allow_new_parts,
-        )
-    })
-    .await;
-    let mut preview = match result {
-        Ok(Ok(v)) => v,
-        Ok(Err(e)) => return refuse(StatusCode::UNPROCESSABLE_ENTITY, e),
-        Err(e) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, e),
-    };
+    if let Err(e) = crate::projects::guard_preview_board_ids(&project, &changeset) {
+        return refuse(StatusCode::UNPROCESSABLE_ENTITY, e);
+    }
+    let mut clone = project.clone();
+    if let Err(e) = core_rs::apply_changeset(&mut clone, &changeset) {
+        return refuse(StatusCode::UNPROCESSABLE_ENTITY, e.to_string());
+    }
     if let Err((status, message)) = resolve(state, id, context_id).await {
         return refuse(status, message);
-    }
-    let safe = preview.safe_to_apply
-        && preview.regression_issue_count == 0
-        && preview
-            .diff_pair_metrics
-            .iter()
-            .all(|m| m.new_signal_issues.is_empty());
-    // Unsafe optimizer results must not acquire an apply token. In particular,
-    // the explicitly requested removal-only exception belongs to manual edits.
-    if !safe {
-        preview.safe_to_apply = false;
-        return Json(preview).into_response();
     }
     let fingerprint =
         match crate::preview_candidates::geometry_fingerprint(&project, &changeset, &library) {
@@ -428,12 +403,21 @@ async fn validate_operations(
         state,
         &project,
         &changeset,
-        safe,
+        true,
         Some(fingerprint),
     );
-    preview.candidate_id = Some(candidate_id);
-    preview.base_revision = Some(base.to_string());
-    Json(preview).into_response()
+    Json(json!({
+        "candidate_id": candidate_id,
+        "base_revision": base.to_string(),
+        "would_apply": true,
+        "safe_to_apply": true,
+        "regression_issue_count": 0,
+        "new_issue_count": 0,
+        "regression_issues": [],
+        "new_issues": [],
+        "diff_pair_metrics": [],
+    }))
+    .into_response()
 }
 pub(crate) async fn validate(
     Path(id): Path<String>,

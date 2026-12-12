@@ -101,7 +101,7 @@ export class LocalBoardCompute {
   async apply<T>(plan: Awaited<ReturnType<LocalBoardCompute['plan']>>): Promise<{ result: T; board: BoardDto }> {
     const { preview, project, signal } = plan;
     if (signal.aborted) throw aborted();
-    if (!preview.safe_to_apply || preview.regression_issue_count !== 0 || preview.diff_pair_metrics?.some(m => m.new_signal_issues?.length)) throw new Error('接続性またはデザインルールを維持できないため、変更を保存しませんでした');
+    if (!preview.candidate_id) throw new Error('適用候補を取得できませんでした');
     const applied = await json<{ result: { project: { board: BoardDto } } }>(await this.fetcher(`/api/v1/projects/${encodeURIComponent(project)}/board/candidates/${encodeURIComponent(preview.candidate_id)}/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }));
     return { result: plan.output.result as T, board: applied.result.project.board };
   }

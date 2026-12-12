@@ -4,9 +4,8 @@
 //! Every successful board-changeset preview is stored under a candidate id
 //! derived from the project revision it was computed against and its exact
 //! operations. Applying by that id sends the stored operations — the caller
-//! never rebuilds them — and refuses when the project has changed since the
-//! preview, or when the preview was not `safe_to_apply`, except for explicit
-//! trace/via removal. Like the editor
+//! never rebuilds them — and refuses only when the project or footprint geometry
+//! has changed since the preview (optimistic concurrency). Like the editor
 //! selection this is session state: in memory only, never persisted.
 use crate::auth::State;
 use crate::projects::{apply_changeset_to_project, ChangeSetApplyResponse};
@@ -29,6 +28,7 @@ pub(crate) struct PreviewCandidate {
     project_id: String,
     base_revision: u64,
     changeset: ChangeSet,
+    #[allow(dead_code)]
     safe_to_apply: bool,
     geometry_fingerprint: Option<String>,
 }
@@ -156,7 +156,6 @@ pub(crate) fn matches_operations(
         .is_some_and(|c| {
             c.project_id == project.id
                 && c.base_revision == project_revision(project)
-                && c.safe_to_apply
                 && c.geometry_fingerprint.is_some()
                 && serde_json::to_value(&c.changeset.operations).ok()
                     == serde_json::to_value(&changeset.operations).ok()
@@ -185,25 +184,6 @@ pub(crate) async fn apply_preview_candidate(
             }),
         );
     };
-    // Removing copper deliberately makes nets incomplete. Keep that impact in
-    // the preview, but do not prevent the user from undoing routing work.
-    let removal_only = !candidate.changeset.operations.is_empty()
-        && candidate.changeset.operations.iter().all(|op| {
-            matches!(
-                op,
-                core_rs::ChangeSetOperation::RemoveTrace { .. }
-                    | core_rs::ChangeSetOperation::RemoveVia { .. }
-            )
-        });
-    if !candidate.safe_to_apply && !removal_only {
-        return refusal(
-            StatusCode::CONFLICT,
-            json!({
-                "error": format!("preview candidate {candidate_id} was not safe_to_apply; revise the changeset and preview it again"),
-                "candidate_id": candidate_id,
-            }),
-        );
-    }
 
     let mut projects = state.projects.write().await;
     let Some(project) = projects.get_mut(&id) else {

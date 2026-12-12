@@ -377,8 +377,7 @@ export function usePcbRoutingGestures({
       const local = await requireLocalPreview<LocalBusResult>({ contextKey: key, url: `${base}/board/bus-route-preview`, body: key, point: { x: end_x, y: end_y } });
       if (local.error) throw new Error(busRefusal(JSON.stringify({ error: local.error }), language));
       const candidate = await compute();
-      const valid = (r: BusRouteResult) => r.preview.safe_to_apply && r.preview.regression_issue_count === 0 && !(r.preview.diff_pair_metrics ?? []).some(p => (p.new_signal_issues ?? []).length);
-      if (!valid(candidate)) throw new Error(uiText('接続またはクリアランスを維持できません', 'Cannot maintain connections or clearance'));
+      if (!candidate.preview.candidate_id) throw new Error(uiText('接続またはクリアランスを維持できません', 'Cannot maintain connections or clearance'));
       if (generation !== busGeneration.current) return;
       const applied = await fetch(`${base}/board/candidates/${encodeURIComponent(candidate.preview.candidate_id)}/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       if (!applied.ok) throw new Error(await applied.text());
@@ -476,8 +475,7 @@ export function usePcbRoutingGestures({
       const local = await requireLocalPreview<LocalDragResult>({ contextKey: 'commit', url: `${base}/board/drag-route-preview`, body: JSON.stringify(input), point: { x: input.cursor_x, y: input.cursor_y } });
       if (local.error) throw new Error(uiText('この位置を通る経路がありません', 'No clear route through this position'));
       const candidate = await compute();
-      const valid = (result: DragRouteResult) => result.preview.safe_to_apply && result.preview.regression_issue_count === 0 && !(result.preview.diff_pair_metrics ?? []).some(p => (p.new_signal_issues ?? []).length);
-      if (!valid(candidate)) throw new Error(dragValidationRefusal(candidate, language));
+      if (!candidate.preview.candidate_id) throw new Error(dragValidationRefusal(candidate, language));
       const applied = await fetch(`${base}/board/candidates/${encodeURIComponent(candidate.preview.candidate_id)}/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       if (!applied.ok) throw new Error(await applied.text());
       const result = await applied.json();

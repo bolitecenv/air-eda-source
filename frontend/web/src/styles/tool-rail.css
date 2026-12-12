@@ -9,6 +9,55 @@
   z-index: 8;
   display: grid;
   gap: 8px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.tool-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.tool-rail-tabs {
+  display: grid;
+  gap: 2px;
+  width: 46px;
+  padding: 2px;
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgba(10, 13, 12, 0.92);
+}
+
+.tool-rail-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.tool-rail-tab:hover {
+  color: var(--ink);
+}
+
+.tool-rail-tab-active {
+  background: var(--copper);
+  color: var(--on-copper);
+}
+
+.tool-rail-tab-active:hover {
+  color: var(--on-copper);
 }
 
 .tool-rail-group {
@@ -27,8 +76,11 @@
   position: relative;
   display: inline-grid;
   place-items: center;
+  justify-content: center;
+  box-sizing: border-box;
   width: 40px;
   height: 40px;
+  padding: 0;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   background: rgba(10, 13, 12, 0.92);
@@ -89,10 +141,38 @@
   color: rgba(27, 18, 9, 0.7);
 }
 
+.tool-rail-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--copper);
+  color: var(--on-copper);
+  font-family: var(--font-data);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  pointer-events: none;
+}
+
 @media (max-height: 780px) {
   .tool-rail {
     top: 8px;
     gap: 4px;
+    max-height: calc(100% - 16px);
+  }
+
+  .tool-rail-tabs {
+    width: 44px;
+  }
+
+  .tool-rail-tab {
+    height: 18px;
+    font-size: 9px;
   }
 
   .tool-rail-group {

@@ -34,8 +34,12 @@ it('runs locally, validates exactly its operations and applies only the server b
   expect(paths()).toEqual(['/api/v1/projects/a%2Fb/board/compute/context', '/api/v1/projects/a%2Fb/board/compute/validate', '/api/v1/projects/a%2Fb/board/candidates/reviewed/apply']);
   expect(JSON.parse((fetcher.mock.calls[1] as unknown as [string, RequestInit])[1].body as string).operations).toEqual(output.operations); client.dispose();
 });
-it.each([{ ...safe, safe_to_apply: false }, { ...safe, regression_issue_count: 1 }, { ...safe, diff_pair_metrics: [{ new_signal_issues: ['regression'] }] }])('never applies a rejected candidate %#', async rejected => {
-  const { client, worker, paths } = setup(rejected as typeof safe); const result = client.commit('p', request); const check = expect(result).rejects.toThrow('保存しません');
+it.each([{ ...safe, safe_to_apply: false }, { ...safe, regression_issue_count: 1 }, { ...safe, diff_pair_metrics: [{ new_signal_issues: ['regression'] }] }])('applies a candidate with candidate_id even when advisory DRC flags are set %#', async advisory => {
+  const { client, worker, paths } = setup(advisory as typeof safe); const result = client.commit('p', request);
+  await sent(worker); worker.reply({ output }); await result; expect(paths().some(p => p.endsWith('/apply'))).toBe(true); client.dispose();
+});
+it('never applies when candidate_id is missing', async () => {
+  const { client, worker, paths } = setup({ ...safe, candidate_id: '' }); const result = client.commit('p', request); const check = expect(result).rejects.toThrow('適用候補');
   await sent(worker); worker.reply({ output }); await check; expect(paths().some(p => p.endsWith('/apply'))).toBe(false); client.dispose();
 });
 it('terminates cancelled work and ignores its late response without fallback or apply', async () => {

@@ -214,41 +214,64 @@ pub(crate) async fn route_diff_pair_atomic(
     State(state): State<AppState>,
     Json(request): Json<AtomicRouteRequest>,
 ) -> Response {
-    let Some(project) = state.projects.read().await.get(&id).cloned() else {
+    if let Some(candidate_id) = &request.candidate_id {
+        let Some(project) = state.projects.read().await.get(&id).cloned() else {
+            return error(StatusCode::NOT_FOUND, "project not found");
+        };
+        let (cs, _, route) = match compose(&project, &constraint_id, &request) {
+            Ok(v) => v,
+            Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, e),
+        };
+        if !preview_candidates::matches_operations(&state, &project, candidate_id, &cs) {
+            return error(
+                StatusCode::CONFLICT,
+                "request differs from the atomic preview, or its project revision changed",
+            );
+        }
+        let (status, applied) = match response_value(
+            preview_candidates::apply_preview_candidate(
+                Path((id, candidate_id.clone())),
+                State(state),
+            )
+            .await,
+        )
+        .await
+        {
+            Ok(v) => v,
+            Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e),
+        };
+        if !status.is_success() {
+            return (status, Json(applied)).into_response();
+        }
+        let mut out = serde_json::to_value(route).unwrap();
+        out["atomic_operations_version"] = json!(1);
+        out["apply"] = applied;
+        return (status, Json(out)).into_response();
+    }
+
+    let mut projects = state.projects.write().await;
+    let Some(project) = projects.get_mut(&id) else {
         return error(StatusCode::NOT_FOUND, "project not found");
     };
-    let (cs, _, route) = match compose(&project, &constraint_id, &request) {
+    let (cs, _, route) = match compose(project, &constraint_id, &request) {
         Ok(v) => v,
         Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, e),
     };
-    let Some(candidate_id) = &request.candidate_id else {
-        return error(
-            StatusCode::CONFLICT,
-            "atomic route requires its safe preview candidate_id",
-        );
-    };
-    if !preview_candidates::matches_operations(&state, &project, candidate_id, &cs) {
-        return error(
-            StatusCode::CONFLICT,
-            "request differs from the safe atomic preview, or its project revision changed",
-        );
+    match projects::apply_changeset_to_project(&state, &id, project, &cs).await {
+        Ok(revision) => {
+            let mut out = serde_json::to_value(route).unwrap();
+            out["atomic_operations_version"] = json!(1);
+            out["apply"] = json!({
+                "revision": revision.to_string(),
+                "result": {
+                    "project": project.clone(),
+                    "applied_changeset_id": cs.id,
+                }
+            });
+            (StatusCode::OK, crate::revision_header(revision), Json(out)).into_response()
+        }
+        Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, e),
     }
-    let (status, applied) = match response_value(
-        preview_candidates::apply_preview_candidate(Path((id, candidate_id.clone())), State(state))
-            .await,
-    )
-    .await
-    {
-        Ok(v) => v,
-        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e),
-    };
-    if !status.is_success() {
-        return (status, Json(applied)).into_response();
-    }
-    let mut out = serde_json::to_value(route).unwrap();
-    out["atomic_operations_version"] = json!(1);
-    out["apply"] = applied;
-    (status, Json(out)).into_response()
 }
 
 #[cfg(test)]
@@ -289,7 +312,7 @@ mod tests {
         assert_eq!(pair.plus_length, pair.minus_length);
     }
     #[tokio::test]
-    async fn unsafe_atomic_preview_is_read_only_and_cannot_be_applied() {
+    async fn unsafe_atomic_preview_is_read_only_and_candidate_still_applies() {
         let (mut p, _) = fixture();
         p.board.traces.push(serde_json::from_value(json!({"id":"blocker","layer":"front_copper","width":1.5,"net_name":"OTHER","x1":110.0,"y1":107.0,"x2":130.0,"y2":107.0})).unwrap());
         let tmp = std::env::temp_dir().join(format!(
@@ -336,10 +359,9 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(resp.status(), StatusCode::CONFLICT);
-        assert_eq!(
-            serde_json::to_value(&state.projects.read().await["atomic"]).unwrap(),
-            serde_json::to_value(&p).unwrap()
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(
+            state.projects.read().await["atomic"].board.traces.len() > p.board.traces.len()
         );
     }
 }

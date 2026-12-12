@@ -99,7 +99,7 @@ async function checkRcSample(sampleFile, url) {
 
   await page.getByRole('button', { name: 'PCB', exact: true }).click();
   await expect(page.locator('.pcb-part-body')).toHaveCount(6);
-  await page.getByTitle('基板全体を表示').click();
+  await page.keyboard.press('z');
   await page.getByTitle('Draw Line', { exact: true }).click();
   await page.getByLabel('作業レイヤー', { exact: true }).selectOption('silkscreen');
   const canvas = page.locator('svg[aria-label="PCB editor"]');
@@ -111,7 +111,6 @@ async function checkRcSample(sampleFile, url) {
     await page.mouse.click(screen.x, screen.y);
   }
   await page.keyboard.press('Escape');
-  await page.getByTitle('Save to Project').click();
   const silkscreen = (board) => board.traces.filter(t => t.layer === 'front_silkscreen');
   await expect.poll(async () => silkscreen((await read()).board).length).toBe(1);
   const saved = await read();

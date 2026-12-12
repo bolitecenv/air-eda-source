@@ -42,13 +42,17 @@ import { usePcbSchematicSync } from './usePcbSchematicSync';
 import { usePcbSelectionDetails } from './usePcbSelectionDetails';
 import { usePcbSelectionInteraction } from './usePcbSelectionInteraction';
 import { usePcbTextTool } from './usePcbTextTool';
+import { hitTestBoardOutline } from './boardOutline';
 import { pickZone, usePcbZoneTool } from './usePcbZoneTool';
 import { VIA_DISPLAY_DEFAULTS, isViaShown, loadViaDisplay, type ViaDisplaySettings } from './viaDisplay';
+import { findUnconnectedCopper } from './routing/connectedCopper';
 
 const PART_SIDES_KEY = 'air-eda:pcb:part-sides';
 const VIA_DISPLAY_KEY = 'air-eda:pcb:via-display';
 /// Screen-pixel tolerance around a zone outline for picking the zone.
 const ZONE_PICK_SLACK_PX = 5;
+/// Screen-pixel tolerance around a board outline edge or vertex for picking/dragging.
+const OUTLINE_PICK_SLACK_PX = 8;
 
 export function usePcbController({ projectId, project, libraryParts, setProject, autoSyncEnabled = true }: PcbControllerParams) {
   const uiText = useText();
@@ -153,8 +157,17 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     boardOutline,
     outlinePath,
   } = boardState;
-  const outlineTool=usePcbOutlineTool({projectId,enabled:activeTool==='outline',savedOutline:project?.board?.outline,
-    flush:flushPendingWrite,onApplied:(next)=>{setProject?.(next);applyServerBoard(next.board ?? {},uiText('基板外形を更新しました', 'Updated board outline'),false);}});
+  const outlineTool = usePcbOutlineTool({
+    projectId,
+    enabled: activeTool === 'outline',
+    savedOutline: project?.board?.outline,
+    flush: flushPendingWrite,
+    onApplied: (next) => {
+      setProject?.(next);
+      applyServerBoard(next.board ?? {}, uiText('基板外形を更新しました', 'Updated board outline'), false);
+    },
+    setStatus,
+  });
   const {
     cancelLengthMatching,
     matchLengths,
@@ -325,6 +338,13 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     finishBoardGesture: boardState.finishBoardGesture,
     translateSelectedItem,
     moveSegmentEndpoint,
+    onLockedPartDrag: (lockedParts) => {
+      const names = lockedParts.map((part) => part.refdes).join(', ');
+      setStatus(uiText(
+        `${names} はロック中のため移動できません（右パネルでロック解除できます）`,
+        `${names} is locked and cannot be moved (unlock in the right panel)`,
+      ));
+    },
   });
   const textTool = usePcbTextTool({
     projectId, activeTool, setActiveTool, activeLayer, setActiveLayer, texts, selected, setTexts, selectOnly,
@@ -580,8 +600,41 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   } = createPcbSelectionCommands({
     projectId, setProject, parts, selected, selectedPartIds, selectedItems, setParts, setTraces,
     setDrawings, setTexts, setVias, clearSelection, zoneTool, textTool, pushHistory, flushPendingWrite,
-    applyServerBoard, setStatus,
+    applyServerBoard, setStatus, uiText,
   });
+
+  const unconnectedCopper = useMemo(
+    () => findUnconnectedCopper(traces, vias, livePads, zones, parts.length > 0),
+    [traces, vias, livePads, zones, parts.length],
+  );
+  const unconnectedCopperCount = unconnectedCopper.traceIds.length + unconnectedCopper.viaIds.length;
+
+  function cleanupUnconnectedCopper() {
+    if (unconnectedCopperCount === 0) return;
+    const removedTraces = new Set(unconnectedCopper.traceIds);
+    const removedVias = new Set(unconnectedCopper.viaIds);
+    pushHistory();
+    if (removedTraces.size > 0) {
+      setTraces((previous) => previous.filter((trace) => !removedTraces.has(trace.id)));
+    }
+    if (removedVias.size > 0) {
+      setVias((previous) => previous.filter((via) => !removedVias.has(via.id)));
+    }
+    if (
+      (selected?.kind === 'trace' && removedTraces.has(selected.id))
+      || (selected?.kind === 'via' && removedVias.has(selected.id))
+      || selectedItems.some(
+        (item) => (item.kind === 'trace' && removedTraces.has(item.id))
+          || (item.kind === 'via' && removedVias.has(item.id)),
+      )
+    ) {
+      clearSelection();
+    }
+    setStatus(uiText(
+      `未接続の配線 ${removedTraces.size} 本・ビア ${removedVias.size} 個を消去しました`,
+      `Removed ${removedTraces.size} unconnected trace(s) and ${removedVias.size} via(s)`,
+    ));
+  }
 
   function setNetSetting(netName: string, patch: Partial<PcbNetSetting>) {
     setNetSettings((previous) => {
@@ -642,7 +695,22 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       zoneTool.point(point.x, point.y, clickCount);
       return;
     }
-    if (activeTool === 'outline') {outlineTool.point(point.x,point.y,clickCount);return;}
+    if (activeTool === 'outline') {
+      if (!outlineTool.drawing && !outlineTool.busy) {
+        const hit = hitTestBoardOutline(
+          outlineTool.draft,
+          [x, y],
+          OUTLINE_PICK_SLACK_PX * unitsPerPixel,
+          outlineTool.geometry?.polygon,
+        );
+        if (hit) {
+          outlineTool.beginDrag(hit, [point.x, point.y]);
+          return;
+        }
+      }
+      outlineTool.point(point.x, point.y, clickCount);
+      return;
+    }
     if (activeTool === 'text') {
       textTool.place(point.x,point.y);
       return;
@@ -672,8 +740,9 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       // A full-board pour's edge lies on the board outline; the outline has
       // its own tool, so there the zone is what a click picks.
       const itemHit = hitTestSelection(x, y, unitsPerPixel);
-      const blocksZone = itemHit !== null && !(itemHit.kind === 'drawing'
-        && drawings.find((drawing) => drawing.id === itemHit.id)?.layer === 'board_outline');
+      const isBoardOutlineDrawing = itemHit?.kind === 'drawing'
+        && drawings.find((drawing) => drawing.id === itemHit.id)?.layer === 'board_outline';
+      const blocksZone = itemHit !== null && (!isBoardOutlineDrawing || activeLayer === 'board_outline');
       const zoneHit = additive || blocksZone
         ? null
         : pickZone({
@@ -684,6 +753,22 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
           slack: ZONE_PICK_SLACK_PX * unitsPerPixel,
           inside: clickCount >= 2,
         });
+      const outlineHit = !additive && project?.board?.outline && visibleLayers.has('board_outline')
+        ? hitTestBoardOutline(project.board.outline, [x, y], OUTLINE_PICK_SLACK_PX * unitsPerPixel, boardOutline)
+        : null;
+      const zoneOnActiveLayer = zoneHit !== null
+        && allZones.find((zone) => zone.id === zoneHit)?.layer === activeLayer;
+      const pickNativeOutline = outlineHit !== null && (
+        (activeLayer === 'board_outline' && !isBoardOutlineDrawing)
+        || (itemHit === null && !zoneOnActiveLayer)
+      );
+      if (pickNativeOutline && project?.board?.outline) {
+        clearSelection();
+        if (zoneTool.editingZoneId) zoneTool.setEditingZoneId(null);
+        setActiveTool('outline');
+        outlineTool.beginDrag(outlineHit, [point.x, point.y], project.board.outline);
+        return;
+      }
       if (zoneHit) {
         clearSelection();
         zoneTool.setEditingZoneId(zoneHit);
@@ -801,6 +886,10 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     setCursor(point);
     if (routingGestures.move(point, { x, y }, unitsPerPixel)) return;
 
+    if (outlineTool.isDragging()) {
+      outlineTool.drag(point.x, point.y);
+      return;
+    }
     if (zoneTool.isVertexDragging()) {
       zoneTool.dragVertex(point.x, point.y);
       return;
@@ -814,6 +903,10 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
 
   function endPointerAction() {
     if (routingGestures.finish()) return;
+    if (outlineTool.isDragging()) {
+      void outlineTool.endDrag();
+      return;
+    }
     if (zoneTool.isVertexDragging()) {
       void zoneTool.endVertexDrag();
       return;
@@ -827,8 +920,10 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
 
   function cancelPending(): boolean {
     const hadRoutingGesture = routingGestures.cancel();
+    const hadOutlineDrag = outlineTool.cancelDrag();
     const hadPending =
       hadRoutingGesture
+      || hadOutlineDrag
       || routeInteraction.pendingStart !== null
       || pendingDrawStart !== null
       || drawChainStart !== null
@@ -1031,6 +1126,8 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     runDrc,
     selectDrcIssue,
     deleteSelectedItem,
+    unconnectedCopperCount,
+    cleanupUnconnectedCopper,
     selectConnected,
     selectItems,
     partSides,

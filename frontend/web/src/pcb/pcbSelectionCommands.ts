@@ -13,13 +13,14 @@ type Params = Pick<PcbControllerParams, 'projectId' | 'setProject'>
     textTool: Pick<ReturnType<typeof usePcbTextTool>, 'setSettings'>;
     pushHistory: () => void;
     setStatus: (status: string) => void;
+    uiText?: (ja: string, en: string) => string;
   };
 
 /** Selection edits share lock filtering, history boundaries, and board adoption. */
 export function createPcbSelectionCommands({
   projectId, setProject, parts, selected, selectedPartIds, selectedItems, setParts, setTraces,
   setDrawings, setTexts, setVias, clearSelection, zoneTool, textTool, pushHistory, flushPendingWrite,
-  applyServerBoard, setStatus,
+  applyServerBoard, setStatus, uiText = (_ja: string, en: string) => en,
 }: Params) {
   function deleteSelectedItem() {
     // Delete the whole multi-selection (marquee) when present, otherwise fall
@@ -84,10 +85,12 @@ export function createPcbSelectionCommands({
   async function setSelectedPartLock(locked: boolean) {
     const part = selected?.kind === 'part' ? parts.find((item) => item.id === selected.id) : undefined;
     if (!part) {
-      setStatus('ロックするフットプリントを選択してください');
+      setStatus(uiText('ロックするフットプリントを選択してください', 'Select a footprint to lock'));
       return;
     }
-    const label = locked ? `Locked ${part.refdes}` : `Released ${part.refdes}`;
+    const label = locked
+      ? uiText(`${part.refdes} をロックしました`, `Locked ${part.refdes}`)
+      : uiText(`${part.refdes} のロックを解除しました`, `Released ${part.refdes}`);
     try {
       await flushPendingWrite();
       const response = await fetch(`/api/v1/projects/${projectId}/changesets`, {
@@ -111,7 +114,10 @@ export function createPcbSelectionCommands({
       setProject?.(data.project);
       applyServerBoard(data.project.board, label, false);
     } catch (error) {
-      setStatus(`${locked ? 'Lock' : 'Release'} failed: ${(error as Error).message}`);
+      const message = (error as Error).message;
+      setStatus(locked
+        ? uiText(`ロックに失敗しました: ${message}`, `Lock failed: ${message}`)
+        : uiText(`ロック解除に失敗しました: ${message}`, `Release failed: ${message}`));
     }
   }
 

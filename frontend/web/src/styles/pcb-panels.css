@@ -318,103 +318,311 @@
 }
 
 /* Netlist modal. */
-.pcb-netlist-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(11, 14, 13, 0.6);
-  backdrop-filter: blur(3px);
+.pcb-netlist-dialog {
+  width: min(540px, calc(100vw - 32px));
+  max-height: min(76vh, 680px);
+  color: var(--ink);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.2);
 }
 
-.pcb-netlist-modal {
-  width: min(560px, calc(100% - 40px));
-  max-height: 78vh;
+.pcb-netlist-dialog .overlay-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.pcb-netlist-summary {
+  padding: 14px 16px 12px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(148, 163, 184, 0.4);
-  border-radius: 14px;
-  background: rgba(10, 13, 12, 0.97);
-  box-shadow: 0 20px 50px rgba(2, 6, 23, 0.6);
-  color: #ebeeed;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pcb-netlist-summary-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pcb-netlist-summary-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pcb-netlist-summary-sub {
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-left: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pcb-netlist-summary-pct {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.pcb-netlist-summary-pct.is-complete {
+  color: var(--color-ok);
+}
+
+.pcb-netlist-summary-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--line);
   overflow: hidden;
 }
 
-.pcb-netlist-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  border-bottom: 1px solid #28312e;
+.pcb-netlist-summary-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--copper);
+  transition: width var(--motion-mid) ease;
 }
 
-.pcb-netlist-title {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+.pcb-netlist-summary-fill.is-complete {
+  background: var(--color-ok);
 }
 
-.pcb-netlist-subtitle {
-  font-size: 11px;
-  color: #9fada8;
-  flex: 1;
-}
-
-.pcb-netlist-body {
-  overflow-y: auto;
-  padding: 8px 12px;
-  display: grid;
-  gap: 6px;
-}
-
-.pcb-netlist-row {
+.pcb-netlist-summary-stats {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border: 1px solid #28312e;
-  border-radius: 10px;
-  background: #131816;
-  padding: 8px 10px;
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pcb-netlist-summary-stats .is-complete {
+  color: var(--color-ok);
+  font-weight: 600;
+}
+
+.pcb-netlist-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.pcb-netlist-filters {
+  display: flex;
+  gap: 4px;
+}
+
+.pcb-netlist-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: var(--radius-input);
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--ink-muted);
+  font-size: 11px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.pcb-netlist-filters button:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.pcb-netlist-filters button.is-active {
+  border-color: var(--copper);
+  background: var(--active-bg);
+  color: var(--copper);
+  font-weight: 600;
+}
+
+.pcb-netlist-filter-count {
+  opacity: 0.8;
+}
+
+.pcb-netlist-search {
+  min-width: 140px;
+  flex: 1;
+  max-width: 210px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-input);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.pcb-netlist-search:focus {
+  outline: none;
+  border-color: var(--copper);
+}
+
+.pcb-netlist-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--panel);
+}
+
+.pcb-netlist-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.pcb-netlist-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pcb-netlist-row.is-static {
+  cursor: default;
+}
+
+.pcb-netlist-row:not(.is-static):hover {
+  background: var(--surface-hover);
+}
+
+.pcb-netlist-row:last-child {
+  border-bottom: 0;
+}
+
+.pcb-netlist-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.pcb-netlist-dot.is-done {
+  background: var(--color-ok);
+}
+
+.pcb-netlist-dot.is-partial {
+  background: var(--color-warning);
+}
+
+.pcb-netlist-dot.is-unrouted {
+  background: var(--color-destructive);
+}
+
+.pcb-netlist-dot.is-other {
+  background: var(--line-strong);
 }
 
 .pcb-netlist-row-main {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  min-width: 0;
+  gap: 2px;
 }
 
 .pcb-netlist-net {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 12px;
-  font-weight: 700;
-  color: #e6c673;
+  font-family: var(--font-data);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pcb-netlist-pins {
   font-size: 11px;
-  color: #9fada8;
+  color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 280px;
 }
 
-.pcb-netlist-progress {
-  width: 130px;
-  flex-shrink: 0;
-  display: grid;
-  gap: 3px;
+.pcb-netlist-pins.is-expanded {
+  white-space: normal;
+  overflow: visible;
+  word-break: break-word;
+  line-height: 1.5;
 }
 
-.pcb-netlist-noprogress {
-  font-size: 10px;
-  color: #fca5a5;
+.pcb-netlist-row-progress {
+  width: 84px;
   flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.pcb-netlist-ratio {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+
+.pcb-netlist-ratio.is-done {
+  color: var(--color-ok);
+  font-weight: 600;
+}
+
+.pcb-netlist-bar {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.pcb-netlist-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.pcb-netlist-bar-fill.is-done {
+  background: var(--color-ok);
+}
+
+.pcb-netlist-bar-fill.is-partial {
+  background: var(--copper);
+}
+
+.pcb-netlist-bar-fill.is-unrouted {
+  background: transparent;
+}
+
+.pcb-netlist-muted {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.pcb-netlist-empty {
+  margin: 0;
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-muted);
 }
 
 .pcb-layer-help {

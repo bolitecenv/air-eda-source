@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BoardOutline, OutlineCorner, OutlineGeometry, OutlinePoint } from './boardOutline';
-import { outlineRectangle, rectangleOutline } from './boardOutline';
+import { useText } from '../common/language';
+import type { BoardOutline, OutlineCorner, OutlineGeometry, OutlineHit, OutlinePoint } from './boardOutline';
+import {
+  moveOutlineCircleCenter,
+  moveOutlineEdge,
+  moveOutlineVertex,
+  outlineDraftPath,
+  outlineRectangle,
+  rectangleOutline,
+  resizeOutlineCircleRadius,
+  sameBoardOutline,
+} from './boardOutline';
 import type { PcbProjectInput } from './types';
 
 type Review = {
@@ -20,9 +30,19 @@ type Params = {
   savedOutline?: BoardOutline | null;
   flush: () => Promise<void>;
   onApplied: (project: Exclude<PcbProjectInput, null>) => void;
+  setStatus?: (status: string) => void;
+};
+type OutlineDrag = {
+  hit: OutlineHit;
+  initial: BoardOutline;
+  start: OutlinePoint;
+  latest: BoardOutline;
+  keepRectangle: boolean;
+  moved: boolean;
 };
 
 export function usePcbOutlineTool(params: Params) {
+  const uiText = useText();
   const [draft, setDraft] = useState<BoardOutline>(rectangleOutline());
   const [mode, setMode] = useState<'rectangle' | 'circle' | 'polygon'>('rectangle');
   const [selectedVertex, setSelectedVertex] = useState(0);
@@ -34,7 +54,9 @@ export function usePcbOutlineTool(params: Params) {
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const editRevision = useRef(0);
+  const dragRef = useRef<OutlineDrag | null>(null);
   const endpoint = `/api/v1/projects/${encodeURIComponent(params.projectId)}/board/outline`;
 
   function change(next: BoardOutline) {
@@ -52,10 +74,14 @@ export function usePcbOutlineTool(params: Params) {
   }
 
   // Re-observe after undo/redo and when entering the tool. A late read must
-  // never overwrite dimensions the user already started editing.
+  // never overwrite dimensions the user already started editing or dragging.
   const signature = JSON.stringify(params.savedOutline ?? null);
   useEffect(() => {
-    if (!params.enabled) return;
+    if (!params.enabled || dragRef.current) return;
+    if (params.savedOutline) {
+      adopt(params.savedOutline);
+      return;
+    }
     const abort = new AbortController();
     const revision = editRevision.current;
     setError('');
@@ -65,7 +91,7 @@ export function usePcbOutlineTool(params: Params) {
         return response.json();
       })
       .then(data => {
-        if (!abort.signal.aborted && revision === editRevision.current) {
+        if (!abort.signal.aborted && revision === editRevision.current && !dragRef.current) {
           adopt(data.geometry?.outline ?? rectangleOutline());
         }
       })
@@ -77,7 +103,7 @@ export function usePcbOutlineTool(params: Params) {
   useEffect(() => {
     setGeometry(null);
     setReview(null);
-    if (!params.enabled || (draft.kind === 'polygon' && (drawing || draft.vertices.length < 3))) return;
+    if (!params.enabled || dragging || (draft.kind === 'polygon' && (drawing || draft.vertices.length < 3))) return;
     const abort = new AbortController();
     const timer = window.setTimeout(() => {
       void fetch(`${endpoint}/geometry`, {
@@ -86,7 +112,7 @@ export function usePcbOutlineTool(params: Params) {
       })
         .then(async response => {
           const data = await response.json();
-          if (!response.ok) throw new Error(data.error ?? '外形を生成できませんでした');
+          if (!response.ok) throw new Error(data.error ?? uiText('外形を生成できませんでした', 'Could not build outline geometry'));
           return data;
         })
         .then(data => {
@@ -95,7 +121,7 @@ export function usePcbOutlineTool(params: Params) {
         .catch(e => { if (!abort.signal.aborted) setError(String(e)); });
     }, 150);
     return () => { window.clearTimeout(timer); abort.abort(); };
-  }, [draft, params.enabled, drawing, endpoint]);
+  }, [draft, params.enabled, dragging, drawing, endpoint]);
 
   function shape(next: typeof mode) {
     setMode(next);
@@ -149,8 +175,80 @@ export function usePcbOutlineTool(params: Params) {
       change({ ...draft, vertices: draft.vertices.map((v, i) => all || i === selectedVertex ? { ...v, corner } : v) });
     }
   }
+
+  function beginDrag(hit: OutlineHit, startPoint: OutlinePoint, sourceOutline?: BoardOutline) {
+    if (busy) return;
+    if (sourceOutline) adopt(sourceOutline);
+    const initial = sourceOutline ?? draft;
+    const keepRectangle = sourceOutline ? outlineRectangle(sourceOutline) !== null : mode === 'rectangle';
+    if (hit.kind === 'vertex') setSelectedVertex(hit.index);
+    setRectAnchor(null);
+    dragRef.current = { hit, initial, start: startPoint, latest: initial, keepRectangle, moved: false };
+    setDragging(true);
+  }
+
+  function drag(x: number, y: number) {
+    const current = dragRef.current;
+    if (!current) return;
+    const targetPoint: OutlinePoint = [x, y];
+    let next = current.initial;
+    if (current.hit.kind === 'vertex') {
+      next = moveOutlineVertex(current.initial, current.hit.index, targetPoint, current.keepRectangle);
+    } else if (current.hit.kind === 'edge') {
+      next = moveOutlineEdge(current.initial, current.hit.index, current.start, targetPoint);
+    } else if (current.hit.kind === 'circle-center') {
+      next = moveOutlineCircleCenter(current.initial, current.start, targetPoint);
+    } else if (current.hit.kind === 'circle-radius') {
+      next = resizeOutlineCircleRadius(current.initial, targetPoint);
+    }
+    const moved = !sameBoardOutline(current.initial, next);
+    dragRef.current = { ...current, latest: next, moved };
+    change(next);
+  }
+
+  function cancelDrag(): boolean {
+    const current = dragRef.current;
+    if (!current) return false;
+    dragRef.current = null;
+    setDragging(false);
+    change(current.initial);
+    return true;
+  }
+
+  async function applyOutline(outline: BoardOutline) {
+    setBusy(true);
+    setError('');
+    try {
+      await params.flush();
+      const applyRes = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ outline }),
+      });
+      const applyData = await applyRes.json();
+      if (!applyRes.ok) {
+        throw new Error(applyData.error ?? uiText('外形を更新できませんでした', 'Could not update outline'));
+      }
+      params.onApplied(applyData.project);
+      setGeometry(applyData.geometry);
+      setReview(null);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      setError(message);
+      params.setStatus?.(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function endDrag() {
+    const current = dragRef.current;
+    dragRef.current = null;
+    setDragging(false);
+    if (!current || !current.moved) return;
+    await applyOutline(current.latest);
+  }
+
   async function submit(apply = false) {
-    if (apply && !review) return;
     const revision = editRevision.current;
     setBusy(true);
     setError('');
@@ -158,13 +256,10 @@ export function usePcbOutlineTool(params: Params) {
       await params.flush();
       const response = await fetch(`${endpoint}${apply ? '' : '/preview'}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          outline: draft,
-          ...(apply ? { expected_revision: review?.base_revision, expected_plan_hash: review?.plan_hash } : {}),
-        }),
+        body: JSON.stringify({ outline: draft }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? '外形を更新できませんでした');
+      if (!response.ok) throw new Error(data.error ?? uiText('外形を更新できませんでした', 'Could not update outline'));
       if (apply) {
         params.onApplied(data.project);
         setGeometry(data.geometry);
@@ -180,7 +275,11 @@ export function usePcbOutlineTool(params: Params) {
     }
   }
   return {
-    draft, mode, selectedVertex, setSelectedVertex, drawing, setDrawing, rectAnchorSet: rectAnchor !== null,
-    geometry, review, error, busy, change, shape, point, vertexPoint, corner, submit,
+    draft, draftPath: geometry?.path ?? outlineDraftPath(draft),
+    mode, selectedVertex, setSelectedVertex, drawing, setDrawing, rectAnchorSet: rectAnchor !== null,
+    geometry, review, error, busy, dragging,
+    isDragging: () => dragRef.current !== null,
+    beginDrag, drag, endDrag, cancelDrag,
+    change, shape, point, vertexPoint, corner, submit,
   };
 }

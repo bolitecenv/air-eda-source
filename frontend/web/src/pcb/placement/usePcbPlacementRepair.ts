@@ -30,7 +30,7 @@ export function usePcbPlacementRepair({ projectId, revision, parts, selectedPart
         if (run === generation.current) setStatus(`配置と配線を計算中… ${p.routed}/${p.total_conns}`);
       });
       if (run !== generation.current) return;
-      setRepairPlan(plan); setStatus(plan.preview.safe_to_apply ? '配置と配線の検証が完了しました。適用できます' : '配置と配線に問題があるため、適用できません');
+      setRepairPlan(plan); setStatus(plan.preview.candidate_id ? '配置と配線の候補を計算しました。適用できます' : '適用候補を取得できませんでした');
     } catch (error) { if (run === generation.current) setStatus(`配置と配線の計算に失敗: ${(error as Error).message}`); }
     finally { if (run === generation.current) setRepairBusy(false); }
   };
