@@ -13,7 +13,7 @@ import {
 } from './footprints';
 import { resolveEffectiveRouteMode } from './pcbGeometry';
 import { isBackSidePart } from './pcbHelpers';
-import { resolveMoveTraceDragGroup } from './dragConnectedTrace';
+import { pickSelectedSegmentEndpoint, resolveMoveTraceDragGroup } from './dragConnectedTrace';
 import { createPcbSelectionCommands } from './pcbSelectionCommands';
 import type {
   DrcIssue,
@@ -617,6 +617,17 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   const placementRepair = usePcbPlacementRepair({ projectId, revision: boardRevision, parts, selectedPartIds, persistCurrentBoard, applyServerBoard, setStatus });
   const { routeDragPreview, routeDragRemovedIds, busAnchors, busPreview } = routingGestures;
 
+  function startSegmentEndpointDrag(target: { kind: 'trace' | 'drawing'; id: string; endpoint: 'start' | 'end' }) {
+    if (target.kind === 'trace') {
+      const trace = traces.find((item) => item.id === target.id);
+      if (trace?.netName) {
+        routingGestures.startEndpointDrag(trace, target.endpoint);
+        return;
+      }
+    }
+    beginSegmentEndpointDrag(target);
+  }
+
   /// `unitsPerPixel` is board units per screen pixel at the current zoom, so
   /// picking can allow a few pixels of slack whatever the zoom.
   /// `additive` is Shift held at the press: toggle-select / add-to marquee.
@@ -645,6 +656,15 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     }
 
     if (activeTool === 'move') {
+      if (!additive) {
+        const activeHandles = selectedSegmentEndpoints.filter((h) => !routeDragRemovedIds.includes(h.id));
+        const handleHit = pickSelectedSegmentEndpoint(activeHandles, traces, drawings, x, y, unitsPerPixel);
+        if (handleHit) {
+          if (zoneTool.editingZoneId) zoneTool.setEditingZoneId(null);
+          startSegmentEndpointDrag({ kind: handleHit.kind, id: handleHit.id, endpoint: handleHit.endpoint });
+          return;
+        }
+      }
       // Hit-test with the raw cursor, not the grid-snapped point: thin traces and
       // vias would otherwise fall outside the snapped location and never get picked.
       // A zone is picked only where no track, via, part or graphic is: on
@@ -1025,16 +1045,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     rotateSelectedParts,
     flipSelectedParts,
     setSelectedPartLock,
-    startSegmentEndpointDrag: (target: { kind: 'trace' | 'drawing'; id: string; endpoint: 'start' | 'end' }) => {
-      if (target.kind === 'trace') {
-        const trace = traces.find((item) => item.id === target.id);
-        if (trace?.netName) {
-          routingGestures.startEndpointDrag(trace, target.endpoint);
-          return;
-        }
-      }
-      beginSegmentEndpointDrag(target);
-    },
+    startSegmentEndpointDrag,
     startPointerAction,
     movePointer,
     endPointerAction,

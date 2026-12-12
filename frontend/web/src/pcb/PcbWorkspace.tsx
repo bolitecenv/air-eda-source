@@ -30,6 +30,8 @@ import { PcbTextPanel } from './PcbTextPanel';
 import { PcbZoneEditPanel } from './PcbZoneEditPanel';
 import { PcbZonePanel } from './PcbZonePanel';
 import { adaptiveGridStep,layerColor } from './pcbHelpers';
+import { pickSelectedSegmentEndpoint } from './dragConnectedTrace';
+import type { SegmentEndpointHandle } from './usePcbSelectionDetails';
 import type { DrcIssue, PcbRouteMode,PcbSelectionFilterKind,PcbTool } from './types';
 import { copperStackup,isCopperLayer,layerLabel } from './types';
 import { usePartTextVisibility } from './usePartTextVisibility';
@@ -184,6 +186,7 @@ export function PcbWorkspace(props: Props) {
     controller.cancelPending();
     controller.setActiveTool('move');
     controller.zoneTool.setEditingZoneId(null);
+    setHoveredEndpointHandle(null);
     setSnapCursorPoint(null);
   }, [viewOnly]);
   const radiationPoints = controller.boardOutline.length ? controller.boardOutline : controller.parts.map(p => [p.x, p.y]);
@@ -211,6 +214,7 @@ export function PcbWorkspace(props: Props) {
   }, [sharedSignature, activeSide, onSelectionChange]);
   const canvasRef = useRef<SVGSVGElement | null>(null);
   const [hoveredPinNumber, setHoveredPinNumber] = useState<string | null>(null);
+  const [hoveredEndpointHandle, setHoveredEndpointHandle] = useState<SegmentEndpointHandle | null>(null);
   const [snapCursorPoint, setSnapCursorPoint] = useState<{ x: number; y: number } | null>(null);
   const [autoGridSnapByZoom, setAutoGridSnapByZoom] = useState(true);
   const [editorViewMode, setViewMode] = useState<'layout_2d' | 'view_3d' | 'preview_fab'>('layout_2d');
@@ -307,6 +311,7 @@ export function PcbWorkspace(props: Props) {
   const visibleGridStep = autoGridSnapByZoom ? adaptiveStep : controller.gridSize;
   const majorGridStep = visibleGridStep * 5;
   const cursorScale = 1 / Math.max(0.05, zoomLevel);
+  const screenUnitsPerPixel = screenWidth > 0 ? viewport.width / screenWidth : cursorScale;
   const cursorHalfSize = Math.max(0.8, 7 * cursorScale);
   const cursorRadius = Math.max(0.5, 1.8 * cursorScale);
   const gridStroke = Math.max(0.06, 1 * cursorScale);
@@ -318,8 +323,8 @@ export function PcbWorkspace(props: Props) {
   // not 0.1 mm of board that grows into a thick bar when zoomed in.
   const ratsnestStroke = 1.1 * cursorScale;
   const ratsnestDash = `${(4 * cursorScale).toFixed(3)} ${(4 * cursorScale).toFixed(3)}`;
-  const handleRadius = Math.max(1.2, 4.5 * cursorScale);
-  const handleStroke = Math.max(0.3, 1.4 * cursorScale);
+  const handleRadius = Math.max(1.2, 5 * screenUnitsPerPixel);
+  const handleStroke = Math.max(0.3, 1.5 * screenUnitsPerPixel);
 
   const routingNetName = controller.routingNetName;
   const routingHighlightActive = routingNetName != null;
@@ -396,6 +401,7 @@ export function PcbWorkspace(props: Props) {
 
   function onMouseDown(event: MouseEvent<SVGSVGElement>) {
     if (beginPan(event)) {
+      setHoveredEndpointHandle(null);
       setSnapCursorPoint(null);
       if (!viewOnly) controller.endPointerAction();
       return;
@@ -406,6 +412,7 @@ export function PcbWorkspace(props: Props) {
     if (!point) {
       return;
     }
+    setHoveredEndpointHandle(null);
     controller.startPointerAction(point.x, point.y, event.detail, unitsPerScreenPixel(), event.shiftKey);
   }
 
@@ -430,10 +437,27 @@ export function PcbWorkspace(props: Props) {
     if (!point) {
       return;
     }
-    setSnapCursorPoint({
-      x: controller.gridSnapEnabled ? snapToGrid(point.x, visibleGridStep) : point.x,
-      y: controller.gridSnapEnabled ? snapToGrid(point.y, visibleGridStep) : point.y,
-    });
+    const hoveredHandle = controller.activeTool === 'move'
+      && (event.buttons & 1) === 0
+      && controller.routeDragRemovedIds.length === 0
+      && controller.selectedSegmentEndpoints.length > 0
+      ? pickSelectedSegmentEndpoint(
+        controller.selectedSegmentEndpoints,
+        controller.traces,
+        controller.drawings,
+        point.x,
+        point.y,
+        unitsPerScreenPixel(),
+        handleRadius,
+      )
+      : null;
+    setHoveredEndpointHandle(hoveredHandle);
+    setSnapCursorPoint(hoveredHandle
+      ? { x: hoveredHandle.x, y: hoveredHandle.y }
+      : {
+        x: controller.gridSnapEnabled ? snapToGrid(point.x, visibleGridStep) : point.x,
+        y: controller.gridSnapEnabled ? snapToGrid(point.y, visibleGridStep) : point.y,
+      });
     controller.movePointer(point.x, point.y, unitsPerScreenPixel());
   }
 
@@ -930,6 +954,7 @@ export function PcbWorkspace(props: Props) {
                 onWheel={onCanvasWheel}
                 onMouseLeave={() => {
                   endPan();
+                  setHoveredEndpointHandle(null);
                   setSnapCursorPoint(null);
                   analysisPan.current = null;
                   if (!viewOnly) controller.endPointerAction();
@@ -983,21 +1008,30 @@ export function PcbWorkspace(props: Props) {
 
                 {!viewOnly && controller.selectedSegmentEndpoints
                   .filter((handle) => !controller.routeDragRemovedIds.includes(handle.id))
-                  .map((handle, index) => (
-                  <circle
-                    key={`${handle.kind}-${handle.id}-${handle.endpoint}-${index}`}
-                    cx={handle.x}
-                    cy={handle.y}
-                    r={handleRadius}
-                    strokeWidth={handleStroke}
-                    className="pcb-segment-handle"
-                    onMouseDown={(event) => {
-                      if (event.button !== 0) return;
-                      event.stopPropagation();
-                      controller.startSegmentEndpointDrag({ kind: handle.kind, id: handle.id, endpoint: handle.endpoint as 'start' | 'end' });
-                    }}
-                  />
-                ))}
+                  .map((handle, index) => {
+                  const isHovered = hoveredEndpointHandle !== null
+                    && hoveredEndpointHandle.kind === handle.kind
+                    && hoveredEndpointHandle.id === handle.id
+                    && hoveredEndpointHandle.endpoint === handle.endpoint
+                    && controller.activeTool === 'move'
+                    && controller.routeDragRemovedIds.length === 0;
+                  return (
+                    <circle
+                      key={`${handle.kind}-${handle.id}-${handle.endpoint}-${index}`}
+                      cx={handle.x}
+                      cy={handle.y}
+                      r={isHovered ? handleRadius * 1.35 : handleRadius}
+                      strokeWidth={handleStroke}
+                      className={isHovered ? 'pcb-segment-handle pcb-segment-handle-hovered' : 'pcb-segment-handle'}
+                      onMouseDown={(event) => {
+                        if (event.button !== 0 || event.shiftKey) return;
+                        event.stopPropagation();
+                        setHoveredEndpointHandle(null);
+                        controller.startSegmentEndpointDrag({ kind: handle.kind, id: handle.id, endpoint: handle.endpoint as 'start' | 'end' });
+                      }}
+                    />
+                  );
+                })}
 
                 {/* Cross-probe pulse around the parts the schematic pointed at. */}
                 {crossProbe ? (

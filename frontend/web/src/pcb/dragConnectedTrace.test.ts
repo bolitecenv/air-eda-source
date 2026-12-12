@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canConnectedDragTraces, connectedTraceDrag, connectedTraceGroupDrag, hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace, resolveMoveTraceDragGroup } from './dragConnectedTrace';
+import { canConnectedDragTraces, connectedTraceDrag, connectedTraceGroupDrag, hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace, pickSelectedSegmentEndpoint, resolveMoveTraceDragGroup } from './dragConnectedTrace';
 import { collectSelectedSegmentEndpoints } from './usePcbSelectionDetails';
 import { padSupportsCopperLayer, type PcbSegment } from './types';
 
@@ -177,5 +177,79 @@ describe('resolveMoveTraceDragGroup', () => {
 
     expect(resolveMoveTraceDragGroup({ ...routed, netName: undefined }, [], [routed], () => true)).toEqual({ mode: 'rigid' });
     expect(resolveMoveTraceDragGroup({ ...routed, layer: 'silkscreen' }, [], [routed], () => true)).toEqual({ mode: 'rigid' });
+  });
+});
+
+describe('pickSelectedSegmentEndpoint', () => {
+  it('picks start handle near R12.2 pad outward and slightly inward, while leaving the middle for sliding', () => {
+    const seg: PcbSegment = {
+      id: 'drag-trace-16',
+      layer: 'front_copper',
+      netName: 'BTN1',
+      width: 1.6,
+      x1: 271.7215,
+      y1: 98.8031,
+      x2: 271.7215,
+      y2: 119.3727,
+    };
+    const handles = collectSelectedSegmentEndpoints(
+      'move',
+      { kind: 'trace', id: seg.id },
+      [{ kind: 'trace', id: seg.id }],
+      [seg],
+      [],
+    );
+
+    // Outward side (toward R12.2 pad) within 10px at unitsPerPixel=0.25 -> radius=2.5 board units.
+    expect(pickSelectedSegmentEndpoint(handles, [seg], [], 271.0, 97.0, 0.25)?.endpoint).toBe('start');
+    // Slightly inward along the trace within pick radius.
+    expect(pickSelectedSegmentEndpoint(handles, [seg], [], 271.7215, 100.5, 0.25)?.endpoint).toBe('start');
+    // Middle of the segment stays free for connected trace sliding.
+    expect(pickSelectedSegmentEndpoint(handles, [seg], [], 271.7215, 109.0, 0.25)).toBeNull();
+    // Further away on the pad/part returns null.
+    expect(pickSelectedSegmentEndpoint(handles, [seg], [], 268.0, 95.25, 0.25)).toBeNull();
+  });
+
+  it('picks endpoints on a short segment while leaving the exact middle free', () => {
+    const shortSeg: PcbSegment = {
+      id: 'short-1',
+      layer: 'front_copper',
+      netName: 'BTN1',
+      width: 1.6,
+      x1: 10,
+      y1: 20,
+      x2: 12,
+      y2: 20,
+    };
+    const handles = collectSelectedSegmentEndpoints(
+      'move',
+      { kind: 'trace', id: shortSeg.id },
+      [{ kind: 'trace', id: shortSeg.id }],
+      [shortSeg],
+      [],
+    );
+
+    // Outward side of start handle picks 'start'.
+    expect(pickSelectedSegmentEndpoint(handles, [shortSeg], [], 8.8, 20, 0.2)?.endpoint).toBe('start');
+    // Exact on end handle picks 'end'.
+    expect(pickSelectedSegmentEndpoint(handles, [shortSeg], [], 12, 20, 0.2)?.endpoint).toBe('end');
+    // Exact middle (x = 11) stays draggable as a segment.
+    expect(pickSelectedSegmentEndpoint(handles, [shortSeg], [], 11, 20, 0.2)).toBeNull();
+  });
+
+  it('picks the closest handle across multiple selected segments', () => {
+    const seg1: PcbSegment = { id: 'seg-1', layer: 'front_copper', netName: 'N', width: 1.6, x1: 0, y1: 0, x2: 20, y2: 0 };
+    const seg2: PcbSegment = { id: 'seg-2', layer: 'front_copper', netName: 'N', width: 1.6, x1: 20, y1: 0, x2: 30, y2: 10 };
+    const handles = collectSelectedSegmentEndpoints(
+      'move',
+      null,
+      [{ kind: 'trace', id: 'seg-1' }, { kind: 'trace', id: 'seg-2' }],
+      [seg1, seg2],
+      [],
+    );
+
+    expect(pickSelectedSegmentEndpoint(handles, [seg1, seg2], [], 19.5, 0.4, 0.25)?.id).toBe('seg-1');
+    expect(pickSelectedSegmentEndpoint(handles, [seg1, seg2], [], 29.8, 10.6, 0.25)?.id).toBe('seg-2');
+    expect(pickSelectedSegmentEndpoint(handles, [seg1, seg2], [], 0.3, -0.5, 0.25)?.endpoint).toBe('start');
   });
 });

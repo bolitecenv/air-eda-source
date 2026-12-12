@@ -294,8 +294,11 @@
   cursor: pointer;
 }
 
-.pcb-segment-handle:hover {
-  fill: #dbeafe;
+.pcb-segment-handle:hover,
+.pcb-segment-handle-hovered {
+  fill: #38bdf8;
+  stroke: #f8fafc;
+  filter: drop-shadow(0 0 3px rgba(56, 189, 248, 0.95));
 }
 
 .pcb-marquee-box {

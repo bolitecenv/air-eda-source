@@ -14,6 +14,58 @@ export function pickDragEndpoint(trace:PcbSegment,x:number,y:number,unitsPerPixe
   return Math.min(start,end)<=radius ? (start<=end ? 'start' : 'end') : undefined;
 }
 
+export type EndpointHandleCandidate = {
+  kind: 'trace' | 'drawing';
+  id: string;
+  endpoint: 'start' | 'end';
+  x: number;
+  y: number;
+};
+
+/** Pick an already-visible endpoint handle near the pointer so Move mode can
+ * grab pad-side or hugged endpoints before falling through to pads/parts. */
+export function pickSelectedSegmentEndpoint<T extends EndpointHandleCandidate>(
+  handles: readonly T[],
+  traces: readonly PcbSegment[],
+  drawings: readonly PcbSegment[],
+  x: number,
+  y: number,
+  unitsPerPixel: number,
+  minWorldRadius = 1.2,
+): T | null {
+  if (handles.length === 0) return null;
+  const pickRadius = Math.max(minWorldRadius, ENDPOINT_PICK_RADIUS_PX * unitsPerPixel);
+  const traceMap = new Map(traces.map((t) => [t.id, t]));
+  const drawingMap = new Map(drawings.map((d) => [d.id, d]));
+
+  let best: T | null = null;
+  let bestDist = Infinity;
+
+  for (const handle of handles) {
+    const dist = Math.hypot(x - handle.x, y - handle.y);
+    if (dist > pickRadius || dist >= bestDist) continue;
+    const segment = handle.kind === 'trace' ? traceMap.get(handle.id) : drawingMap.get(handle.id);
+    if (!segment) continue;
+
+    const otherX = handle.endpoint === 'start' ? segment.x2 : segment.x1;
+    const otherY = handle.endpoint === 'start' ? segment.y2 : segment.y1;
+    const segLen = Math.hypot(otherX - handle.x, otherY - handle.y);
+    const otherDist = Math.hypot(x - otherX, y - otherY);
+    if (otherDist + EPS < dist) continue;
+
+    const dotInward = (x - handle.x) * (otherX - handle.x) + (y - handle.y) * (otherY - handle.y);
+    const allowedRadius = dotInward <= 0
+      ? pickRadius
+      : Math.max(Math.min(minWorldRadius, segLen * 0.45), Math.min(pickRadius, segLen * 0.4));
+    if (dist <= allowedRadius) {
+      best = handle;
+      bestDist = dist;
+    }
+  }
+
+  return best;
+}
+
 /** True when `traces` can slide together via connected-trace dragging (non-empty, net-named, same copper layer, and parallel). */
 export function canConnectedDragTraces(traces: readonly PcbSegment[]): boolean {
   if (traces.length === 0) return false;
