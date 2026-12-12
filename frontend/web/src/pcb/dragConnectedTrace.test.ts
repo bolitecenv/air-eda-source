@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canConnectedDragTraces, connectedTraceDrag, connectedTraceGroupDrag, hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace } from './dragConnectedTrace';
+import { canConnectedDragTraces, connectedTraceDrag, connectedTraceGroupDrag, hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace, resolveMoveTraceDragGroup } from './dragConnectedTrace';
 import { collectSelectedSegmentEndpoints } from './usePcbSelectionDetails';
 import { padSupportsCopperLayer, type PcbSegment } from './types';
 
@@ -115,5 +115,67 @@ describe('canConnectedDragTraces', () => {
     expect(canConnectedDragTraces([trace, back])).toBe(false);
     expect(canConnectedDragTraces([netless])).toBe(false);
     expect(canConnectedDragTraces([silk])).toBe(false);
+  });
+});
+
+describe('resolveMoveTraceDragGroup', () => {
+  const routed: PcbSegment = { ...trace, id: 't1', layer: 'front_copper', netName: 'BTN1' };
+  const parallel: PcbSegment = { ...routed, id: 't2', netName: 'PIN_27', y1: 10, y2: 10 };
+  const corner: PcbSegment = { ...routed, id: 't3', x1: 100, y1: 0, x2: 100, y2: 50 };
+
+  it('uses connected drag for a single trace and ignores stale deleted selection IDs', () => {
+    const liveIds = new Set(['t1']);
+    const stalePlan = resolveMoveTraceDragGroup(
+      routed,
+      [{ kind: 'trace', id: 't1' }, { kind: 'part', id: 'deleted-part' }],
+      [routed],
+      (item) => liveIds.has(item.id),
+    );
+    expect(stalePlan).toEqual({
+      mode: 'connected',
+      group: [routed],
+      selection: [{ kind: 'trace', id: 't1' }],
+    });
+  });
+
+  it('narrows non-parallel traces-only selections (e.g. L-corners) to the picked trace', () => {
+    const cornerPlan = resolveMoveTraceDragGroup(
+      routed,
+      [{ kind: 'trace', id: 't1' }, { kind: 'trace', id: 't3' }],
+      [routed, corner],
+      () => true,
+    );
+    expect(cornerPlan).toEqual({
+      mode: 'connected',
+      group: [routed],
+      selection: [{ kind: 'trace', id: 't1' }],
+    });
+  });
+
+  it('keeps parallel trace groups together and preserves rigid move only for mixed, netless, or non-copper', () => {
+    expect(
+      resolveMoveTraceDragGroup(
+        routed,
+        [{ kind: 'trace', id: 't1' }, { kind: 'trace', id: 't2' }],
+        [routed, parallel],
+        () => true,
+      ),
+    ).toEqual({
+      mode: 'connected',
+      group: [routed, parallel],
+      selection: [{ kind: 'trace', id: 't1' }, { kind: 'trace', id: 't2' }],
+    });
+
+    expect(
+      resolveMoveTraceDragGroup(
+        routed,
+        [{ kind: 'trace', id: 't1' }, { kind: 'part', id: 'U1' }],
+        [routed],
+        () => true,
+      ),
+    ).toEqual({ mode: 'rigid' });
+
+    expect(resolveMoveTraceDragGroup({ ...routed, netName: undefined }, [], [routed], () => true)).toEqual({ mode: 'rigid' });
+    expect(resolveMoveTraceDragGroup({ ...routed, layer: 'silkscreen' }, [], [routed], () => true)).toEqual({ mode: 'rigid' });
   });
 });

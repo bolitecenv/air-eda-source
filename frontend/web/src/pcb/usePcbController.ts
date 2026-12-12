@@ -13,6 +13,7 @@ import {
 } from './footprints';
 import { resolveEffectiveRouteMode } from './pcbGeometry';
 import { isBackSidePart } from './pcbHelpers';
+import { resolveMoveTraceDragGroup } from './dragConnectedTrace';
 import { createPcbSelectionCommands } from './pcbSelectionCommands';
 import type {
   DrcIssue,
@@ -670,19 +671,27 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       }
       if (zoneTool.editingZoneId) zoneTool.setEditingZoneId(null);
       if (!additive && itemHit?.kind === 'trace') {
-        const alreadyInGroup = selectedItems.some((item) => item.kind === 'trace' && item.id === itemHit.id);
-        const groupItems = alreadyInGroup ? selectedItems : [itemHit];
-        if (groupItems.every((item) => item.kind === 'trace')) {
-          const pickedTrace = traces.find((t) => t.id === itemHit.id);
-          const groupTraces = groupItems
-            .map((item) => traces.find((t) => t.id === item.id))
-            .filter((t): t is NonNullable<typeof t> => !!t);
-          if (
-            pickedTrace
-            && groupTraces.length === groupItems.length
-            && routingGestures.startMoveTraceDrag(pickedTrace, groupTraces, point, { x, y }, unitsPerPixel, groupItems)
-          ) {
-            if (!alreadyInGroup) selectOnly(itemHit);
+        const pickedTrace = traces.find((t) => t.id === itemHit.id);
+        if (pickedTrace) {
+          const liveItemExists = (item: NonNullable<PcbSelected>): boolean => {
+            switch (item.kind) {
+              case 'part': return parts.some((p) => p.id === item.id);
+              case 'trace': return traces.some((t) => t.id === item.id);
+              case 'drawing': return drawings.some((d) => d.id === item.id);
+              case 'via': return vias.some((v) => v.id === item.id);
+              case 'text': return texts.some((txt) => txt.id === item.id);
+            }
+          };
+          const plan = resolveMoveTraceDragGroup(pickedTrace, selectedItems, traces, liveItemExists);
+          if (plan.mode === 'connected') {
+            if (routingGestures.isDragBusy()) return;
+            routingGestures.startMoveTraceDrag(pickedTrace, plan.group, point, { x, y }, unitsPerPixel, plan.selection);
+            if (
+              plan.selection.length === 1
+              && !(selectedItems.length === 1 && selectedItems[0].kind === 'trace' && selectedItems[0].id === pickedTrace.id)
+            ) {
+              selectOnly(itemHit);
+            }
             return;
           }
         }

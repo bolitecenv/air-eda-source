@@ -1,4 +1,4 @@
-import { isCopperLayer, padSupportsCopperLayer, type PcbLayerId, type PcbSegment, type PcbVia } from './types';
+import { isCopperLayer, padSupportsCopperLayer, type PcbLayerId, type PcbSegment, type PcbSelected, type PcbVia } from './types';
 import type { BoardPadDto } from './useBoardPads';
 import { distancePointToSegment, segmentIntersectsBox } from './pcbGeometry';
 
@@ -30,6 +30,33 @@ export function canConnectedDragTraces(traces: readonly PcbSegment[]): boolean {
     const tLen = Math.hypot(tx, ty);
     return tLen > EPS && Math.abs(vx * ty - vy * tx) <= EPS * vLen * tLen;
   });
+}
+
+/** Decide whether dragging `pickedTrace` in Move mode should perform connected trace sliding
+ * or fall back to rigid movement (only for intentional mixed selections, un-netted, or non-copper). */
+export function resolveMoveTraceDragGroup(
+  pickedTrace: PcbSegment,
+  selectedItems: readonly NonNullable<PcbSelected>[],
+  traces: readonly PcbSegment[],
+  liveItemExists: (item: NonNullable<PcbSelected>) => boolean,
+): { mode: 'connected'; group: PcbSegment[]; selection: NonNullable<PcbSelected>[] } | { mode: 'rigid' } {
+  if (!pickedTrace.netName || !isCopperLayer(pickedTrace.layer)) {
+    return { mode: 'rigid' };
+  }
+  const liveSelected = selectedItems.filter(liveItemExists);
+  const alreadyInGroup = liveSelected.some((item) => item.kind === 'trace' && item.id === pickedTrace.id);
+  if (alreadyInGroup && liveSelected.some((item) => item.kind !== 'trace')) {
+    return { mode: 'rigid' };
+  }
+  if (alreadyInGroup && liveSelected.length > 1) {
+    const groupTraces = liveSelected
+      .map((item) => traces.find((t) => t.id === item.id))
+      .filter((t): t is PcbSegment => !!t);
+    if (groupTraces.length === liveSelected.length && canConnectedDragTraces(groupTraces)) {
+      return { mode: 'connected', group: groupTraces, selection: liveSelected };
+    }
+  }
+  return { mode: 'connected', group: [pickedTrace], selection: [{ kind: 'trace', id: pickedTrace.id }] };
 }
 
 /** Pick copper for a possible drag; a click is still resolved by the router. */

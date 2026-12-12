@@ -501,7 +501,14 @@ export function usePcbRoutingGestures({
           const tLen = Math.hypot(tx, ty);
           return vLen > 1e-6 && tLen > 1e-6 && Math.abs(vx * ty - vy * tx) <= 1e-4 * vLen * tLen;
         });
-        const chosen = parallel.length > 0 ? parallel : created.slice(0, 1);
+        let chosen: typeof created;
+        if (drag.group.length === 1) {
+          const longest = [...(parallel.length > 0 ? parallel : created)]
+            .sort((a, b) => Math.hypot(b.x2 - b.x1, b.y2 - b.y1) - Math.hypot(a.x2 - a.x1, a.y2 - a.y1))[0];
+          chosen = longest ? [longest] : [];
+        } else {
+          chosen = parallel.length > 0 ? parallel : created.slice(0, 1);
+        }
         selectItems(chosen.map((t) => ({ kind: 'trace' as const, id: t.id })));
       } else {
         selectItems([]);
@@ -664,5 +671,9 @@ export function usePcbRoutingGestures({
     return hadActive;
   }
 
-  return { start, startEndpointDrag, startMoveTraceDrag, move, finish, cancel, busLayerChange, routeDragPreview, routeDragRemovedIds, busAnchors, busPreview };
+  function isDragBusy(): boolean {
+    return routeDragBusy.current || busBusy.current;
+  }
+
+  return { start, startEndpointDrag, startMoveTraceDrag, isDragBusy, move, finish, cancel, busLayerChange, routeDragPreview, routeDragRemovedIds, busAnchors, busPreview };
 }

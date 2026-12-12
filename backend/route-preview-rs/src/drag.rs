@@ -230,9 +230,10 @@ pub fn compute(
         len2,
         fraction,
         delta,
+        false,
     ) {
         Ok(candidate) => Ok(candidate),
-        Err(err) => {
+        Err(first_err) => {
             if request.traces.len() == 1 {
                 if let Some(clamped_delta) =
                     find_clamped_slide_delta(project, pads, picked, &ids, fraction, delta)
@@ -248,14 +249,36 @@ pub fn compute(
                         len2,
                         fraction,
                         clamped_delta,
+                        false,
                     ) {
                         return Ok(candidate);
                     }
                 }
             }
-            Err(err)
+            compute_slide_drag(
+                project,
+                pads,
+                request,
+                max_cells,
+                picked,
+                &ids,
+                (vx, vy),
+                len2,
+                fraction,
+                delta,
+                true,
+            )
+            .or(Err(first_err))
         }
     }
+}
+
+fn has_outside_short_segment(segs: &[BoardTrace], terminals: &TerminalCopper<'_>) -> bool {
+    segs.iter().any(|s| {
+        let a = (s.x1, s.y1);
+        let b = (s.x2, s.y2);
+        (b.0 - a.0).hypot(b.1 - a.1) < SHORT_SEGMENT - 1e-6 && !terminals.segment_inside(a, b)
+    })
 }
 
 /// Compute a 45° chamfered middle segment when a fixed endpoint sits on a terminal
@@ -607,51 +630,69 @@ fn find_clamped_slide_delta(
         };
         let full_len = (full.1 .0 - full.0 .0) * ux + (full.1 .1 - full.0 .1) * uy;
         let anchor_s = (anchor.0 - full.0 .0) * ux + (anchor.1 - full.0 .1) * uy;
-        let half = (SHORT_SEGMENT / 2.0).max(1.5);
-        let s0 = (anchor_s - half).max(0.0);
-        let s1 = (anchor_s + half).min(full_len);
-        if s1 - s0 < SHORT_SEGMENT - 1e-6 {
-            return false;
-        }
-        let win_start = (full.0 .0 + s0 * ux, full.0 .1 + s0 * uy);
-        let win_end = (full.0 .0 + s1 * ux, full.0 .1 + s1 * uy);
-        let win_middle_ok = {
-            let mk = keepouts.get_or_collect(project, pads, net, &picked.layer, picked.width);
-            middle_segment_ok(mk, win_start, win_end)
+        let local_window = |center_s: f64| -> Option<((f64, f64), (f64, f64))> {
+            let half = (SHORT_SEGMENT / 2.0).max(1.5);
+            let s0 = (center_s - half).max(0.0);
+            let s1 = (center_s + half).min(full_len);
+            (s1 - s0 >= SHORT_SEGMENT - 1e-6).then_some((
+                (full.0 .0 + s0 * ux, full.0 .1 + s0 * uy),
+                (full.0 .0 + s1 * ux, full.0 .1 + s1 * uy),
+            ))
         };
-        if !win_middle_ok {
-            return false;
-        }
-        for (start, target, leg_width) in [
-            (
-                left.as_ref().map_or((picked.x1, picked.y1), |p| p.1),
-                win_start,
-                left.as_ref().map_or(picked.width, |p| p.3),
-            ),
-            (
-                right.as_ref().map_or((picked.x2, picked.y2), |p| p.1),
-                win_end,
-                right.as_ref().map_or(picked.width, |p| p.3),
-            ),
-        ] {
-            if (start.0 - target.0).hypot(start.1 - target.1) < 1e-6 {
-                continue;
-            }
-            let leg_keepouts =
-                keepouts.get_or_collect(project, pads, net, &picked.layer, leg_width);
-            let mut leg_scene = build_scene(leg_keepouts, project, net, &picked.layer, leg_width);
-            let mut own = remaining_own(Some(leg_width));
-            own.push(crate::OwnCopper {
-                a: win_start,
-                b: win_end,
-                radius: (picked.width + leg_width) / 2.0,
-            });
-            leg_scene.own_copper = own;
-            if quick_interactive_leg(&leg_scene, &terminals, start, target).is_none() {
+        let mut window_clear = |win_start: (f64, f64), win_end: (f64, f64)| -> bool {
+            let win_middle_ok = {
+                let mk = keepouts.get_or_collect(project, pads, net, &picked.layer, picked.width);
+                middle_segment_ok(mk, win_start, win_end)
+            };
+            if !win_middle_ok {
                 return false;
             }
+            for (start, target, leg_width) in [
+                (
+                    left.as_ref().map_or((picked.x1, picked.y1), |p| p.1),
+                    win_start,
+                    left.as_ref().map_or(picked.width, |p| p.3),
+                ),
+                (
+                    right.as_ref().map_or((picked.x2, picked.y2), |p| p.1),
+                    win_end,
+                    right.as_ref().map_or(picked.width, |p| p.3),
+                ),
+            ] {
+                if (start.0 - target.0).hypot(start.1 - target.1) < 1e-6 {
+                    continue;
+                }
+                let leg_keepouts =
+                    keepouts.get_or_collect(project, pads, net, &picked.layer, leg_width);
+                let mut leg_scene =
+                    build_scene(leg_keepouts, project, net, &picked.layer, leg_width);
+                let mut own = remaining_own(Some(leg_width));
+                own.push(crate::OwnCopper {
+                    a: win_start,
+                    b: win_end,
+                    radius: (picked.width + leg_width) / 2.0,
+                });
+                leg_scene.own_copper = own;
+                if quick_interactive_leg(&leg_scene, &terminals, start, target).is_none() {
+                    return false;
+                }
+            }
+            true
+        };
+        if let Some((win_start, win_end)) = local_window(anchor_s) {
+            if window_clear(win_start, win_end) {
+                return true;
+            }
         }
-        true
+        let mid_s = 0.5 * full_len;
+        if (mid_s - anchor_s).abs() > 1e-3 {
+            if let Some((win_start, win_end)) = local_window(mid_s) {
+                if window_clear(win_start, win_end) {
+                    return true;
+                }
+            }
+        }
+        false
     };
 
     let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
@@ -686,6 +727,7 @@ fn compute_slide_drag(
     len2: f64,
     fraction: f64,
     delta: (f64, f64),
+    allow_astar: bool,
 ) -> Result<Candidate, String> {
     let mut operations: Vec<ChangeSetOperation> = request
         .traces
@@ -824,18 +866,18 @@ fn compute_slide_drag(
                     (anchor.0 + half * tx, anchor.1 + half * ty),
                 )
             });
-        let cached_middle_keepouts =
-            keepouts.get_or_collect(&working, pads, net, &trace.layer, trace.width);
-        let middle_clear = |middle_start: (f64, f64), middle_end: (f64, f64)| {
-            keepouts_clear_segment(cached_middle_keepouts, middle_start, middle_end)
-                && outline_clear_segment(outline.as_ref(), edge, middle_start, middle_end)
-                && crate::segment_clears_own_copper(
-                    own_copper_iter(&working.board.traces, net, &trace.layer, trace.width),
-                    middle_start,
-                    middle_end,
-                    |da, db, radius| (da <= radius + 1e-6, db <= radius + 1e-6),
-                )
-        };
+        let mid_fallback = (norm >= SHORT_SEGMENT).then(|| {
+            let (ux, uy) = (tx / norm, ty / norm);
+            let full_len = full_vec.0 * ux + full_vec.1 * uy;
+            let mid_s = 0.5 * full_len;
+            let half = (SHORT_SEGMENT / 2.0).max(1.5);
+            let s0 = (mid_s - half).max(0.0);
+            let s1 = (mid_s + half).min(full_len);
+            (
+                (full.0 .0 + s0 * ux, full.0 .1 + s0 * uy),
+                (full.0 .0 + s1 * ux, full.0 .1 + s1 * uy),
+            )
+        }).filter(|(a, b)| (b.0 - a.0).hypot(b.1 - a.1) >= SHORT_SEGMENT - 1e-6);
         let chamfered_full = terminal_chamfered_full(
             trace,
             &terminals,
@@ -850,149 +892,182 @@ fn compute_slide_drag(
                 .is_none()
                 .then_some(full),
         );
-        let Some((middle_start, middle_end)) = first_candidate
-            .chain(fallbacks)
-            .find(|(start, end)| middle_clear(*start, *end))
-        else {
-            return Err(format!("no clear dragged segment for {net}"));
-        };
-        let middle = BoardTrace {
-            id: next_board_id(&working.board, "drag-trace"),
-            layer: trace.layer.clone(),
-            width: trace.width,
-            net_name: trace.net_name.clone(),
-            x1: middle_start.0,
-            y1: middle_start.1,
-            x2: middle_end.0,
-            y2: middle_end.1,
-        };
-        let temp_middle_id = middle.id.clone();
-        working.board.traces.push(middle.clone());
-        let mut trace_segs = vec![middle];
-        for (start, target, leg_width, reuse, slid_collinear) in [
-            (
-                left.as_ref().map_or((trace.x1, trace.y1), |p| p.1),
-                middle_start,
-                left.as_ref().map_or(trace.width, |p| p.3),
-                left.as_ref().is_some_and(|p| {
-                    p.4 && (p.2 .0 - middle_start.0).hypot(p.2 .1 - middle_start.1) < 1e-6
-                }),
-                left.as_ref()
-                    .is_some_and(|p| (p.2 .0 - middle_start.0).hypot(p.2 .1 - middle_start.1) < 1e-6),
-            ),
-            (
-                right.as_ref().map_or((trace.x2, trace.y2), |p| p.1),
-                middle_end,
-                right.as_ref().map_or(trace.width, |p| p.3),
-                right.as_ref().is_some_and(|p| {
-                    p.4 && (p.2 .0 - middle_end.0).hypot(p.2 .1 - middle_end.1) < 1e-6
-                }),
-                right
-                    .as_ref()
-                    .is_some_and(|p| (p.2 .0 - middle_end.0).hypot(p.2 .1 - middle_end.1) < 1e-6),
-            ),
-        ] {
-            if (start.0 - target.0).hypot(start.1 - target.1) < 1e-6 {
+        let saved_traces_len = working.board.traces.len();
+        let mut chosen_segs: Option<Vec<BoardTrace>> = None;
+        for (middle_start, middle_end) in first_candidate.chain(fallbacks).chain(mid_fallback) {
+            working.board.traces.truncate(saved_traces_len);
+            let is_middle_clear = {
+                let cached_middle_keepouts =
+                    keepouts.get_or_collect(&working, pads, net, &trace.layer, trace.width);
+                keepouts_clear_segment(cached_middle_keepouts, middle_start, middle_end)
+                    && outline_clear_segment(outline.as_ref(), edge, middle_start, middle_end)
+                    && crate::segment_clears_own_copper(
+                        own_copper_iter(&working.board.traces, net, &trace.layer, trace.width),
+                        middle_start,
+                        middle_end,
+                        |da, db, radius| (da <= radius + 1e-6, db <= radius + 1e-6),
+                    )
+            };
+            if !is_middle_clear {
                 continue;
             }
-            let leg_keepouts = keepouts.get_or_collect(&working, pads, net, &trace.layer, leg_width);
-            let leg_scene = build_scene(leg_keepouts, &working, net, &trace.layer, leg_width);
-            let mut resolved = ResolvedInteractiveRoute {
-                start: InteractiveRoutePoint {
-                    x: start.0,
-                    y: start.1,
-                },
-                end: InteractiveRoutePoint {
-                    x: target.0,
-                    y: target.1,
-                },
-                endpoint_pad_centres: terminals.pads_touching(start, leg_width),
+            let middle = BoardTrace {
+                id: next_board_id(&working.board, "drag-trace"),
+                layer: trace.layer.clone(),
+                width: trace.width,
+                net_name: trace.net_name.clone(),
+                x1: middle_start.0,
+                y1: middle_start.1,
+                x2: middle_end.0,
+                y2: middle_end.1,
             };
-            // This is a strict subsegment of already-valid copper, so keep its
-            // exact shape instead of introducing grid-snap elbows and stubs.
-            let mut segments = if reuse {
-                vec![InteractiveRouteSegment {
-                    x1: start.0,
-                    y1: start.1,
-                    x2: target.0,
-                    y2: target.1,
-                }]
-            } else if let Some(direct) = slid_collinear
-                .then(|| {
-                    crate::leg_through_candidates_with_exempt(
-                        &leg_scene,
-                        start,
-                        target,
-                        vec![vec![start, target]],
-                        |a, b| terminals.segment_inside(a, b),
-                    )
-                    .into_iter()
-                    .next()
-                })
-                .flatten()
-            {
-                quick_legs += 1;
-                direct
-            } else if let Some(fast) =
-                quick_interactive_leg(&leg_scene, &terminals, start, target)
-            {
-                quick_legs += 1;
-                fast
-            } else {
-                let Some((searched, true)) = interactive_route_segments_on(
-                    &leg_scene,
-                    pads,
-                    &mut resolved,
-                    true,
-                    true,
-                    max_cells,
-                )?
-                else {
-                    return Err(format!(
-                        "no clear route for {net} through the dragged point"
-                    ));
+            let temp_middle_id = middle.id.clone();
+            working.board.traces.push(middle.clone());
+            let mut trace_segs = vec![middle];
+            let mut candidate_ok = true;
+            let mut candidate_quick_legs = 0usize;
+            for (start, target, leg_width, reuse, slid_collinear) in [
+                (
+                    left.as_ref().map_or((trace.x1, trace.y1), |p| p.1),
+                    middle_start,
+                    left.as_ref().map_or(trace.width, |p| p.3),
+                    left.as_ref().is_some_and(|p| {
+                        p.4 && (p.2 .0 - middle_start.0).hypot(p.2 .1 - middle_start.1) < 1e-6
+                    }),
+                    left.as_ref()
+                        .is_some_and(|p| (p.2 .0 - middle_start.0).hypot(p.2 .1 - middle_start.1) < 1e-6),
+                ),
+                (
+                    right.as_ref().map_or((trace.x2, trace.y2), |p| p.1),
+                    middle_end,
+                    right.as_ref().map_or(trace.width, |p| p.3),
+                    right.as_ref().is_some_and(|p| {
+                        p.4 && (p.2 .0 - middle_end.0).hypot(p.2 .1 - middle_end.1) < 1e-6
+                    }),
+                    right
+                        .as_ref()
+                        .is_some_and(|p| (p.2 .0 - middle_end.0).hypot(p.2 .1 - middle_end.1) < 1e-6),
+                ),
+            ] {
+                if (start.0 - target.0).hypot(start.1 - target.1) < 1e-6 {
+                    continue;
+                }
+                let leg_keepouts =
+                    keepouts.get_or_collect(&working, pads, net, &trace.layer, leg_width);
+                let leg_scene = build_scene(leg_keepouts, &working, net, &trace.layer, leg_width);
+                let mut resolved = ResolvedInteractiveRoute {
+                    start: InteractiveRoutePoint {
+                        x: start.0,
+                        y: start.1,
+                    },
+                    end: InteractiveRoutePoint {
+                        x: target.0,
+                        y: target.1,
+                    },
+                    endpoint_pad_centres: terminals.pads_touching(start, leg_width),
                 };
-                searched
-            };
-            if segments.is_empty()
-                || (resolved.end.x - target.0).hypot(resolved.end.y - target.1) > 1e-6
-            {
-                return Err(format!("route for {net} cannot reach the dragged point"));
-            }
-            // A grid connector can land just inside the dragged middle, then
-            // retrace to its off-grid endpoint. Trim both to the shared vertex
-            // before assigning IDs, so native DRC never sees contained copper.
-            if (leg_width - trace.width).abs() < 1e-9
-                && trim_middle_retrace(&mut trace_segs[0], &mut segments)
-            {
-                let revised = &trace_segs[0];
-                if let Some(saved) = working
-                    .board
-                    .traces
-                    .iter_mut()
-                    .find(|t| t.id == temp_middle_id)
+                // This is a strict subsegment of already-valid copper, so keep its
+                // exact shape instead of introducing grid-snap elbows and stubs.
+                let mut segments = if reuse {
+                    vec![InteractiveRouteSegment {
+                        x1: start.0,
+                        y1: start.1,
+                        x2: target.0,
+                        y2: target.1,
+                    }]
+                } else if let Some(direct) = slid_collinear
+                    .then(|| {
+                        crate::leg_through_candidates_with_exempt(
+                            &leg_scene,
+                            start,
+                            target,
+                            vec![vec![start, target]],
+                            |a, b| terminals.segment_inside(a, b),
+                        )
+                        .into_iter()
+                        .next()
+                    })
+                    .flatten()
                 {
-                    *saved = revised.clone();
+                    candidate_quick_legs += 1;
+                    direct
+                } else if let Some(fast) =
+                    quick_interactive_leg(&leg_scene, &terminals, start, target)
+                {
+                    candidate_quick_legs += 1;
+                    fast
+                } else if allow_astar {
+                    match interactive_route_segments_on(
+                        &leg_scene,
+                        pads,
+                        &mut resolved,
+                        true,
+                        true,
+                        max_cells,
+                    )? {
+                        Some((searched, true)) => searched,
+                        _ => {
+                            candidate_ok = false;
+                            break;
+                        }
+                    }
+                } else {
+                    candidate_ok = false;
+                    break;
+                };
+                if segments.is_empty()
+                    || (resolved.end.x - target.0).hypot(resolved.end.y - target.1) > 1e-6
+                {
+                    candidate_ok = false;
+                    break;
+                }
+                // A grid connector can land just inside the dragged middle, then
+                // retrace to its off-grid endpoint. Trim both to the shared vertex
+                // before assigning IDs, so native DRC never sees contained copper.
+                if (leg_width - trace.width).abs() < 1e-9
+                    && trim_middle_retrace(&mut trace_segs[0], &mut segments)
+                {
+                    let revised = &trace_segs[0];
+                    if let Some(saved) = working
+                        .board
+                        .traces
+                        .iter_mut()
+                        .find(|t| t.id == temp_middle_id)
+                    {
+                        *saved = revised.clone();
+                    }
+                }
+                for segment in segments {
+                    let replacement = BoardTrace {
+                        id: next_board_id(&working.board, "drag-trace"),
+                        layer: trace.layer.clone(),
+                        width: leg_width,
+                        net_name: trace.net_name.clone(),
+                        x1: segment.x1,
+                        y1: segment.y1,
+                        x2: segment.x2,
+                        y2: segment.y2,
+                    };
+                    working.board.traces.push(replacement.clone());
+                    trace_segs.push(replacement);
                 }
             }
-            for segment in segments {
-                let replacement = BoardTrace {
-                    id: next_board_id(&working.board, "drag-trace"),
-                    layer: trace.layer.clone(),
-                    width: leg_width,
-                    net_name: trace.net_name.clone(),
-                    x1: segment.x1,
-                    y1: segment.y1,
-                    x2: segment.x2,
-                    y2: segment.y2,
-                };
-                working.board.traces.push(replacement.clone());
-                trace_segs.push(replacement);
+            if !candidate_ok {
+                continue;
             }
+            working.board.traces.truncate(saved_traces_len);
+            merge_collinear_traces(&mut trace_segs, &working.board.traces, &terminals);
+            if !allow_astar && has_outside_short_segment(&trace_segs, &terminals) {
+                continue;
+            }
+            quick_legs += candidate_quick_legs;
+            chosen_segs = Some(trace_segs);
+            break;
         }
-        let added_ids: BTreeSet<String> = trace_segs.iter().map(|s| s.id.clone()).collect();
-        working.board.traces.retain(|t| !added_ids.contains(&t.id));
-        merge_collinear_traces(&mut trace_segs, &working.board.traces, &terminals);
+        working.board.traces.truncate(saved_traces_len);
+        let Some(trace_segs) = chosen_segs else {
+            return Err(format!("no clear dragged segment for {net}"));
+        };
         for mut final_seg in trace_segs {
             final_seg.id = next_board_id(&working.board, "drag-trace");
             working.board.traces.push(final_seg.clone());

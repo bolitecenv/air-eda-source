@@ -2246,6 +2246,67 @@ async fn dragging_vertical_pad_trace_toward_neighbor_keeps_pad_exit_and_hugs_bel
             "clearance to via violated (dist={d_via}): {moved}"
         );
     }
+
+    // Case C: grab near top (grab_y = 105.0, abreast of via) and drag dx = 8.0 -> still finds clear span below via and hugs PIN_27.
+    let res_c = preview_drag_route(
+        Path("btn1-hug-pin27".into()),
+        State(state.clone()),
+        Json(DragRouteRequest {
+            drag_endpoint: None,
+            traces: vec![picked.clone()],
+            picked_id: picked.id.clone(),
+            grab_x: picked.x1,
+            grab_y: 105.0,
+            cursor_x: picked.x1 + 8.0,
+            cursor_y: 105.0,
+        }),
+    )
+    .await
+    .into_response();
+    let status_c = res_c.status();
+    let body_c: serde_json::Value =
+        serde_json::from_slice(&axum::body::to_bytes(res_c.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(status_c, StatusCode::OK, "{body_c}");
+    assert_eq!(body_c["preview"]["safe_to_apply"], true, "{body_c}");
+    assert_eq!(body_c["preview"]["regression_issue_count"], 0, "{body_c}");
+    let routed_c = body_c["traces"].as_array().unwrap();
+    let max_vertical_x_c = routed_c
+        .iter()
+        .filter(|t| (t["x1"].as_f64().unwrap() - t["x2"].as_f64().unwrap()).abs() < 1e-3)
+        .map(|t| t["x1"].as_f64().unwrap())
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!(
+        max_vertical_x_c > 274.0,
+        "expected vertical trace grabbed at y=105 to hug PIN_27 past 274.0, got {max_vertical_x_c}: {body_c}"
+    );
+    assert!(
+        !routed_c.iter().any(|t| (t["y1"].as_f64().unwrap() - 95.25).abs() < 1e-3
+            && (t["y2"].as_f64().unwrap() - 95.25).abs() < 1e-3),
+        "must not draw horizontal stub at R12.2 when grabbed near top: {body_c}"
+    );
+    for moved in routed_c {
+        let a = (moved["x1"].as_f64().unwrap(), moved["y1"].as_f64().unwrap());
+        let b = (moved["x2"].as_f64().unwrap(), moved["y2"].as_f64().unwrap());
+        for neighbor in &pin27_front {
+            let d = segment_segment_distance(
+                a,
+                b,
+                (neighbor.x1, neighbor.y1),
+                (neighbor.x2, neighbor.y2),
+            );
+            assert!(
+                d >= 1.6 + 1.5 - 1e-6,
+                "Case C clearance to {} violated (dist={d}): {moved}",
+                neighbor.id
+            );
+        }
+        let d_via = segment_segment_distance(a, b, (via.x, via.y), (via.x, via.y));
+        assert!(
+            d_via >= 3.0 + 0.8 + 2.0 - 1e-6,
+            "Case C clearance to via violated (dist={d_via}): {moved}"
+        );
+    }
 }
 
 #[test]
