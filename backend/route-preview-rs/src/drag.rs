@@ -16,8 +16,9 @@ mod slide;
 
 use context::{
     board_outline_polygon, build_scene, interactive_route_segments_on, keepouts_clear_segment,
-    next_board_id, outline_clear_segment, own_copper_iter, quick_interactive_leg, KeepoutCache,
-    ResolvedInteractiveRoute, TerminalCopper, SEARCH_LIMIT, SHORT_SEGMENT,
+    next_board_id, outline_clear_segment, own_copper_iter, quick_interactive_leg,
+    straight_leg_is_clear_with, KeepoutCache, ResolvedInteractiveRoute, TerminalCopper,
+    SEARCH_LIMIT, SHORT_SEGMENT,
 };
 use retrace::trim_middle_retrace;
 pub use context::next_copper_id;
@@ -218,6 +219,268 @@ pub fn compute(
     if request.drag_endpoint.is_some() {
         return endpoint::endpoint_drag(project, request, picked, pads, max_cells);
     }
+    match compute_slide_drag(
+        project,
+        pads,
+        request,
+        max_cells,
+        picked,
+        &ids,
+        (vx, vy),
+        len2,
+        fraction,
+        delta,
+    ) {
+        Ok(candidate) => Ok(candidate),
+        Err(err) => {
+            if request.traces.len() == 1 {
+                if let Some(clamped_delta) =
+                    find_clamped_slide_delta(project, pads, picked, &ids, delta)
+                {
+                    if let Ok(candidate) = compute_slide_drag(
+                        project,
+                        pads,
+                        request,
+                        max_cells,
+                        picked,
+                        &ids,
+                        (vx, vy),
+                        len2,
+                        fraction,
+                        clamped_delta,
+                    ) {
+                        return Ok(candidate);
+                    }
+                }
+            }
+            Err(err)
+        }
+    }
+}
+
+/// Find the furthest perpendicular slide fraction in `(0, 1)` that stays clear
+/// of foreign obstacles, board outline, and own copper while maintaining a
+/// connected non-short segment (hugging obstacle clearance instead of failing).
+fn find_clamped_slide_delta(
+    project: &Project,
+    pads: &[BoardPad],
+    picked: &BoardTrace,
+    ids: &BTreeSet<String>,
+    delta: (f64, f64),
+) -> Option<(f64, f64)> {
+    let net = picked.net_name.as_deref()?;
+    let (tx, ty) = (picked.x2 - picked.x1, picked.y2 - picked.y1);
+    let norm = tx.hypot(ty);
+    if norm < 1e-5 {
+        return None;
+    }
+    let along = (delta.0 * tx + delta.1 * ty) / (norm * norm);
+    let perp = (delta.0 - along * tx, delta.1 - along * ty);
+    let perp_norm = perp.0.hypot(perp.1);
+    if perp_norm <= 1e-4 {
+        return None;
+    }
+
+    let terminals = TerminalCopper::new(project, pads, net, &picked.layer);
+    let mut keepouts = KeepoutCache::default();
+    let outline = board_outline_polygon(&project.board);
+    let edge = picked.width / 2.0 + project.design_rules.min_edge_clearance;
+
+    let mut probe_clear = |alpha: f64| -> bool {
+        let trial_delta = (perp.0 * alpha, perp.1 * alpha);
+        let left = slide::drag_sliding_chain_cached(
+            project,
+            pads,
+            &terminals,
+            &mut keepouts,
+            ids,
+            picked,
+            (picked.x1, picked.y1),
+            trial_delta,
+        );
+        let right = slide::drag_sliding_chain_cached(
+            project,
+            pads,
+            &terminals,
+            &mut keepouts,
+            ids,
+            picked,
+            (picked.x2, picked.y2),
+            trial_delta,
+        );
+        if left.is_none() && right.is_none() {
+            return false;
+        }
+        if left
+            .as_ref()
+            .zip(right.as_ref())
+            .is_some_and(|(a, b)| a.0.iter().any(|t| b.0.iter().any(|u| u.id == t.id)))
+        {
+            return false;
+        }
+        let translated = (
+            (picked.x1 + trial_delta.0, picked.y1 + trial_delta.1),
+            (picked.x2 + trial_delta.0, picked.y2 + trial_delta.1),
+        );
+        let full = (
+            left.as_ref().map_or(translated.0, |p| p.2),
+            right.as_ref().map_or(translated.1, |p| p.2),
+        );
+        let signed_len = ((full.1 .0 - full.0 .0) * tx + (full.1 .1 - full.0 .1) * ty) / norm;
+        if signed_len < SHORT_SEGMENT - 1e-6 {
+            return false;
+        }
+
+        let is_removed = |id: &str| {
+            ids.contains(id)
+                || left.as_ref().is_some_and(|l| l.0.iter().any(|o| o.id == id))
+                || right
+                    .as_ref()
+                    .is_some_and(|r| r.0.iter().any(|o| o.id == id))
+        };
+
+        let middle_keepouts =
+            keepouts.get_or_collect(project, pads, net, &picked.layer, picked.width);
+        let remaining_own = project
+            .board
+            .traces
+            .iter()
+            .filter(|t| {
+                !is_removed(&t.id) && t.layer == picked.layer && t.net_name.as_deref() == Some(net)
+            })
+            .map(|t| crate::OwnCopper {
+                a: (t.x1, t.y1),
+                b: (t.x2, t.y2),
+                radius: (t.width + picked.width) / 2.0,
+            });
+        let middle_ok = keepouts_clear_segment(middle_keepouts, full.0, full.1)
+            && outline_clear_segment(outline.as_ref(), edge, full.0, full.1)
+            && crate::segment_clears_own_copper(
+                remaining_own,
+                full.0,
+                full.1,
+                |da, db, radius| (da <= radius + 1e-6, db <= radius + 1e-6),
+            );
+        if !middle_ok {
+            return false;
+        }
+
+        for (chain, orig_end, end) in [
+            (left.as_ref(), (picked.x1, picked.y1), full.0),
+            (right.as_ref(), (picked.x2, picked.y2), full.1),
+        ] {
+            match chain {
+                Some(c) => {
+                    if !c.4 && (c.1 .0 - end.0).hypot(c.1 .1 - end.1) >= 1e-6 {
+                        let leg_width = c.3;
+                        let leg_edge = leg_width / 2.0 + project.design_rules.min_edge_clearance;
+                        let leg_keepouts =
+                            keepouts.get_or_collect(project, pads, net, &picked.layer, leg_width);
+                        let own = project
+                            .board
+                            .traces
+                            .iter()
+                            .filter(|t| {
+                                !is_removed(&t.id)
+                                    && t.layer == picked.layer
+                                    && t.net_name.as_deref() == Some(net)
+                            })
+                            .map(|t| crate::OwnCopper {
+                                a: (t.x1, t.y1),
+                                b: (t.x2, t.y2),
+                                radius: (t.width + leg_width) / 2.0,
+                            })
+                            .chain(std::iter::once(crate::OwnCopper {
+                                a: full.0,
+                                b: full.1,
+                                radius: (picked.width + leg_width) / 2.0,
+                            }));
+                        if !straight_leg_is_clear_with(
+                            leg_keepouts,
+                            outline.as_ref(),
+                            leg_edge,
+                            own,
+                            c.1,
+                            end,
+                        ) {
+                            return false;
+                        }
+                    }
+                }
+                None => {
+                    if (orig_end.0 - end.0).hypot(orig_end.1 - end.1) >= 1e-6 {
+                        let leg_keepouts = keepouts.get_or_collect(
+                            project,
+                            pads,
+                            net,
+                            &picked.layer,
+                            picked.width,
+                        );
+                        let mut leg_scene =
+                            build_scene(leg_keepouts, project, net, &picked.layer, picked.width);
+                        leg_scene.own_copper = project
+                            .board
+                            .traces
+                            .iter()
+                            .filter(|t| {
+                                !is_removed(&t.id)
+                                    && t.layer == picked.layer
+                                    && t.net_name.as_deref() == Some(net)
+                            })
+                            .map(|t| crate::OwnCopper {
+                                a: (t.x1, t.y1),
+                                b: (t.x2, t.y2),
+                                radius: (t.width + picked.width) / 2.0,
+                            })
+                            .chain(std::iter::once(crate::OwnCopper {
+                                a: full.0,
+                                b: full.1,
+                                radius: picked.width,
+                            }))
+                            .collect();
+                        if quick_interactive_leg(&leg_scene, &terminals, orig_end, end).is_none() {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        true
+    };
+
+    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+    for _ in 0..14 {
+        let mid = 0.5 * (lo + hi);
+        if probe_clear(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    if lo <= 1e-4 {
+        return None;
+    }
+    let backoff = (0.02 / perp_norm).min(lo * 0.25);
+    let safe_alpha = lo - backoff;
+    if safe_alpha <= 1e-4 {
+        return None;
+    }
+    Some((perp.0 * safe_alpha, perp.1 * safe_alpha))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_slide_drag(
+    project: &Project,
+    pads: &[BoardPad],
+    request: &DragRouteRequest,
+    max_cells: Option<usize>,
+    picked: &BoardTrace,
+    ids: &BTreeSet<String>,
+    (vx, vy): (f64, f64),
+    len2: f64,
+    fraction: f64,
+    delta: (f64, f64),
+) -> Result<Candidate, String> {
     let mut operations: Vec<ChangeSetOperation> = request
         .traces
         .iter()

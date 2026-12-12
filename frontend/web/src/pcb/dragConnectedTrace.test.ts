@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectedTraceDrag, connectedTraceGroupDrag, hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace } from './dragConnectedTrace';
+import { canConnectedDragTraces, connectedTraceDrag, connectedTraceGroupDrag, hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace } from './dragConnectedTrace';
 import { collectSelectedSegmentEndpoints } from './usePcbSelectionDetails';
 import { padSupportsCopperLayer, type PcbSegment } from './types';
 
@@ -97,5 +97,23 @@ describe('padSupportsCopperLayer', () => {
     expect(padSupportsCopperLayer({ side: 'back', plated: false }, 'in1_copper')).toBe(false);
     expect(padSupportsCopperLayer({ side: 'front', plated: true }, 'in1_copper')).toBe(true);
     expect(padSupportsCopperLayer({ side: 'front', plated: true }, 'back_copper')).toBe(true);
+  });
+});
+
+describe('canConnectedDragTraces', () => {
+  it('validates whether traces qualify for connected Move-mode sliding', () => {
+    const parallel: PcbSegment = { ...trace, id: 't2', netName: 'M', y1: 10, y2: 10 };
+    const perp: PcbSegment = { ...trace, id: 't3', x1: 0, y1: 0, x2: 0, y2: 50 };
+    const back: PcbSegment = { ...parallel, id: 't4', layer: 'back_copper' };
+    const netless: PcbSegment = { ...trace, id: 't5', netName: undefined };
+    const silk: PcbSegment = { ...trace, id: 't6', layer: 'silkscreen' };
+
+    expect(canConnectedDragTraces([])).toBe(false);
+    expect(canConnectedDragTraces([trace])).toBe(true);
+    expect(canConnectedDragTraces([trace, parallel])).toBe(true);
+    expect(canConnectedDragTraces([trace, perp])).toBe(false);
+    expect(canConnectedDragTraces([trace, back])).toBe(false);
+    expect(canConnectedDragTraces([netless])).toBe(false);
+    expect(canConnectedDragTraces([silk])).toBe(false);
   });
 });

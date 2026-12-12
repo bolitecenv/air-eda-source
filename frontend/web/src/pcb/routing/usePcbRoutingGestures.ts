@@ -4,7 +4,7 @@ import { type Language, useLanguage, useText } from '../../common/language';
 import { LocalRoutePreview, requireLocalPreview } from '../compute/localRoutePreview';
 import { LatestRequestQueue } from '../../common/latestRequestQueue';
 import type { BusAnchor } from './busRouting';
-import { hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace } from '../dragConnectedTrace';
+import { canConnectedDragTraces, hasInteriorContacts, pickDragEndpoint, pickRouteDragTrace } from '../dragConnectedTrace';
 import { padSupportsCopperLayer, type PcbLayerId, type PcbNetSetting, type PcbSegment, type PcbSelected, type PcbTool, type PcbVia } from '../types';
 import type { usePcbBoardState } from '../usePcbBoardState';
 import type { LiveBoardPad, NetAnchor } from '../usePcbConnectivityGeometry';
@@ -229,7 +229,7 @@ export function usePcbRoutingGestures({
   const uiTextRef = useRef(uiText);
   languageRef.current = language;
   uiTextRef.current = uiText;
-  const routeDragRef = useRef<{ trace: PcbSegment; group: PcbSegment[]; endpoint?: 'start' | 'end'; start: { x: number; y: number }; raw: { x: number; y: number }; slack: number; moved: boolean; last: { x: number; y: number }; fromHandle?: boolean } | null>(null);
+  const routeDragRef = useRef<{ trace: PcbSegment; group: PcbSegment[]; endpoint?: 'start' | 'end'; start: { x: number; y: number }; raw: { x: number; y: number }; slack: number; moved: boolean; last: { x: number; y: number }; fromHandle?: boolean; fromMove?: boolean; selectionOnClick?: NonNullable<PcbSelected>[] } | null>(null);
   const routeDragBusy = useRef(false);
   const [routeDragPreview, setRouteDragPreview] = useState<PcbSegment[]>([]);
   const [routeDragRemovedIds, setRouteDragRemovedIds] = useState<string[]>([]);
@@ -489,6 +489,20 @@ export function usePcbRoutingGestures({
           .filter((t) => boardTraceIds.has(t.id))
           .map((t) => ({ kind: 'trace' as const, id: t.id }));
         selectItems(reselected);
+      } else if (drag.fromMove) {
+        const boardTraceIds = new Set((result.result.project.board.traces ?? []).map((t: { id: string }) => t.id));
+        const created = candidate.traces.filter((t) => boardTraceIds.has(t.id));
+        const vx = drag.trace.x2 - drag.trace.x1;
+        const vy = drag.trace.y2 - drag.trace.y1;
+        const vLen = Math.hypot(vx, vy);
+        const parallel = created.filter((t) => {
+          const tx = t.x2 - t.x1;
+          const ty = t.y2 - t.y1;
+          const tLen = Math.hypot(tx, ty);
+          return vLen > 1e-6 && tLen > 1e-6 && Math.abs(vx * ty - vy * tx) <= 1e-4 * vLen * tLen;
+        });
+        const chosen = parallel.length > 0 ? parallel : created.slice(0, 1);
+        selectItems(chosen.map((t) => ({ kind: 'trace' as const, id: t.id })));
       } else {
         selectItems([]);
       }
@@ -515,6 +529,33 @@ export function usePcbRoutingGestures({
       last: join,
       fromHandle: true,
     };
+  }
+
+  /** Start connected mid-segment trace sliding directly from Move mode. */
+  function startMoveTraceDrag(
+    trace: PcbSegment,
+    group: PcbSegment[],
+    point: Point,
+    raw: Point,
+    unitsPerPixel: number,
+    selectionOnClick: NonNullable<PcbSelected>[],
+  ): boolean {
+    if (routeDragBusy.current || busBusy.current || !canConnectedDragTraces(group)) return false;
+    dragContext.current++;
+    localDrag.current?.invalidate();
+    routeDragQueue.current?.invalidate();
+    routeDragRef.current = {
+      trace,
+      group,
+      start: point,
+      raw,
+      slack: 3 * unitsPerPixel,
+      moved: false,
+      last: point,
+      fromMove: true,
+      selectionOnClick,
+    };
+    return true;
   }
 
   function start(point: Point, { x, y }: Point, unitsPerPixel: number, additive: boolean, clickCount = 1) {
@@ -591,6 +632,10 @@ export function usePcbRoutingGestures({
       if (!drag.moved && !drag.fromHandle) {
         setRouteDragPreview([]);
         setRouteDragRemovedIds([]);
+        if (drag.fromMove) {
+          selectItems(drag.selectionOnClick ?? [{ kind: 'trace', id: drag.trace.id }]);
+          return true;
+        }
         void routeInteraction.routeAt(drag.start, { point: drag.raw, slack: ROUTE_START_SLACK_PX * drag.slack / 3 });
       } else if (drag.endpoint
         ? Math.hypot(
@@ -619,5 +664,5 @@ export function usePcbRoutingGestures({
     return hadActive;
   }
 
-  return { start, startEndpointDrag, move, finish, cancel, busLayerChange, routeDragPreview, routeDragRemovedIds, busAnchors, busPreview };
+  return { start, startEndpointDrag, startMoveTraceDrag, move, finish, cancel, busLayerChange, routeDragPreview, routeDragRemovedIds, busAnchors, busPreview };
 }

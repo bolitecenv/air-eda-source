@@ -1147,7 +1147,7 @@ export function PcbWorkspace(props: Props) {
                 {/* A route candidate is drawn at the width it will be committed
                     with, over a pale halo: a hairline in the layer colour was
                     lost against dimmed tracks and invisible over a pour. */}
-                {controller.activeTool === 'route' ? controller.previewSegments.map((segment, index) => (
+                {controller.activeTool === 'route' || controller.routeDragRemovedIds.length > 0 ? controller.previewSegments.map((segment, index) => (
                   <line
                     key={`preview-halo-${index}`}
                     className="pcb-route-preview-halo"
@@ -1156,7 +1156,7 @@ export function PcbWorkspace(props: Props) {
                     x2={segment.x2}
                     y2={segment.y2}
                     stroke="#f8fafc"
-                    strokeWidth={Math.max(1.25, controller.traceWidth) + Math.max(0.6, 2 * cursorScale)}
+                    strokeWidth={('width' in segment && typeof segment.width === 'number' ? Math.max(1.25, segment.width) : Math.max(1.25, controller.traceWidth)) + Math.max(0.6, 2 * cursorScale)}
                     strokeOpacity="0.55"
                     strokeLinecap="round"
                     pointerEvents="none"

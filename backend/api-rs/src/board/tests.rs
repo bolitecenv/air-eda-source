@@ -1911,6 +1911,144 @@ async fn dragging_segment_slides_diagonal_corners_and_changes_length() {
     );
 }
 
+#[tokio::test]
+async fn dragging_diagonal_toward_parallel_neighbor_hugs_clearance() {
+    let state = via_command_test_state();
+    state.footprints.write().await.insert(
+        "Test:Pad".into(),
+        ComponentFootprint {
+            footprint_ref: Some("Test:Pad".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 10,
+                    "height": 10,
+                    "body": {"x": 0, "y": 0, "width": 10, "height": 10},
+                    "pads": [{"pin": "1", "x": 5, "y": 5, "width": 3.0, "height": 3.0}]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    );
+    let mut project = Project::new("hug-clearance");
+    project.design_rules.min_clearance = 1.5;
+    project.design_rules.jlcdfm_assembly_checks = true;
+    for (id, x, y) in [
+        ("J_BTN1_A", 268.168, 95.25),
+        ("J_BTN1_B", 308.375, 192.5),
+        ("J_P27_A", 277.75, 113.5),
+        ("J_P27_B", 308.375, 182.5),
+    ] {
+        project.schematic.components.push(
+            serde_json::from_value(
+                serde_json::json!({"id": id, "refdes": id, "value": "pad", "footprint_ref": "Test:Pad"}),
+            )
+            .unwrap(),
+        );
+        project.board.parts.push(BoardPart {
+            id: id.into(),
+            component_id: id.into(),
+            component_path: None,
+            source_key: None,
+            refdes: id.into(),
+            footprint_ref: "Test:Pad".into(),
+            x: x - 5.0,
+            y: y - 5.0,
+            rotation: 0.,
+            flipped: false,
+            layer: "front".into(),
+            lock: None,
+        });
+    }
+    project.schematic.nets.push(Net {
+        name: "BTN1".into(),
+        pins: vec!["J_BTN1_A:1".into(), "J_BTN1_B:1".into()],
+    });
+    project.schematic.nets.push(Net {
+        name: "PIN_27".into(),
+        pins: vec!["J_P27_A:1".into(), "J_P27_B:1".into()],
+    });
+    let trace = |id: &str, net: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        id: id.into(),
+        layer: "front_copper".into(),
+        width: 1.6,
+        net_name: Some(net.into()),
+        x1,
+        y1,
+        x2,
+        y2,
+    };
+    let btn1_diag = trace("btn1-diag", "BTN1", 268.168, 178.070, 282.598, 192.5);
+    let pin27_traces = vec![
+        trace("pin27-v", "PIN_27", 277.75, 113.5, 277.75, 177.5),
+        trace("pin27-d", "PIN_27", 277.75, 177.5, 282.75, 182.5),
+        trace("pin27-h", "PIN_27", 282.75, 182.5, 308.375, 182.5),
+    ];
+    project.board.traces = vec![
+        trace("btn1-v", "BTN1", 268.168, 95.25, 268.168, 178.070),
+        btn1_diag.clone(),
+        trace("btn1-h", "BTN1", 308.375, 192.5, 282.598, 192.5),
+    ];
+    project.board.traces.extend(pin27_traces.clone());
+    state
+        .projects
+        .write()
+        .await
+        .insert(project.id.clone(), project);
+
+    let mx = (btn1_diag.x1 + btn1_diag.x2) / 2.0;
+    let my = (btn1_diag.y1 + btn1_diag.y2) / 2.0;
+    let response = preview_drag_route(
+        Path("hug-clearance".into()),
+        State(state.clone()),
+        Json(DragRouteRequest {
+            drag_endpoint: None,
+            traces: vec![btn1_diag.clone()],
+            picked_id: btn1_diag.id.clone(),
+            grab_x: mx,
+            grab_y: my,
+            cursor_x: mx + 4.0,
+            cursor_y: my - 4.0,
+        }),
+    )
+    .await
+    .into_response();
+    let status = response.status();
+    let body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["preview"]["safe_to_apply"], true, "{body}");
+    assert_eq!(body["preview"]["regression_issue_count"], 0, "{body}");
+
+    let routed = body["traces"].as_array().unwrap();
+    assert_eq!(routed.len(), 3, "{body}");
+    let diag = &routed[0];
+    let diag_len = (diag["x2"].as_f64().unwrap() - diag["x1"].as_f64().unwrap())
+        .hypot(diag["y2"].as_f64().unwrap() - diag["y1"].as_f64().unwrap());
+    assert!(diag_len > 24.0, "expected clamped diagonal to lengthen, got {diag_len}: {body}");
+    for moved in routed {
+        let a = (moved["x1"].as_f64().unwrap(), moved["y1"].as_f64().unwrap());
+        let b = (moved["x2"].as_f64().unwrap(), moved["y2"].as_f64().unwrap());
+        for neighbor in &pin27_traces {
+            let d = segment_segment_distance(
+                a,
+                b,
+                (neighbor.x1, neighbor.y1),
+                (neighbor.x2, neighbor.y2),
+            );
+            assert!(
+                d >= 1.6 + 1.5 - 1e-6,
+                "clearance to {} violated (dist={d}): {moved}",
+                neighbor.id
+            );
+        }
+    }
+}
+
 #[test]
 fn dragging_keeps_branched_or_pad_bound_corners_fixed() {
     let mut project = Project::new("fixed-corner");

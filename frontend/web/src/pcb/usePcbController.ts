@@ -669,6 +669,24 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
         return;
       }
       if (zoneTool.editingZoneId) zoneTool.setEditingZoneId(null);
+      if (!additive && itemHit?.kind === 'trace') {
+        const alreadyInGroup = selectedItems.some((item) => item.kind === 'trace' && item.id === itemHit.id);
+        const groupItems = alreadyInGroup ? selectedItems : [itemHit];
+        if (groupItems.every((item) => item.kind === 'trace')) {
+          const pickedTrace = traces.find((t) => t.id === itemHit.id);
+          const groupTraces = groupItems
+            .map((item) => traces.find((t) => t.id === item.id))
+            .filter((t): t is NonNullable<typeof t> => !!t);
+          if (
+            pickedTrace
+            && groupTraces.length === groupItems.length
+            && routingGestures.startMoveTraceDrag(pickedTrace, groupTraces, point, { x, y }, unitsPerPixel, groupItems)
+          ) {
+            if (!alreadyInGroup) selectOnly(itemHit);
+            return;
+          }
+        }
+      }
       beginPointerSelection(x, y, point, unitsPerPixel, additive);
       return;
     }

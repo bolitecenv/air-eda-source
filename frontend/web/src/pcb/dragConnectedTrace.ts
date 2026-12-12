@@ -1,4 +1,4 @@
-import { padSupportsCopperLayer, type PcbLayerId, type PcbSegment, type PcbVia } from './types';
+import { isCopperLayer, padSupportsCopperLayer, type PcbLayerId, type PcbSegment, type PcbVia } from './types';
 import type { BoardPadDto } from './useBoardPads';
 import { distancePointToSegment, segmentIntersectsBox } from './pcbGeometry';
 
@@ -12,6 +12,24 @@ export function pickDragEndpoint(trace:PcbSegment,x:number,y:number,unitsPerPixe
   const radius=Math.min(ENDPOINT_PICK_RADIUS_PX*unitsPerPixel,length*0.4);
   const start=Math.hypot(x-trace.x1,y-trace.y1),end=Math.hypot(x-trace.x2,y-trace.y2);
   return Math.min(start,end)<=radius ? (start<=end ? 'start' : 'end') : undefined;
+}
+
+/** True when `traces` can slide together via connected-trace dragging (non-empty, net-named, same copper layer, and parallel). */
+export function canConnectedDragTraces(traces: readonly PcbSegment[]): boolean {
+  if (traces.length === 0) return false;
+  const first = traces[0];
+  if (!first.netName || !isCopperLayer(first.layer)) return false;
+  const vx = first.x2 - first.x1;
+  const vy = first.y2 - first.y1;
+  const vLen = Math.hypot(vx, vy);
+  if (vLen <= EPS) return false;
+  return traces.every((t) => {
+    if (!t.netName || t.layer !== first.layer) return false;
+    const tx = t.x2 - t.x1;
+    const ty = t.y2 - t.y1;
+    const tLen = Math.hypot(tx, ty);
+    return tLen > EPS && Math.abs(vx * ty - vy * tx) <= EPS * vLen * tLen;
+  });
 }
 
 /** Pick copper for a possible drag; a click is still resolved by the router. */
