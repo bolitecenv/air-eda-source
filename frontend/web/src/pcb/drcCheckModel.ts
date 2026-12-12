@@ -72,15 +72,15 @@ export const DRC_CODE_META: Record<string, LocalizedDrcMeta> = {
     enDescription: 'Silkscreen stroke width is below the minimum recommended width and may break or fade during printing.',
   },
   DFM_SILK_PAD: {
-    label: 'シルク〜パッド干渉',
+    label: 'シルク〜パッド間隔不足',
     description: 'シルク文字や枠線が銅箔パッドに近接・重複しています。印刷欠けや実装性低下の恐れがあります。',
-    enLabel: 'Silkscreen overlaps pad',
+    enLabel: 'Silkscreen-to-pad clearance',
     enDescription: 'Silkscreen text or outline is too close to or overlaps a copper pad, risking clipped legend or solderability issues.',
   },
   DFM_SILK_HOLE: {
-    label: 'シルク〜穴干渉',
+    label: 'シルク〜穴間隔不足',
     description: 'シルク印刷がドリル穴またはパッド穴に近接・重なっています。穴縁で文字が切れる恐れがあります。',
-    enLabel: 'Silkscreen overlaps hole',
+    enLabel: 'Silkscreen-to-hole clearance',
     enDescription: 'Silkscreen printing is close to or overlaps a drill or pad hole, which may clip legends at the hole edge.',
   },
   DFM_CHECKS_DISABLED: {

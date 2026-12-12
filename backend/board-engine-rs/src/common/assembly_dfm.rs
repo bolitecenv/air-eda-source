@@ -248,9 +248,25 @@ pub fn assembly_dfm_issues(
             }
         }
     }
-    // Evaluate final emitted silk, not library strokes that the explicit board
+    // Evaluate final emitted silk, not library strokes that the effective board
     // policy already clips. Include THT holes and both physical board sides.
     let resolved = resolve_board_pads(project, library);
+    let mut width_findings: std::collections::BTreeMap<
+        (String, String),
+        (f64, IssueObject, Option<IssueLocation>),
+    > = std::collections::BTreeMap::new();
+    let mut clearance_findings: std::collections::BTreeMap<
+        (
+            &'static str,
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ),
+        (f64, &'static str, IssueObject, IssueObject, Option<IssueLocation>),
+    > = std::collections::BTreeMap::new();
     for s in crate::board::build_board_silk(project, library, &resolved) {
         let obj = IssueObject {
             kind: "silkscreen".into(),
@@ -262,7 +278,14 @@ pub fn assembly_dfm_issues(
             .first()
             .map(|p| IssueLocation::default().with_point(p[0], p[1]));
         if s.width < 1.5 - EPS {
-            issues.push(advisory(DfmCheck { code: "DFM_SILK_WIDTH", label: "Silkscreen width", hint: "JLCPCB minimum line width is 0.15 mm. Preserve readable text and orientation marks." }, [obj.clone(), IssueObject::default()], Some(&s.side), s.width, 1.0, 1.5, loc.clone()));
+            width_findings
+                .entry((s.side.clone(), s.part_id.clone()))
+                .and_modify(|e| {
+                    if s.width < e.0 {
+                        *e = (s.width, obj.clone(), loc.clone());
+                    }
+                })
+                .or_insert((s.width, obj.clone(), loc.clone()));
         }
         for ab in s.points.windows(2) {
             let mut nearest_pad = (f64::INFINITY, IssueObject::default());
@@ -318,21 +341,72 @@ pub fn assembly_dfm_issues(
                     );
                 }
             }
+            let seg_loc = Some(
+                IssueLocation::default()
+                    .with_point((ab[0][0] + ab[1][0]) / 2.0, (ab[0][1] + ab[1][1]) / 2.0),
+            );
             for (code, label, (gap, other)) in [
                 ("DFM_SILK_PAD", "Silkscreen to copper pad", nearest_pad),
                 ("DFM_SILK_HOLE", "Silkscreen to physical hole", nearest_hole),
             ] {
                 let minimum = if code == "DFM_SILK_PAD" { 1.5 } else { 1.8 };
                 if gap < minimum - EPS {
-                    let finding = advisory(DfmCheck { code, label, hint: "JLCPCB pad-to-silkscreen minimum is 0.15 mm. Hole-to-legend spacing is a readability recommendation, not a copper clearance. Preserve required markings." }, [obj.clone(), other], Some(&s.side), gap, minimum, minimum, loc.clone());
-                    issues.push(if code == "DFM_SILK_HOLE" {
-                        recommendation(finding)
-                    } else {
-                        finding
-                    });
+                    let key = (
+                        code,
+                        s.side.clone(),
+                        s.part_id.clone(),
+                        other.kind.clone(),
+                        other.id.clone(),
+                        other.part_id.clone(),
+                        other.pad.clone(),
+                    );
+                    clearance_findings
+                        .entry(key)
+                        .and_modify(|e| {
+                            if gap < e.0 {
+                                *e = (gap, label, obj.clone(), other.clone(), seg_loc.clone());
+                            }
+                        })
+                        .or_insert((gap, label, obj.clone(), other, seg_loc.clone()));
                 }
             }
         }
+    }
+    for ((side, _), (width, obj, loc)) in width_findings {
+        issues.push(advisory(
+            DfmCheck {
+                code: "DFM_SILK_WIDTH",
+                label: "Silkscreen width",
+                hint: "JLCPCB minimum line width is 0.15 mm. Preserve readable text and orientation marks.",
+            },
+            [obj, IssueObject::default()],
+            Some(&side),
+            width,
+            1.0,
+            1.5,
+            loc,
+        ));
+    }
+    for ((code, side, _, _, _, _, _), (gap, label, obj, other, loc)) in clearance_findings {
+        let minimum = if code == "DFM_SILK_PAD" { 1.5 } else { 1.8 };
+        let finding = advisory(
+            DfmCheck {
+                code,
+                label,
+                hint: "JLCPCB pad-to-silkscreen minimum is 0.15 mm. Hole-to-legend spacing is a readability recommendation, not a copper clearance. Preserve required markings.",
+            },
+            [obj, other],
+            Some(&side),
+            gap,
+            minimum,
+            minimum,
+            loc,
+        );
+        issues.push(if code == "DFM_SILK_HOLE" {
+            recommendation(finding)
+        } else {
+            finding
+        });
     }
     issues
 }
@@ -396,5 +470,123 @@ mod tests {
         p.design_rules.jlcdfm_assembly_checks = true;
         let round: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert!(round.design_rules.jlcdfm_assembly_checks);
+    }
+
+    #[test]
+    fn silkscreen_policy_defaults_and_deduplicates_per_segment() {
+        use crate::common::footprint::KicadSilkDto;
+        use crate::library_state::{FootprintBody, FootprintModel, FootprintPad};
+        use core_rs::{BoardPart, BoardSilkscreenPolicy, BoardTrace};
+
+        let mut p = Project::new("silk");
+        p.design_rules.jlcdfm_assembly_checks = true;
+        p.board.soldermask_expansion = Some(0.0);
+        p.board.parts.push(BoardPart {
+            id: "part-u1".into(),
+            component_id: "u1".into(),
+            component_path: None,
+            source_key: None,
+            refdes: "U1".into(),
+            footprint_ref: "FP_SILK".into(),
+            x: 0.0,
+            y: 0.0,
+            layer: "front".into(),
+            rotation: 0.0,
+            flipped: false,
+            lock: None,
+        });
+        // Pad spans [-5, 5] x [-3, 3]. A 2-segment polyline at y = 4.8 with
+        // width 1.2 has gap = (4.8 - 0.6) - 3.0 = 1.2 (0.12 mm < 0.15 mm).
+        let mut lib = HashMap::new();
+        lib.insert(
+            "FP_SILK".into(),
+            ComponentFootprint {
+                id: "FP_SILK".into(),
+                supplier: String::new(),
+                supplier_part_number: String::new(),
+                manufacturer: None,
+                mpn: None,
+                symbol_ref: None,
+                footprint_ref: Some("FP_SILK".into()),
+                model_3d_ref: None,
+                footprint_model: Some(FootprintModel {
+                    width: 20.0,
+                    height: 12.0,
+                    body: FootprintBody {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 20.0,
+                        height: 12.0,
+                        round: None,
+                    },
+                    pads: vec![FootprintPad {
+                        pin: "1".into(),
+                        x: 5.0,
+                        y: 3.0,
+                        width: 10.0,
+                        height: 6.0,
+                        round: Some(false),
+                        shape: Some("rect".into()),
+                        angle: None,
+                        roundrect_rratio: None,
+                        plated_through: Some(false),
+                        hole_diameter: None,
+                        hole_shape: None,
+                        hole_width: None,
+                        hole_height: None,
+                        opposite_side: None,
+                    }],
+                    silk: vec![KicadSilkDto {
+                        side: "front".into(),
+                        width: 1.2,
+                        points: vec![[0.0, 10.8], [10.0, 10.8], [20.0, 10.8]],
+                    }],
+                }),
+                pins: Vec::new(),
+                added_at: String::new(),
+                origin: None,
+                ..Default::default()
+            },
+        );
+
+        // With jlcdfm_assembly_checks = true and no explicit policy, default policy
+        // widens and clips the footprint silkscreen so no DFM_SILK_* issues fire.
+        let default_issues = assembly_dfm_issues(&p, &lib);
+        assert!(
+            !default_issues
+                .iter()
+                .any(|i| i.code == "DFM_SILK_PAD" || i.code == "DFM_SILK_WIDTH"),
+            "unexpected DFM silk issues: {default_issues:?}"
+        );
+
+        // With an explicit tighter policy, the 2-segment polyline violates
+        // 0.15 mm width and pad clearance, deduplicated to 1 issue per code/target.
+        p.board.silkscreen_policy = Some(BoardSilkscreenPolicy {
+            min_line_width: 1.0,
+            mask_clearance: 1.0,
+            edge_clearance: 2.0,
+        });
+        let issues = assembly_dfm_issues(&p, &lib);
+        assert_eq!(
+            issues.iter().filter(|i| i.code == "DFM_SILK_WIDTH").count(),
+            1
+        );
+        assert_eq!(
+            issues.iter().filter(|i| i.code == "DFM_SILK_PAD").count(),
+            1
+        );
+
+        // Authored silkscreen traces crossing a pad still trigger DRC checks.
+        p.board.traces.push(BoardTrace {
+            id: "silk-1".into(),
+            layer: "silkscreen".into(),
+            width: 1.5,
+            net_name: None,
+            x1: -2.0,
+            y1: 0.0,
+            x2: 2.0,
+            y2: 0.0,
+        });
+        assert!(!crate::common::board_graphics::authored_silk_drc(&p, &lib).is_empty());
     }
 }

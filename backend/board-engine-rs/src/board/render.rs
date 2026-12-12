@@ -296,7 +296,14 @@ pub fn build_board_silk(
     pads: &[BoardPad],
 ) -> Vec<RenderSilk> {
     let mut out: Vec<RenderSilk> = Vec::new();
-    let policy = project.board.silkscreen_policy.as_ref();
+    let effective_policy = project.board.silkscreen_policy.clone().or_else(|| {
+        project.design_rules.jlcdfm_assembly_checks.then_some(core_rs::BoardSilkscreenPolicy {
+            min_line_width: 1.5,
+            mask_clearance: 1.5,
+            edge_clearance: 2.0,
+        })
+    });
+    let policy = effective_policy.as_ref();
     let mask = build_project_mask(project, library, pads);
     let outline = crate::common::geometry::board_outline_polygon(&project.board);
     for t in &project.board.traces {
@@ -387,7 +394,7 @@ pub fn build_board_silk(
                             b,
                             width,
                         ) >= policy.mask_clearance - 1e-6
-                        && outline.as_ref().is_some_and(|o| {
+                        && outline.as_ref().is_none_or(|o| {
                             point_in_polygon(a[0], a[1], o)
                                 && point_in_polygon(b[0], b[1], o)
                                 && crate::common::geometry::segment_polygon_boundary_distance(
