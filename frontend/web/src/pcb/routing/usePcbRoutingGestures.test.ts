@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dragValidationRefusal, snapDragEndpointTarget } from './usePcbRoutingGestures';
-import type { NetAnchor } from '../usePcbConnectivityGeometry';
+import { blocksDragForInteriorContacts, dragValidationRefusal, snapDragEndpointTarget } from './usePcbRoutingGestures';
+import type { LiveBoardPad, NetAnchor } from '../usePcbConnectivityGeometry';
 import type { PcbSegment, PcbVia } from '../types';
 
 describe('dragValidationRefusal', () => {
@@ -164,5 +164,23 @@ describe('snapDragEndpointTarget', () => {
       vias: [],
       traces: [dragged, sameCornerConnected],
     })).toEqual({ x: 360.0, y: 110.0 });
+  });
+
+  it('allows endpoint drag across an interior same-net pad while still blocking mid-segment drag', () => {
+    const r7Pad: LiveBoardPad = {
+      component_id: 'r7',
+      pin: '1',
+      net: 'PIN_20_BOOT1',
+      x: 355.75,
+      y: 120.0,
+      w: 8.0,
+      h: 9.5,
+      side: 'front',
+      plated: false,
+      angle: 0,
+      shape: 'rect',
+    };
+    expect(blocksDragForInteriorContacts({ endpoint: 'end', group: [dragged] }, [dragged], [], [r7Pad])).toBe(false);
+    expect(blocksDragForInteriorContacts({ endpoint: undefined, group: [dragged] }, [dragged], [], [r7Pad])).toBe(true);
   });
 });

@@ -97,6 +97,17 @@ export function snapDragEndpointTarget({
   return bestTracePoint ?? point;
 }
 
+/** Mid-segment drags cannot relocate interior pads, vias, or branches cleanly;
+ * endpoint drags preserve them by splitting at the furthest interior contact. */
+export function blocksDragForInteriorContacts(
+  drag: { endpoint?: 'start' | 'end'; group: readonly PcbSegment[] },
+  traces: readonly PcbSegment[],
+  vias: readonly PcbVia[],
+  livePads: readonly LiveBoardPad[],
+): boolean {
+  return !drag.endpoint && drag.group.some((trace) => hasInteriorContacts(trace, traces, vias, livePads));
+}
+
 /** Why the server refused a bus route, in the editor's words. The server
  * names the member that failed; that is what the operator needs to see. */
 export function busRefusal(body: string): string {
@@ -366,8 +377,7 @@ export function usePcbRoutingGestures({
   }
 
   async function commitConnectedTraceDrag(drag: NonNullable<typeof routeDragRef.current>) {
-    const group = drag.group;
-    if (group.some(trace => hasInteriorContacts(trace, traces, vias, livePads))) {
+    if (blocksDragForInteriorContacts(drag, traces, vias, livePads)) {
       setRouteDragPreview([]);
       setRouteDragRemovedIds([]);
       setStatus('配線途中に分岐やパッドがあるため移動できません。');

@@ -991,6 +991,122 @@ fn retract_terminal_stubs(
     cur
 }
 
+/// Find the furthest strictly-interior same-net contact point along `fixed -> join`
+/// so endpoint dragging preserves existing connections to intermediate pads, vias,
+/// or branches on `trace`.
+fn find_interior_split_point(
+    project: &Project,
+    pads: &[BoardPad],
+    trace: &BoardTrace,
+    net: &str,
+    fixed: (f64, f64),
+    join: (f64, f64),
+    neighbour_id: Option<&str>,
+) -> Option<(f64, f64)> {
+    let (dx, dy) = (join.0 - fixed.0, join.1 - fixed.1);
+    let len2 = dx * dx + dy * dy;
+    let len = len2.sqrt();
+    if len <= 1e-5 {
+        return None;
+    }
+    let half_w = trace.width / 2.0;
+    let mut best_t: Option<f64> = None;
+    let mut offer = |t: f64| {
+        if t * len > 1e-5 && (1.0 - t) * len > 1e-5 && best_t.is_none_or(|b| t > b) {
+            best_t = Some(t);
+        }
+    };
+    let project_t = |pt: (f64, f64)| (((pt.0 - fixed.0) * dx + (pt.1 - fixed.1) * dy) / len2).clamp(0.0, 1.0);
+
+    for p in pads {
+        if p.net.as_deref() != Some(net) || !pad_supports_layer(p, &trace.layer) {
+            continue;
+        }
+        if p.land().point_sdf(fixed.0, fixed.1) <= half_w + 1e-6
+            || p.land().point_sdf(join.0, join.1) <= half_w + 1e-6
+        {
+            continue;
+        }
+        let b = p.bounds();
+        if segment_rect_distance(fixed, join, p.cx, p.cy, (b[2] - b[0]) / 2.0, (b[3] - b[1]) / 2.0)
+            > half_w + 1e-6
+        {
+            continue;
+        }
+        let tc = project_t((p.cx, p.cy));
+        let pc = (fixed.0 + tc * dx, fixed.1 + tc * dy);
+        if p.land().point_sdf(pc.0, pc.1) <= half_w + 1e-6 {
+            offer(tc);
+        } else {
+            for k in (1..=16).rev() {
+                let tk = k as f64 / 17.0;
+                let pk = (fixed.0 + tk * dx, fixed.1 + tk * dy);
+                if p.land().point_sdf(pk.0, pk.1) <= half_w + 1e-6 {
+                    offer(tk);
+                    break;
+                }
+            }
+        }
+    }
+
+    for v in &project.board.vias {
+        if v.net_name.as_deref() != Some(net) {
+            continue;
+        }
+        let r = v.diameter / 2.0 + half_w;
+        if (v.x - fixed.0).hypot(v.y - fixed.1) <= r + 1e-6
+            || (v.x - join.0).hypot(v.y - join.1) <= r + 1e-6
+        {
+            continue;
+        }
+        if crate::geometry::point_segment_distance(v.x, v.y, fixed.0, fixed.1, join.0, join.1)
+            <= r + 1e-6
+        {
+            offer(project_t((v.x, v.y)));
+        }
+    }
+
+    for other in &project.board.traces {
+        if other.id == trace.id
+            || neighbour_id == Some(other.id.as_str())
+            || other.layer != trace.layer
+            || other.net_name.as_deref() != Some(net)
+        {
+            continue;
+        }
+        let r = (other.width + trace.width) / 2.0;
+        for ep in [(other.x1, other.y1), (other.x2, other.y2)] {
+            if (ep.0 - fixed.0).hypot(ep.1 - fixed.1) <= r + 1e-6
+                || (ep.0 - join.0).hypot(ep.1 - join.1) <= r + 1e-6
+            {
+                continue;
+            }
+            if crate::geometry::point_segment_distance(
+                ep.0, ep.1, fixed.0, fixed.1, join.0, join.1,
+            ) <= r + 1e-6
+            {
+                offer(project_t(ep));
+            }
+        }
+        if point_segment_distance(fixed.0, fixed.1, other) > r + 1e-6
+            && point_segment_distance(join.0, join.1, other) > r + 1e-6
+        {
+            let (ox, oy) = (other.x2 - other.x1, other.y2 - other.y1);
+            let denom = dx * oy - dy * ox;
+            if denom.abs() > 1e-8 * len * ox.hypot(oy) {
+                let (rx, ry) = (other.x1 - fixed.0, other.y1 - fixed.1);
+                let t = (rx * oy - ry * ox) / denom;
+                let u = (rx * dy - ry * dx) / denom;
+                if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+                    offer(t);
+                }
+            }
+        }
+    }
+
+    best_t.map(|t| (fixed.0 + t * dx, fixed.1 + t * dy))
+}
+
 fn endpoint_drag(
     project: &Project,
     request: &DragRouteRequest,
@@ -1114,15 +1230,28 @@ fn endpoint_drag(
     if let Some((other, _)) = neighbour {
         removed.push(other.id.clone());
     }
-    let fixed = retract_terminal_stubs(
+    let interior_split = find_interior_split_point(
         project,
         pads,
+        trace,
         net,
-        &trace.layer,
-        &mut removed,
         fixed,
-        trace.width,
+        join,
+        neighbour.map(|(other, _)| other.id.as_str()),
     );
+    let fixed = if let Some(split_pt) = interior_split {
+        split_pt
+    } else {
+        retract_terminal_stubs(
+            project,
+            pads,
+            net,
+            &trace.layer,
+            &mut removed,
+            fixed,
+            trace.width,
+        )
+    };
     let neighbour = neighbour.map(|(other, far)| {
         let retracted_far = retract_terminal_stubs(
             project,
@@ -1154,6 +1283,25 @@ fn endpoint_drag(
     }
     let mut working = project.clone();
     working.board.traces.retain(|t| !removed.contains(&t.id));
+    let mut preserved_prefix = interior_split.map(|split_pt| BoardTrace {
+        id: "__preserved-prefix__".into(),
+        layer: trace.layer.clone(),
+        width: trace.width,
+        net_name: trace.net_name.clone(),
+        x1: match request.drag_endpoint.as_deref() {
+            Some("start") => trace.x2,
+            _ => trace.x1,
+        },
+        y1: match request.drag_endpoint.as_deref() {
+            Some("start") => trace.y2,
+            _ => trace.y1,
+        },
+        x2: split_pt.0,
+        y2: split_pt.1,
+    });
+    if let Some(prefix) = preserved_prefix.as_ref() {
+        working.board.traces.push(prefix.clone());
+    }
     let mut operations: Vec<ChangeSetOperation> = removed
         .iter()
         .map(|id| ChangeSetOperation::RemoveTrace {
@@ -1199,7 +1347,7 @@ fn endpoint_drag(
             active_legs.push((start, width));
         }
     }
-    if active_legs.is_empty() {
+    if active_legs.is_empty() && preserved_prefix.is_none() {
         return Err("endpoint route is empty".into());
     }
     let resolve_leg = |start: (f64, f64), width: f64| {
@@ -1472,7 +1620,9 @@ fn endpoint_drag(
             (total_len * 1000.0).round() as i64,
         )
     };
-    let chosen: Vec<(f64, Vec<InteractiveRouteSegment>)> = if active_legs.len() == 2 {
+    let chosen: Vec<(f64, Vec<InteractiveRouteSegment>)> = if active_legs.is_empty() {
+        Vec::new()
+    } else if active_legs.len() == 2 {
         let (start0, w0) = active_legs[0];
         let (start1, w1) = active_legs[1];
         let r0 = resolve_leg(start0, w0);
@@ -1743,7 +1893,7 @@ fn endpoint_drag(
         };
         vec![(width, segments)]
     };
-    let emitted: Vec<(f64, InteractiveRouteSegment)> = if chosen.len() == 2 {
+    let mut emitted: Vec<(f64, InteractiveRouteSegment)> = if chosen.len() == 2 {
         assemble_dual_leg_segments(chosen[0].0, &chosen[0].1, chosen[1].0, &chosen[1].1)
     } else {
         chosen
@@ -1751,7 +1901,42 @@ fn endpoint_drag(
             .flat_map(|(width, segments)| segments.into_iter().map(move |s| (width, s)))
             .collect()
     };
+    if let Some(prefix) = preserved_prefix.as_mut() {
+        working.board.traces.retain(|t| t.id != prefix.id);
+        let split_pt = (prefix.x2, prefix.y2);
+        let touching_split: Vec<usize> = emitted
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, s))| {
+                (s.x1 - split_pt.0).hypot(s.y1 - split_pt.1) < 1e-6
+                    || (s.x2 - split_pt.0).hypot(s.y2 - split_pt.1) < 1e-6
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if touching_split.len() == 1 {
+            let idx = touching_split[0];
+            let (seg_w, seg) = &emitted[idx];
+            if (*seg_w - prefix.width).abs() < 1e-6
+                && (seg.x1 - split_pt.0).hypot(seg.y1 - split_pt.1) < 1e-6
+                && unit_vec(prefix.x2 - prefix.x1, prefix.y2 - prefix.y1)
+                    .zip(unit_vec(seg.x2 - seg.x1, seg.y2 - seg.y1))
+                    .is_some_and(|(a, b)| a.0 * b.0 + a.1 * b.1 > 1.0 - 1e-4)
+            {
+                prefix.x2 = seg.x2;
+                prefix.y2 = seg.y2;
+                emitted.remove(idx);
+            }
+        }
+    }
     let mut output = Vec::new();
+    if let Some(mut prefix) = preserved_prefix {
+        prefix.id = next_board_id(&working.board, "drag-trace");
+        working.board.traces.push(prefix.clone());
+        operations.push(ChangeSetOperation::AddTrace {
+            trace: prefix.clone(),
+        });
+        output.push(prefix);
+    }
     for (width, segment) in emitted {
         let replacement = BoardTrace {
             id: next_board_id(&working.board, "drag-trace"),

@@ -1445,9 +1445,9 @@ async fn drag_dangling_endpoint_connects_to_fine_pitch_pad_between_neighbors() {
             footprint_model: Some(
                 serde_json::from_value(serde_json::json!({
                     "width": 10,
-                    "height": 10,
-                    "body": {"x": 0, "y": 0, "width": 10, "height": 10},
-                    "pads": [{"pin": "1", "x": 2.0, "y": 2.0, "width": 4.0, "height": 4.0}]
+                    "height": 12,
+                    "body": {"x": 0, "y": 0, "width": 10, "height": 12},
+                    "pads": [{"pin": "1", "x": 0.0, "y": 0.0, "width": 8.0, "height": 9.5}]
                 }))
                 .unwrap(),
             ),
@@ -1499,8 +1499,8 @@ async fn drag_dangling_endpoint_connects_to_fine_pitch_pad_between_neighbors() {
         source_key: None,
         refdes: "R7".into(),
         footprint_ref: "Test:R7Pad".into(),
-        x: 361.75,
-        y: 107.5,
+        x: 351.75,
+        y: 115.25,
         rotation: 0.,
         flipped: false,
         layer: "front".into(),
@@ -1613,6 +1613,47 @@ async fn drag_dangling_endpoint_connects_to_fine_pitch_pad_between_neighbors() {
     assert_eq!(body["preview"]["safe_to_apply"], true, "{body}");
     assert_eq!(body["preview"]["new_issue_count"], 0, "{body}");
     assert_eq!(body["preview"]["regression_issue_count"], 0, "{body}");
+    assert_eq!(body["traces"].as_array().unwrap().len(), 2, "{body}");
+    assert_eq!(
+        body["preview"]["affected_nets"][0]["after"]["completion"],
+        serde_json::json!(1.0),
+        "{body}"
+    );
+
+    // Dragging the dangling endpoint off-axis keeps the prefix through R7.1 intact.
+    let off_axis = preview_drag_route(
+        Path("fine-pitch-pin20".into()),
+        State(state.clone()),
+        Json(DragRouteRequest {
+            cursor_x: 340.0,
+            cursor_y: 118.75,
+            ..request.clone()
+        }),
+    )
+    .await
+    .into_response();
+    let off_axis_status = off_axis.status();
+    let off_axis_body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(off_axis.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(off_axis_status, StatusCode::OK, "{off_axis_body}");
+    assert_eq!(
+        off_axis_body["preview"]["safe_to_apply"], true,
+        "{off_axis_body}"
+    );
+    let off_traces = off_axis_body["traces"].as_array().unwrap();
+    assert!(
+        off_traces.iter().any(|t| {
+            (t["x1"].as_f64().unwrap() - 361.75).abs() < 1e-3
+                && (t["y1"].as_f64().unwrap() - 111.5).abs() < 1e-3
+                && (t["x2"].as_f64().unwrap() - 354.5).abs() < 1e-3
+                && (t["y2"].as_f64().unwrap() - 118.75).abs() < 1e-3
+        }),
+        "expected preserved prefix through R7.1: {off_axis_body}"
+    );
 
     // Also verify A* detour path when a foreign trace forces routing around an obstacle into U1.20.
     state
