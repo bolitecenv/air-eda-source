@@ -18,6 +18,8 @@ pub enum ViaViolationKind {
     TrackClearance,
     ViaShort,
     ViaClearance,
+    ViaHoleClearance,
+    HoleCopperClearance,
     OutsideOutline,
     EdgeClearance,
 }
@@ -76,6 +78,16 @@ impl ViaClearanceViolation {
             ViaViolationKind::ViaClearance => {
                 format!(
                     "Via-to-via clearance is {gap_mm:.3} mm (requires >= {req_mm:.3} mm){target}"
+                )
+            }
+            ViaViolationKind::ViaHoleClearance => {
+                format!(
+                    "Via drill-to-drill spacing is {gap_mm:.3} mm (requires >= {req_mm:.3} mm){target}"
+                )
+            }
+            ViaViolationKind::HoleCopperClearance => {
+                format!(
+                    "Via drill-to-copper spacing is {gap_mm:.3} mm (requires >= {req_mm:.3} mm){target}"
                 )
             }
             ViaViolationKind::OutsideOutline => {
@@ -196,6 +208,94 @@ pub fn check_via_vs_via(
     }
 }
 
+/// Edge-to-edge gap between two drilled holes.
+pub fn via_drill_gap(
+    vx1: f64,
+    vy1: f64,
+    drill1: f64,
+    vx2: f64,
+    vy2: f64,
+    drill2: f64,
+) -> f64 {
+    (vx1 - vx2).hypot(vy1 - vy2) - (drill1 + drill2) / 2.0
+}
+
+/// Drilled hole-to-hole clearance check (applies regardless of net whenever spans drill through the same dielectric).
+pub fn check_via_vs_via_drill(
+    vx1: f64,
+    vy1: f64,
+    drill1: f64,
+    vx2: f64,
+    vy2: f64,
+    drill2: f64,
+    min_hole_clearance: f64,
+    epsilon: f64,
+) -> Option<(ViaViolationKind, f64)> {
+    let gap = via_drill_gap(vx1, vy1, drill1, vx2, vy2, drill2);
+    if gap + epsilon < min_hole_clearance {
+        Some((ViaViolationKind::ViaHoleClearance, gap))
+    } else {
+        None
+    }
+}
+
+/// Drilled hole edge to pad copper clearance check.
+pub fn check_hole_vs_pad(
+    vx: f64,
+    vy: f64,
+    drill: f64,
+    pad: &Land,
+    min_hole_clearance: f64,
+    epsilon: f64,
+) -> Option<(ViaViolationKind, f64)> {
+    let gap = pad.point_sdf(vx, vy) - drill / 2.0;
+    if gap + epsilon < min_hole_clearance {
+        Some((ViaViolationKind::HoleCopperClearance, gap))
+    } else {
+        None
+    }
+}
+
+/// Drilled hole edge to track copper clearance check.
+pub fn check_hole_vs_track(
+    vx: f64,
+    vy: f64,
+    drill: f64,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    width: f64,
+    min_hole_clearance: f64,
+    epsilon: f64,
+) -> Option<(ViaViolationKind, f64)> {
+    let gap = point_segment_distance(vx, vy, x1, y1, x2, y2) - width / 2.0 - drill / 2.0;
+    if gap + epsilon < min_hole_clearance {
+        Some((ViaViolationKind::HoleCopperClearance, gap))
+    } else {
+        None
+    }
+}
+
+/// Drilled hole edge to foreign via land clearance check.
+pub fn check_hole_vs_via_land(
+    vx: f64,
+    vy: f64,
+    drill: f64,
+    ox: f64,
+    oy: f64,
+    other_diameter: f64,
+    min_hole_clearance: f64,
+    epsilon: f64,
+) -> Option<(ViaViolationKind, f64)> {
+    let gap = (vx - ox).hypot(vy - oy) - drill / 2.0 - other_diameter / 2.0;
+    if gap + epsilon < min_hole_clearance {
+        Some((ViaViolationKind::HoleCopperClearance, gap))
+    } else {
+        None
+    }
+}
+
 /// Pure single-via vs board outline clearance check.
 pub fn check_via_vs_outline(
     vx: f64,
@@ -248,6 +348,8 @@ pub struct ViaCheckVia {
     pub x: f64,
     pub y: f64,
     pub diameter: f64,
+    #[serde(default)]
+    pub drill: f64,
     pub same_net: bool,
     pub min_layer: usize,
     pub max_layer: usize,
@@ -261,10 +363,16 @@ pub struct ViaCheckVia {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ViaClearanceScene {
     pub via_diameter: f64,
+    #[serde(default)]
+    pub via_drill: f64,
     pub layer_count: usize,
     pub min_layer: usize,
     pub max_layer: usize,
     pub edge_clearance: f64,
+    #[serde(default)]
+    pub min_via_hole_clearance: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_hole_clearance: Option<f64>,
     #[serde(default)]
     pub pads: Vec<ViaCheckPad>,
     #[serde(default)]
@@ -315,29 +423,52 @@ impl ViaClearanceScene {
         }
     }
 
-    /// Check candidate via with scene's default diameter & span.
+    /// Check candidate via with scene's default diameter, drill & span.
     pub fn check(
         &self,
         vx: f64,
         vy: f64,
         outline: Option<&[[f64; 2]]>,
     ) -> Option<ViaClearanceViolation> {
-        self.check_with_spec(
+        self.check_with_spec_and_drill(
             vx,
             vy,
             self.via_diameter,
+            self.via_drill,
             (self.min_layer, self.max_layer),
             self.layer_count,
             outline,
         )
     }
 
-    /// Check candidate via with explicit diameter & layer span.
+    /// Check candidate via with explicit diameter & layer span (uses scene's default `via_drill`).
     pub fn check_with_spec(
         &self,
         vx: f64,
         vy: f64,
         via_diameter: f64,
+        span: (usize, usize),
+        layer_count: usize,
+        outline: Option<&[[f64; 2]]>,
+    ) -> Option<ViaClearanceViolation> {
+        self.check_with_spec_and_drill(
+            vx,
+            vy,
+            via_diameter,
+            self.via_drill,
+            span,
+            layer_count,
+            outline,
+        )
+    }
+
+    /// Check candidate via with explicit diameter, drill & layer span.
+    pub fn check_with_spec_and_drill(
+        &self,
+        vx: f64,
+        vy: f64,
+        via_diameter: f64,
+        via_drill: f64,
         span: (usize, usize),
         layer_count: usize,
         outline: Option<&[[f64; 2]]>,
@@ -391,6 +522,28 @@ impl ViaClearanceScene {
                     },
                 );
             }
+            if !pad.same_net {
+                if let Some(hole_clr) = self.min_hole_clearance.filter(|_| via_drill > 0.0) {
+                    if let Some((kind, gap)) = check_hole_vs_pad(
+                        vx,
+                        vy,
+                        via_drill,
+                        &pad.land,
+                        hole_clr,
+                        VIA_CLEARANCE_EPSILON,
+                    ) {
+                        Self::record_worst(
+                            &mut best,
+                            ViaClearanceViolation {
+                                kind,
+                                gap,
+                                required: hole_clr,
+                                target: pad.label.clone(),
+                            },
+                        );
+                    }
+                }
+            }
         }
 
         for trace in &self.traces {
@@ -420,6 +573,30 @@ impl ViaClearanceScene {
                     },
                 );
             }
+            if let Some(hole_clr) = self.min_hole_clearance.filter(|_| via_drill > 0.0) {
+                if let Some((kind, gap)) = check_hole_vs_track(
+                    vx,
+                    vy,
+                    via_drill,
+                    trace.x1,
+                    trace.y1,
+                    trace.x2,
+                    trace.y2,
+                    trace.width,
+                    hole_clr,
+                    VIA_CLEARANCE_EPSILON,
+                ) {
+                    Self::record_worst(
+                        &mut best,
+                        ViaClearanceViolation {
+                            kind,
+                            gap,
+                            required: hole_clr,
+                            target: trace.label.clone(),
+                        },
+                    );
+                }
+            }
         }
 
         for via in &self.vias {
@@ -430,25 +607,74 @@ impl ViaClearanceScene {
             if via.same_net && (vx - via.x).hypot(vy - via.y) <= 1e-4 {
                 continue;
             }
-            if let Some((kind, gap)) = check_via_vs_via(
-                vx,
-                vy,
-                via_diameter,
-                via.x,
-                via.y,
-                via.diameter,
-                via.clearance,
-                VIA_CLEARANCE_EPSILON,
-            ) {
-                Self::record_worst(
-                    &mut best,
-                    ViaClearanceViolation {
-                        kind,
-                        gap,
-                        required: via.clearance,
-                        target: via.label.clone(),
-                    },
-                );
+            let drill_overlaps = span.0 < via.max_layer && via.min_layer < span.1;
+            if !(via.same_net && !drill_overlaps) {
+                if let Some((kind, gap)) = check_via_vs_via(
+                    vx,
+                    vy,
+                    via_diameter,
+                    via.x,
+                    via.y,
+                    via.diameter,
+                    via.clearance,
+                    VIA_CLEARANCE_EPSILON,
+                ) {
+                    Self::record_worst(
+                        &mut best,
+                        ViaClearanceViolation {
+                            kind,
+                            gap,
+                            required: via.clearance,
+                            target: via.label.clone(),
+                        },
+                    );
+                }
+            }
+            if drill_overlaps && via_drill > 0.0 && via.drill > 0.0 && self.min_via_hole_clearance > 0.0 {
+                if let Some((kind, gap)) = check_via_vs_via_drill(
+                    vx,
+                    vy,
+                    via_drill,
+                    via.x,
+                    via.y,
+                    via.drill,
+                    self.min_via_hole_clearance,
+                    VIA_CLEARANCE_EPSILON,
+                ) {
+                    Self::record_worst(
+                        &mut best,
+                        ViaClearanceViolation {
+                            kind,
+                            gap,
+                            required: self.min_via_hole_clearance,
+                            target: via.label.clone(),
+                        },
+                    );
+                }
+            }
+            if !via.same_net {
+                if let Some(hole_clr) = self.min_hole_clearance.filter(|_| via_drill > 0.0) {
+                    if let Some((kind, gap)) = check_hole_vs_via_land(
+                        vx,
+                        vy,
+                        via_drill,
+                        via.x,
+                        via.y,
+                        via.diameter,
+                        hole_clr,
+                        VIA_CLEARANCE_EPSILON,
+                    ) {
+                        Self::record_worst(
+                            &mut best,
+                            ViaClearanceViolation {
+                                kind,
+                                gap,
+                                required: hole_clr,
+                                target: via.label.clone(),
+                            },
+                        );
+                    }
+                }
             }
         }
 
@@ -480,10 +706,13 @@ mod tests {
         // to each pad (< 0.127 mm min_clearance and < 0.20 mm min_via_pad_clearance).
         let scene = ViaClearanceScene {
             via_diameter: 6.0,
+            via_drill: 3.0,
             layer_count: 2,
             min_layer: 0,
             max_layer: 1,
             edge_clearance: 3.0,
+            min_via_hole_clearance: 2.0,
+            min_hole_clearance: None,
             pads: vec![
                 ViaCheckPad {
                     land: rect_land(-8.0, 0.0, 7.5, 9.0),
@@ -529,10 +758,13 @@ mod tests {
         let outline = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
         let scene = ViaClearanceScene {
             via_diameter: 6.0,
+            via_drill: 3.0,
             layer_count: 2,
             min_layer: 0,
             max_layer: 1,
             edge_clearance: 3.0,
+            min_via_hole_clearance: 2.0,
+            min_hole_clearance: None,
             pads: vec![],
             traces: vec![ViaCheckTrace {
                 x1: 20.0,
@@ -548,6 +780,7 @@ mod tests {
                 x: 50.0,
                 y: 50.0,
                 diameter: 6.0,
+                drill: 3.0,
                 same_net: false,
                 min_layer: 0,
                 max_layer: 1,
@@ -582,5 +815,72 @@ mod tests {
 
         // Clear spot passes
         assert!(scene.check(30.0, 70.0, Some(&outline)).is_none());
+    }
+
+    #[test]
+    fn checks_via_drill_to_drill_stacked_microvias_and_hole_to_copper() {
+        // Same-net vias where copper lands stay clear (gap = 2.5 >= 2.0) yet
+        // min_via_hole_clearance = 6.0 demands >= 9.0 center distance: rejected!
+        let drill_scene = ViaClearanceScene {
+            via_diameter: 5.0,
+            via_drill: 4.0,
+            layer_count: 4,
+            min_layer: 0,
+            max_layer: 3,
+            edge_clearance: 2.0,
+            min_via_hole_clearance: 6.0,
+            min_hole_clearance: Some(4.0),
+            pads: vec![],
+            traces: vec![ViaCheckTrace {
+                x1: 10.0,
+                y1: 80.0,
+                x2: 90.0,
+                y2: 80.0,
+                width: 2.0,
+                layer_index: 0,
+                clearance: 2.0,
+                label: Some("CLK".into()),
+            }],
+            vias: vec![ViaCheckVia {
+                x: 50.0,
+                y: 50.0,
+                diameter: 5.0,
+                drill: 4.0,
+                same_net: true,
+                min_layer: 0,
+                max_layer: 3,
+                clearance: 2.0,
+                label: Some("GND".into()),
+            }],
+        };
+        let v_drill = drill_scene.check(58.0, 50.0, None).unwrap();
+        assert_eq!(v_drill.kind, ViaViolationKind::ViaHoleClearance);
+        assert!((v_drill.gap - 4.0).abs() < 1e-6);
+
+        // Coincident same-net stacked microvias sharing only layer 1 (0..=1 vs 1..=3): allowed.
+        let stacked = ViaClearanceScene {
+            vias: vec![ViaCheckVia {
+                x: 50.0,
+                y: 50.0,
+                diameter: 5.0,
+                drill: 3.0,
+                same_net: true,
+                min_layer: 0,
+                max_layer: 1,
+                clearance: 2.0,
+                label: Some("GND".into()),
+            }],
+            ..drill_scene.clone()
+        };
+        assert!(stacked
+            .check_with_spec_and_drill(51.0, 50.0, 5.0, 3.0, (1, 3), 4, None)
+            .is_none());
+
+        // Foreign track violates min_hole_clearance (4.0) even if copper gap >= via_track (2.0).
+        // Track at y=80 (half=1.0), via at y=74.5: copper gap = 5.5 - 1 - 2.5 = 2.0 (OK),
+        // hole gap = 5.5 - 1 - 2.0 = 2.5 < 4.0 -> HoleCopperClearance!
+        let v_hole = drill_scene.check(50.0, 74.5, None).unwrap();
+        assert_eq!(v_hole.kind, ViaViolationKind::HoleCopperClearance);
+        assert!((v_hole.gap - 2.5).abs() < 1e-6);
     }
 }

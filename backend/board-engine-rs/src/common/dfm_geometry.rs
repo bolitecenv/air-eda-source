@@ -7,7 +7,7 @@ use crate::common::geometry::{closest_points_segment_segment, point_segment_dist
 use crate::common::measurements::{self as measure, Copper, StrokeKernel};
 use crate::common::pour_geometry::{pour_contacts_trace, resolved_copper_regions, CopperRegion};
 use crate::ComponentFootprint;
-use core_rs::{BoardTrace, BoardVia, IssueLocation, IssueObject, Project, ValidationIssue};
+use core_rs::{same_net, BoardTrace, BoardVia, ClearancePolicy, IssueLocation, IssueObject, Project, ValidationIssue};
 use route_preview_rs::via_clearance::{check_via_vs_pad, ViaViolationKind};
 use std::collections::{BTreeSet, HashMap};
 
@@ -577,6 +577,14 @@ pub fn geometry_issues(
             }
         }
     }
+    let policy = ClearancePolicy::for_nets(
+        &project.design_rules,
+        traces
+            .iter()
+            .filter_map(|t| t.net_name.as_deref())
+            .chain(pads.iter().filter_map(|(p, _)| p.net.as_deref()))
+            .chain(project.board.vias.iter().filter_map(|v| v.net_name.as_deref())),
+    );
     let contacts = ContactIndex::new(project, pads, &traces);
     for (i, t) in traces.iter().enumerate() {
         for u in &traces[i + 1..] {
@@ -594,9 +602,21 @@ pub fn geometry_issues(
             );
             let (a, _) = measurement.closest.expect("closest witness kernel");
             let gap = measurement.gap.canvas();
+            let same_trace_net = same(&t.net_name, &u.net_name);
+            let minimum = if same_trace_net {
+                project.design_rules.min_clearance
+            } else {
+                policy
+                    .track_track(
+                        t.net_name.as_deref(),
+                        u.net_name.as_deref(),
+                        &project.board.diff_pair_constraints,
+                    )
+                    .0
+            };
             if gap > EPS
-                && gap < project.design_rules.min_clearance - EPS
-                && !(same(&t.net_name, &u.net_name) && covered_gap(&filled, t, u))
+                && gap < minimum - EPS
+                && !(same_trace_net && covered_gap(&filled, t, u))
             {
                 out.push(clearance_issue(
                     "DFM_TRACE_SPACING",
@@ -604,13 +624,13 @@ pub fn geometry_issues(
                     [trace_object(t), trace_object(u)],
                     &t.layer,
                     gap,
-                    project.design_rules.min_clearance,
+                    minimum,
                     IssueLocation::default()
                         .with_trace(&t.id)
                         .with_point(a.0, a.1),
                 ));
             }
-            if !same(&t.net_name, &u.net_name) {
+            if !same_trace_net {
                 continue;
             }
             if let Some((overlap, mid)) = collinear_overlap(t, u) {
@@ -679,7 +699,12 @@ pub fn geometry_issues(
                 t.width,
             )
             .canvas();
-            let minimum = project.design_rules.pad_track_clearance(pad.plated);
+            let same_pad_net = same(&t.net_name, &pad.net);
+            let minimum = if same_pad_net {
+                project.design_rules.pad_track_clearance(pad.plated)
+            } else {
+                policy.track_pad(t.net_name.as_deref(), pad.net.as_deref(), pad.plated)
+            };
             if gap > EPS && gap < minimum - EPS {
                 // Same-island membership alone is insufficient: copper must fill the gap.
                 let point = BoardTrace {
@@ -689,7 +714,7 @@ pub fn geometry_issues(
                     y2: pad.cy,
                     ..(*t).clone()
                 };
-                if same(&t.net_name, &pad.net) && covered_gap(&filled, t, &point) {
+                if same_pad_net && covered_gap(&filled, t, &point) {
                     continue;
                 }
                 out.push(clearance_issue(
@@ -747,13 +772,17 @@ pub fn geometry_issues(
             }
             let gap =
                 measure::land_gap::<Copper, Copper>(Land::from_pad(p), Land::from_pad(q)).canvas();
-            let minimum = project
-                .design_rules
-                .min_clearance
-                .max(if same(&p.net, &q.net) { 0.0 } else { 1.5 });
+            let same_pads_net = same(&p.net, &q.net);
+            let minimum = if same_pads_net {
+                project.design_rules.min_clearance
+            } else {
+                policy
+                    .classes()
+                    .between(project.design_rules.min_clearance.max(1.5), p.net.as_deref(), q.net.as_deref())
+            };
             if gap > EPS
                 && gap < minimum - EPS
-                && !(same(&p.net, &q.net)
+                && !(same_pads_net
                     && filled.iter().any(|r| {
                         Some(&r.net_name) == p.net.as_ref()
                             && r.layer == side(if p.plated { *qback } else { *back })
@@ -783,29 +812,34 @@ pub fn geometry_issues(
             }
         }
         for v in &project.board.vias {
-            let same_net = same(&p.net, &v.net_name);
-            let minimum = if same_net {
-                project.design_rules.min_clearance
+            let layer = side(*back);
+            let via_diam = if p.plated {
+                v.max_diameter()
             } else {
-                project.design_rules.min_via_pad_clearance
+                v.diameter_on(layer)
             };
+            if via_diam <= 0.0 {
+                continue;
+            }
+            let same_vp_net = same_net(p.net.as_deref(), v.net_name.as_deref());
+            let minimum = policy.via_pad(v.net_name.as_deref(), p.net.as_deref());
             if let Some((kind, gap)) = check_via_vs_pad(
                 v.x,
                 v.y,
-                v.diameter,
+                via_diam,
                 &Land::from_pad(p).routing_land(),
                 minimum,
-                same_net,
+                same_vp_net,
                 EPS,
             ) {
                 if matches!(
                     kind,
                     ViaViolationKind::SameNetPadSlit | ViaViolationKind::PadClearance
                 ) && gap > EPS
-                    && !(same_net
+                    && !(same_vp_net
                         && filled.iter().any(|r| {
                             Some(&r.net_name) == p.net.as_ref()
-                                && r.layer == side(*back)
+                                && r.layer == layer
                                 && r.covers_trace(&BoardTrace {
                                     id: String::new(),
                                     net_name: p.net.clone(),
@@ -822,7 +856,7 @@ pub fn geometry_issues(
                         "DFM_PAD_SPACING",
                         "Via annulus to pad copper spacing",
                         [via_object(v), pad_object(p)],
-                        side(*back),
+                        layer,
                         gap,
                         minimum,
                         IssueLocation::default()
@@ -835,8 +869,15 @@ pub fn geometry_issues(
     }
     // Annular requirements are type-specific; never apply the component-PTH
     // target to vias merely because the external parser grouped them together.
+    let via_copper_layers = core_rs::copper_layer_names(project.board.layer_count);
     for v in &project.board.vias {
-        let ring = measure::via_annular_width(v.diameter, v.drill).canvas();
+        let via_diam = via_copper_layers
+            .iter()
+            .filter(|l| v.connects_layer(l))
+            .map(|l| v.diameter_on(l))
+            .fold(f64::INFINITY, f64::min);
+        let via_diam = if via_diam.is_finite() { via_diam } else { v.diameter };
+        let ring = measure::via_annular_width(via_diam, v.drill).canvas();
         if ring < 0.75 - EPS {
             let mut finding=issue(DfmCheck { code: "DFM_VIA_ANNULAR_RING", label: "Via annular width", hint: "JLCPCB via diameter minus drill must be at least 0.10 mm; this profile uses the recommended 0.15 mm difference. Do not substitute the component PTH rule." }, via_object(v), IssueObject{kind:"drill".into(),id:Some(v.id.clone()),..Default::default()}, "all_copper", ring, IssueLocation::default().with_via(&v.id));
             finding.message = format!(

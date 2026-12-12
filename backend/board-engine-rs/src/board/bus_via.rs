@@ -199,12 +199,14 @@ pub fn plan_bus_via(
     let mut ranked: Vec<usize> = (0..count).collect();
     ranked.sort_by(|a, b| lateral[*a].total_cmp(&lateral[*b]));
     let widest = dims.iter().map(|pair| pair.0).fold(0.0, f64::max);
-    let pitch = widest
+    let widest_drill = dims.iter().map(|pair| pair.1).fold(0.0, f64::max);
+    let copper_pitch = widest
         + project
             .design_rules
             .min_via_clearance
-            .max(project.design_rules.min_via_track_clearance)
-        + 0.5;
+            .max(project.design_rules.min_via_track_clearance);
+    let hole_pitch = widest_drill + project.design_rules.min_via_hole_clearance;
+    let pitch = copper_pitch.max(hole_pitch) + 0.5;
     let centre = (lateral[ranked[0]] + lateral[ranked[count - 1]]) / 2.0;
     let half = (count as f64 - 1.0) / 2.0;
     let mut slot_lateral = vec![0.0; count];
@@ -286,6 +288,19 @@ pub fn plan_bus_via(
                 output.push(trace);
             }
             let (diameter, drill) = dims[index];
+            if let Err(err) = crate::common::via_clearance_scene::check_via_placement(
+                &working,
+                &pads,
+                &source.net_name,
+                target.0,
+                target.1,
+                diameter,
+                drill,
+            ) {
+                last_error = err;
+                failed = true;
+                break;
+            }
             let via = BoardVia {
                 id: next_board_id(&working.board, "via"),
                 x: target.0,

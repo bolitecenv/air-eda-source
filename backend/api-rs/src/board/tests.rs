@@ -6266,3 +6266,131 @@ async fn interactive_via_and_place_via_reject_0603_inter_pad_clearance_violation
     .into_response();
     assert_eq!(direct_resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn interactive_via_and_place_via_reject_same_net_via_hole_clearance_violation() {
+    let state = via_command_test_state();
+    state.footprints.write().await.insert(
+        "Test:GndPad".into(),
+        ComponentFootprint {
+            footprint_ref: Some("Test:GndPad".into()),
+            footprint_model: Some(
+                serde_json::from_value(serde_json::json!({
+                    "width": 10,
+                    "height": 10,
+                    "body": {"x": 0, "y": 0, "width": 10, "height": 10},
+                    "pads": [{"pin": "1", "x": 2, "y": 2, "width": 6, "height": 6, "plated_through": false}]
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    );
+    let mut project = Project::new("via-hole-clr");
+    project.schematic.components.push(
+        serde_json::from_value(serde_json::json!({
+            "id": "j-gnd", "refdes": "J1", "value": "GND", "footprint_ref": "Test:GndPad"
+        }))
+        .unwrap(),
+    );
+    project.schematic.nets.push(Net {
+        name: "GND".into(),
+        pins: vec!["j-gnd:1".into()],
+    });
+    project.board.parts.push(BoardPart {
+        id: "p-gnd".into(),
+        component_id: "j-gnd".into(),
+        component_path: None,
+        source_key: None,
+        refdes: "J1".into(),
+        footprint_ref: "Test:GndPad".into(),
+        x: 65.0,
+        y: 45.0,
+        rotation: 0.0,
+        flipped: false,
+        layer: "front".into(),
+        lock: None,
+    });
+    project.design_rules.min_via_clearance = 1.0;
+    project.design_rules.min_via_hole_clearance = 6.0;
+    project.design_rules.default_via_diameter = 5.0;
+    project.design_rules.default_via_drill = 4.0;
+    project.design_rules.min_via_diameter = 5.0;
+    project.design_rules.min_via_drill = 3.0;
+    project.board.vias.push(BoardVia {
+        id: "existing-via".into(),
+        x: 50.0,
+        y: 50.0,
+        diameter: 5.0,
+        drill: 4.0,
+        net_name: Some("GND".into()),
+        stack: None,
+    });
+    // Trace ends at (58, 50): copper-to-copper gap = 8 - 5 = 3.0 (>= 1.0 OK!),
+    // but drill-to-drill gap = 8 - 4 = 4.0 (< 6.0 min_via_hole_clearance FAIL!).
+    project.board.traces.push(BoardTrace {
+        id: "lead-gnd".into(),
+        layer: "front_copper".into(),
+        width: 2.0,
+        net_name: Some("GND".into()),
+        x1: 70.0,
+        y1: 50.0,
+        x2: 58.0,
+        y2: 50.0,
+    });
+
+    let pads = resolve_board_pads(&project, &*state.footprints.read().await);
+    let snapshot_req = InteractiveRouteRequest {
+        x1: 70.0,
+        y1: 50.0,
+        x2: 70.0,
+        y2: 50.0,
+        requested_layer: Some("front_copper".into()),
+        width_override: None,
+        source_anchor: None,
+        start_is_anchor: false,
+        continuation: None,
+        start_via_id: None,
+    };
+    let resolved = resolve_interactive_route_with_target(&project, &pads, &snapshot_req, false)
+        .expect("should resolve GND snapshot");
+    let snapshot = interactive_route_snapshot(&project, &pads, &resolved);
+    let snap_violation = snapshot
+        .check_via(58.0, 50.0)
+        .expect("WASM snapshot should flag same-net via hole spacing violation");
+    assert_eq!(
+        snap_violation.kind,
+        route_preview_rs::via_clearance::ViaViolationKind::ViaHoleClearance
+    );
+
+    state
+        .projects
+        .write()
+        .await
+        .insert(project.id.clone(), project);
+
+    let via_resp = commit_interactive_route_via(
+        Path("via-hole-clr".into()),
+        State(state.clone()),
+        Json(InteractiveRouteViaRequest {
+            continuation: InteractiveRouteContinuation {
+                trace_id: "lead-gnd".into(),
+                endpoint: "end".into(),
+                via_id: None,
+            },
+            requested_layer: "back_copper".into(),
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(via_resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let direct_resp = place_board_via(
+        Path("via-hole-clr".into()),
+        State(state.clone()),
+        Json(PlaceBoardViaRequest { x: 58.0, y: 50.0 }),
+    )
+    .await
+    .into_response();
+    assert_eq!(direct_resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}

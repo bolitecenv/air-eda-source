@@ -45,6 +45,8 @@ struct StubObstacles<'a> {
     edge_clearance: f64,
     via_track_gap: f64,
     clearance: f64,
+    pad_track_smd: f64,
+    pad_track_pth: f64,
     via_pad_gap: f64,
 }
 impl StubObstacles<'_> {
@@ -95,9 +97,14 @@ impl StubObstacles<'_> {
             return false;
         }
         if self.pads.iter().any(|pad| {
+            let pad_clr = if pad.is_plated() {
+                self.pad_track_pth
+            } else {
+                self.pad_track_smd
+            };
             pad.net.as_deref() != Some(net)
                 && pad.layers[layer]
-                && pad.within_segment_gap(start, end, half + self.clearance - 1e-6)
+                && pad.within_segment_gap(start, end, half + pad_clr - 1e-6)
         }) {
             return false;
         }
@@ -273,6 +280,8 @@ pub struct ViaSpec {
     /// is therefore built smaller than a free-standing one.
     pub pad_diameter: f64,
     pub pad_drill: f64,
+    /// Edge-to-edge clearance gap maintained against existing vias (copper and drill spacing).
+    pub via_gap: f64,
 }
 
 impl Default for ViaSpec {
@@ -282,6 +291,7 @@ impl Default for ViaSpec {
             drill: RRR_VIA_DRILL,
             pad_diameter: RRR_VIP_DIAMETER,
             pad_drill: RRR_VIP_DRILL,
+            via_gap: RRR_VIA_GAP,
         }
     }
 }
@@ -306,11 +316,16 @@ impl ViaSpec {
         let pad_drill = (drill * (RRR_VIP_DRILL / RRR_VIA_DRILL))
             .max(rules.min_via_drill)
             .min(pad_diameter - 0.5);
+        let via_gap = rules
+            .min_via_clearance
+            .max(rules.min_via_hole_clearance - (diameter - drill))
+            .max(0.0);
         Self {
             diameter,
             drill,
             pad_diameter,
             pad_drill,
+            via_gap,
         }
     }
 }
@@ -347,6 +362,10 @@ pub struct PadObstacle {
 }
 
 impl PadObstacle {
+    pub fn is_plated(&self) -> bool {
+        self.layers.iter().filter(|&&on| on).count() > 1
+    }
+
     fn within_segment_gap(&self, a: (f64, f64), b: (f64, f64), gap: f64) -> bool {
         // The final repair pass compares every routed segment to every pad.
         // Only compute closest points in pad coordinates for nearby segments.
@@ -733,7 +752,7 @@ pub fn rrr_find_violations(
                 if pad.net.as_deref() == Some(routes[conns[x].net].name.as_str()) {
                     continue;
                 }
-                let need = rx.width / 2.0 + rules.min_clearance;
+                let need = rx.width / 2.0 + rules.pad_track_clearance(pad.is_plated());
                 let mut hit = false;
                 'seg: for (segment, layer) in &rx.segments {
                     if !pad.layers[layer_index(layer, layer_count)] {
@@ -1265,6 +1284,8 @@ pub fn rip_up_retry_route(
             edge_clearance: rules.min_edge_clearance,
             via_track_gap: project.design_rules.min_via_track_clearance,
             clearance: project.design_rules.min_clearance,
+            pad_track_smd: project.design_rules.pad_track_clearance(false),
+            pad_track_pth: project.design_rules.pad_track_clearance(true),
             via_pad_gap: project.design_rules.min_via_pad_clearance,
         };
 
@@ -2365,6 +2386,8 @@ mod tests {
                 vias: &[],
                 drill_gap: 0.,
                 clearance: 0.,
+                pad_track_smd: 0.,
+                pad_track_pth: 0.,
                 via_track_gap: 0.,
                 via_pad_gap: 0.,
                 outline: Some(&outline),
@@ -2491,6 +2514,8 @@ mod tests {
             edge_clearance: 2.0,
             via_track_gap: 2.,
             clearance: 2.,
+            pad_track_smd: 2.,
+            pad_track_pth: 2.,
             via_pad_gap: 2.,
         };
         let mut grid = RouteGrid::new(-20., -20., 20., 20., 1.);
@@ -2517,6 +2542,8 @@ mod tests {
             edge_clearance: 2.0,
             via_track_gap: 2.0,
             clearance: 2.0,
+            pad_track_smd: 2.0,
+            pad_track_pth: 2.0,
             via_pad_gap: 2.0,
         };
         // At the same centre distance a 0.15 mm stub fits but a 0.60 mm via does not.
@@ -2548,6 +2575,8 @@ mod tests {
                 edge_clearance: 2.0,
                 via_track_gap: 2.0,
                 clearance: 2.0,
+                pad_track_smd: 2.0,
+                pad_track_pth: 2.0,
                 via_pad_gap: 2.0,
             }
             .via_clear("SIG", x, y, 4.5)
@@ -2564,6 +2593,8 @@ mod tests {
             edge_clearance: 2.0,
             via_track_gap: 2.0,
             clearance: 2.0,
+            pad_track_smd: 2.0,
+            pad_track_pth: 2.0,
             via_pad_gap: 2.0,
         };
         assert!(obstacles.clear(0, "front_copper", "SIG", 1.5, (0.0, 0.0), (4.0, 4.0)));
@@ -2596,6 +2627,8 @@ mod tests {
             outline: None,
             edge_clearance: 2.0,
             clearance: 1.0668,
+            pad_track_smd: 1.0668,
+            pad_track_pth: 1.0668,
             via_pad_gap: 1.0668,
             via_track_gap: 1.0668,
         };
@@ -2635,6 +2668,7 @@ mod tests {
             drill: 2.0,
             pad_diameter: 3.27,
             pad_drill: 2.0,
+            via_gap: RRR_VIA_GAP,
         };
         let mut rules = DesignRulesConfig {
             min_via_pad_clearance: 1.0668,
@@ -2682,6 +2716,8 @@ mod tests {
             edge_clearance: 2.0,
             via_track_gap: 2.0,
             clearance: 2.0,
+            pad_track_smd: 2.0,
+            pad_track_pth: 2.0,
             via_pad_gap: 2.0,
         };
         assert!(!obstacles.clear(0, "front_copper", "SIG", 2.0, (0.0, 20.0), (40.0, 20.0)));
@@ -2760,6 +2796,7 @@ mod tests {
             drill: 3.0,
             pad_diameter: 4.5,
             pad_drill: 2.5,
+            via_gap: RRR_VIA_GAP,
         };
         assert!(rrr_find_violations(
             &routed,
@@ -2891,6 +2928,7 @@ mod tests {
             drill: 6.0,
             pad_diameter: 8.0,
             pad_drill: 4.0,
+            via_gap: RRR_VIA_GAP,
         };
 
         let candidate = assemble_candidate(&routed, &conns, &routes, 1, via);
@@ -2933,6 +2971,7 @@ mod tests {
             drill: 4.,
             pad_diameter: 4.,
             pad_drill: 2.,
+            via_gap: RRR_VIA_GAP,
         };
         let check = |distance: f64| {
             let routed = [0, 1].map(|a| {

@@ -243,10 +243,24 @@ pub fn build_route_grid(
         bounds.max_y + margin,
         cell,
     );
-    // Use the widest actual selected track, not an unrelated power-width
-    // floor that can close a legal signal corridor in a dense fanout.
-    let pad_margin =
-        max_w / 2.0 + project.design_rules.min_clearance + cell * std::f64::consts::FRAC_1_SQRT_2;
+    let own_net = match routes {
+        [route] => Some(route.name.as_str()),
+        _ => None,
+    };
+    let policy = if project.design_rules.net_classes.is_empty() {
+        core_rs::ClearancePolicy::new(
+            &project.design_rules,
+            project.design_rules.net_class_clearances([]),
+        )
+    } else {
+        let nets = flashes
+            .iter()
+            .filter_map(|(f, _)| f.net.as_deref())
+            .chain(project.board.traces.iter().filter_map(|t| t.net_name.as_deref()))
+            .chain(project.board.vias.iter().filter_map(|v| v.net_name.as_deref()))
+            .chain(routes.iter().map(|r| r.name.as_str()));
+        core_rs::ClearancePolicy::for_nets(&project.design_rules, nets)
+    };
     let is_front = layer_index == 0;
     let is_back = layer_index == layer_count.saturating_sub(1);
     let drill_gap = project
@@ -261,21 +275,18 @@ pub fn build_route_grid(
         // An SMD pad only blocks its own outer layer; a through-hole pad blocks
         // every copper layer. Inner layers see only through-hole pads, which
         // lets signals run under an IC's SMD pads on inner planes.
-        // A through-hole pad blocks every copper layer; an SMD pad blocks only
-        // the outer layer it sits on.
         let blocks_this_layer =
             flash.plated || (is_front && !is_back_pad) || (is_back && is_back_pad);
         let is_endpoint_pad = endpoint_pad_centres
             .iter()
             .any(|&(x, y)| (flash.cx - x).hypot(flash.cy - y) < 1e-6);
         if blocks_this_layer && !is_endpoint_pad {
+            let pad_margin = max_w / 2.0
+                + policy.track_pad(own_net, flash.net.as_deref(), flash.plated)
+                + cell * std::f64::consts::FRAC_1_SQRT_2;
             block_land(&mut g, Land::from_pad(&flash), pad_margin);
         }
     }
-    let own_net = match routes {
-        [route] => Some(route.name.as_str()),
-        _ => None,
-    };
     let graphics = crate::common::copper_graphics::resolved(project, library);
     for trace in project.board.traces.iter().chain(graphics.iter()) {
         if trace.layer != grid_layer {
@@ -292,32 +303,49 @@ pub fn build_route_grid(
             Some(net) => net_filter.map(|f| !f.contains(net)).unwrap_or(false),
         };
         if keep {
+            let (clr, _) = policy.track_track(
+                own_net,
+                trace.net_name.as_deref(),
+                &project.board.diff_pair_constraints,
+            );
             g.block_segment_with_radius(
                 trace.x1,
                 trace.y1,
                 trace.x2,
                 trace.y2,
-                trace.width / 2.0 + max_w / 2.0 + project.design_rules.min_clearance,
+                trace.width / 2.0 + max_w / 2.0 + clr,
             );
         }
     }
 
-    // Retained through-vias occupy every copper layer, even if they have no
-    // retained trace on this layer (for example a power-plane stitch).
+    // Retained vias occupy the layers their stack reaches.
     // A grid built for one net lets that net through its own vias: they are
     // copper it may join, and a stitch via beside a pad otherwise walls the
     // pad in for the very net it belongs to. A grid shared by several nets
     // cannot tell whose via is whose, so there every retained via blocks.
     for via in collect_kept_vias(project, net_filter)
         .into_iter()
-        .filter(|via| own_net.is_none() || via.net_name.as_deref() != own_net)
+        .filter(|via| {
+            via.connects_layer(grid_layer)
+                && (own_net.is_none() || via.net_name.as_deref() != own_net)
+        })
     {
+        let via_diam = via.diameter_on(grid_layer);
+        if via_diam <= 0.0 {
+            continue;
+        }
+        let mut via_clr = policy.via_track(via.net_name.as_deref(), own_net);
+        if let Some(hole_clr) = policy.hole_to_copper() {
+            if via.drill > 0.0 {
+                via_clr = via_clr.max(hole_clr - (via_diam - via.drill) / 2.0);
+            }
+        }
         g.block_segment_with_radius(
             via.x,
             via.y,
             via.x,
             via.y,
-            via.diameter / 2.0 + max_w / 2.0 + project.design_rules.min_via_track_clearance,
+            via_diam / 2.0 + max_w / 2.0 + via_clr,
         );
     }
 

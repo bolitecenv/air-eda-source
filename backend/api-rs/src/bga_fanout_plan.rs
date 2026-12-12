@@ -109,6 +109,7 @@ struct Rules {
     hole_hole: f64,
     hole_copper: Option<f64>,
     pad_track: f64,
+    pth_track: f64,
     track_track: f64,
     assembly_dfm: bool,
 }
@@ -122,7 +123,8 @@ impl Rules {
             via_via: r.min_via_clearance,
             hole_hole: r.min_via_hole_clearance,
             hole_copper: r.min_hole_clearance,
-            pad_track: r.min_pad_track_clearance.unwrap_or(r.min_clearance),
+            pad_track: r.pad_track_clearance(false),
+            pth_track: r.pad_track_clearance(true),
             track_track: r.min_clearance,
             assembly_dfm: r.jlcdfm_assembly_checks,
         }
@@ -270,9 +272,7 @@ fn via_conflict(
                 mm(rules.hole_hole)
             ));
         }
-        if other.net_name.as_deref() != net
-            && centre - r - other.diameter / 2.0 < rules.via_via - EPS
-        {
+        if centre - r - other.diameter / 2.0 < rules.via_via - EPS {
             return Some(format!(
                 "via {:.3} mm from {kind} via {} (needs {:.3} mm)",
                 mm(centre - r - other.diameter / 2.0),
@@ -310,13 +310,14 @@ fn trace_conflict(
             continue;
         }
         let gap = pad_segment_distance(pad, a, b) - half;
-        if gap < rules.pad_track - EPS {
+        let req_pad_track = if pad.plated { rules.pth_track } else { rules.pad_track };
+        if gap < req_pad_track - EPS {
             return Some(format!(
                 "track {:.3} mm from {} {} (needs {:.3} mm)",
                 mm(gap),
                 pad.refdes,
                 pad.pin,
-                mm(rules.pad_track)
+                mm(req_pad_track)
             ));
         }
     }

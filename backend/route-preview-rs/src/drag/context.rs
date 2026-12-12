@@ -1,5 +1,5 @@
 use super::{Board, BoardPad, Project};
-use crate::geometry::{point_in_polygon, segment_segment_distance};
+use crate::geometry::segment_segment_distance;
 use crate::interactive::Point as InteractiveRoutePoint;
 use crate::layers::layer_index;
 use crate::{CopperShape, OwnCopper, Scene, Segment as InteractiveRouteSegment};
@@ -20,10 +20,11 @@ pub(super) struct ResolvedInteractiveRoute {
 pub(super) struct TerminalCopper<'a> {
     pub pads: Vec<&'a BoardPad>,
     pub vias: Vec<&'a BoardVia>,
+    pub layer: &'a str,
 }
 
 impl<'a> TerminalCopper<'a> {
-    pub(super) fn new(project: &'a Project, pads: &'a [BoardPad], net: &str, layer: &str) -> Self {
+    pub(super) fn new(project: &'a Project, pads: &'a [BoardPad], net: &str, layer: &'a str) -> Self {
         Self {
             pads: pads
                 .iter()
@@ -33,8 +34,9 @@ impl<'a> TerminalCopper<'a> {
                 .board
                 .vias
                 .iter()
-                .filter(|v| v.net_name.as_deref() == Some(net))
+                .filter(|v| v.net_name.as_deref() == Some(net) && v.connects_layer(layer))
                 .collect(),
+            layer,
         }
     }
 
@@ -46,7 +48,7 @@ impl<'a> TerminalCopper<'a> {
             || self
                 .vias
                 .iter()
-                .any(|v| (v.x - pt.0).hypot(v.y - pt.1) <= v.diameter / 2.0 + 1e-6)
+                .any(|v| (v.x - pt.0).hypot(v.y - pt.1) <= v.diameter_on(self.layer) / 2.0 + 1e-6)
     }
 
     /// True when the whole centreline `[a, b]` lies inside same-net pad or via copper.
@@ -329,9 +331,7 @@ pub(super) fn keepouts_clear_segment(
     a: (f64, f64),
     b: (f64, f64),
 ) -> bool {
-    keepouts
-        .iter()
-        .all(|(shape, gap)| shape.distance_to_segment(a, b) >= gap - 1e-6)
+    crate::keepouts_clear_segment(keepouts, a, b)
 }
 
 pub(super) fn outline_clear_segment(
@@ -340,16 +340,7 @@ pub(super) fn outline_clear_segment(
     a: (f64, f64),
     b: (f64, f64),
 ) -> bool {
-    let Some(poly) = outline else {
-        return true;
-    };
-    point_in_polygon(a.0, a.1, poly)
-        && point_in_polygon(b.0, b.1, poly)
-        && (0..poly.len()).all(|i| {
-            let p = poly[i];
-            let q = poly[(i + 1) % poly.len()];
-            segment_segment_distance(a, b, (p[0], p[1]), (q[0], q[1])) >= edge - 1e-6
-        })
+    crate::outline_clear_segment(outline.map(|v| v.as_slice()), edge, a, b)
 }
 
 /// Zero-clone straight-segment check combining cached keepouts, outline, and

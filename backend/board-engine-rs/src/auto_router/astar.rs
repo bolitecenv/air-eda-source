@@ -525,12 +525,12 @@ pub fn best_connection_attempt(
             }
             let forced_vias_clear = attempt.via_in_pad.iter().all(|&(x, y)| {
                 via_keepout.iter().all(|&(vx, vy, diameter)| {
-                    (x - vx).hypot(y - vy) >= via.pad_diameter / 2.0 + diameter / 2.0 + RRR_VIA_GAP
+                    (x - vx).hypot(y - vy) >= via.pad_diameter / 2.0 + diameter / 2.0 + via.via_gap
                 })
             }) && (attempt.via_in_pad.len() < 2
                 || (attempt.via_in_pad[0].0 - attempt.via_in_pad[1].0)
                     .hypot(attempt.via_in_pad[0].1 - attempt.via_in_pad[1].1)
-                    >= via.pad_diameter + RRR_VIA_GAP);
+                    >= via.pad_diameter + via.via_gap);
             if !forced_vias_clear {
                 return None;
             }
@@ -790,7 +790,7 @@ pub fn best_steiner_attempt(
             if anchor.pw.min(anchor.ph) >= via.pad_diameter {
                 let via_clear = via_keepout.iter().all(|&(vx, vy, diameter)| {
                     (anchor.x - vx).hypot(anchor.y - vy)
-                        >= via.pad_diameter / 2.0 + diameter / 2.0 + RRR_VIA_GAP
+                        >= via.pad_diameter / 2.0 + diameter / 2.0 + via.via_gap
                 });
                 if via_clear {
                     let pc = grid.cell_of(anchor.x, anchor.y);
@@ -1013,7 +1013,7 @@ pub fn rrr_astar(
     // barrel clear of the ones already there.
     via: ViaSpec,
 ) -> Option<Vec<(usize, usize, usize)>> {
-    route_preview_rs::astar::rrr_astar(
+    route_preview_rs::astar::rrr_astar_with_gap(
         grid,
         starts,
         goal_cr,
@@ -1022,6 +1022,7 @@ pub fn rrr_astar(
         conn_net,
         via_keepout,
         via.diameter,
+        via.via_gap,
     )
 }
 
@@ -1035,7 +1036,7 @@ pub fn rrr_astar_targets(
     via_keepout: &[(f64, f64, f64)],
     via: ViaSpec,
 ) -> Option<Vec<(usize, usize, usize)>> {
-    route_preview_rs::astar::rrr_astar_targets(
+    route_preview_rs::astar::rrr_astar_targets_with_gap(
         grid,
         starts,
         goals,
@@ -1043,6 +1044,7 @@ pub fn rrr_astar_targets(
         conn_net,
         via_keepout,
         via.diameter,
+        via.via_gap,
     )
 }
 
@@ -1670,6 +1672,7 @@ mod pad_escape_tests {
             drill: 2.5,
             pad_diameter: 4.5,
             pad_drill: 2.5,
+            via_gap: RRR_VIA_GAP,
         };
         let clear = |attempt: &RouteAttempt, _: &CellPath| {
             let end = grid.center(attempt.a_cell.0, attempt.a_cell.1);

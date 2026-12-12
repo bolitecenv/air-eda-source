@@ -10,7 +10,10 @@ pub mod model;
 pub mod net_classes;
 pub mod stackup;
 pub use stackup::{BoardStackup, StackupLayer, StackupLayerKind};
-pub use net_classes::{wildcard_match, NetClass, NetClassAssignment, NetClassClearances, ViaSizeLimits, ViaSizeRule, DEFAULT_NET_CLASS};
+pub use net_classes::{
+    same_net, wildcard_match, ClearancePolicy, NetClass, NetClassAssignment, NetClassClearances,
+    ViaSizeLimits, ViaSizeRule, DEFAULT_NET_CLASS,
+};
 pub mod parts;
 pub mod sim_model;
 pub mod validation;

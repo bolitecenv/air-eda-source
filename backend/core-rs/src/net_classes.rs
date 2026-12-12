@@ -3,9 +3,15 @@
 //! A project without them is judged exactly as before: every lookup falls back
 //! to the board-wide values in [`DesignRulesConfig`]. All values are canvas
 //! units (10 = 1 mm).
-use crate::model::{BoardVia, DesignRulesConfig, ViaKind};
+use crate::model::{BoardDiffPairConstraint, BoardVia, DesignRulesConfig, ViaKind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+/// True when two optional net names identify the same connected net.
+/// Unassigned copper (`None`) never shares a net with another `None`.
+pub fn same_net(a: Option<&str>, b: Option<&str>) -> bool {
+    a.is_some() && a == b
+}
 
 /// KiCad's catch-all class: it applies to every net no pattern assigns, and
 /// fills any field the matching classes leave unset.
@@ -118,6 +124,123 @@ impl NetClassClearances {
 
     pub fn is_empty(&self) -> bool {
         self.by_net.is_empty() && self.fallback == 0.0
+    }
+}
+
+/// Single-source clearance rule resolver combining board design rules,
+/// differential-pair partner overrides, and per-net class elevations.
+pub struct ClearancePolicy<'a> {
+    rules: &'a DesignRulesConfig,
+    classes: NetClassClearances,
+}
+
+impl<'a> ClearancePolicy<'a> {
+    pub fn new(rules: &'a DesignRulesConfig, classes: NetClassClearances) -> Self {
+        Self { rules, classes }
+    }
+
+    pub fn for_nets<'b>(
+        rules: &'a DesignRulesConfig,
+        nets: impl IntoIterator<Item = &'b str>,
+    ) -> Self {
+        Self {
+            rules,
+            classes: rules.net_class_clearances(nets),
+        }
+    }
+
+    pub fn rules(&self) -> &'a DesignRulesConfig {
+        self.rules
+    }
+
+    pub fn classes(&self) -> &NetClassClearances {
+        &self.classes
+    }
+
+    /// Track-to-track clearance between two foreign nets, returning `(spacing, is_diff_pair)`.
+    pub fn track_track(
+        &self,
+        net_a: Option<&str>,
+        net_b: Option<&str>,
+        diff_pairs: &[BoardDiffPairConstraint],
+    ) -> (f64, bool) {
+        if let (Some(a), Some(b)) = (net_a, net_b) {
+            if let Some(pair) = diff_pairs.iter().find(|pair| {
+                (pair.plus_net == a && pair.minus_net == b)
+                    || (pair.minus_net == a && pair.plus_net == b)
+            }) {
+                return (pair.spacing, true);
+            }
+        }
+        (
+            self.classes.between(self.rules.min_clearance, net_a, net_b),
+            false,
+        )
+    }
+
+    /// Track-to-pad clearance using SMD (`min_pad_track_clearance`) vs PTH (`min_pth_track_clearance`) + net classes.
+    pub fn track_pad(&self, trace_net: Option<&str>, pad_net: Option<&str>, pad_plated: bool) -> f64 {
+        self.classes
+            .between(self.rules.pad_track_clearance(pad_plated), trace_net, pad_net)
+    }
+
+    /// Via-to-track copper clearance with net-class elevation.
+    pub fn via_track(&self, via_net: Option<&str>, trace_net: Option<&str>) -> f64 {
+        self.classes
+            .between(self.rules.min_via_track_clearance, via_net, trace_net)
+    }
+
+    /// Via-to-pad clearance: same-net uses `min_clearance` (slit); foreign-net uses `min_via_pad_clearance` + net classes.
+    pub fn via_pad(&self, via_net: Option<&str>, pad_net: Option<&str>) -> f64 {
+        if same_net(via_net, pad_net) {
+            self.rules.min_clearance
+        } else {
+            self.classes
+                .between(self.rules.min_via_pad_clearance, via_net, pad_net)
+        }
+    }
+
+    /// Via-to-via copper land clearance: same-net uses `min_via_clearance`; foreign-net raises via net classes.
+    pub fn via_via_copper(&self, net_a: Option<&str>, net_b: Option<&str>) -> f64 {
+        if same_net(net_a, net_b) {
+            self.rules.min_via_clearance
+        } else {
+            self.classes
+                .between(self.rules.min_via_clearance, net_a, net_b)
+        }
+    }
+
+    /// Drilled hole-to-hole via clearance (applies to same-net and foreign-net alike).
+    pub fn via_via_hole(&self) -> f64 {
+        self.rules.min_via_hole_clearance
+    }
+
+    /// Required center-to-center distance between two vias accounting for both copper land and hole spacing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn via_via_center_spacing(
+        &self,
+        d1: f64,
+        drill1: f64,
+        net1: Option<&str>,
+        d2: f64,
+        drill2: f64,
+        net2: Option<&str>,
+        drill_overlaps: bool,
+    ) -> f64 {
+        let copper = (d1 + d2) / 2.0 + self.via_via_copper(net1, net2);
+        if drill_overlaps && drill1 > 0.0 && drill2 > 0.0 {
+            copper.max((drill1 + drill2) / 2.0 + self.rules.min_via_hole_clearance)
+        } else {
+            copper
+        }
+    }
+
+    pub fn hole_to_copper(&self) -> Option<f64> {
+        self.rules.min_hole_clearance
+    }
+
+    pub fn edge(&self) -> f64 {
+        self.rules.min_edge_clearance
     }
 }
 
@@ -261,5 +384,67 @@ mod tests {
         let micro = rules.via_size_limits(&via);
         assert_eq!(micro.min_drill, Some((1.0, "micro".into())));
         assert_eq!(micro.min_annular_width, Some((0.762, "all".into())));
+    }
+
+    #[test]
+    fn clearance_policy_unifies_same_net_diff_pairs_pads_and_vias() {
+        assert!(!same_net(None, None));
+        assert!(!same_net(Some("A"), None));
+        assert!(same_net(Some("GND"), Some("GND")));
+
+        let rules = DesignRulesConfig {
+            min_clearance: 1.5,
+            min_pad_track_clearance: Some(1.0),
+            min_pth_track_clearance: Some(2.8),
+            min_via_clearance: 2.0,
+            min_via_hole_clearance: 3.5,
+            min_via_pad_clearance: 2.0,
+            min_via_track_clearance: 2.0,
+            net_classes: vec![NetClass {
+                name: "HV".into(),
+                priority: 0,
+                clearance: Some(4.0),
+                ..Default::default()
+            }],
+            net_class_assignments: vec![NetClassAssignment {
+                pattern: "HV_*".into(),
+                net_class: "HV".into(),
+            }],
+            ..Default::default()
+        };
+        let pairs = [BoardDiffPairConstraint {
+            id: "dp1".into(),
+            plus_net: "DP".into(),
+            minus_net: "DN".into(),
+            target_impedance_ohms: 90.0,
+            spacing: 0.9,
+            max_skew: 1.0,
+            length_tolerance: 1.0,
+            reference_layer: None,
+        }];
+        let policy = ClearancePolicy::for_nets(&rules, ["DP", "DN", "HV_1", "SIG"]);
+
+        assert_eq!(policy.track_track(Some("DP"), Some("DN"), &pairs), (0.9, true));
+        assert_eq!(policy.track_track(Some("HV_1"), Some("SIG"), &pairs), (4.0, false));
+        assert_eq!(policy.track_pad(Some("SIG"), Some("DP"), false), 1.0);
+        assert_eq!(policy.track_pad(Some("SIG"), Some("DP"), true), 2.8);
+        assert_eq!(policy.track_pad(Some("HV_1"), Some("DP"), false), 4.0);
+        assert_eq!(policy.via_pad(Some("SIG"), Some("SIG")), 1.5);
+        assert_eq!(policy.via_pad(None, None), 2.0);
+        assert_eq!(policy.via_pad(Some("HV_1"), Some("SIG")), 4.0);
+        // Same-net vias with diameter=5.0, drill=3.0: copper center = 5.0 + 2.0 = 7.0,
+        // while hole center = 3.0 + 3.5 = 6.5 -> copper wins; if min_via_hole_clearance=5.0 -> 8.0 wins.
+        assert_eq!(
+            policy.via_via_center_spacing(5.0, 3.0, Some("SIG"), 5.0, 3.0, Some("SIG"), true),
+            7.0
+        );
+        assert_eq!(
+            policy.via_via_center_spacing(5.0, 4.5, Some("SIG"), 5.0, 4.5, Some("SIG"), true),
+            8.0
+        );
+        assert_eq!(
+            policy.via_via_center_spacing(5.0, 4.5, Some("SIG"), 5.0, 4.5, Some("SIG"), false),
+            7.0
+        );
     }
 }

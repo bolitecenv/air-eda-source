@@ -8,6 +8,8 @@ export type ViaViolationKind =
   | 'track_clearance'
   | 'via_short'
   | 'via_clearance'
+  | 'via_hole_clearance'
+  | 'hole_copper_clearance'
   | 'outside_outline'
   | 'edge_clearance';
 

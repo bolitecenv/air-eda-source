@@ -5,7 +5,7 @@ use crate::common::geometry::{closest_point_on_segment, closest_points_segment_s
 use crate::common::pad_geometry::Land;
 use crate::{AppState, ComponentFootprint};
 use axum::{extract::Path, http::StatusCode, response::IntoResponse, Json};
-use core_rs::{BoardTrace, BoardVia, DesignRulesConfig, Project};
+use core_rs::{same_net, BoardTrace, BoardVia, ClearancePolicy, DesignRulesConfig, Project};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -351,6 +351,18 @@ pub(crate) fn probe(snapshot: &Snapshot, request: &Request) -> Result<Value, Str
     if !(1..=32).contains(&queries.len()) {
         return Err("provide 1..32 primitive queries".into());
     }
+    let policy = if rules.net_classes.is_empty() {
+        ClearancePolicy::new(rules, rules.net_class_clearances([]))
+    } else {
+        let nets = snapshot
+            .pads
+            .iter()
+            .filter_map(|p| p.net.as_deref())
+            .chain(snapshot.traces.iter().filter_map(|t| t.net_name.as_deref()))
+            .chain(snapshot.vias.iter().filter_map(|v| v.net_name.as_deref()))
+            .chain(std::iter::once(net));
+        ClearancePolicy::for_nets(rules, nets)
+    };
     let mut answers = vec![];
     for query in queries {
         let (a, b, layer, via) = match &query {
@@ -374,20 +386,15 @@ pub(crate) fn probe(snapshot: &Snapshot, request: &Request) -> Result<Value, Str
         let mut traces = vec![];
         let mut vias = vec![];
         for (index, p) in snapshot.pads.iter().enumerate() {
-            if p.net.as_deref() == Some(net)
+            if same_net(p.net.as_deref(), Some(net))
                 || (!via && !p.plated && layer != Some(format!("{}_copper", p.side).as_str()))
             {
                 continue;
             }
             let minimum = if via {
-                rules.min_via_pad_clearance
-            } else if p.plated {
-                rules
-                    .min_pth_track_clearance
-                    .or(rules.min_pad_track_clearance)
-                    .unwrap_or(rules.min_clearance)
+                policy.via_pad(Some(net), p.net.as_deref())
             } else {
-                rules.min_pad_track_clearance.unwrap_or(rules.min_clearance)
+                policy.track_pad(Some(net), p.net.as_deref(), p.plated)
             };
             let gap = if via {
                 p.clearance_land().point_sdf(a[0], a[1]) - radius
@@ -402,7 +409,7 @@ pub(crate) fn probe(snapshot: &Snapshot, request: &Request) -> Result<Value, Str
             ));
         }
         for (index, t) in snapshot.traces.iter().enumerate() {
-            if t.net_name.as_deref() == Some(net)
+            if same_net(t.net_name.as_deref(), Some(net))
                 || !t.layer.ends_with("_copper")
                 || (!via && layer != Some(t.layer.as_str()))
             {
@@ -411,9 +418,11 @@ pub(crate) fn probe(snapshot: &Snapshot, request: &Request) -> Result<Value, Str
             let c = [t.x1, t.y1];
             let d = [t.x2, t.y2];
             let minimum = if via {
-                rules.min_via_track_clearance
+                policy.via_track(Some(net), t.net_name.as_deref())
             } else {
-                rules.min_clearance
+                policy
+                    .track_track(Some(net), t.net_name.as_deref(), &[])
+                    .0
             };
             let exclusion = radius + t.width / 2. + minimum;
             traces.push((
@@ -428,32 +437,42 @@ pub(crate) fn probe(snapshot: &Snapshot, request: &Request) -> Result<Value, Str
             ));
         }
         for (index, v) in snapshot.vias.iter().enumerate() {
-            let same = v.net_name.as_deref() == Some(net);
-            if !via && same {
+            let same = same_net(v.net_name.as_deref(), Some(net));
+            if !via {
+                if same || !layer.is_some_and(|l| v.connects_layer(l)) {
+                    continue;
+                }
+            }
+            let via_diam = layer.map_or_else(|| v.max_diameter(), |l| v.diameter_on(l));
+            if via_diam <= 0.0 {
                 continue;
             }
-            let exclusion = if via {
-                let hole = (r.via_spec.drill + v.drill) / 2. + rules.min_via_hole_clearance;
-                let copper = radius + v.diameter / 2. + rules.min_via_clearance;
-                hole.max(copper)
+            let (exclusion, rule_margin) = if via {
+                let center_spacing = policy.via_via_center_spacing(
+                    r.via_spec.diameter,
+                    r.via_spec.drill,
+                    Some(net),
+                    v.max_diameter(),
+                    v.drill,
+                    v.net_name.as_deref(),
+                    true,
+                );
+                (center_spacing, center_spacing)
             } else {
-                radius + v.diameter / 2. + rules.min_via_track_clearance
+                let mut clr = policy.via_track(v.net_name.as_deref(), Some(net));
+                if let Some(hole_clr) = policy.hole_to_copper() {
+                    if v.drill > 0.0 {
+                        clr = clr.max(hole_clr - (via_diam - v.drill) / 2.0);
+                    }
+                }
+                (radius + via_diam / 2. + clr, clr)
             };
             let gap = if via {
                 (a[0] - v.x).hypot(a[1] - v.y)
             } else {
                 distance([v.x, v.y], a, b)
             };
-            vias.push((
-                gap - exclusion,
-                v.id.clone(),
-                index,
-                if via {
-                    exclusion
-                } else {
-                    rules.min_via_track_clearance
-                },
-            ));
+            vias.push((gap - exclusion, v.id.clone(), index, rule_margin));
         }
         let silk_rows = if via {
             silk::rows(&snapshot.authored_silkscreen, a, r.via_spec.drill)

@@ -27,10 +27,49 @@ fn copper(layer: &str) -> bool {
     matches!(layer, "front_copper" | "back_copper")
         || (layer.starts_with("in") && layer.ends_with("_copper"))
 }
-fn pad_on(p: &BoardPad, layer: &str) -> bool {
+pub(super) fn pad_on(p: &BoardPad, layer: &str) -> bool {
     p.plated
         || (p.side == "front" && layer == "front_copper")
         || (p.side == "back" && layer == "back_copper")
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn segment_clears_board(
+    project: &Project,
+    pads: &[BoardPad],
+    traces: &[BoardTrace],
+    graphics: &[BoardTrace],
+    outline: Option<&Vec<[f64; 2]>>,
+    layer: &str,
+    net: Option<&str>,
+    width: f64,
+    a: Point,
+    b: Point,
+    ignore_trace: &dyn Fn(&str) -> bool,
+) -> bool {
+    let rules = &project.design_rules;
+    !pads.iter().any(|p| {
+        p.net.as_deref() != net
+            && pad_on(p, layer)
+            && p.land().line_gap([a.0, a.1], [b.0, b.1], width)
+                < rules.pad_track_clearance(p.plated) - EPS
+    }) && !traces.iter().chain(graphics.iter()).any(|u| {
+        !ignore_trace(&u.id)
+            && u.layer == layer
+            && u.net_name.as_deref() != net
+            && segment_segment_distance(a, b, ends(u)[0], ends(u)[1])
+                < width / 2.0 + u.width / 2.0 + rules.min_clearance - EPS
+    }) && !project.board.vias.iter().any(|v| {
+        v.connects_layer(layer)
+            && v.net_name.as_deref() != net
+            && point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1)
+                < width / 2.0 + v.diameter_on(layer) / 2.0 + rules.min_via_track_clearance - EPS
+    }) && outline.is_none_or(|o| {
+        point_in_polygon(a.0, a.1, o)
+            && point_in_polygon(b.0, b.1, o)
+            && segment_polygon_boundary_distance(a, b, o)
+                >= width / 2.0 + rules.min_edge_clearance - EPS
+    })
 }
 
 /// Both orders of the shortest octilinear (0°/45°/90°) connection.
@@ -602,29 +641,20 @@ pub fn cleanup_routes(
             continue;
         }
         let t = &original[start];
-        let rules = &project.design_rules;
         let clear = |a: Point, b: Point| {
-            !pads.iter().any(|p| {
-                p.net != t.net_name
-                    && pad_on(p, &t.layer)
-                    && p.land().line_gap([a.0, a.1], [b.0, b.1], t.width)
-                        < rules.min_clearance - EPS
-            }) && !traces.iter().chain(graphics.iter()).any(|u| {
-                !removed.contains(&u.id)
-                    && u.layer == t.layer
-                    && u.net_name != t.net_name
-                    && segment_segment_distance(a, b, ends(u)[0], ends(u)[1])
-                        < t.width / 2.0 + u.width / 2.0 + rules.min_clearance - EPS
-            }) && !project.board.vias.iter().any(|v| {
-                v.net_name != t.net_name
-                    && point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1)
-                        < t.width / 2.0 + v.diameter / 2.0 + rules.min_via_track_clearance - EPS
-            }) && outline.as_ref().is_none_or(|o| {
-                point_in_polygon(a.0, a.1, o)
-                    && point_in_polygon(b.0, b.1, o)
-                    && segment_polygon_boundary_distance(a, b, o)
-                        >= t.width / 2.0 + rules.min_edge_clearance - EPS
-            })
+            segment_clears_board(
+                &project,
+                &pads,
+                &traces,
+                &graphics,
+                outline.as_ref(),
+                &t.layer,
+                t.net_name.as_deref(),
+                t.width,
+                a,
+                b,
+                &|id| removed.contains(id),
+            )
         };
         let old: Vec<_> = chain.iter().map(|&i| &original[i]).collect();
         let old_id_set: BTreeSet<&str> = old.iter().map(|u| u.id.as_str()).collect();
@@ -1479,31 +1509,20 @@ pub fn collapse_redundant_vias(
                     }
 
                     // Try connecting v1 -> v2 directly on home_layer with an octilinear path.
-                    let rules = &project.design_rules;
                     let clear_home = |a: Point, b: Point| {
-                        !pads.iter().any(|p| {
-                            p.net.as_deref() != Some(net.as_str())
-                                && pad_on(p, &home_layer)
-                                && p.land().line_gap([a.0, a.1], [b.0, b.1], width)
-                                    < rules.min_clearance - EPS
-                        }) && !project.board.traces.iter().chain(graphics.iter()).any(|u| {
-                            u.layer == home_layer
-                                && u.net_name.as_deref() != Some(net.as_str())
-                                && segment_segment_distance(a, b, ends(u)[0], ends(u)[1])
-                                    < width / 2.0 + u.width / 2.0 + rules.min_clearance - EPS
-                        }) && !project.board.vias.iter().any(|v| {
-                            v.net_name.as_deref() != Some(net.as_str())
-                                && point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1)
-                                    < width / 2.0
-                                        + v.diameter / 2.0
-                                        + rules.min_via_track_clearance
-                                        - EPS
-                        }) && outline.as_ref().is_none_or(|o| {
-                            point_in_polygon(a.0, a.1, o)
-                                && point_in_polygon(b.0, b.1, o)
-                                && segment_polygon_boundary_distance(a, b, o)
-                                    >= width / 2.0 + rules.min_edge_clearance - EPS
-                        })
+                        segment_clears_board(
+                            project,
+                            &pads,
+                            &project.board.traces,
+                            &graphics,
+                            outline.as_ref(),
+                            &home_layer,
+                            Some(net.as_str()),
+                            width,
+                            a,
+                            b,
+                            &|_| false,
+                        )
                     };
                     let v2_pt = (v2.x, v2.y);
                     for path in shortcuts(v1_pt, v2_pt) {

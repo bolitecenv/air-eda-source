@@ -143,6 +143,9 @@ pub fn assembly_dfm_issues(
         let land = Land::from_pad(p);
         let side = if *back { "back_copper" } else { "front_copper" };
         for via in &project.board.vias {
+            if !via.connects_layer(side) {
+                continue;
+            }
             let measurement = measure::land_round::<Copper, Drill>(land, [via.x, via.y], via.drill);
             let gap = measurement.signed_gap().canvas();
             if gap >= 1.6 - EPS {

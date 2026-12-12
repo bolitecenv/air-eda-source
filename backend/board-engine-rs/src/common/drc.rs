@@ -5,11 +5,12 @@ use crate::common::footprint::*;
 use crate::common::geometry::*;
 use crate::ComponentFootprint;
 use core_rs::{
-    BoardTrace, BoardVia, IssueCollision, IssueDetail, IssueLocation, IssueObject, Project,
-    ValidationIssue, ValidationSeverity,
+    same_net, BoardTrace, BoardVia, ClearancePolicy, IssueCollision, IssueDetail, IssueLocation,
+    IssueObject, Project, ValidationIssue, ValidationSeverity,
 };
 use route_preview_rs::via_clearance::{
-    check_via_vs_outline, check_via_vs_pad, check_via_vs_track, check_via_vs_via, ViaViolationKind,
+    check_via_vs_outline, check_via_vs_pad, check_via_vs_track, check_via_vs_via,
+    check_via_vs_via_drill, ViaViolationKind,
 };
 use std::collections::{BTreeSet, HashMap};
 
@@ -80,9 +81,6 @@ fn board_copper_drc_with_limit(
     let dr = &project.design_rules;
     let clearance = dr.min_clearance;
     let edge_clearance = dr.min_edge_clearance;
-    let via_clearance = dr.min_via_clearance;
-    let via_track_clr = dr.min_via_track_clearance;
-    let via_pad_clr = dr.min_via_pad_clearance;
     let mut issues: Vec<ValidationIssue> = Vec::new();
     let board = &project.board;
 
@@ -114,6 +112,7 @@ fn board_copper_drc_with_limit(
             .chain(vias.iter().filter_map(|v| v.net_name.as_deref()))
             .chain(pads.iter().filter_map(|p| p.net.as_deref())),
     );
+    let policy = ClearancePolicy::new(dr, classes);
     let rule_name = |base: f64, required: f64, name: &'static str| {
         if required > base {
             "net_class_clearance"
@@ -206,12 +205,13 @@ fn board_copper_drc_with_limit(
     'outer1: for i in 0..copper.len() {
         for j in (i + 1)..copper.len() {
             let (t1, t2) = (copper[i], copper[j]);
-            if t1.layer != t2.layer || (t1.net_name.is_some() && t1.net_name == t2.net_name) {
+            if t1.layer != t2.layer || same_net(t1.net_name.as_deref(), t2.net_name.as_deref()) {
                 continue;
             }
             // Far apart for every rule: nothing to report. Still answer the
             // cap below exactly as a measured pair would.
-            let limit = classes
+            let limit = policy
+                .classes()
                 .between(clearance, t1.net_name.as_deref(), t2.net_name.as_deref())
                 .max(widest_pair_spacing);
             if beyond_reach(
@@ -237,8 +237,8 @@ fn board_copper_drc_with_limit(
             )
             .gap
             .canvas();
-            let clearance =
-                classes.between(clearance, t1.net_name.as_deref(), t2.net_name.as_deref());
+            let (clearance, _) =
+                policy.track_track(t1.net_name.as_deref(), t2.net_name.as_deref(), &[]);
             let detail = |required: f64, rule: &str| {
                 collision_detail(
                     "track_track",
@@ -370,12 +370,11 @@ fn board_copper_drc_with_limit(
             if !pad_present {
                 continue;
             }
-            match (&pad.net, &trace.net_name) {
-                (Some(pn), Some(tn)) if pn == tn => continue, // same net: allowed to touch
-                _ => {}
+            if same_net(pad.net.as_deref(), trace.net_name.as_deref()) {
+                continue; // same net: allowed to touch
             }
             let base = dr.pad_track_clearance(pad.plated);
-            let clearance = classes.between(base, trace.net_name.as_deref(), pad.net.as_deref());
+            let clearance = policy.track_pad(trace.net_name.as_deref(), pad.net.as_deref(), pad.plated);
             if beyond_reach(
                 box_gap(trace_box, *centre) - radius - trace.width / 2.0,
                 clearance,
@@ -472,18 +471,15 @@ fn board_copper_drc_with_limit(
     //     (different-net only), on any copper layer.
     'outer_vt: for via in &vias {
         for trace in &copper {
-            if via.net_name.is_some() && via.net_name.as_deref() == trace.net_name.as_deref() {
+            if same_net(via.net_name.as_deref(), trace.net_name.as_deref()) {
                 continue;
             }
             // Blind, buried and micro vias have no copper outside their span.
             if !via.connects_layer(&trace.layer) {
                 continue;
             }
-            let via_track_clr = classes.between(
-                via_track_clr,
-                via.net_name.as_deref(),
-                trace.net_name.as_deref(),
-            );
+            let via_track_clr =
+                policy.via_track(via.net_name.as_deref(), trace.net_name.as_deref());
             if beyond_reach(
                 box_gap(
                     [via.x, via.y, via.x, via.y],
@@ -583,7 +579,7 @@ fn board_copper_drc_with_limit(
     // (4) via vs pad: each via vs every pad of a different net.
     'outer_vp: for via in &vias {
         for pad in &pads {
-            if via.net_name.as_deref() == pad.net.as_deref() {
+            if same_net(via.net_name.as_deref(), pad.net.as_deref()) {
                 continue;
             }
             // An SMD land only meets a via that reaches its outer layer.
@@ -600,7 +596,7 @@ fn board_copper_drc_with_limit(
                 continue;
             }
             let via_pad_clr =
-                classes.between(via_pad_clr, via.net_name.as_deref(), pad.net.as_deref());
+                policy.via_pad(via.net_name.as_deref(), pad.net.as_deref());
             let pad_land = pad.land();
             if let Some((kind, gap)) = check_via_vs_pad(
                 via.x,
@@ -681,21 +677,13 @@ fn board_copper_drc_with_limit(
     'outer_vv: for i in 0..vias.len() {
         for j in (i + 1)..vias.len() {
             let (v1, v2) = (vias[i], vias[j]);
-            let same_net = v1.net_name.is_some() && v1.net_name == v2.net_name;
+            let same = same_net(v1.net_name.as_deref(), v2.net_name.as_deref());
             // Vias on disjoint layer spans never meet. Same-net stacked
             // microvias share one land layer by design (holes are checked below).
-            if !v1.shares_layer_with(v2) || (same_net && !v1.drill_overlaps(v2)) {
+            if !v1.shares_layer_with(v2) || (same && !v1.drill_overlaps(v2)) {
                 continue;
             }
-            let via_clearance = if same_net {
-                via_clearance
-            } else {
-                classes.between(
-                    via_clearance,
-                    v1.net_name.as_deref(),
-                    v2.net_name.as_deref(),
-                )
-            };
+            let via_clearance = policy.via_via_copper(v1.net_name.as_deref(), v2.net_name.as_deref());
             // Lands meet only on layers both vias reach; a custom padstack can
             // be smaller there than its nominal size. Through vias keep their
             // single diameter, so their arithmetic is unchanged.
@@ -735,14 +723,14 @@ fn board_copper_drc_with_limit(
                 match kind {
                     ViaViolationKind::ViaShort => issues.push(ValidationIssue {
                         detail,
-                        code: if same_net {
+                        code: if same {
                             "BOARD_VIA_VIA_OVERLAP"
                         } else {
                             "BOARD_VIA_VIA_SHORT"
                         }
                         .to_string(),
                         severity: ValidationSeverity::Error,
-                        message: if same_net {
+                        message: if same {
                             format!(
                                 "Same-net via lands {} and {} ({}) touch or overlap by {:.4} mm",
                                 v1.id,
@@ -872,9 +860,14 @@ fn board_copper_drc_with_limit(
                 }
             }
             for via in &vias {
-                if let Some((kind, gap)) =
-                    check_via_vs_outline(via.x, via.y, via.diameter, &outline, edge_clearance, 0.0)
-                {
+                if let Some((kind, gap)) = check_via_vs_outline(
+                    via.x,
+                    via.y,
+                    via.max_diameter(),
+                    &outline,
+                    edge_clearance,
+                    0.0,
+                ) {
                     let outside = matches!(kind, ViaViolationKind::OutsideOutline);
                     issues.push(ValidationIssue{detail:None,code:if outside{"BOARD_VIA_OUTSIDE_OUTLINE"}else{"BOARD_VIA_EDGE_CLEARANCE"}.into(),severity:if outside{ValidationSeverity::Error}else{ValidationSeverity::Warning},message:format!("Via {} is outside or too close to the board edge ({:.3} mm)",via.id,gap/10.),hint:Some("Keep the via inside the outline with the configured copper-to-edge clearance".into()),location:Some(IssueLocation::default().with_via(&via.id).with_point(via.x,via.y))});
                 }
@@ -930,7 +923,10 @@ fn board_copper_drc_with_limit(
                             trace.net_name.as_deref().unwrap_or("?"),
                             gap.max(0.0) / 10.0
                         ),
-                        hint: Some("Keep copper ≥ 0.25 mm from the board edge".to_string()),
+                        hint: Some(format!(
+                            "Keep copper ≥ {:.2} mm from the board edge",
+                            edge_clearance / 10.0
+                        )),
                         location: Some(
                             IssueLocation::default().with_trace(&trace.id).with_point(
                                 (trace.x1 + trace.x2) / 2.0,
@@ -1468,16 +1464,18 @@ fn board_manufacturing_drc_impl(
             if !first.drill_overlaps(second) {
                 continue;
             }
-            let gap = measure::round_drill_spacing(
-                [first.x, first.y],
+            let Some((_, gap)) = check_via_vs_via_drill(
+                first.x,
+                first.y,
                 first.drill,
-                [second.x, second.y],
+                second.x,
+                second.y,
                 second.drill,
-            )
-            .canvas();
-            if gap + GEOMETRY_EPSILON >= hole_clearance {
+                hole_clearance,
+                GEOMETRY_EPSILON,
+            ) else {
                 continue;
-            }
+            };
             issues.push(ValidationIssue {
                 detail: collision_detail(
                     "via_hole_via_hole", None, via_object(first), via_object(second),

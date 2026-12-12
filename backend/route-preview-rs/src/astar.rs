@@ -37,12 +37,37 @@ pub fn rrr_astar(
     // barrel clear of the ones already there.
     via_diameter: f64,
 ) -> Option<Vec<(usize, usize, usize)>> {
+    rrr_astar_with_gap(
+        grid,
+        starts,
+        goal_cr,
+        goal_layers,
+        my_net,
+        conn_net,
+        via_keepout,
+        via_diameter,
+        RRR_VIA_GAP,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn rrr_astar_with_gap(
+    grid: &LayerGrid,
+    starts: &[(usize, usize, usize)],
+    goal_cr: (usize, usize),
+    goal_layers: &[bool],
+    my_net: i32,
+    conn_net: &[i32],
+    via_keepout: &[(f64, f64, f64)],
+    via_diameter: f64,
+    via_gap: f64,
+) -> Option<Vec<(usize, usize, usize)>> {
     let goals: Vec<(usize, usize, usize)> = goal_layers
         .iter()
         .enumerate()
         .filter_map(|(l, &on)| on.then_some((goal_cr.0, goal_cr.1, l)))
         .collect();
-    rrr_astar_targets(
+    rrr_astar_targets_with_gap(
         grid,
         starts,
         &goals,
@@ -50,6 +75,7 @@ pub fn rrr_astar(
         conn_net,
         via_keepout,
         via_diameter,
+        via_gap,
     )
 }
 
@@ -66,6 +92,29 @@ pub fn rrr_astar_targets(
     conn_net: &[i32],
     via_keepout: &[(f64, f64, f64)],
     via_diameter: f64,
+) -> Option<Vec<(usize, usize, usize)>> {
+    rrr_astar_targets_with_gap(
+        grid,
+        starts,
+        goals,
+        my_net,
+        conn_net,
+        via_keepout,
+        via_diameter,
+        RRR_VIA_GAP,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn rrr_astar_targets_with_gap(
+    grid: &LayerGrid,
+    starts: &[(usize, usize, usize)],
+    goals: &[(usize, usize, usize)],
+    my_net: i32,
+    conn_net: &[i32],
+    via_keepout: &[(f64, f64, f64)],
+    via_diameter: f64,
+    via_gap: f64,
 ) -> Option<Vec<(usize, usize, usize)>> {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
@@ -277,7 +326,7 @@ pub fn rrr_astar_targets(
         } else {
             let (wx, wy) = grid.center(c, r);
             via_keepout.iter().any(|&(vx, vy, diameter)| {
-                (wx - vx).hypot(wy - vy) < via_diameter / 2.0 + diameter / 2.0 + RRR_VIA_GAP
+                (wx - vx).hypot(wy - vy) < via_diameter / 2.0 + diameter / 2.0 + via_gap
             })
         };
         if via_clash {

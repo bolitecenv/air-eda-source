@@ -1,7 +1,7 @@
 //! Reconsider complete two-terminal nets from physical pads, without fixing old
 //! vias or escape points. Bounded single-layer candidates complement grid A*;
 //! they are not a global optimum claim or a substitute for board preview.
-use super::cleanup::{routing_issue_fingerprints, shortcuts};
+use super::cleanup::{routing_issue_fingerprints, segment_clears_board, shortcuts};
 use crate::common::{connectivity::board_connectivity, footprint::*, geometry::*};
 use crate::ComponentFootprint;
 use core_rs::{BoardTrace, Project};
@@ -150,33 +150,22 @@ pub fn optimize_terminals(
                 {
                     continue;
                 }
-                let r = &project.design_rules;
                 if traces.iter().any(|t| {
                     let (a, b) = ((t.x1, t.y1), (t.x2, t.y2));
                     (b.0 - a.0).hypot(b.1 - a.1) < 3.0 - EPS
-                        || pads.iter().any(|p| {
-                            p.net.as_ref() != Some(&net)
-                                && on_layer(p, &layer)
-                                && p.land().line_gap([a.0, a.1], [b.0, b.1], width)
-                                    < r.min_clearance - EPS
-                        })
-                        || project.board.traces.iter().chain(graphics.iter()).any(|u| {
-                            u.net_name.as_ref() != Some(&net)
-                                && u.layer == layer
-                                && segment_segment_distance(a, b, (u.x1, u.y1), (u.x2, u.y2))
-                                    < (width + u.width) / 2.0 + r.min_clearance - EPS
-                        })
-                        || project.board.vias.iter().any(|v| {
-                            v.net_name.as_ref() != Some(&net)
-                                && point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1)
-                                    < (width + v.diameter) / 2.0 + r.min_via_track_clearance - EPS
-                        })
-                        || outline.as_ref().is_some_and(|o| {
-                            !point_in_polygon(a.0, a.1, o)
-                                || !point_in_polygon(b.0, b.1, o)
-                                || segment_polygon_boundary_distance(a, b, o)
-                                    < width / 2.0 + r.min_edge_clearance - EPS
-                        })
+                        || !segment_clears_board(
+                            project,
+                            &pads,
+                            &project.board.traces,
+                            &graphics,
+                            outline.as_ref(),
+                            &layer,
+                            Some(net.as_str()),
+                            width,
+                            a,
+                            b,
+                            &|_| false,
+                        )
                 }) {
                     continue;
                 }

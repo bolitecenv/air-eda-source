@@ -15,3 +15,4 @@ pub mod pour_neck;
 pub mod reference_plane;
 pub mod routing_quality;
 pub mod signal_power;
+pub mod via_clearance_scene;

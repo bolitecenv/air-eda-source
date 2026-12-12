@@ -336,24 +336,37 @@ impl CopperShape {
     }
 }
 
+pub fn keepouts_clear_segment(keepouts: &[(CopperShape, f64)], p: (f64, f64), q: (f64, f64)) -> bool {
+    keepouts
+        .iter()
+        .all(|(shape, gap)| shape.distance_to_segment(p, q) >= gap - 1e-6)
+}
+
+pub fn outline_clear_segment(
+    outline: Option<&[[f64; 2]]>,
+    edge: f64,
+    a: (f64, f64),
+    b: (f64, f64),
+) -> bool {
+    let Some(poly) = outline else {
+        return true;
+    };
+    point_in_polygon(a.0, a.1, poly)
+        && point_in_polygon(b.0, b.1, poly)
+        && (0..poly.len()).all(|i| {
+            let p = poly[i];
+            let q = poly[(i + 1) % poly.len()];
+            segment_segment_distance(a, b, (p[0], p[1]), (q[0], q[1])) >= edge - 1e-6
+        })
+}
+
 impl Scene {
     pub fn segment_is_clear(&self, p: (f64, f64), q: (f64, f64)) -> bool {
-        self.keepouts
-            .iter()
-            .all(|(shape, gap)| shape.distance_to_segment(p, q) >= gap - 1e-6)
+        keepouts_clear_segment(&self.keepouts, p, q)
     }
 
     pub fn segment_clears_outline(&self, a: (f64, f64), b: (f64, f64)) -> bool {
-        let Some(poly) = &self.outline else {
-            return true;
-        };
-        point_in_polygon(a.0, a.1, poly)
-            && point_in_polygon(b.0, b.1, poly)
-            && (0..poly.len()).all(|i| {
-                let p = poly[i];
-                let q = poly[(i + 1) % poly.len()];
-                segment_segment_distance(a, b, (p[0], p[1]), (q[0], q[1])) >= self.edge - 1e-6
-            })
+        outline_clear_segment(self.outline.as_deref(), self.edge, a, b)
     }
 }
 

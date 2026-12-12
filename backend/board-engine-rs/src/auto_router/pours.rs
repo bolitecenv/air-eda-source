@@ -397,7 +397,8 @@ fn stitch_path_clear(
                 ) < via.diameter / 2.0 + width / 2.0 + dr.min_via_track_clearance
             }))
             || (via.x - vx).hypot(via.y - vy)
-                < via.diameter / 2.0 + diameter / 2.0 + dr.min_via_clearance
+                < (via.diameter / 2.0 + diameter / 2.0 + dr.min_via_clearance)
+                    .max((via.drill + dr.default_via_drill) / 2.0 + dr.min_via_hole_clearance)
     })
 }
 

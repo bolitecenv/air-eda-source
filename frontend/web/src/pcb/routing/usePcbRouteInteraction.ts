@@ -83,6 +83,16 @@ export function formatViaViolation(
         `ビア同士の間隔が不足しています (${gapMm} mm < ${reqMm} mm)${target}`,
         `Via-to-via clearance ${gapMm} mm < ${reqMm} mm${target}`,
       );
+    case 'via_hole_clearance':
+      return uiText(
+        `ビアドリル同士の間隔が不足しています (${gapMm} mm < ${reqMm} mm)${target}`,
+        `Via drill spacing ${gapMm} mm < ${reqMm} mm${target}`,
+      );
+    case 'hole_copper_clearance':
+      return uiText(
+        `ビアドリルと配線の間隔が不足しています (${gapMm} mm < ${reqMm} mm)${target}`,
+        `Via drill-to-copper clearance ${gapMm} mm < ${reqMm} mm${target}`,
+      );
     case 'outside_outline':
       return uiText('ビアが基板外形外です', 'Via is outside board outline');
     case 'edge_clearance':
