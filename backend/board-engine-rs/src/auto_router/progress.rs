@@ -145,7 +145,10 @@ mod tests {
 #[cfg(target_arch = "wasm32")]
 fn emit_browser_progress(progress: &AutorouteProgress) {
     use std::cell::Cell;
-    thread_local! {static LAST:Cell<f64>=const{Cell::new(-1000.)};}
+    thread_local! {
+        static LAST: Cell<f64> = const { Cell::new(-1000.) };
+        static LAST_TRACES: Cell<usize> = const { Cell::new(0) };
+    }
     #[link(wasm_import_module = "env")]
     extern "C" {
         fn compute_now_ms() -> f64;
@@ -153,10 +156,14 @@ fn emit_browser_progress(progress: &AutorouteProgress) {
     }
     let now = unsafe { compute_now_ms() };
     LAST.with(|last| {
-        if now - last.get() >= 100. || !progress.running {
-            last.set(now);
-            let bytes = serde_json::to_vec(progress).unwrap();
-            unsafe { compute_progress(bytes.as_ptr(), bytes.len() as u32) }
-        }
+        LAST_TRACES.with(|last_traces| {
+            let first_live_batch = !progress.partial_traces.is_empty() && last_traces.get() == 0;
+            if now - last.get() >= 100. || !progress.running || first_live_batch {
+                last.set(now);
+                last_traces.set(progress.partial_traces.len());
+                let bytes = serde_json::to_vec(progress).unwrap();
+                unsafe { compute_progress(bytes.as_ptr(), bytes.len() as u32) }
+            }
+        });
     });
 }

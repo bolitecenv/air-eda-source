@@ -94,6 +94,11 @@ pub fn autoroute_project(
             direct_route_pass(&routes, layer)
         };
         if use_grid {
+            progress.report(|p| {
+                p.message = "配線を仕上げ中…".to_string();
+                p.partial_traces = cand.traces.clone();
+                p.partial_vias = cand.vias.clone();
+            });
             let eligible = cand.traces.iter().map(|t| t.id.clone()).collect();
             let length_nets = length_targets
                 .into_iter()

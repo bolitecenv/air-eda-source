@@ -42,15 +42,13 @@
 
 /* Live auto-route overlay: copper being laid down while the router runs. */
 .pcb-live-route line {
-  filter: drop-shadow(0 0 2px #a78bfa) drop-shadow(0 0 4px #a78bfa);
-  opacity: 0.95;
+  opacity: 0.9;
 }
 
 .pcb-live-route-via-ring {
   fill: #c4b5fd;
   stroke: #7c3aed;
   stroke-width: 0.8px;
-  filter: drop-shadow(0 0 2px #a78bfa);
 }
 
 .pcb-layer-text {

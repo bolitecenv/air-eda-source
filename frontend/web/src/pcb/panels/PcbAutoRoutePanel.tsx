@@ -20,6 +20,22 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
             <option value="astar">A* (obstacle-avoiding)</option>
           </select>
         </label>
+        <label
+          className="pcb-setting-toggle"
+          htmlFor="pcb-auto-route-unrouted-only"
+          title={uiText(
+            'すでに配線済みのネットを保持し、未接続があるネットだけを自動配線します',
+            'Keep already-routed nets intact and route only nets with open connections',
+          )}
+        >
+          <input
+            id="pcb-auto-route-unrouted-only"
+            type="checkbox"
+            checked={controller.autoRouteUnroutedOnly}
+            onChange={(event) => controller.setAutoRouteUnroutedOnly(event.target.checked)}
+          />
+          <span>{uiText('未配線ネットのみ配線', 'Route unrouted nets only')}</span>
+        </label>
         <label className="pcb-setting-toggle" htmlFor="pcb-auto-route-multi-layer">
           <input
             id="pcb-auto-route-multi-layer"
@@ -125,9 +141,23 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
           <div className="pcb-auto-route-status" role="status" aria-live="polite">
             <div className="pcb-auto-route-status-row pcb-auto-route-status-message">
               <span
-                className={`pcb-auto-route-dot ${controller.autoRouteProgress.running ? 'pcb-auto-route-dot-on' : 'pcb-auto-route-dot-off'}`}
+                className={`pcb-auto-route-dot ${
+                  controller.autoRouteProgress.running
+                    ? 'pcb-auto-route-dot-on'
+                    : controller.autoRouteProgress.status === 'error'
+                      ? 'pcb-auto-route-dot-error'
+                      : controller.autoRouteProgress.status === 'done'
+                        ? 'pcb-auto-route-dot-done'
+                        : 'pcb-auto-route-dot-off'
+                }`}
               />
-              <span>{controller.autoRouteProgress.message || controller.autoRouteProgress.status}</span>
+              <span>
+                {controller.autoRouteProgress.message === '配線中…'
+                  ? uiText('配線中…', 'Routing…')
+                  : controller.autoRouteProgress.message === '配線を仕上げ中…'
+                    ? uiText('配線を仕上げ中…', 'Optimizing routes…')
+                    : controller.autoRouteProgress.message || controller.autoRouteProgress.status}
+              </span>
             </div>
             {controller.autoRouteProgress.running ? (
               <>
@@ -152,8 +182,12 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
                   </div>
                 ) : null}
                 <div className="pcb-auto-route-status-row">
-                  <span>{uiText('並列', 'Parallel')}</span>
-                  <span>{uiText(`${controller.autoRouteProgress.threads} スレッド (Rayon)`, `${controller.autoRouteProgress.threads} threads (Rayon)`)}</span>
+                  <span>{uiText('実行環境', 'Worker')}</span>
+                  <span>
+                    {controller.autoRouteProgress.threads <= 1
+                      ? uiText('ブラウザ計算 (WASM)', 'Browser worker (WASM)')
+                      : uiText(`${controller.autoRouteProgress.threads} スレッド (Rayon)`, `${controller.autoRouteProgress.threads} threads (Rayon)`)}
+                  </span>
                 </div>
                 <div className="pcb-auto-route-status-row">
                   <span>{uiText('経過', 'Elapsed')}</span>

@@ -13,7 +13,9 @@ import type { usePcbController } from '../usePcbController';
 
 type BoardView = Pick<ReturnType<typeof usePcbController>,
   | 'activeLayer'
+  | 'autoRouteActiveNets'
   | 'autoRoutePartial'
+  | 'autoRouteRunning'
   | 'copperGraphicsLive'
   | 'drawings'
   | 'geometryErrors'
@@ -124,8 +126,13 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
       : connectedHighlight?.padKeys ?? null),
     [routingHighlightActive, controller.routingAnchors, connectedHighlight],
   );
-  const traceOpacity = (trace: { id: string; netName?: string }) =>
-    connectedHighlight ? (connectedHighlight.traceIds.has(trace.id) ? 1 : 0.16) : routingOpacity(trace.netName);
+  const traceOpacity = (trace: { id: string; netName?: string }) => {
+    if (controller.autoRouteRunning && trace.netName
+        && (controller.autoRouteActiveNets === null || controller.autoRouteActiveNets.has(trace.netName))) {
+      return 0.2;
+    }
+    return connectedHighlight ? (connectedHighlight.traceIds.has(trace.id) ? 1 : 0.16) : routingOpacity(trace.netName);
+  };
 
   // Membership of the current multi-selection (marquee) plus the primary single
   // selection, so traces/vias/graphics all show a selected state.
@@ -365,22 +372,22 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                 ) : null}
 
                 {controller.autoRoutePartial && controller.autoRoutePartial.traces.length > 0 ? (
-                  <g className="pcb-live-route">
+                  <g className="pcb-live-route" pointerEvents="none">
                     {controller.autoRoutePartial.traces
                       .filter((t) => controller.visibleLayers.has(t.layer as PcbLayerId))
                       .map((t, index) => (
-                        <line
-                          key={`live-trace-${index}`}
-                          x1={t.x1}
-                          y1={t.y1}
-                          x2={t.x2}
-                          y2={t.y2}
-                          stroke="#c4b5fd"
-                          strokeWidth={Math.max(2, t.width)}
-                          strokeLinecap="round"
-                          strokeDasharray="6 3"
-                        />
-                      ))}
+                          <line
+                            key={`live-trace-${index}`}
+                            x1={t.x1}
+                            y1={t.y1}
+                            x2={t.x2}
+                            y2={t.y2}
+                            stroke={layerColor(t.layer as PcbLayerId) ?? '#c4b5fd'}
+                            strokeWidth={Math.max(2, t.width)}
+                            strokeLinecap="round"
+                            strokeDasharray="6 3"
+                          />
+                        ))}
                   </g>
                 ) : null}
 
@@ -405,7 +412,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [
-    controller.activeLayer, controller.autoRoutePartial, controller.drawings,
+    controller.activeLayer, controller.autoRouteActiveNets, controller.autoRoutePartial, controller.autoRouteRunning, controller.drawings,
     controller.pourRender, controller.traces, controller.routeDragRemovedIds, controller.copperGraphicsLive, controller.visibleLayers, controller.zones,
     geometrySelection, cursorScale, minLabelSize, routingNetName, authoredSilk, authoredSilkIds,
     connectedHighlight, partText.netNames, project?.board?.keepouts, controller.solidActivePours,

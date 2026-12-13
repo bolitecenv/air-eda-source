@@ -13,12 +13,12 @@ export function PcbDesignRulesPanel({
   const { config, loading, error, applyPreset, updateField } = rules;
 
   if (loading && !config) return <p className="pcb-drc-clean">Loading design rules…</p>;
-  if (error && !config) return <p className="pcb-drc-clean" style={{ color: 'var(--clr-error)' }}>{error}</p>;
+  if (error && !config) return <p className="pcb-drc-clean" style={{ color: 'var(--color-destructive)' }}>{error}</p>;
   if (!config) return null;
 
   return (
     <div className="pcb-dr-panel">
-      {error ? <p className="pcb-drc-clean" style={{ color: 'var(--clr-error)' }}>{error}</p> : null}
+      {error ? <p className="pcb-drc-clean" style={{ color: 'var(--color-destructive)' }}>{error}</p> : null}
       <div className="pcb-dr-preset-row">
         <select
           aria-label="Design rule preset"
@@ -32,7 +32,7 @@ export function PcbDesignRulesPanel({
         </select>
         <span className="pcb-dr-preset-badge">{config.preset}</span>
       </div>
-      <label className="pcb-dr-field" title="Uses saved manufacturing clearances, including same-net slits. Assembly recommendations appear as information. Actual clearance violations and unconfirmed via-in-pad processes block fabrication; preview export remains available.">
+      <label className="pcb-dr-toggle" title="Uses saved manufacturing clearances, including same-net slits. Assembly recommendations appear as information. Actual clearance violations and unconfirmed via-in-pad processes block fabrication; preview export remains available.">
         <input type="checkbox" checked={config.jlcdfm_assembly_checks ?? false}
           onChange={(e) => updateField('jlcdfm_assembly_checks', e.target.checked)} />
         <span>Manufacturing DFM (required for fabrication)</span>

@@ -22,12 +22,12 @@ export class LocalBoardCompute {
   private abort = new AbortController();
   private sequence = 0;
   private snapshot: { project: string; context: Context; encoded: string; time: number } | null = null;
-  private pending: { id: number; resolve(value: ComputeOutput): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>; progress?: (p: AutoRouteProgress) => void } | null = null;
+  private pending: { id: number; resolve(value: ComputeOutput): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>; ceilingTimer: ReturnType<typeof setTimeout>; progress?: (p: AutoRouteProgress) => void } | null = null;
   constructor(private readonly createWorker = () => new Worker(new URL('./boardCompute.worker.ts', import.meta.url), { type: 'module' }), private readonly fetcher: typeof fetch = (...args) => fetch(...args)) {}
   cancel() {
     this.abort.abort(); this.abort = new AbortController();
     this.worker?.terminate(); this.worker = null; this.loaded = false; this.snapshot = null;
-    if (this.pending) { clearTimeout(this.pending.timer); this.pending.reject(aborted()); this.pending = null; }
+    if (this.pending) { clearTimeout(this.pending.timer); clearTimeout(this.pending.ceilingTimer); this.pending.reject(aborted()); this.pending = null; }
   }
   dispose() { this.cancel(); }
   private async context(project: string, request: ComputeRequest, signal: AbortSignal, reuse: boolean) {
@@ -45,8 +45,13 @@ export class LocalBoardCompute {
         this.worker = this.createWorker();
         this.worker.onmessage = event => {
           const p = this.pending; if (!p || event.data.id !== p.id) return;
-          if (event.data.progress) { p.progress?.(event.data.progress); return; }
-          clearTimeout(p.timer); this.pending = null;
+          if (event.data.progress) {
+            clearTimeout(p.timer);
+            p.timer = setTimeout(() => this.failWorker('timeout'), timeout);
+            p.progress?.(event.data.progress);
+            return;
+          }
+          clearTimeout(p.timer); clearTimeout(p.ceilingTimer); this.pending = null;
           if (event.data.unavailable) { this.worker?.terminate(); this.worker = null; this.loaded = false; p.reject(computeError(String(event.data.unavailable).includes('mismatch') ? 'version' : 'unavailable')); }
           else if (event.data.error) p.reject(new Error(event.data.error));
           else { this.loaded = true; p.resolve(event.data.output); }
@@ -56,13 +61,14 @@ export class LocalBoardCompute {
       const id = ++this.sequence;
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => this.failWorker('timeout'), timeout);
-        this.pending = { id, resolve, reject, timer, progress };
+        const ceilingTimer = setTimeout(() => this.failWorker('timeout'), Math.max(timeout * 3, 300_000));
+        this.pending = { id, resolve, reject, timer, ceilingTimer, progress };
         try { this.worker!.postMessage({ id, snapshot: this.loaded ? undefined : snapshot, request }); } catch { this.failWorker(); }
       });
     } catch { this.worker?.terminate(); this.worker = null; this.loaded = false; return Promise.reject(computeError()); }
   }
   private failWorker(reason: 'unavailable' | 'timeout' = 'unavailable') { this.worker?.terminate(); this.worker = null; this.loaded = false;
-    if (this.pending) { const p = this.pending; this.pending = null; clearTimeout(p.timer); p.reject(computeError(reason)); }
+    if (this.pending) { const p = this.pending; this.pending = null; clearTimeout(p.timer); clearTimeout(p.ceilingTimer); p.reject(computeError(reason)); }
   }
   async preview<T>(project: string, options: unknown): Promise<T> {
     // A newer pointer supersedes a still-running request, including its context fetch.

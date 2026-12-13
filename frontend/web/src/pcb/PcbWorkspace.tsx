@@ -1,4 +1,4 @@
-import { LanguageSelect, useText } from '../common/language';
+import { useText } from '../common/language';
 import { MouseEvent,Suspense,lazy,useCallback,useEffect,useMemo,useRef,useState } from 'react';
 import { EditorToolbar,ToolbarButton,ToolbarGroup,ToolbarSpacer,toolbarIcons } from '../common/EditorToolbar';
 import { GridSettings,type GridPreset } from '../common/GridSettings';
@@ -2074,9 +2074,8 @@ export function PcbWorkspace(props: Props) {
 
 
         {!viewOnly && viewMode === 'layout_2d' && showSettings ? (
-          <Modal title="Board Setup" onClose={() => setShowSettings(false)} className="pcb-setup-dialog">
+          <Modal title={uiText('基板設定', 'Board Setup')} onClose={() => setShowSettings(false)} className="pcb-setup-dialog project-light">
             <div className="overlay-content pcb-setup-body">
-            <LanguageSelect />
               <div className="pcb-settings-section">
                 <span className="pcb-settings-title">{uiText('グリッド', 'Grid')}</span>
                 <GridSettings

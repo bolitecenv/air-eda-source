@@ -6,6 +6,7 @@ extern "C" {
     fn compute_now_ms() -> f64;
 }
 #[cfg(target_arch = "wasm32")]
+#[derive(Clone, Copy)]
 pub struct Instant(f64);
 #[cfg(target_arch = "wasm32")]
 impl Instant {

@@ -1178,7 +1178,10 @@ pub fn rip_up_retry_route(
         .design_rules
         .min_hole_clearance
         .unwrap_or(project.design_rules.min_clearance);
-    let route_with_order = |order: &[usize], report_partial: bool| -> RouteCandidate {
+    let route_with_order = |order: &[usize],
+                            report_partial: bool,
+                            time_limit: Option<std::time::Duration>|
+     -> RouteCandidate {
         let hard_layers: Vec<RouteGrid> = layer_names
             .iter()
             .enumerate()
@@ -1296,11 +1299,15 @@ pub fn rip_up_retry_route(
         let mut steps = 0usize;
         let mut halo_bonus: i64 = 0;
         let rrr_start = super::clock::Instant::now();
+        let mut last_partial_emit = rrr_start;
+        let mut last_partial_routed = 0usize;
+        let is_timed_out =
+            || time_limit.is_some_and(|limit| rrr_start.elapsed() >= limit);
 
         for repair_round in 0..=RRR_MAX_REPAIR {
             // Drain the queue: route (and rip-up/retry) every pending connection.
             while let Some(c) = queue.pop_front() {
-                if steps >= budget || progress.is_cancelled() {
+                if steps >= budget || is_timed_out() || progress.is_cancelled() {
                     break;
                 }
                 steps += 1;
@@ -1308,24 +1315,35 @@ pub fn rip_up_retry_route(
                     continue;
                 }
                 // Report progress every step (cheap write; the web editor polls it).
-                // Every few steps, also ship the copper committed so far so the
-                // web editor can render the wiring as it is being built.
+                // Periodically ship the copper committed so far so the web editor
+                // can render the wiring progressively as it is being built.
+                let routed_count = routed.iter().filter(|r| r.is_some()).count();
                 let mut live_partial: Option<(Vec<BoardTrace>, Vec<BoardVia>)> = None;
-                if report_partial && steps.is_multiple_of(10) {
+                if report_partial
+                    && routed_count > 0
+                    && routed_count != last_partial_routed
+                    && (last_partial_routed == 0
+                        || last_partial_emit.elapsed()
+                            >= std::time::Duration::from_millis(150))
+                {
                     let partial =
                         assemble_candidate(&routed, &conns, routes, nets_routed, via_spec);
                     live_partial = Some((partial.traces, partial.vias));
+                    last_partial_routed = routed_count;
+                    last_partial_emit = super::clock::Instant::now();
                 }
-                progress.report(|p| {
-                    p.step = steps;
-                    p.routed = routed.iter().filter(|r| r.is_some()).count();
-                    p.current_net = routes[conns[c].net].name.clone();
-                    p.elapsed_ms = rrr_start.elapsed().as_millis() as u64;
-                    if let Some((traces, vias)) = &live_partial {
-                        p.partial_traces = traces.clone();
-                        p.partial_vias = vias.clone();
-                    }
-                });
+                if report_partial {
+                    progress.report(|p| {
+                        p.step = steps;
+                        p.routed = routed_count;
+                        p.current_net = routes[conns[c].net].name.clone();
+                        p.elapsed_ms = rrr_start.elapsed().as_millis() as u64;
+                        if let Some((traces, vias)) = &live_partial {
+                            p.partial_traces = traces.clone();
+                            p.partial_vias = vias.clone();
+                        }
+                    });
+                }
                 let conn = &conns[c];
                 let route = &routes[conn.net];
                 let anchor_a = &route.anchors[conn.a];
@@ -1903,7 +1921,11 @@ pub fn rip_up_retry_route(
             // the grid missed — via rings, tight parallels, stubs clipping a pad).
             // Rip those connections up, widen the halo / grow the pad keep-out, and
             // re-route them. Stops when clean or the repair budget is exhausted.
-            if repair_round == RRR_MAX_REPAIR || steps >= budget || progress.is_cancelled() {
+            if repair_round == RRR_MAX_REPAIR
+                || steps >= budget
+                || is_timed_out()
+                || progress.is_cancelled()
+            {
                 break;
             }
             let violations = rrr_find_violations(
@@ -2008,7 +2030,7 @@ pub fn rip_up_retry_route(
         // empty copper. Re-route complex non-branching segments once with `hist`
         // cleared, accepting any replacement that reduces via count, bends, or
         // wirelength with zero crossings and zero new DRC violations.
-        if !progress.is_cancelled() && routed.iter().any(Option::is_some) {
+        if !progress.is_cancelled() && !is_timed_out() && routed.iter().any(Option::is_some) {
             grid.clear_hist();
             let mut has_dependent = vec![false; conns.len()];
             for rc in routed.iter().flatten() {
@@ -2019,7 +2041,7 @@ pub fn rip_up_retry_route(
                 }
             }
             for c in 0..conns.len() {
-                if progress.is_cancelled() {
+                if progress.is_cancelled() || is_timed_out() {
                     break;
                 }
                 if has_dependent[c] {
@@ -2259,12 +2281,22 @@ pub fn rip_up_retry_route(
         // Assemble the candidate from committed connections (also used for the
         // live partial rendering shipped during routing).
         let candidate = assemble_candidate(&routed, &conns, routes, nets_routed, via_spec);
+        let routed_count = routed.iter().filter(|r| r.is_some()).count();
+        if report_partial {
+            progress.report(|p| {
+                p.routed = routed_count;
+                p.step = steps;
+                p.elapsed_ms = rrr_start.elapsed().as_millis() as u64;
+                p.partial_traces = candidate.traces.clone();
+                p.partial_vias = candidate.vias.clone();
+            });
+        }
 
         info!(
             "rrr: trial steps={} budget={} routed={} failed={} wire={:.0} vias={} elapsed={:.2}s",
             steps,
             budget,
-            routed.iter().filter(|r| r.is_some()).count(),
+            routed_count,
             routed.iter().filter(|r| r.is_none()).count(),
             candidate.wirelength,
             candidate.vias.len(),
@@ -2273,8 +2305,22 @@ pub fn rip_up_retry_route(
         candidate
     };
 
+    let overall_start = super::clock::Instant::now();
+    #[cfg(target_arch = "wasm32")]
+    let total_time_limit = Some(std::time::Duration::from_secs(90));
+    #[cfg(not(target_arch = "wasm32"))]
+    let total_time_limit: Option<std::time::Duration> = None;
+    #[cfg(target_arch = "wasm32")]
+    let baseline_time_limit = Some(std::time::Duration::from_secs(if orderings.len() > 1 {
+        60
+    } else {
+        90
+    }));
+    #[cfg(not(target_arch = "wasm32"))]
+    let baseline_time_limit: Option<std::time::Duration> = None;
+
     if orderings.len() <= 1 {
-        return route_with_order(&orderings[0], true);
+        return route_with_order(&orderings[0], true, baseline_time_limit);
     }
 
     // ── Early convergence ──
@@ -2284,7 +2330,7 @@ pub fn rip_up_retry_route(
     // unrouted.
     let kept_traces = collect_kept_traces(project, net_filter);
     let kept_vias = collect_kept_vias(project, net_filter);
-    let baseline_candidate = route_with_order(&orderings[0], false);
+    let baseline_candidate = route_with_order(&orderings[0], true, baseline_time_limit);
     let (baseline_cost, baseline_shorts) = score_candidate(
         project,
         library,
@@ -2307,7 +2353,11 @@ pub fn rip_up_retry_route(
     // Re-run baseline in the parallel batch so every trial originates from
     // the same clean-slate grid.
     let remaining = &orderings[1..];
-    if remaining.is_empty() || progress.is_cancelled() {
+    if remaining.is_empty()
+        || progress.is_cancelled()
+        || total_time_limit
+            .is_some_and(|limit| overall_start.elapsed() + std::time::Duration::from_secs(5) >= limit)
+    {
         return baseline_candidate;
     }
     let mut best = baseline_candidate;
@@ -2316,6 +2366,32 @@ pub fn rip_up_retry_route(
     // Collect each remaining trial's result and compare serially, which lets us
     // short-circuit when a later trial beats the running best but also keeps the
     // code simple (no shared mutable state across rayon tasks).
+    #[cfg(target_arch = "wasm32")]
+    let candidates: Vec<_> = {
+        let mut out = Vec::with_capacity(remaining.len());
+        for (i, order) in remaining.iter().enumerate() {
+            if progress.is_cancelled() {
+                break;
+            }
+            if let Some(limit) = total_time_limit {
+                let elapsed = overall_start.elapsed();
+                if elapsed + std::time::Duration::from_secs(4) >= limit {
+                    break;
+                }
+                let trial_limit = limit.saturating_sub(elapsed);
+                progress.report(|p| {
+                    p.trial = i + 2; // trial 1 was baseline above
+                    p.current_net = String::new();
+                });
+                let candidate = route_with_order(order, true, Some(trial_limit));
+                let (cost, _) =
+                    score_candidate(project, library, &kept_traces, &kept_vias, &candidate);
+                out.push((candidate, cost));
+            }
+        }
+        out
+    };
+    #[cfg(not(target_arch = "wasm32"))]
     let candidates: Vec<_> = remaining
         .par_iter()
         .enumerate()
@@ -2324,7 +2400,7 @@ pub fn rip_up_retry_route(
                 p.trial = i + 2; // trial 1 was baseline above
                 p.current_net = String::new();
             });
-            let candidate = route_with_order(order, false);
+            let candidate = route_with_order(order, i == 0, None);
             let (cost, _) = score_candidate(project, library, &kept_traces, &kept_vias, &candidate);
             (candidate, cost)
         })
