@@ -1350,112 +1350,24 @@ fn readability_codes(project: &Project, graphics: &HashMap<String, SymbolGraphic
 }
 
 #[test]
-fn a_rail_with_long_wires_is_reported_and_labelling_it_clears_the_report() {
-    let (mut project, graphics) = small_board();
-    let arranged = super::arrange::arrange(
-        &project,
-        &graphics,
-        &super::arrange::ArrangeOptions {
-            replace: true,
-            ..Default::default()
-        },
-    );
-    project.schematic.layout.components = arranged.placements;
-
-    // +3V3 has no power port, so it is still drawn as wires across the sheet.
-    assert!(readability_codes(&project, &graphics)
-        .iter()
-        .any(|code| code == "SCH_NET_SHOULD_BE_LABELED"));
-
-    project
-        .schematic
-        .layout
-        .label_nets
-        .insert("+3V3".to_string());
-    let sheet = build_sheet(&project, &graphics);
-    let still_flagged: Vec<String> =
-        super::check::run_readability_check(&project, &graphics, &sheet)
-            .into_iter()
-            .filter(|issue| issue.code == "SCH_NET_SHOULD_BE_LABELED")
-            .map(|issue| issue.message)
-            .collect();
-    assert!(
-        !still_flagged.iter().any(|message| message.contains("+3V3")),
-        "labelling the rail should settle it: {still_flagged:?}"
-    );
-}
-
-#[test]
-fn local_rail_and_high_fanout_wires_do_not_require_labels() {
-    for name in ["+3V3", "GND", "ENABLE"] {
-        let mut project = project_with(
-            (1..=6)
-                .map(|i| component(&format!("r{i}"), &format!("R{i}")))
-                .collect(),
-            vec![Net {
-                name: name.into(),
-                pins: (1..=6).map(|i| format!("r{i}:1")).collect(),
-            }],
-        );
-        // Six local connections on a rail or signal must not be turned into
-        // isolated labels just because the global net reaches many pins.
-        for i in 1..=6 {
-            place(
-                &mut project,
-                &format!("r{i}"),
-                100.0,
-                100.0 + i as f64 * 40.0,
-            );
-        }
-        let sheet = build_sheet(&project, &graphics());
-        assert_eq!(sheet.wires.len(), 5, "{name}: fixture must contain wires");
-        let issues = super::check::run_readability_check(&project, &graphics(), &sheet);
-        assert!(
-            !issues
-                .iter()
-                .any(|issue| issue.code == "SCH_NET_SHOULD_BE_LABELED"),
-            "{name}: {issues:?}"
-        );
-    }
-}
-
-#[test]
-fn a_short_two_pin_signal_is_left_as_a_wire() {
-    // The rule has to cut both ways, or it degenerates into "label everything",
-    // which is just as hard to read: a reader follows R1-D1 by its shape, and
-    // replacing that with two names makes them look both up for nothing.
+fn readability_omits_sheet_complexity_and_long_wire_label_warnings() {
+    let mut components: Vec<_> = (1..=45)
+        .map(|i| component(&format!("r{i}"), &format!("R{i}")))
+        .collect();
+    components[0].refdes = "R1".into();
     let mut project = project_with(
-        vec![component("r1", "R1"), component("d1", "D1")],
+        components,
         vec![Net {
-            name: "LED_A".into(),
-            pins: vec!["r1:2".into(), "d1:1".into()],
+            name: "LONG_SIG".into(),
+            pins: vec!["r1:2".into(), "r2:1".into()],
         }],
     );
     place(&mut project, "r1", 100.0, 100.0);
-    place(&mut project, "d1", 260.0, 100.0);
+    place(&mut project, "r2", 1400.0, 900.0);
 
     let codes = readability_codes(&project, &graphics());
     assert!(
-        !codes.iter().any(|code| code == "SCH_NET_SHOULD_BE_LABELED"),
-        "{codes:?}"
-    );
-}
-
-#[test]
-fn a_signal_stretched_across_the_sheet_is_reported_however_few_pins_it_has() {
-    let mut project = project_with(
-        vec![component("r1", "R1"), component("d1", "D1")],
-        vec![Net {
-            name: "LED_A".into(),
-            pins: vec!["r1:2".into(), "d1:1".into()],
-        }],
-    );
-    place(&mut project, "r1", 100.0, 100.0);
-    place(&mut project, "d1", 1400.0, 900.0);
-
-    let codes = readability_codes(&project, &graphics());
-    assert!(
-        codes.iter().any(|code| code == "SCH_NET_SHOULD_BE_LABELED"),
+        !codes.iter().any(|code| code == "SCH_SHEET_COMPLEXITY" || code == "SCH_NET_SHOULD_BE_LABELED"),
         "{codes:?}"
     );
 }
@@ -1495,9 +1407,12 @@ fn a_bypass_cap_stranded_across_the_sheet_is_reported() {
     project.schematic.layout.components = arranged.placements;
 
     place(&mut project, "c1", 4000.0, 4000.0);
-    assert!(readability_codes(&project, &graphics)
-        .iter()
-        .any(|code| code == "SCH_DECOUPLING_NOT_NEAR_IC"));
+    let sheet = build_sheet(&project, &graphics);
+    let decoupling = super::check::run_readability_check(&project, &graphics, &sheet)
+        .into_iter()
+        .find(|issue| issue.code == "SCH_DECOUPLING_NOT_NEAR_IC")
+        .expect("decoupling issue should be reported");
+    assert!(matches!(decoupling.severity, core_rs::ValidationSeverity::Info));
 }
 
 #[test]
@@ -2247,26 +2162,6 @@ fn functional_blocks_wrap_at_page_width_and_avoid_rotated_existing_parts() {
 }
 
 #[test]
-fn page_complexity_counts_unplaced_parts_and_is_not_hidden_by_labels() {
-    let mut project = project_with(
-        (1..=41)
-            .map(|i| component(&format!("r{i}"), &format!("R{i}")))
-            .collect(),
-        vec![],
-    );
-    let codes = readability_codes(&project, &graphics());
-    assert!(codes.iter().any(|code| code == "SCH_SHEET_COMPLEXITY"));
-    project.schematic.layout.label_nets.insert("GND".into());
-    assert!(readability_codes(&project, &graphics())
-        .iter()
-        .any(|c| c == "SCH_SHEET_COMPLEXITY"));
-    project.schematic.components.pop();
-    assert!(!readability_codes(&project, &graphics())
-        .iter()
-        .any(|c| c == "SCH_SHEET_COMPLEXITY"));
-}
-
-#[test]
 fn page_boundary_check_uses_paper_dimensions_and_respects_unbounded_sheets() {
     let mut project = project_with(vec![component("r1", "R1")], vec![]);
     place(&mut project, "r1", 100.0, 100.0);
@@ -2274,22 +2169,15 @@ fn page_boundary_check_uses_paper_dimensions_and_respects_unbounded_sheets() {
         .iter()
         .any(|c| c == "SCH_DRAWING_OUTSIDE_PAGE"));
     place(&mut project, "r1", 4000.0, 100.0);
-    assert!(readability_codes(&project, &graphics())
-        .iter()
-        .any(|c| c == "SCH_DRAWING_OUTSIDE_PAGE"));
+    let outside = super::check::run_readability_check(&project, &graphics(), &build_sheet(&project, &graphics()))
+        .into_iter()
+        .find(|issue| issue.code == "SCH_DRAWING_OUTSIDE_PAGE")
+        .expect("outside page issue should be reported");
+    assert!(matches!(outside.severity, core_rs::ValidationSeverity::Info));
     project.schematic.layout.page = None;
     assert!(!readability_codes(&project, &graphics())
         .iter()
         .any(|c| c == "SCH_DRAWING_OUTSIDE_PAGE"));
-}
-
-#[test]
-fn page_complexity_also_reviews_high_pin_count_on_a_small_component_count() {
-    let project = project_with(vec![part("u1", "U1", "MCU:Big")], vec![]);
-    let graphics = HashMap::from([("MCU:Big".to_string(), wide_symbol(201))]);
-    assert!(readability_codes(&project, &graphics)
-        .iter()
-        .any(|c| c == "SCH_SHEET_COMPLEXITY"));
 }
 
 #[test]

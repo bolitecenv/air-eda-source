@@ -515,13 +515,6 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
                   uiText(`インターフェース v${version} を受け入れました: ${instanceId}`, `Accepted interface v${version}: ${instanceId}`),
                 );
               }}
-              onAddDesignRule={(rule) => {
-                void applyModuleOperation(
-                  { op: 'update_constraint', rule },
-                  `record design rule: ${rule}`,
-                  uiText('設計ルールを記録しました', 'Recorded design rule'),
-                );
-              }}
               onUndo={() => { void schematic.undo(); }}
               onRedo={() => { void schematic.redo(); }}
               onRegisterDeleteHandler={(handler) => {

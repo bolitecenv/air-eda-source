@@ -158,66 +158,11 @@
   margin-left: -2px;
 }
 
-.schematic-side-nav {
-  max-height: calc(100% - 24px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  position: absolute;
-  left: 12px;
-  top: 12px;
-  z-index: 5;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  padding: 0;
-  backdrop-filter: blur(2px);
-}
-
 .schematic-stage {
-  --schematic-tool-width: 60px;
   position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
-}
-
-.schematic-tool-group {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-}
-
-.schematic-tool-button {
-  border: 1px solid #4b5854;
-  background: #212725;
-  border-radius: 8px;
-  padding: 0;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 12px;
-  color: #c9cfcd;
-  cursor: pointer;
-  text-align: center;
-}
-
-.schematic-tool-button-icon {
-  width: var(--schematic-tool-width);
-  display: inline-grid;
-  place-items: center;
-}
-
-.schematic-tool-svg {
-  width: 16px;
-  height: 16px;
-  display: block;
-}
-
-.schematic-tool-button-active {
-  background: #43524d;
-  border-color: #43524d;
-  color: #ffffff;
 }
 
 .cad-toolbar {
@@ -392,8 +337,7 @@
 
 .schematic-select-filter {
   position: absolute;
-  /* Leave the captioned tool rail and its scrollbar clear on short windows. */
-  left: calc(var(--schematic-tool-width) + 34px);
+  left: 68px;
   bottom: 12px;
   z-index: 7;
   display: flex;
@@ -455,21 +399,6 @@
   .main-area-schematic {
     padding: 0;
   }
-
-  .schematic-side-nav {
-    left: 10px;
-    top: 10px;
-  }
-}
-
-.schematic-tool-button:hover:not(:disabled) {
-  border-color: #55645f;
-  background: #202523;
-}
-
-.schematic-tool-button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
 .schematic-page-border {

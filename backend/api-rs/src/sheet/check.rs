@@ -12,7 +12,7 @@ use super::layout::BoundsBox;
 use super::router::{Point, RoutedWire};
 use super::Sheet;
 use core_rs::{IssueLocation, ValidationIssue, ValidationSeverity};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 /// Two points closer than this are the same point.
 const POINT_TOLERANCE: f64 = 1.5;
@@ -516,9 +516,6 @@ pub fn locate_issues(sheet: &Sheet, issues: &mut [ValidationIssue]) {
 // prompt because an agent runs the design check after every edit and reacts to
 // what it says, and does not reliably react to advice it was given once.
 
-/// A wire longer than this has left its neighbourhood. Roughly a third of a
-/// sheet: far enough that the reader has lost the other end.
-const MAX_WIRE_LENGTH: f64 = 400.0;
 /// How far a bypass capacitor may sit from the IC it bypasses before the
 /// drawing stops saying which one it belongs to. Measured edge to edge, not
 /// centre to centre: a 48-pin symbol is 400 units across, so its centre is far
@@ -535,7 +532,6 @@ pub fn run_readability_check(
     let zones = super::arrange::component_zones(project, graphics);
     let mut issues = Vec::new();
     issues.extend(check_power_port_nets(project, graphics, sheet));
-    issues.extend(check_nets_that_should_be_labelled(project, sheet));
     issues.extend(check_decoupling_distance(project, sheet, &zones));
     issues.extend(check_sheet_capacity(project, sheet));
     // Component roles are not functional blocks: a cap, IC and connector
@@ -543,27 +539,10 @@ pub fn run_readability_check(
     issues
 }
 
-/// Review triggers, not electrical limits. Count physical parts and pins even
-/// before placement, and independently of whether connections use labels.
+/// Page boundary check: advisory notice when drawing geometry extends past
+/// the configured sheet bounds.
 fn check_sheet_capacity(project: &core_rs::Project, sheet: &Sheet) -> Vec<ValidationIssue> {
-    let mut parts = BTreeSet::new();
-    let mut pins = BTreeSet::new();
-    for component in sheet.components.iter().filter(|c| !c.is_power_port) {
-        parts.insert(component.id.as_str());
-        for pin in &component.layout.pins {
-            pins.insert((component.id.as_str(), pin.number.as_str()));
-        }
-    }
     let mut issues = Vec::new();
-    if parts.len() > 40 || pins.len() > 200 {
-        issues.push(issue(
-            "SCH_SHEET_COMPLEXITY",
-            ValidationSeverity::Warning,
-            format!("This sheet contains {} components and {} symbol pins; review its functional page boundaries (guidelines: 40 components / 200 pins)", parts.len(), pins.len()),
-            "Plan separate module sheets for power, control and interfaces, with typed ports and explicit parent connections. Keep an IC with its local support parts. These are review thresholds, not mandatory cuts; document a coherent single-block exception. Prefer hierarchy before wiring; existing drawings can use previewed extraction with verified connectivity and PCB preservation. Do not replace local wires with labels or simply enlarge the paper to hide complexity",
-            IssueLocation::default(),
-        ));
-    }
     let Some(page) = &project.schematic.layout.page else {
         return issues;
     };
@@ -600,7 +579,7 @@ fn check_sheet_capacity(project: &core_rs::Project, sheet: &Sheet) -> Vec<Valida
     if let Some(location) = symbol.or_else(wire).or_else(label) {
         issues.push(issue(
             "SCH_DRAWING_OUTSIDE_PAGE",
-            ValidationSeverity::Warning,
+            ValidationSeverity::Info,
             format!("Schematic drawing extends outside the {} ({} x {} mm) page", page.name, page.width_mm, page.height_mm),
             "Arrange local functional blocks inside the page. If several functions no longer fit readably, use separate module sheets with explicit port connections; preserve existing connectivity when reorganizing",
             location,
@@ -667,53 +646,6 @@ fn check_power_port_nets(
     issues
 }
 
-/// Report long drawn connections, not rail names or total net pin counts.
-/// A global net can have short local wired groups joined by labels; replacing
-/// those wires hides the decoupling/filter topology the drawing should show.
-fn check_nets_that_should_be_labelled(
-    project: &core_rs::Project,
-    sheet: &Sheet,
-) -> Vec<ValidationIssue> {
-    let mut longest: HashMap<&str, (f64, Point)> = HashMap::new();
-    for wire in &sheet.wires {
-        let Some(start) = wire.points.first() else {
-            continue;
-        };
-        let length: f64 = wire
-            .points
-            .windows(2)
-            .map(|window| distance(window[0], window[1]))
-            .sum();
-        let entry = longest.entry(wire.name.as_str()).or_insert((0.0, *start));
-        if length > entry.0 {
-            *entry = (length, *start);
-        }
-    }
-
-    let mut issues = Vec::new();
-    for net in &project.schematic.nets {
-        let Some((length, at)) = longest.get(net.name.as_str()).copied() else {
-            // Not drawn as wires at all: already a label net, or unplaced.
-            continue;
-        };
-        if length <= MAX_WIRE_LENGTH {
-            continue;
-        }
-        issues.push(issue(
-            "SCH_NET_SHOULD_BE_LABELED",
-            ValidationSeverity::Warning,
-            format!("{} is drawn as a {:.0} unit wire across the sheet", net.name, length),
-            "Move related parts closer, or use labels between functional blocks while retaining local wires. Do not convert every pin on the net to a label merely to clear this warning",
-            IssueLocation::net(&net.name).with_point(at.x, at.y),
-        ));
-        if issues.len() >= CAP {
-            break;
-        }
-    }
-    issues.sort_by(|a, b| a.message.cmp(&b.message));
-    issues
-}
-
 /// A bypass capacitor drawn far from the IC it bypasses. The netlist still says
 /// which rail it holds up, but the drawing no longer says which chip it is for,
 /// which is the one thing a reader needs from it.
@@ -766,7 +698,7 @@ fn check_decoupling_distance(
         let _ = project;
         issues.push(issue(
             "SCH_DECOUPLING_NOT_NEAR_IC",
-            ValidationSeverity::Warning,
+            ValidationSeverity::Info,
             format!(
                 "{} bypasses a rail but sits {:.0} units from {}, the nearest IC",
                 component.refdes, nearest, refdes

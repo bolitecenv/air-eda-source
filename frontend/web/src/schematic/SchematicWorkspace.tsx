@@ -8,7 +8,6 @@ import { DesignCheckPanel } from './DesignCheckPanel';
 import { OperatingPointOverlay } from '../simulation/OperatingPointOverlay';
 import { SimulationPanel } from '../simulation/SimulationPanel';
 import { useCircuitSimulation } from '../simulation/useCircuitSimulation';
-import { DesignRulesPanel } from './DesignRulesPanel';
 import {
   applyLiveInstancePortPlacements,
   applyLiveInstancePositions,
@@ -50,7 +49,6 @@ import { useHeldConnection } from './useHeldConnection';
 import { useInstancePortPlacementDrag } from './useInstancePortPlacementDrag';
 import { useSchematicDialogs } from './useSchematicDialogs';
 import { useSchematicFocus } from './useSchematicFocus';
-import { useSchematicNetlist } from './useSchematicNetlist';
 import { useSchematicOverlayPersistence } from './useSchematicOverlayPersistence';
 import { useSchematicPlacementTools } from './useSchematicPlacementTools';
 import { useSchematicWireHover } from './useSchematicWireHover';
@@ -87,12 +85,11 @@ export function SchematicWorkspace(props: Props) {
     }
     return positions;
   }, [props.componentPositions, groupPreview]);
-  const [showNetlistOverlay, setShowNetlistOverlay] = useState(false);
+  const [showSelectionFilter, setShowSelectionFilter] = useState(true);
   const [showDesignCheck, setShowDesignCheck] = useState(false);
   const [showModulePanel, setShowModulePanel] = useState(false);
-  const [showDesignRules, setShowDesignRules] = useState(false);
   const [showSimulation, setShowSimulation] = useState(false);
-  const [designCheckSeverity, setDesignCheckSeverity] = useState<'all' | 'error' | 'warning'>('all');
+  const [designCheckSeverity, setDesignCheckSeverity] = useState<'all' | 'error' | 'warning' | 'info'>('all');
   const [activeDesignIssue, setActiveDesignIssue] = useState<number | null>(null);
   /// Which footprint each part is mapped to, and the dialog that fixes the ones
   /// that have none.
@@ -328,9 +325,6 @@ export function SchematicWorkspace(props: Props) {
   }, [props.schematicNetLines]);
 
   const schematicZoom = useMemo(() => SCHEMATIC_WIDTH / viewport.width, [viewport.width]);
-
-
-  const { netlistEntries, openedNetNames, toggleNetOpen } = useSchematicNetlist(props.projectId, showNetlistOverlay);
 
   const {
     toolMode,
@@ -870,18 +864,6 @@ export function SchematicWorkspace(props: Props) {
           </ToolbarGroup>
           <ToolbarGroup>
             <ToolbarButton
-              label={uiText('モジュール', 'Module')}
-              title={uiText('モジュールのインターフェース（ポート）', 'Module interface (ports)')}
-              icon={toolbarIcons.module}
-              active={showModulePanel}
-              onClick={() => {
-                setShowModulePanel((previous) => !previous);
-                setShowDesignCheck(false);
-                setShowDesignRules(false);
-                setShowSimulation(false);
-              }}
-            />
-            <ToolbarButton
               label={uiText('設計チェック', 'Check')}
               title={uiText('デザインチェック（ERC）', 'Electrical rules check (ERC)')}
               icon={toolbarIcons.check}
@@ -889,7 +871,6 @@ export function SchematicWorkspace(props: Props) {
               onClick={() => {
                 setShowDesignCheck((previous) => !previous);
                 setShowModulePanel(false);
-                setShowDesignRules(false);
                 setShowSimulation(false);
               }}
             >
@@ -911,21 +892,8 @@ export function SchematicWorkspace(props: Props) {
                 </span>
               ) : null}
             </ToolbarButton>
-            <ToolbarButton
-              label={uiText('設計ルール', 'Rules')}
-              title={uiText('設計ルール（ハウス + プロジェクト固有）', 'Design rules (house and project)')}
-              icon={toolbarIcons.rules}
-              active={showDesignRules}
-              onClick={() => {
-                setShowDesignRules((previous) => !previous);
-                setShowModulePanel(false);
-                setShowDesignCheck(false);
-                setShowSimulation(false);
-              }}
-            />
           </ToolbarGroup>
           <ToolbarGroup>
-            <ToolbarButton label={uiText('ネットリスト', 'Netlist')} title={uiText('ネットリスト', 'Netlist')} icon={toolbarIcons.netlist} onClick={() => setShowNetlistOverlay(true)} />
             <ToolbarButton
               label={uiText('シミュレーション', 'Simulate')}
               title={uiText('回路シミュレーション(SPICE)', 'Circuit simulation (SPICE)')}
@@ -935,7 +903,6 @@ export function SchematicWorkspace(props: Props) {
                 setShowSimulation((previous) => !previous);
                 setShowModulePanel(false);
                 setShowDesignCheck(false);
-                setShowDesignRules(false);
               }}
             />
             <ToolbarButton label={uiText('フットプリント', 'Footprints')} title={uiText('フットプリントの割り当て', 'Assign footprints')} icon={toolbarIcons.footprint} onClick={footprintMap.openOverlay} />
@@ -962,6 +929,8 @@ export function SchematicWorkspace(props: Props) {
             busy={props.busy}
             insideModule={insideModule}
             hasSelectedComponents={props.selectedComponentIds.length > 0}
+            showModulePanel={showModulePanel}
+            showSelectionFilter={showSelectionFilter}
             onActivateTool={activateTool}
             onOpenHierarchicalLabel={() => {
               setPlacingHierLabelName(null);
@@ -970,6 +939,13 @@ export function SchematicWorkspace(props: Props) {
             }}
             onOpenAddParts={props.onOpenAddParts}
             onOpenExtraction={() => setShowExtraction(true)}
+            onToggleModulePanel={() => {
+              setShowModulePanel((previous) => !previous);
+              setShowDesignCheck(false);
+              setShowSimulation(false);
+            }}
+            onToggleSelectionFilter={() => setShowSelectionFilter((previous) => !previous)}
+            onFitView={() => window.dispatchEvent(new CustomEvent('air-desktop:zoom', { detail: 'fit' }))}
           />
 
           <ToolSettingsPanel
@@ -1273,33 +1249,35 @@ export function SchematicWorkspace(props: Props) {
 
             </svg>
 
-            <div className="schematic-select-filter" role="group" aria-label="Schematic Selection Filter">
-              <span className="pcb-select-filter-title">{uiText('選択フィルター', 'Selection Filter')}</span>
-              <label className="pcb-select-filter-row pcb-select-filter-all">
-                <input
-                  type="checkbox"
-                  checked={allSelectable}
-                  ref={(element) => {
-                    if (element) element.indeterminate = !allSelectable && !noneSelectable;
-                  }}
-                  onChange={(event) => {
-                    const value = event.target.checked;
-                    setSelectionFilter({ components: value, instances: value, labels: value, annotations: value, wires: value, pins: value });
-                  }}
-                />
-                <span>{uiText('すべて', 'All')}</span>
-              </label>
-              {selectionFilterRows.map((row) => (
-                <label key={row.key} className="pcb-select-filter-row">
+            {showSelectionFilter ? (
+              <div className="schematic-select-filter" role="group" aria-label="Schematic Selection Filter">
+                <span className="pcb-select-filter-title">{uiText('選択フィルター', 'Selection Filter')}</span>
+                <label className="pcb-select-filter-row pcb-select-filter-all">
                   <input
                     type="checkbox"
-                    checked={selectionFilter[row.key]}
-                    onChange={() => setSelectionFilter((previous) => ({ ...previous, [row.key]: !previous[row.key] }))}
+                    checked={allSelectable}
+                    ref={(element) => {
+                      if (element) element.indeterminate = !allSelectable && !noneSelectable;
+                    }}
+                    onChange={(event) => {
+                      const value = event.target.checked;
+                      setSelectionFilter({ components: value, instances: value, labels: value, annotations: value, wires: value, pins: value });
+                    }}
                   />
-                  <span>{row.label}</span>
+                  <span>{uiText('すべて', 'All')}</span>
                 </label>
-              ))}
-            </div>
+                {selectionFilterRows.map((row) => (
+                  <label key={row.key} className="pcb-select-filter-row">
+                    <input
+                      type="checkbox"
+                      checked={selectionFilter[row.key]}
+                      onChange={() => setSelectionFilter((previous) => ({ ...previous, [row.key]: !previous[row.key] }))}
+                    />
+                    <span>{row.label}</span>
+                  </label>
+                ))}
+              </div>
+            ) : null}
           </div>
 
           <ModuleInterfacePanel
@@ -1335,17 +1313,6 @@ export function SchematicWorkspace(props: Props) {
             onClose={() => setShowDesignCheck(false)}
           />
 
-          <DesignRulesPanel
-            open={showDesignRules}
-            projectId={props.projectId}
-            busy={props.busy}
-            canEdit={props.canEditCircuit}
-            error={props.moduleError}
-            onDismissError={props.onDismissModuleError}
-            onAddRule={props.onAddDesignRule}
-            onClose={() => setShowDesignRules(false)}
-          />
-
           <SimulationPanel
             open={showSimulation}
             canEdit={props.canEditCircuit}
@@ -1361,11 +1328,6 @@ export function SchematicWorkspace(props: Props) {
 
       <SchematicLibraryDialogs
         footprintMap={footprintMap}
-        showNetlistOverlay={showNetlistOverlay}
-        setShowNetlistOverlay={setShowNetlistOverlay}
-        netlistEntries={netlistEntries}
-        openedNetNames={openedNetNames}
-        toggleNetOpen={toggleNetOpen}
         takeSymbolInHand={takeSymbolInHand}
         availableFootprints={props.availableFootprints}
         availableSymbols={props.availableSymbols}

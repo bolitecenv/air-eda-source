@@ -89,7 +89,6 @@ export type SchematicWorkspaceProps = {
   onPlaceSchematicLabel: (name: string, at: SchematicPoint | null, pin: string | null) => Promise<boolean>;
   onPlaceHierarchicalLabel: (name: string, at: SchematicPoint | null, pin: string | null) => Promise<boolean>;
   onAcceptInstanceVersion: (parentModuleId: string, instanceId: string, version: number) => void;
-  onAddDesignRule: (rule: string) => void;
   onUndo: () => void;
   onRedo: () => void;
   /// Lets the sheet claim the Delete key for what only it knows is selected
