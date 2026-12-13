@@ -1,6 +1,7 @@
 //! Additive HDI routing. A laser drill joins exactly one build-up pair.
 //! Core transfers use the whole buried barrel, never an arbitrary skip via.
 mod cluster;
+mod merge;
 mod pairs;
 mod reduce;
 pub(super) mod reservation;
@@ -463,7 +464,7 @@ pub(in crate::auto_router) fn route(
         let mut run = attempt;
         run()
     });
-    let Some(candidate) = alternative else {
+    let Some(mut candidate) = alternative else {
         return ordinary;
     };
     if progress.is_cancelled()
@@ -501,8 +502,14 @@ pub(in crate::auto_router) fn route(
     {
         return ordinary;
     }
+    progress.report(|s| s.message = "通常配線と差動ペア優先配線を統合中…".into());
+    merge::combine(&mut reserved, p, lib, &routes, &fixed, nt, nv, &private);
+    if progress.is_cancelled() {
+        return ordinary;
+    }
     *p = reserved;
     let final_state = board_connectivity(p, lib);
+    update_outcome(&mut candidate, p, &final_state, &routes, filter, nt, nv);
     progress.report(|s| {
         s.routed = initial
             .open_connections
@@ -512,6 +519,20 @@ pub(in crate::auto_router) fn route(
         s.partial_vias = p.board.vias[nv..].to_vec();
     });
     candidate
+}
+fn routing_issues(
+    q: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+) -> BTreeSet<(String, String, String)> {
+    board_copper_drc_uncapped(q, lib)
+        .into_iter()
+        .chain(crate::common::drc::source_rules::issues(q, lib))
+        .chain(crate::common::drc::design_intent_drc(q, lib))
+        .chain(crate::common::reference_plane::reference_plane_issues(
+            q, lib,
+        ))
+        .map(|i| (i.code, i.message, format!("{:?}", i.location)))
+        .collect::<BTreeSet<_>>()
 }
 fn route_once(
     p: &mut Project,
@@ -533,17 +554,7 @@ fn route_once(
     let initial = state.open_connections.len();
     let mut iterations = 0;
     progress.mark_started(1, initial, passes * routes.len());
-    let issues = |q: &Project| {
-        board_copper_drc_uncapped(q, lib)
-            .into_iter()
-            .chain(crate::common::drc::source_rules::issues(q, lib))
-            .chain(crate::common::drc::design_intent_drc(q, lib))
-            .chain(crate::common::reference_plane::reference_plane_issues(
-                q, lib,
-            ))
-            .map(|i| (i.code, i.message, format!("{:?}", i.location)))
-            .collect::<BTreeSet<_>>()
-    };
+    let issues = |q: &Project| routing_issues(q, lib);
     let baseline = issues(p);
     let layers = copper_layers(p.board.layer_count);
     let respects = |trial: &Project| {
@@ -677,7 +688,7 @@ fn route_once(
         fanout(&mut trial, lib, &names, &pins, pass, progress, corridors);
         let end = trial.board.vias.len();
         connect_tuned(
-            &mut trial, lib, &routes, &fixed, cell, true, progress, None, corridors,
+            &mut trial, lib, &routes, &fixed, cell, true, progress, None, corridors, None,
         );
         let fill = resolved_copper_regions(&trial, lib);
         prune(&mut trial, start, end, &fill);
@@ -861,38 +872,56 @@ fn route_once(
         s.partial_traces = p.board.traces[nt..].to_vec();
         s.partial_vias = p.board.vias[nv..].to_vec();
     });
-    let attempted = |n: &str| routes.iter().any(|r| r.name == n);
-    AutorouteOutcome {
-        nets_routed: state
-            .nets
-            .iter()
-            .filter(|n| attempted(&n.net_name) && n.connected_segments == n.required_segments)
-            .count(),
-        traces_created: p.board.traces.len() - nt,
-        vias_created: p.board.vias.len() - nv,
+    let mut outcome = AutorouteOutcome {
         astar_fallbacks: 0,
         iterations,
         remaining_shorts: baseline
             .iter()
             .filter(|(c, ..)| c.contains("SHORT"))
             .count(),
-        wirelength: p.board.traces[nt..]
-            .iter()
-            .map(|t| (t.x2 - t.x1).hypot(t.y2 - t.y1))
-            .sum(),
         unresolved_pins,
         skipped_parts,
-        unrouted_connections: state
-            .open_connections
-            .into_iter()
-            .filter(|c| filter.is_none_or(|f| f.contains(&c.net_name)))
-            .map(|c| UnroutedConnection {
-                net: c.net_name,
-                from: c.from,
-                to: c.to,
-            })
-            .collect(),
-    }
+        nets_routed: 0,
+        traces_created: 0,
+        vias_created: 0,
+        wirelength: 0.,
+        unrouted_connections: vec![],
+    };
+    update_outcome(&mut outcome, p, &state, &routes, filter, nt, nv);
+    outcome
+}
+
+fn update_outcome(
+    outcome: &mut AutorouteOutcome,
+    p: &Project,
+    state: &crate::common::connectivity::BoardConnectivity,
+    routes: &[NetRoute],
+    filter: Option<&BTreeSet<String>>,
+    nt: usize,
+    nv: usize,
+) {
+    let attempted = |n: &str| routes.iter().any(|r| r.name == n);
+    outcome.nets_routed = state
+        .nets
+        .iter()
+        .filter(|n| attempted(&n.net_name) && n.connected_segments == n.required_segments)
+        .count();
+    outcome.traces_created = p.board.traces.len() - nt;
+    outcome.vias_created = p.board.vias.len() - nv;
+    outcome.wirelength = p.board.traces[nt..]
+        .iter()
+        .map(|t| (t.x2 - t.x1).hypot(t.y2 - t.y1))
+        .sum();
+    outcome.unrouted_connections = state
+        .open_connections
+        .iter()
+        .filter(|c| filter.is_none_or(|f| f.contains(&c.net_name)))
+        .map(|c| UnroutedConnection {
+            net: c.net_name.clone(),
+            from: c.from.clone(),
+            to: c.to.clone(),
+        })
+        .collect();
 }
 
 #[cfg(test)]
@@ -1563,6 +1592,111 @@ mod tests {
         }
         assert!(pick(&p, 0).0.is_empty());
     }
+    #[test]
+    fn fine_search_uses_local_coordinates_when_the_full_raster_would_be_too_large() {
+        let (mut p, mut lib) = fixture(5.);
+        p.board.outline = Some(BoardOutline::rectangle(
+            0.,
+            0.,
+            1000.,
+            900.,
+            Default::default(),
+        ));
+        for part in &mut p.board.parts {
+            part.x += 450.;
+            part.y += 350.;
+        }
+        lib.get_mut("bga")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads
+            .retain(|a| a.pin == "12");
+        let names = BTreeSet::from(["SIG12".to_string()]);
+        let (mut routes, _, _) = collect_net_routes(&p, &lib, Some(&names));
+        assert_eq!(routes.len(), 1);
+        routes[0].width = 0.9;
+        assert!(build(&p, &lib, &routes, 0.9, 0.25, &p.design_rules).is_none());
+        let gain = connect_tuned(
+            &mut p,
+            &lib,
+            &routes,
+            &BTreeSet::new(),
+            0.25,
+            true,
+            &ProgressReporter::new(None, String::new()),
+            None,
+            &[],
+            Some(&names),
+        );
+        assert_eq!(gain, 1);
+        assert!(board_connectivity(&p, &lib).open_connections.is_empty());
+        assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
+        assert!(p.board.traces.iter().all(|t| t.x1 > 440. && t.y1 > 340.));
+    }
+
+    #[test]
+    fn merge_recovers_an_open_route_without_overwriting_fixed_copper() {
+        let (mut p, mut lib) = fixture(5.);
+        lib.get_mut("bga")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads
+            .retain(|a| ["7", "12", "17"].contains(&a.pin.as_str()));
+        let (routes, _, _) = collect_net_routes(&p, &lib, None);
+        let trace = |n: &str, id: &str| {
+            let r = routes.iter().find(|r| r.name == n).unwrap();
+            let (a, b) = (&r.anchors[0], &r.anchors[1]);
+            BoardTrace {
+                id: id.into(),
+                net_name: Some(n.into()),
+                layer: "front_copper".into(),
+                x1: a.x,
+                y1: a.y,
+                x2: b.x,
+                y2: b.y,
+                width: 0.9,
+            }
+        };
+        p.board.traces.push(trace("SIG7", "authored"));
+        let mut donor = p.clone();
+        p.board.traces.push(trace("SIG12", "ar-1"));
+        donor.board.traces.push(trace("SIG17", "ar-1"));
+        let progress = ProgressReporter::new(None, String::new());
+        let mut locked = p.clone();
+        merge::combine(
+            &mut locked,
+            &donor,
+            &lib,
+            &routes,
+            &BTreeSet::from(["SIG17".into()]),
+            1,
+            0,
+            &progress,
+        );
+        assert_eq!(locked.board.traces.len(), 2);
+        merge::combine(
+            &mut p,
+            &donor,
+            &lib,
+            &routes,
+            &BTreeSet::new(),
+            1,
+            0,
+            &progress,
+        );
+        assert_eq!(p.board.traces.len(), 3);
+        assert_eq!(p.board.traces[0].id, "authored");
+        assert_eq!(p.board.traces[1].id, "ar-1");
+        assert_ne!(p.board.traces[2].id, "ar-1");
+        assert!(board_connectivity(&p, &lib).open_connections.is_empty());
+        assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
+        assert_eq!(reservation::gaps(&p), 0);
+    }
+
     #[test]
     fn joint_search_reroutes_two_nets_and_keeps_a_locked_third() {
         let (mut p, mut lib) = fixture(5.);

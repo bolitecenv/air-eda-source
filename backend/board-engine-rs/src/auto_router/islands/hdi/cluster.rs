@@ -4,12 +4,16 @@ use super::*;
 use crate::common::footprint::PadLayer;
 
 #[derive(Default, Debug, PartialEq, Eq)]
-struct Quality {
+pub(super) struct Quality {
     vias: usize,
     jogs: usize,
     sharp: usize,
     length: u64,
 }
+pub(super) fn jog_count(p: &Project, n: &str) -> usize {
+    quality(p, n).jogs
+}
+
 pub(super) fn jogs(p: &Project) -> usize {
     let nets: BTreeSet<_> = p
         .board
@@ -20,7 +24,7 @@ pub(super) fn jogs(p: &Project) -> usize {
     nets.into_iter().map(|n| quality(p, n).jogs).sum()
 }
 
-fn quality(p: &Project, net: &str) -> Quality {
+pub(super) fn quality(p: &Project, net: &str) -> Quality {
     let mut q = Quality {
         vias: p
             .board
@@ -67,7 +71,7 @@ fn quality(p: &Project, net: &str) -> Quality {
     q
 }
 impl Quality {
-    fn improves(&self, old: &Self) -> bool {
+    pub(super) fn improves(&self, old: &Self) -> bool {
         self.vias <= old.vias
             && self.jogs <= old.jogs
             && self.sharp <= old.sharp
@@ -76,7 +80,35 @@ impl Quality {
     }
 }
 
-fn remove(p: &mut Project, nt: usize, nv: usize, names: &BTreeSet<String>) {
+pub(super) fn fresh_ids(p: &Project, alt: &mut Project, tr: usize, start: usize, tag: &str) {
+    let mut used: BTreeSet<_> = p
+        .board
+        .traces
+        .iter()
+        .map(|t| t.id.clone())
+        .chain(p.board.vias.iter().map(|v| v.id.clone()))
+        .chain(p.board.parts.iter().map(|v| v.id.clone()))
+        .chain(p.board.zones.iter().map(|v| v.id.clone()))
+        .chain(p.board.copper_graphics.iter().map(|v| v.id.clone()))
+        .collect();
+    let mut serial = 0;
+    for id in alt.board.traces[tr..]
+        .iter_mut()
+        .map(|t| &mut t.id)
+        .chain(alt.board.vias[start..].iter_mut().map(|v| &mut v.id))
+    {
+        let prefix = if id.starts_with("arv-") { "arv" } else { "ar" };
+        loop {
+            serial += 1;
+            *id = format!("{prefix}-{tag}-{serial}");
+            if used.insert(id.clone()) {
+                break;
+            }
+        }
+    }
+}
+
+pub(super) fn remove(p: &mut Project, nt: usize, nv: usize, names: &BTreeSet<String>) {
     let mut i = 0;
     p.board.traces.retain(|t| {
         i += 1;
@@ -246,6 +278,7 @@ pub(super) fn retry(
         progress,
         Some(exchange::Tuning::economical()),
         corridors,
+        None,
     );
     if progress.is_cancelled() {
         return;
@@ -253,31 +286,7 @@ pub(super) fn retry(
     let regions = resolved_copper_regions(&alt, lib);
     prune(&mut alt, start, end, &regions);
     // Prevent reuse of a retired ID when another net rolls back.
-    let mut used: BTreeSet<_> = p
-        .board
-        .traces
-        .iter()
-        .map(|t| t.id.clone())
-        .chain(p.board.vias.iter().map(|v| v.id.clone()))
-        .chain(p.board.parts.iter().map(|v| v.id.clone()))
-        .chain(p.board.zones.iter().map(|v| v.id.clone()))
-        .chain(p.board.copper_graphics.iter().map(|v| v.id.clone()))
-        .collect();
-    let mut serial = 0;
-    for id in alt.board.traces[tr..]
-        .iter_mut()
-        .map(|t| &mut t.id)
-        .chain(alt.board.vias[start..].iter_mut().map(|v| &mut v.id))
-    {
-        let prefix = if id.starts_with("arv-") { "arv" } else { "ar" };
-        loop {
-            serial += 1;
-            *id = format!("{prefix}-cluster-{serial}");
-            if used.insert(id.clone()) {
-                break;
-            }
-        }
-    }
+    fresh_ids(p, &mut alt, tr, start, "cluster");
     let after = board_connectivity(&alt, lib);
     let mut selected = vec![];
     let mut companions = vec![];

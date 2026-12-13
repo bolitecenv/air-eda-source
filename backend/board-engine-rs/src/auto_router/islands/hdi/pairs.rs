@@ -305,6 +305,7 @@ fn propose(
             0.5,
             &p.design_rules,
             Some(names),
+            None,
         )?;
         // No unpaired layer changes or arbitrary through vias.
         m.partial = None;

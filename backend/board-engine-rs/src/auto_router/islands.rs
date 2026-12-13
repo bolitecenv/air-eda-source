@@ -458,9 +458,10 @@ fn build<'a>(
     cell: f64,
     rules: &'a DesignRulesConfig,
 ) -> Option<Map<'a>> {
-    build_map(p, lib, routes, width, cell, rules, None)
+    build_map(p, lib, routes, width, cell, rules, None, None)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_map<'a>(
     p: &Project,
     lib: &HashMap<String, ComponentFootprint>,
@@ -469,6 +470,7 @@ fn build_map<'a>(
     cell: f64,
     rules: &'a DesignRulesConfig,
     pair: Option<[&str; 2]>,
+    window: Option<(P, P)>,
 ) -> Option<Map<'a>> {
     let outline = board_outline_polygon(&p.board)?;
     let bounds = |k: usize| {
@@ -480,6 +482,7 @@ fn build_map<'a>(
             })
     };
     let ((x0, x1), (y0, y1)) = (bounds(0), bounds(1));
+    let ((x0, y0), (x1, y1)) = window.unwrap_or(((x0, y0), (x1, y1)));
     let layers = copper_layers(p.board.layer_count);
     if ((x1 - x0) / cell + 2.) * ((y1 - y0) / cell + 2.) * layers.len() as f64 > 22_000_000. {
         return None;
@@ -765,6 +768,7 @@ fn connect(
         progress,
         None,
         &[],
+        None,
     )
 }
 
@@ -779,6 +783,7 @@ fn connect_tuned(
     progress: &ProgressReporter,
     tuning: Option<exchange::Tuning>,
     corridors: &[hdi::reservation::Corridor],
+    local_priority: Option<&BTreeSet<String>>,
 ) -> usize {
     let before = board_connectivity(p, lib);
     if before.open_connections.is_empty() || routes.len() >= BLOCK as usize - 1 {
@@ -793,8 +798,10 @@ fn connect_tuned(
         })
         .collect();
     order.sort_by(|(_, a), (_, b)| {
-        a.width
-            .total_cmp(&b.width)
+        local_priority
+            .is_some_and(|set| set.contains(&b.name))
+            .cmp(&local_priority.is_some_and(|set| set.contains(&a.name)))
+            .then(a.width.total_cmp(&b.width))
             .then(a.anchors.len().cmp(&b.anchors.len()))
     });
     let mut trial = p.clone();
@@ -817,7 +824,8 @@ fn connect_tuned(
             break key;
         }
     };
-    // Reuse the occupancy map for each run of equal-width nets.
+    // Local grids are centred on each net's terminals with 2 mm of
+    // detour space. Whole-board passes reuse a map across equal widths.
     let mut map: Option<Map> = None;
     let mut added = 0;
     for (idx, r) in order {
@@ -828,9 +836,27 @@ fn connect_tuned(
             slot.step += 1;
             slot.current_net.clone_from(&r.name);
         });
-        if map.as_ref().is_none_or(|m| m.width != r.width) {
+        if local_priority.is_some() || map.as_ref().is_none_or(|m| m.width != r.width) {
             drop(map.take());
-            map = build(&trial, lib, routes, r.width, cell, &p.design_rules);
+            let window = local_priority.map(|_| {
+                let mut lo = (f64::INFINITY, f64::INFINITY);
+                let mut hi = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+                for a in &r.anchors {
+                    lo = (lo.0.min(a.x - 20.), lo.1.min(a.y - 20.));
+                    hi = (hi.0.max(a.x + 20.), hi.1.max(a.y + 20.));
+                }
+                (lo, hi)
+            });
+            map = build_map(
+                &trial,
+                lib,
+                routes,
+                r.width,
+                cell,
+                &p.design_rules,
+                None,
+                window,
+            );
             if let Some(m) = &mut map {
                 hdi::reservation::paint_map(m, corridors);
             }
