@@ -54,7 +54,15 @@ pub fn refine_generated_routes(
         .open_connections
         .len();
     progress.mark_started(1, gaps, 7);
-    islands::finish(project, library, fixed_traces, fixed_vias, 8, progress)
+    islands::finish(
+        project,
+        library,
+        fixed_traces,
+        fixed_vias,
+        8,
+        None,
+        progress,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -74,6 +82,11 @@ pub fn autoroute_project(
     // Plane stitching is fixed copper for all remaining nets. Materialize it
     // before grid construction so signal routes keep clearance from the final
     // GND stubs and vias rather than discovering those conflicts afterwards.
+    // Only on a blank board may the final search move the stitches created by
+    // this call. An existing layout keeps its normal immutable prefix.
+    let blank_prefix = (project.board.vias.is_empty()
+        && project.board.traces.iter().all(|t| t.net_name.is_none()))
+    .then_some(project.board.traces.len());
     stitch_pour_vias(project, library);
     let (routes, unresolved_pins, skipped_parts) = collect_net_routes(project, library, net_filter);
 
@@ -95,8 +108,8 @@ pub fn autoroute_project(
         1
     };
 
-    let kept_traces = collect_kept_traces(project, net_filter);
-    let kept_vias = collect_kept_vias(project, net_filter);
+    let mut kept_traces = collect_kept_traces(project, net_filter);
+    let mut kept_vias = collect_kept_vias(project, net_filter);
 
     // Try a fine component-to-component pass on unconstrained dense boards.
     // A re-route must see only the same retained copper as rip-up and retry.
@@ -232,8 +245,29 @@ pub fn autoroute_project(
                     kept_traces.len(),
                     kept_vias.len(),
                     trials,
+                    blank_prefix,
                     progress,
                 );
+                if let Some(n) = blank_prefix {
+                    if !scratch
+                        .board
+                        .traces
+                        .iter()
+                        .take(kept_traces.len())
+                        .map(|t| &t.id)
+                        .eq(kept_traces.iter().map(|t| &t.id))
+                        || !scratch
+                            .board
+                            .vias
+                            .iter()
+                            .take(kept_vias.len())
+                            .map(|v| &v.id)
+                            .eq(kept_vias.iter().map(|v| &v.id))
+                    {
+                        kept_traces.truncate(n);
+                        kept_vias.clear();
+                    }
+                }
                 cand.unrouted_connections =
                     crate::common::connectivity::board_connectivity(&scratch, library)
                         .open_connections
@@ -246,6 +280,7 @@ pub fn autoroute_project(
                         .collect();
                 cand.fallbacks = cand.unrouted_connections.len();
             }
+            let kept_ids: BTreeSet<_> = kept_traces.iter().map(|t| t.id.as_str()).collect();
             let kept_via_ids: BTreeSet<_> = kept_vias.iter().map(|v| v.id.as_str()).collect();
             cand.vias = scratch
                 .board

@@ -1,4 +1,5 @@
 use super::*;
+mod fanout;
 
 // Keep the pad/retained copper raster separate from the current full
 // occupancy. swap() temporarily turns generated copper into a cost overlay
@@ -47,6 +48,7 @@ pub(super) struct Tuning {
     history: bool,
     plateau: bool,
     protect_vias: bool,
+    wide: bool,
 }
 impl Tuning {
     fn quick() -> Self {
@@ -61,11 +63,13 @@ impl Tuning {
             history: false,
             plateau: false,
             protect_vias: false,
+            wide: false,
         }
     }
     fn deep(pressure: u32, reverse: bool) -> Self {
         Self {
             pressure,
+            wide: pressure >= 200,
             via_pressure: 7 * pressure,
             margin: 1e-5,
             reverse,
@@ -290,7 +294,7 @@ fn exchange(
                     &groups,
                     if tune.compact {
                         300000
-                    } else if tune.history && tune.pressure >= 200 {
+                    } else if tune.history && tune.wide {
                         2700000
                     } else if tune.history {
                         550000
@@ -380,7 +384,7 @@ fn exchange(
                         &targets,
                         if tune.compact {
                             130000
-                        } else if tune.history && tune.pressure >= 200 {
+                        } else if tune.history && tune.wide {
                             850000
                         } else {
                             360000
@@ -417,7 +421,7 @@ fn exchange(
                                 &groups,
                                 if tune.compact {
                                     250000
-                                } else if tune.history && tune.pressure >= 200 {
+                                } else if tune.history && tune.wide {
                                     1100000
                                 } else if tune.history {
                                     320000
@@ -511,6 +515,7 @@ pub(in crate::auto_router) fn finish(
     nt: usize,
     nv: usize,
     trials: usize,
+    blank_prefix: Option<usize>,
     progress: &ProgressReporter,
 ) -> usize {
     if progress.is_cancelled() || trials < 2 || nt > p.board.traces.len() || nv > p.board.vias.len()
@@ -594,6 +599,7 @@ pub(in crate::auto_router) fn finish(
         );
         plan.insert(0, (Tuning::quick(), vec![0.65]));
     }
+    let exhaustive = trials == 8;
     let trials = trials.min(plan.len() + 1);
     progress.report(|s| {
         let passes = plan
@@ -661,10 +667,50 @@ pub(in crate::auto_router) fn finish(
             }
         }
     }
+    let mut cleanup_start = nt;
+    if exhaustive && (1..=16).contains(&best) && !progress.is_cancelled() {
+        if let Some(stub_start) = blank_prefix {
+            base.board.traces.truncate(stub_start);
+            base.board.vias.clear();
+        }
+        let mut work = p.clone();
+        rounds += fanout::refine(&base, &mut work, lib, progress);
+        let after = board_connectivity(&work, lib);
+        let left = after.open_connections.len();
+        if left < best
+            && !progress.is_cancelled()
+            && cleanup::physical_issue_fingerprints(&work, lib).is_subset(&baseline)
+        {
+            let old = resolved_copper_regions(p, lib);
+            let new = resolved_copper_regions(&work, lib);
+            if before.nets.iter().all(|n| {
+                after
+                    .nets
+                    .iter()
+                    .any(|a| a.net_name == n.net_name && a.required_segments == n.required_segments)
+                    && bridge::preserves_groups(
+                        &pour_pad_components(p, lib, &old, &n.net_name).pads,
+                        &pour_pad_components(&work, lib, &new, &n.net_name).pads,
+                    )
+            }) {
+                best = left;
+                cleanup_start = base.board.traces.len();
+                *p = work;
+                progress.report(|s| {
+                    s.routed = s.total_conns.saturating_sub(best);
+                    s.partial_traces = p.board.traces[cleanup_start..].to_vec();
+                    s.partial_vias = p.board.vias[base.board.vias.len()..].to_vec();
+                });
+            }
+        }
+    }
     if best < before.open_connections.len() && !progress.is_cancelled() {
         // Exchanges bypassed the normal chain simplifier. Only the generated
         // suffix can change. Recheck both connectivity and physical rules.
-        let eligible = p.board.traces[nt..].iter().map(|t| t.id.clone()).collect();
+        let eligible = p.board.traces[cleanup_start..]
+            .iter()
+            .map(|t| t.id.clone())
+            .collect();
         let traces = cleanup::cleanup_routes(p, lib, &eligible, &BTreeSet::new());
         let mut clean = p.clone();
         clean.board.traces = traces;
@@ -790,7 +836,7 @@ mod tests {
         let progress = ProgressReporter::new(None, String::new()).with_cancel(std::sync::Arc::new(
             std::sync::atomic::AtomicBool::new(true),
         ));
-        assert_eq!(finish(&mut p, &HashMap::new(), 1, 0, 8, &progress), 0);
+        assert_eq!(finish(&mut p, &HashMap::new(), 1, 0, 8, None, &progress), 0);
         assert_eq!(p.board.traces.len(), 1);
         assert_eq!(p.board.traces[0].id, "retained");
     }
