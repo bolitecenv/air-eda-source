@@ -2480,8 +2480,32 @@ mod tests {
 
     #[test]
     fn local_reroute_moves_only_a_selected_unconstrained_blocker() {
+        check_local_reroute(false);
+        check_local_reroute(true);
+    }
+
+    fn check_local_reroute(hdi: bool) {
         use super::super::{bridge::repair_pass, NetRoute};
-        let (mut p, library) = two_terminal_board();
+        let (mut p, mut library) = two_terminal_board();
+        if hdi {
+            // Terminate both ends of the movable trace; otherwise the HDI
+            // manufacturing gate rejects the moved dangling end.
+            let model = library.get_mut("fp-2p").unwrap().footprint_model.as_mut().unwrap();
+            for (pin, y) in [("3", 15.), ("4", 85.)] {
+                let mut pad = model.pads[0].clone();
+                pad.pin = pin.into();
+                pad.x = 21.;
+                pad.y = y - 43.;
+                model.pads.push(pad);
+            }
+            p.schematic.nets.push(core_rs::Net {
+                name: "OTHER".into(),
+                pins: vec!["r1:3".into(), "r1:4".into()],
+            });
+            p.schematic.synchronize_top_module_from_legacy_view();
+            p.board.layer_count = 10;
+            p.design_rules = core_rs::DesignRulesConfig::jlcpcb_hdi(2);
+        }
         let routes = ["VBUS", "OTHER"].map(|name| NetRoute {
             name: name.into(),
             width: 1.5,

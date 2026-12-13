@@ -103,12 +103,13 @@ pub fn analyze_usb_signal_integrity(project: &Project) -> SignalIntegrityReport 
                     ),
                 ));
             }
-            let reference_plane_present = pair.reference_layer.as_ref().is_some_and(|layer| {
+            let reference_plane_present = pair.reference_layer.as_deref().is_some_and(|name| {
+                let layer = super::reference_plane::reference_layer(name);
                 project
                     .board
                     .zones
                     .iter()
-                    .any(|z| z.layer == *layer && z.net_name.eq_ignore_ascii_case("GND"))
+                    .any(|z| z.layer == layer && z.net_name.eq_ignore_ascii_case("GND"))
             });
             if !reference_plane_present {
                 issues.push(issue(

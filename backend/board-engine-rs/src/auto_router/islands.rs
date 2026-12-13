@@ -458,6 +458,18 @@ fn build<'a>(
     cell: f64,
     rules: &'a DesignRulesConfig,
 ) -> Option<Map<'a>> {
+    build_map(p, lib, routes, width, cell, rules, None)
+}
+
+fn build_map<'a>(
+    p: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    routes: &[NetRoute],
+    width: f64,
+    cell: f64,
+    rules: &'a DesignRulesConfig,
+    pair: Option<[&str; 2]>,
+) -> Option<Map<'a>> {
     let outline = board_outline_polygon(&p.board)?;
     let bounds = |k: usize| {
         outline
@@ -499,7 +511,11 @@ fn build<'a>(
         .enumerate()
         .map(|(i, r)| (r.name.as_str(), i as u16 + 1))
         .collect();
-    let owner = |net: Option<&str>| net.and_then(|s| ids.get(s).copied()).unwrap_or(BLOCK);
+    let owner = |net: Option<&str>| match pair {
+        Some(names) if net.is_some_and(|n| names.contains(&n)) => 1,
+        Some(_) => BLOCK,
+        None => net.and_then(|s| ids.get(s).copied()).unwrap_or(BLOCK),
+    };
     for i in 0..n {
         let (x, y) = m.pos(i);
         let gap = if point_in_polygon(x, y, &outline) {
@@ -561,7 +577,14 @@ fn build<'a>(
                     m.barrel[i] = BLOCK;
                 }
                 if let Some(mask) = &mut m.partial {
-                    if d < vr {
+                    // Only a build-up microvia can intersect an outer SMD
+                    // land on a partial span. Keep mechanical margins for holes.
+                    let clearance = if cell > 0.45 || drill.is_some() || flash.plated {
+                        vr
+                    } else {
+                        1.25 + rules.min_via_pad_clearance
+                    };
+                    if d < clearance {
                         for l in 0..m.layers.len() {
                             if drill.is_some()
                                 || flash.plated

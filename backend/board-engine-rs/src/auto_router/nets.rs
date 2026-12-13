@@ -260,7 +260,9 @@ pub fn collect_net_routes(
         // plane, not by point-to-point tracks. Routing them as tracks would
         // run over the plane and cross other nets, so skip them here. An
         // explicit net_filter overrides this (the caller asked for it).
-        if net_filter.is_none()
+        // HDI connects physical islands after refill, including planes.
+        if project.design_rules.hdi_steps.is_none()
+            && net_filter.is_none()
             && project
                 .board
                 .zones

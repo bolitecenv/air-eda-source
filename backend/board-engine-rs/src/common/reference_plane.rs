@@ -6,6 +6,17 @@ use crate::ComponentFootprint;
 use core_rs::{BoardTrace, BoardZone, Project, ValidationIssue, ValidationSeverity};
 use std::collections::HashMap;
 
+/// Imported pair constraints can use KiCad names while pours use board IDs.
+pub(crate) fn reference_layer(name: &str) -> String {
+    match name {
+        "F.Cu" => "front_copper".into(),
+        "B.Cu" => "back_copper".into(),
+        _ => name.strip_prefix("In").and_then(|s| s.strip_suffix(".Cu"))
+            .and_then(|s| s.parse::<usize>().ok()).filter(|i| *i > 0)
+            .map_or_else(|| name.to_owned(), |i| format!("in{i}_copper")),
+    }
+}
+
 pub fn reference_plane_issues(
     project: &Project,
     library: &HashMap<String, ComponentFootprint>,
@@ -36,11 +47,12 @@ pub fn reference_plane_issues_with_pads(project: &Project, pads: &[BoardPad]) ->
     let outline = board_outline_polygon(board);
     let mut issues = Vec::new();
     for pair in &board.diff_pair_constraints {
+        let reference = pair.reference_layer.as_deref().map(reference_layer);
         let ground: Vec<_> = board
             .zones
             .iter()
             .filter(|z| {
-                Some(&z.layer) == pair.reference_layer.as_ref()
+                Some(&z.layer) == reference.as_ref()
                     && z.net_name.eq_ignore_ascii_case("GND")
             })
             .collect();
@@ -52,7 +64,7 @@ pub fn reference_plane_issues_with_pads(project: &Project, pads: &[BoardPad]) ->
             ));
             continue;
         }
-        let layer = pair.reference_layer.as_deref().unwrap();
+        let layer = reference.as_deref().unwrap();
         // One complete zone must support each segment. Split-zone unions are
         // conservatively rejected; no nominal zone-presence shortcut is used.
         for t in board.traces.iter().filter(|t| {
@@ -135,7 +147,7 @@ fn cutout(
         }
     }
     for v in &project.board.vias {
-        if ground(v.net_name.as_deref()) {
+        if !v.connects_layer(&zone.layer) || ground(v.net_name.as_deref()) {
             continue;
         }
         // A functional same-net terminal necessarily perforates its reference.
@@ -145,7 +157,7 @@ fn cutout(
         }
         observe(
             format!("via {}", v.id),
-            point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1) - v.diameter / 2.0 - radius,
+            point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1) - v.diameter_on(&zone.layer) / 2.0 - radius,
         );
     }
     for p in pads {
