@@ -37,11 +37,24 @@ pub(in crate::auto_router) fn polish_completed(
     let pads = resolve_board_pads(&q, lib);
     let graphics = crate::common::copper_graphics::resolved(&q, lib);
     let outline = board_outline_polygon(&q.board);
-    for _ in 0..3 {
-        let edits = plan_sweep(&q, nt, &pads, &graphics, outline.as_ref(), progress);
-        if edits.is_empty() {
-            break;
+    // Exhaust bend-removing shortcuts before spending a turn on a
+    // smoother detour. Stop retrying shortcuts once a sweep stalls.
+    let mut stalled = false;
+    for pass in 0..=3 {
+        let reroute = pass == 3;
+        if stalled && !reroute {
+            continue;
         }
+        let edits = plan_sweep(
+            &q,
+            nt,
+            &pads,
+            &graphics,
+            outline.as_ref(),
+            progress,
+            reroute,
+        );
+
         let mut removed = BTreeSet::new();
         for (ids, path) in edits {
             if progress.is_cancelled() {
@@ -70,7 +83,8 @@ pub(in crate::auto_router) fn polish_completed(
             }
         }
         if removed.is_empty() {
-            break;
+            stalled = true;
+            continue;
         }
         let mut idx = 0;
         q.board.traces.retain(|_| {
@@ -145,6 +159,12 @@ fn trim_vias(
         }
     }
 }
+// Different grid origins can produce the same physical junction a few
+// ulps apart. Match the tolerance used when counting unbranched bends.
+fn junction(p: Point) -> (i64, i64) {
+    ((p.0 / EPS).round() as i64, (p.1 / EPS).round() as i64)
+}
+
 // Plan disjoint three-leg windows against both the original copper and
 // earlier proposals. A rejected proposal cannot invalidate another edit.
 fn plan_sweep(
@@ -154,11 +174,12 @@ fn plan_sweep(
     graphics: &[BoardTrace],
     outline: Option<&Vec<[f64; 2]>>,
     progress: &ProgressReporter,
+    reroute: bool,
 ) -> Vec<([usize; 3], Vec<Point>)> {
     let mut adj: HashMap<_, Vec<usize>> = HashMap::new();
     for (i, t) in q.board.traces.iter().enumerate() {
         for pt in ends(t) {
-            adj.entry((t.net_name.clone(), t.layer.clone(), key(pt)))
+            adj.entry((t.net_name.clone(), t.layer.clone(), junction(pt)))
                 .or_default()
                 .push(i);
         }
@@ -175,7 +196,7 @@ fn plan_sweep(
         if length(&[a, b]) > 10. + EPS || !copper(&t.layer) || t.net_name.is_none() {
             continue;
         }
-        let incident = |p| &adj[&(t.net_name.clone(), t.layer.clone(), key(p))];
+        let incident = |p| &adj[&(t.net_name.clone(), t.layer.clone(), junction(p))];
         let other = |p: Point| {
             let list = incident(p);
             if list.len() != 2 {
@@ -186,7 +207,10 @@ fn plan_sweep(
             if j < nt || u.width != t.width {
                 return None;
             }
-            Some((j, ends(u).into_iter().find(|&z| z != p)?))
+            Some((
+                j,
+                ends(u).into_iter().find(|&z| junction(z) != junction(p))?,
+            ))
         };
         let (Some((j, x)), Some((k, y))) = (other(a), other(b)) else {
             continue;
@@ -251,7 +275,10 @@ fn plan_sweep(
                         if l == j || l == k {
                             continue;
                         }
-                        let Some(z) = ends(&q.board.traces[l]).into_iter().find(|&p| p != u) else {
+                        let Some(z) = ends(&q.board.traces[l])
+                            .into_iter()
+                            .find(|&p| junction(p) != junction(u))
+                        else {
                             return;
                         };
                         if is_sharp_turn((u.0 - z.0, u.1 - z.1), (v.0 - u.0, v.1 - u.1)) {
@@ -265,7 +292,24 @@ fn plan_sweep(
                 best = Some(path);
             }
         };
-        visit_shortcuts(x, y, movable, inside, consider);
+        let (left, right) = visit_shortcuts(x, y, movable, inside, consider);
+        if reroute && best.is_none() && incident(x).len() <= 2 && incident(y).len() <= 2 {
+            best = search_two_turns(
+                &left,
+                &right,
+                length(&old),
+                t.width,
+                |path| {
+                    contour::joins_are_smooth(&old, path, |p| {
+                        let &l = incident(p).iter().find(|&&l| l != j && l != k)?;
+                        ends(&q.board.traces[l])
+                            .into_iter()
+                            .find(|&z| junction(z) != junction(p))
+                    })
+                },
+                clear,
+            );
+        }
         if let Some(path) = best {
             for s in path.windows(2) {
                 let mut temp = t.clone();
@@ -280,13 +324,14 @@ fn plan_sweep(
 
     edits
 }
+
 fn visit_shortcuts(
     x: Point,
     y: Point,
     movable: impl Fn(Point) -> bool,
     inside: impl Fn(Point, Point) -> bool,
     mut consider: impl FnMut(Vec<Point>),
-) {
+) -> (Vec<Point>, Vec<Point>) {
     for path in shortcuts(x, y) {
         consider(path);
     }
@@ -336,5 +381,168 @@ fn visit_shortcuts(
                 }
             }
         }
+        (left, right)
+    }
+}
+
+// Bounded A* for two-turn detours. A node keeps the first bend and
+// its incoming direction, so equal-distance arrivals never overwrite
+// each other. Finish with the two possible octilinear one-turn tails.
+fn search_two_turns(
+    starts: &[Point],
+    goals: &[Point],
+    limit: f64,
+    width: f64,
+    join: impl Fn(&[Point]) -> bool,
+    clear: impl Fn(Point, Point) -> bool,
+) -> Option<Vec<Point>> {
+    use std::{cmp::Reverse, collections::BinaryHeap};
+    let distance = |a: Point, b: Point| {
+        let dx = (a.0 - b.0).abs();
+        let dy = (a.1 - b.1).abs();
+        dx.max(dy) + (std::f64::consts::SQRT_2 - 1.) * dx.min(dy)
+    };
+    let sharp = |a: Point, b: Point, c: Point| {
+        is_sharp_turn((b.0 - a.0, b.1 - a.1), (c.0 - b.0, c.1 - b.1))
+    };
+    let mut queue = BinaryHeap::new();
+    // Non-negative distances have the same order as their IEEE bits.
+    // Index breaks ties deterministically, without comparing coordinates.
+    let mut nodes = Vec::new();
+    for &a in starts {
+        for &b in goals {
+            let h = distance(a, b);
+            if h <= limit + EPS {
+                queue.push(Reverse((h.to_bits(), nodes.len())));
+                nodes.push((a, a, b));
+            }
+        }
+    }
+    let mut visibility = HashMap::new();
+    // Cap work per window, including large pads with many launch points.
+    for _ in 0..2048 {
+        let Reverse((_, idx)) = queue.pop()?;
+        let (a, p, b) = nodes[idx];
+        if a == p {
+            // Split either component of the octile shortest path.
+            let dx = b.0 - a.0;
+            let dy = b.1 - a.1;
+            let d = dx.abs().min(dy.abs());
+            let diag = (d * dx.signum(), d * dy.signum());
+            for (u, v) in [diag, (dx - diag.0, dy - diag.1)] {
+                let run = u.hypot(v);
+                if run < 2. * width {
+                    continue;
+                }
+                for f in [
+                    0.5,
+                    0.25,
+                    0.75,
+                    0.125,
+                    0.875,
+                    0.375,
+                    0.625,
+                    width / run,
+                    1. - width / run,
+                ] {
+                    let q = (a.0 + u * f, a.1 + v * f);
+                    let g = run * f;
+                    let estimate = g + distance(q, b);
+                    if g + EPS >= width && estimate <= limit + EPS {
+                        queue.push(Reverse((estimate.to_bits(), nodes.len())));
+                        nodes.push((a, q, b));
+                    }
+                }
+            }
+            // Also probe outside the shortest-path rectangle when moving
+            // the two landings has freed some length for a detour.
+            for (u, v) in [
+                (1., 0.),
+                (0., 1.),
+                (-1., 0.),
+                (0., -1.),
+                (1., 1.),
+                (-1., 1.),
+                (-1., -1.),
+                (1., -1.),
+            ] {
+                if u * dx + v * dy <= 0. {
+                    continue;
+                }
+                for g in [width, 2. * width, 4. * width, 8. * width] {
+                    let f = g / f64::hypot(u, v);
+                    let q = (a.0 + u * f, a.1 + v * f);
+                    let estimate = g + distance(q, b);
+                    if estimate <= limit + EPS {
+                        queue.push(Reverse((estimate.to_bits(), nodes.len())));
+                        nodes.push((a, q, b));
+                    }
+                }
+            }
+            continue;
+        }
+        for tail in shortcuts(p, b) {
+            if tail.len() != 3 || sharp(a, p, tail[1]) || dir_bucket(a, p) == dir_bucket(p, tail[1])
+            {
+                continue;
+            }
+            let path = [a, p, tail[1], b];
+            if short_jogs(&path) > 0
+                || path.windows(2).any(|w| length(w) + EPS < width)
+                || length(&path) > limit + EPS
+                || !join(&path)
+            {
+                continue;
+            }
+            if path.windows(2).all(|w| {
+                let edge = (key(w[0]), key(w[1]));
+                *visibility.entry(edge).or_insert_with(|| clear(w[0], w[1]))
+            }) {
+                return Some(path.to_vec());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn junctions_tolerate_roundoff_at_branch_points() {
+        assert_eq!(junction((1., 0.1 + 0.2)), junction((1., 0.3)));
+        assert_ne!(junction((1., 0.3 + 2. * EPS)), junction((1., 0.3)));
+    }
+
+    #[test]
+    fn two_turn_search_crosses_a_slot_without_a_short_reversal() {
+        let a = (0., 0.);
+        let b = (34., 4.);
+        let old = [a, (15., 0.), (19., 4.), b];
+        assert_eq!(short_jogs(&old), 1);
+        // The middle track has to run between two obstacles.
+        let clear = |u: Point, v: Point| v.0 <= 5. || u.0 >= 29. || (u.1 == 2. && v.1 == 2.);
+        let path = search_two_turns(&[a], &[b], length(&old), 1.5, |_| true, clear).unwrap();
+        assert_eq!(path, [a, (2., 2.), (32., 2.), b]);
+        assert_eq!(short_jogs(&path), 0);
+        assert!((length(&path) - length(&old)).abs() < EPS);
+    }
+
+    #[test]
+    fn two_turn_search_respects_length_clearance_and_join_limits() {
+        let route = |limit, join, clear| {
+            search_two_turns(
+                &[(0., 0.)],
+                &[(34., 4.)],
+                limit,
+                1.5,
+                |_| join,
+                |_, _| clear,
+            )
+        };
+        assert!(route(35., true, true).is_none());
+        assert!(route(36., false, true).is_none());
+        assert!(route(36., true, false).is_none());
     }
 }
