@@ -527,7 +527,11 @@ pub(in crate::auto_router) fn finish(
     base.board.vias.truncate(nv);
     let before = board_connectivity(p, lib);
     let mut best = before.open_connections.len();
+    let exhaustive = trials == 8;
     if best == 0 {
+        if exhaustive {
+            cleanup::polish_completed(p, lib, nt, nv, progress);
+        }
         return 0;
     }
     let baseline = cleanup::physical_issue_fingerprints(p, lib);
@@ -599,7 +603,6 @@ pub(in crate::auto_router) fn finish(
         );
         plan.insert(0, (Tuning::quick(), vec![0.65]));
     }
-    let exhaustive = trials == 8;
     let trials = trials.min(plan.len() + 1);
     progress.report(|s| {
         let passes = plan
@@ -728,6 +731,9 @@ pub(in crate::auto_router) fn finish(
         {
             p.board.traces = clean.board.traces;
         }
+    }
+    if exhaustive && best == 0 {
+        cleanup::polish_completed(p, lib, cleanup_start, base.board.vias.len(), progress);
     }
     rounds
 }

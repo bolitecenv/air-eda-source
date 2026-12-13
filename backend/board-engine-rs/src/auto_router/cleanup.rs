@@ -6,6 +6,8 @@ use core_rs::{BoardTrace, Project};
 use std::collections::{BTreeSet, HashMap};
 
 mod contour;
+mod polish;
+pub(super) use polish::polish_completed;
 
 type Point = (f64, f64);
 type Key = (u64, u64);
@@ -2304,6 +2306,60 @@ mod tests {
         };
         let library = HashMap::from([("fp-2p".to_string(), fp)]);
         (p, library)
+    }
+
+    fn polish_via(id: &str, y: f64) -> core_rs::BoardVia {
+        core_rs::BoardVia {
+            id: id.into(),
+            x: 50.,
+            y,
+            diameter: 6.,
+            drill: 3.,
+            net_name: Some("VBUS".into()),
+            stack: None,
+        }
+    }
+
+    #[test]
+    fn polish_slides_terminal_caps_and_respects_frozen_copper() {
+        let (mut p, lib) = two_terminal_board();
+        let reporter = super::super::ProgressReporter::new(None, String::new());
+        p.board.traces = vec![
+            trace("ar-a", (20., 49.), (40., 49.), "VBUS"),
+            trace("ar-b", (40., 49.), (42., 51.), "VBUS"),
+            trace("ar-c", (42., 51.), (80., 51.), "VBUS"),
+        ];
+        p.board.vias = vec![
+            polish_via("arv-fixed", 20.),
+            polish_via("stitch-1", 30.),
+            polish_via("arv-spare", 70.),
+        ];
+        polish_completed(&mut p, &lib, 1, 1, &reporter);
+        assert_eq!(p.board.traces.len(), 3);
+        assert_eq!(p.board.vias.len(), 2);
+        assert_eq!(p.board.vias[0].id, "arv-fixed");
+        assert_eq!(p.board.vias[1].id, "stitch-1");
+        polish_completed(&mut p, &lib, 0, 1, &reporter);
+        assert_eq!(p.board.traces.len(), 1);
+        let t = &p.board.traces[0];
+        assert_eq!(t.y1, t.y2);
+        assert!(board_connectivity(&p, &lib).open_connections.is_empty());
+    }
+
+    #[test]
+    fn polish_keeps_single_layer_via_bridging_a_gap() {
+        let (mut p, lib) = two_terminal_board();
+        p.board.traces = vec![
+            trace("ar-a", (20., 50.), (48., 50.), "VBUS"),
+            trace("ar-b", (52., 50.), (80., 50.), "VBUS"),
+        ];
+        p.board.vias.push(polish_via("arv-bridge", 50.));
+        let reporter = super::super::ProgressReporter::new(None, String::new());
+        assert!(board_connectivity(&p, &lib).open_connections.is_empty());
+        polish_completed(&mut p, &lib, 0, 0, &reporter);
+        assert_eq!(p.board.vias.len(), 1);
+        p.board.vias.clear();
+        assert_eq!(board_connectivity(&p, &lib).open_connections.len(), 1);
     }
 
     #[test]
