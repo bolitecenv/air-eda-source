@@ -1,5 +1,6 @@
 //! Final pass for completed free-routing jobs. Work on a scratch board and
 //! recheck actual connectivity with freshly resolved zones before committing.
+mod landings;
 use super::*;
 use crate::auto_router::ProgressReporter;
 use crate::common::{connectivity::pour_pad_components, pour_geometry::resolved_copper_regions};
@@ -41,11 +42,11 @@ pub(in crate::auto_router) fn polish_completed(
     let graphics = crate::common::copper_graphics::resolved(&q, lib);
     let outline = board_outline_polygon(&q.board);
     // Exhaust bend-removing shortcuts before spending a turn on a
-    // smoother detour. Stop retrying shortcuts once a sweep stalls.
+    // smoother detour. Then revisit the neighboring bends once.
     let mut stalled = false;
-    for pass in 0..=3 {
+    for pass in 0..=4 {
         let reroute = pass == 3;
-        if stalled && !reroute {
+        if stalled && pass < 3 {
             continue;
         }
         let edits = plan_sweep(
@@ -64,10 +65,14 @@ pub(in crate::auto_router) fn polish_completed(
                 return;
             }
             let net = q.board.traces[ids[0]].net_name.clone().unwrap();
-            let old = ids.map(|i| q.board.traces[i].clone());
+            let old: Vec<_> = ids.iter().map(|&i| q.board.traces[i].clone()).collect();
             let roots = pour_pad_components(&q, lib, &regions, &net);
-            for (i, s) in ids.into_iter().zip(path.windows(2)) {
+            // Use the widest leg for clearance checks and for the actual
+            // replacement so a width transition cannot become a neck-down.
+            let width = old.iter().map(|t| t.width).fold(0., f64::max);
+            for (i, s) in ids.iter().copied().zip(path.windows(2)) {
                 let t = &mut q.board.traces[i];
+                t.width = width;
                 (t.x1, t.y1) = s[0];
                 (t.x2, t.y2) = s[1];
             }
@@ -98,6 +103,7 @@ pub(in crate::auto_router) fn polish_completed(
     if progress.is_cancelled() {
         return;
     }
+    landings::settle(&mut q, nt, &pads, &graphics, outline.as_ref(), progress);
     let after = board_connectivity(&q, lib);
     if after.open_connections.is_empty()
         && after.nets.len() == before.nets.len()
@@ -168,7 +174,7 @@ fn junction(p: Point) -> (i64, i64) {
     ((p.0 / EPS).round() as i64, (p.1 / EPS).round() as i64)
 }
 
-// Plan disjoint three-leg windows against both the original copper and
+// Plan disjoint three- to five-leg windows against both the original copper and
 // earlier proposals. A rejected proposal cannot invalidate another edit.
 fn plan_sweep(
     q: &Project,
@@ -178,7 +184,7 @@ fn plan_sweep(
     outline: Option<&Vec<[f64; 2]>>,
     progress: &ProgressReporter,
     reroute: bool,
-) -> Vec<([usize; 3], Vec<Point>)> {
+) -> Vec<(Vec<usize>, Vec<Point>)> {
     let mut adj: HashMap<_, Vec<usize>> = HashMap::new();
     for (i, t) in q.board.traces.iter().enumerate() {
         for pt in ends(t) {
@@ -207,7 +213,7 @@ fn plan_sweep(
             }
             let &j = list.iter().find(|&&j| j != i)?;
             let u = &q.board.traces[j];
-            if j < nt || u.width != t.width {
+            if j < nt {
                 return None;
             }
             Some((
@@ -230,15 +236,19 @@ fn plan_sweep(
         if short_jogs(&old) == 0 {
             continue;
         }
-        // At a free end the new trace cap must fit entirely inside
-        // the same pad or annulus that the old trace touched.
+        let width = t
+            .width
+            .max(q.board.traces[j].width)
+            .max(q.board.traces[k].width);
+        // Keep the cap inside its original pad. At a via the centerline
+        // must reach the copper disk on this layer, not just graze it.
         let inside = |pt: Point, at: Point| {
-            let r = t.width / 2.;
+            let r = width / 2.;
             q.board.vias.iter().any(|v| {
                 v.net_name == t.net_name
                     && v.connects_layer(&t.layer)
-                    && (v.x - pt.0).hypot(v.y - pt.1) <= v.diameter / 2. + r
-                    && (v.x - at.0).hypot(v.y - at.1) + r <= v.diameter / 2. + EPS
+                    && (v.x - pt.0).hypot(v.y - pt.1) <= v.diameter_on(&t.layer) / 2. + r
+                    && (v.x - at.0).hypot(v.y - at.1) <= v.diameter_on(&t.layer) / 2. + EPS
             }) || pads.iter().any(|pad| {
                 pad.net == t.net_name
                     && pad_on(pad, &t.layer)
@@ -255,7 +265,7 @@ fn plan_sweep(
                 outline,
                 &t.layer,
                 t.net_name.as_deref(),
-                t.width,
+                width,
                 a,
                 b,
                 &|_| false,
@@ -268,7 +278,7 @@ fn plan_sweep(
             let len = length(&path);
             if len > length(&old) + EPS
                 || (path.len() - 1, len) >= score
-                || path.windows(2).any(|s| length(s) < t.width)
+                || path.windows(2).any(|s| length(s) < width)
             {
                 return;
             }
@@ -301,7 +311,7 @@ fn plan_sweep(
                 &left,
                 &right,
                 length(&old),
-                t.width,
+                width,
                 |path| {
                     contour::joins_are_smooth(&old, path, |p| {
                         let &l = incident(p).iter().find(|&&l| l != j && l != k)?;
@@ -313,15 +323,58 @@ fn plan_sweep(
                 clear,
             );
         }
+        let mut ids = vec![j, i, k];
+        if best.is_none() && !reroute {
+            let outer = |p: Point, inner: usize| {
+                let list = incident(p);
+                if list.len() != 2 {
+                    return None;
+                }
+                let &l = list.iter().find(|&&l| l != inner)?;
+                let t = &q.board.traces[l];
+                if l < nt
+                    || changed.contains(&l)
+                    || ids.contains(&l)
+                    || !t.id.starts_with("ar-")
+                    || t.width != width
+                {
+                    return None;
+                }
+                Some((
+                    l,
+                    ends(t).into_iter().find(|&z| junction(z) != junction(p))?,
+                ))
+            };
+            let left = outer(x, j);
+            let right = outer(y, k);
+            if (left.is_some() || right.is_some())
+                && (left.is_some() || movable(x))
+                && (right.is_some() || movable(y))
+                && (left.is_none() || left.map(|v| v.0) != right.map(|v| v.0))
+            {
+                if let Some(path) =
+                    slide(&old, left.map(|v| v.1), right.map(|v| v.1), width, &clear)
+                {
+                    if let Some((l, _)) = left {
+                        ids.insert(0, l)
+                    }
+                    if let Some((l, _)) = right {
+                        ids.push(l)
+                    }
+                    best = Some(path);
+                }
+            }
+        }
         if let Some(path) = best {
             for s in path.windows(2) {
                 let mut temp = t.clone();
+                temp.width = width;
                 (temp.x1, temp.y1) = s[0];
                 (temp.x2, temp.y2) = s[1];
                 obstacles.push(temp);
             }
-            changed.extend([j, i, k]);
-            edits.push(([j, i, k], path));
+            changed.extend(ids.iter().copied());
+            edits.push((ids, path));
         }
     }
 
@@ -508,6 +561,78 @@ fn search_two_turns(
     None
 }
 
+// Slide the two bends on either side of a jog along their existing
+// tracks, keeping the outer endpoints and approach angles fixed.
+fn slide(
+    old: &[Point; 4],
+    left: Option<Point>,
+    right: Option<Point>,
+    width: f64,
+    clear: &impl Fn(Point, Point) -> bool,
+) -> Option<Vec<Point>> {
+    let samples = |p: Point, anchor: Option<Point>| {
+        let mut out = vec![p];
+        if let Some(a) = anchor {
+            let (x, y) = ((p.0 - a.0).abs(), (p.1 - a.1).abs());
+            if x.min(y) > EPS && (x - y).abs() > EPS {
+                return out;
+            }
+            let dx = (p.0 - a.0).signum();
+            let dy = (p.1 - a.1).signum();
+            let dx = if (p.0 - a.0).abs() < EPS { 0. } else { dx };
+            let dy = if (p.1 - a.1).abs() < EPS { 0. } else { dy };
+            for step in [
+                0.1, 0.25, 0.5, 0.75, 1., 1.25, 1.5, 1.75, 2., 2.5, 3., 3.5, 4., 4.5, 5., 6., 7.,
+                8., 9., 10.,
+            ] {
+                for f in [step, -step] {
+                    let q = (p.0 + dx * f, p.1 + dy * f);
+                    if (q.0 - a.0) * dx + (q.1 - a.1) * dy > EPS {
+                        out.push(q);
+                    }
+                }
+            }
+        }
+        out
+    };
+    let limit = length(old)
+        + left.map_or(0., |p| length(&[p, old[0]]))
+        + right.map_or(0., |p| length(&[p, old[3]]));
+    let mut best = None;
+    let mut score = (usize::MAX, limit);
+    let right_points = samples(old[3], right);
+    for a in samples(old[0], left) {
+        for &b in &right_points {
+            for mut path in shortcuts(a, b) {
+                if let Some(p) = left {
+                    path.insert(0, p);
+                }
+                if let Some(p) = right {
+                    path.push(p);
+                }
+                if length(&path) > limit + EPS
+                    || (path.len(), length(&path)) >= score
+                    || short_jogs(&path) > 0
+                    || path.windows(2).any(|w| length(w) < width)
+                    || path.windows(3).any(|w| {
+                        is_sharp_turn(
+                            (w[1].0 - w[0].0, w[1].1 - w[0].1),
+                            (w[2].0 - w[1].0, w[2].1 - w[1].1),
+                        )
+                    })
+                {
+                    continue;
+                }
+                if path.windows(2).all(|w| clear(w[0], w[1])) {
+                    score = (path.len(), length(&path));
+                    best = Some(path);
+                }
+            }
+        }
+    }
+    best
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -516,6 +641,19 @@ mod tests {
     fn junctions_tolerate_roundoff_at_branch_points() {
         assert_eq!(junction((1., 0.1 + 0.2)), junction((1., 0.3)));
         assert_ne!(junction((1., 0.3 + 2. * EPS)), junction((1., 0.3)));
+    }
+
+    #[test]
+    fn sliding_keeps_the_outer_anchors_and_avoids_short_reversals() {
+        let old = [(0., 0.), (10., 0.), (12., 2.), (30., 2.)];
+        let start = (-8., -8.);
+        let end = (38., 10.);
+        let path = slide(&old, Some(start), Some(end), 1.5, &|_, _| true).unwrap();
+        assert_eq!(path.first(), Some(&start));
+        assert_eq!(path.last(), Some(&end));
+        assert_eq!(short_jogs(&path), 0);
+        assert!(length(&path) <= length(&[start, old[0], old[1], old[2], old[3], end]) + EPS);
+        assert!(slide(&old, Some(start), Some(end), 1.5, &|_, _| false).is_none());
     }
 
     #[test]
