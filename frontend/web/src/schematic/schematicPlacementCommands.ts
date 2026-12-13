@@ -215,7 +215,7 @@ export function createSchematicPlacementCommands({
   /// so the caller can decide whether to refresh anything that lists modules.
   async function createModuleAndPlaceInstance(
     draft: { moduleId: string; moduleName: string; description: string | null; instanceId: string; refdes: string },
-    at: SchematicPoint,
+    at: SchematicPoint & { width?: number; height?: number },
   ): Promise<boolean> {
     const moduleId = draft.moduleId.trim();
     const moduleName = draft.moduleName.trim();
@@ -230,6 +230,9 @@ export function createSchematicPlacementCommands({
       return false;
     }
 
+    const width = Math.max(180, Math.round(at.width ?? 180));
+    const height = Math.max(80, Math.round(at.height ?? 80));
+
     setBusy(true);
     setStatus(`モジュール作成中: ${moduleId}`);
 
@@ -237,7 +240,7 @@ export function createSchematicPlacementCommands({
     // placeSymbolGraphicToSchematic: the response re-runs the layout
     // hydration effect, and an instance with no layout entry yet would be
     // indistinguishable from one the operator hasn't placed.
-    seedInstancePlacement(instanceId, { x: at.x, y: at.y, width: 180, height: 80 });
+    seedInstancePlacement(instanceId, { x: at.x, y: at.y, width, height });
 
     try {
       const data = await changeSets.apply(`create module ${moduleId}`, [

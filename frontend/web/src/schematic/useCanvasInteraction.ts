@@ -143,6 +143,8 @@ type Params = {
   onAbandonHeldConnection: () => void;
   /// Rectangle tool: a box was dragged out on the sheet.
   onDrawRect: (rect: { x: number; y: number; width: number; height: number }) => void;
+  /// Module box tool: a green hierarchical sheet rectangle was dragged out.
+  onDrawModuleRect?: (rect: { x: number; y: number; width: number; height: number }) => void;
   /// Text tool: the operator picked where a note should go.
   onPlaceText: (at: SchematicPoint) => void;
   onDeleteComponent: (id: string) => void;
@@ -194,6 +196,8 @@ export function useCanvasInteraction(params: Params) {
     previewPoints: wirePreviewPoints,
   } = wireRun;
   const [toolMode, setToolMode] = useState<ToolMode>('select');
+  const toolModeRef = useRef<ToolMode>(toolMode);
+  toolModeRef.current = toolMode;
   /// The wire tool was picked up by clicking a pin with the select tool, so it
   /// is put down again when that run ends.
   const autoStartedWireRef = useRef(false);
@@ -401,6 +405,8 @@ export function useCanvasInteraction(params: Params) {
   rectDraftRef.current = rectDraft;
   const onDrawRectRef = useRef(params.onDrawRect);
   onDrawRectRef.current = params.onDrawRect;
+  const onDrawModuleRectRef = useRef(params.onDrawModuleRect);
+  onDrawModuleRectRef.current = params.onDrawModuleRect;
 
   function endRectGesture() {
     const draft = rectDraftRef.current;
@@ -414,12 +420,17 @@ export function useCanvasInteraction(params: Params) {
     if (width < MIN_RECT_SIZE || height < MIN_RECT_SIZE) {
       return;
     }
-    onDrawRectRef.current({
+    const rect = {
       x: Math.min(draft.x1, draft.x2),
       y: Math.min(draft.y1, draft.y2),
       width,
       height,
-    });
+    };
+    if (toolModeRef.current === 'module') {
+      onDrawModuleRectRef.current?.(rect);
+      return;
+    }
+    onDrawRectRef.current(rect);
   }
 
   useEffect(() => {
@@ -642,7 +653,7 @@ export function useCanvasInteraction(params: Params) {
     marqueeJustEndedRef.current = false;
     groupMoved.current = false;
 
-    if (toolMode === 'rect') {
+    if (toolMode === 'rect' || (toolMode === 'module' && params.canEditCircuit)) {
       if (event.button !== 0) {
         return;
       }

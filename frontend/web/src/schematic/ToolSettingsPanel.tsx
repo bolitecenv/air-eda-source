@@ -47,6 +47,7 @@ export function ToolSettingsPanel(props: Props) {
     noconnect: uiText('未接続', 'No Connect'),
     rect: uiText('矩形', 'Rectangle'),
     text: uiText('文字', 'Text'),
+    module: uiText('モジュール配置', 'Module Sheet'),
     delete: uiText('削除', 'Delete'),
   };
   const TOOL_HINTS: Record<ToolMode, string> = {
@@ -58,6 +59,7 @@ export function ToolSettingsPanel(props: Props) {
     noconnect: uiText('未使用のピンをクリックして × を付けます。もう一度クリックで外します。× のピンはデザインチェックで未接続として警告されません。', 'Click an unused pin to toggle its no-connect mark. Marked pins are excluded from unconnected-pin warnings.'),
     rect: uiText('ドラッグで枠を描きます。回路には影響しません。', 'Drag to draw an annotation box.'),
     text: uiText('クリックした位置に注記を書きます。回路には影響しません。', 'Click to place a text annotation.'),
+    module: uiText('シート上をドラッグして緑枠を描くと、モジュール名を入力して作成・移動できます。', 'Drag a green box on the sheet to create a module and open its schematic.'),
     delete: uiText('クリックしたシンボル・配線を削除します。', 'Click a symbol or wire to delete it.'),
   };
   const selected = props.selectedAnnotation;

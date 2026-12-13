@@ -25,7 +25,7 @@ export type RoutePoint = { x: number; y: number };
 export type WireEditIntent =
   | { kind: 'move_segment'; segment_index: number; coordinate: number }
   | { kind: 'remove_segment'; segment_index: number };
-export type ToolMode = 'select' | 'move' | 'wire' | 'delete' | 'label' | 'hierlabel' | 'noconnect' | 'rect' | 'text';
+export type ToolMode = 'select' | 'move' | 'wire' | 'delete' | 'label' | 'hierlabel' | 'noconnect' | 'rect' | 'text' | 'module';
 
 /// A box dragged out on the sheet, in sheet units.
 export type RectDraft = { x1: number; y1: number; x2: number; y2: number };

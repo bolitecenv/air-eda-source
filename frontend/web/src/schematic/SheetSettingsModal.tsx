@@ -1,23 +1,6 @@
-import { LanguageSelect, useText } from '../common/language';
+import { useText } from '../common/language';
 import { Modal } from '../common/Modal';
 import type { SchematicPageDto } from './types';
-
-/// How the sheet is tinted. Only the three things a reader actually notices:
-/// what the paper is, how loud the grid is, and what colour the wires run in.
-export type SheetColors = {
-  background: string;
-  grid: string;
-  wire: string;
-};
-
-export const SHEET_COLOR_PRESETS: Array<{ name: string; label: string; japaneseLabel: string; colors: SheetColors }> = [
-  { name: 'light', label: 'Light', japaneseLabel: 'ライト', colors: { background: '#f8fbff', grid: '#dbe4f4', wire: '#3d6cb1' } },
-  { name: 'paper', label: 'Paper', japaneseLabel: '紙', colors: { background: '#fbf8f1', grid: '#e7dcc7', wire: '#8a5a2b' } },
-  { name: 'mono', label: 'Mono', japaneseLabel: 'モノクロ', colors: { background: '#ffffff', grid: '#e6e6e6', wire: '#3f3f46' } },
-  { name: 'mint', label: 'Mint', japaneseLabel: 'ミント', colors: { background: '#f4fbf8', grid: '#cfe8dd', wire: '#1f7a5c' } },
-];
-
-export const DEFAULT_SHEET_COLORS: SheetColors = SHEET_COLOR_PRESETS[0].colors;
 
 type Props = {
   open: boolean;
@@ -36,8 +19,6 @@ type Props = {
   onSetGridStep: (rawValue: string) => void;
   onSetGridPresetMil: (mil: number) => void;
   zoom: number;
-  colors: SheetColors;
-  onSetColors: (colors: SheetColors) => void;
   onClose: () => void;
 };
 
@@ -50,13 +31,6 @@ export function SheetSettingsModal(props: Props) {
     return null;
   }
 
-  const activePreset = SHEET_COLOR_PRESETS.find(
-    (preset) =>
-      preset.colors.background === props.colors.background
-      && preset.colors.grid === props.colors.grid
-      && preset.colors.wire === props.colors.wire,
-  );
-
   return (
     <Modal
       title={uiText('シート設定', 'Sheet settings')}
@@ -64,7 +38,6 @@ export function SheetSettingsModal(props: Props) {
       className="sheet-settings-panel project-light"
     >
       <div className="overlay-content sheet-settings-content">
-        <LanguageSelect />
         <section className="sheet-settings-section">
           <h4>{uiText('用紙 (Page)', 'Page')}</h4>
           <label className="sheet-settings-row" htmlFor="sheet-settings-page">
@@ -143,47 +116,6 @@ export function SheetSettingsModal(props: Props) {
           <p className="sheet-settings-caption">
             {uiText('現在:', 'Current:')} {Math.round(props.gridStepMil)} mil / {props.gridStepMm.toFixed(3)} {uiText('mm ・ ズーム', 'mm · Zoom')}{' '}
             {props.zoom.toFixed(2)}{uiText('x (Shift + ホイール)', 'x (Shift + wheel)')}
-          </p>
-        </section>
-
-        <section className="sheet-settings-section">
-          <h4>{uiText('色合い (Colors)', 'Colors')}</h4>
-          <div className="sheet-settings-presets">
-            {SHEET_COLOR_PRESETS.map((preset) => (
-              <button
-                key={preset.name}
-                type="button"
-                className={`sheet-settings-preset ${activePreset?.name === preset.name ? 'sheet-settings-preset-active' : ''}`}
-                aria-pressed={activePreset?.name === preset.name}
-                onClick={() => props.onSetColors(preset.colors)}
-              >
-                <span className="sheet-settings-swatch" style={{ background: preset.colors.background }}>
-                  <span className="sheet-settings-swatch-grid" style={{ background: preset.colors.grid }} />
-                  <span className="sheet-settings-swatch-wire" style={{ background: preset.colors.wire }} />
-                </span>
-                {uiText(preset.japaneseLabel, preset.label)}
-              </button>
-            ))}
-          </div>
-          {(
-            [
-              { key: 'background', label: uiText('背景', 'Background') },
-              { key: 'grid', label: uiText('グリッド', 'Grid') },
-              { key: 'wire', label: uiText('配線', 'Wire') },
-            ] as const
-          ).map((row) => (
-            <label className="sheet-settings-row" key={row.key} htmlFor={`sheet-settings-color-${row.key}`}>
-              <span>{row.label}</span>
-              <input
-                id={`sheet-settings-color-${row.key}`}
-                type="color"
-                value={props.colors[row.key]}
-                onChange={(event) => props.onSetColors({ ...props.colors, [row.key]: event.target.value })}
-              />
-            </label>
-          ))}
-          <p className="sheet-settings-caption">
-            {uiText('表示だけの設定です。ブラウザに保存され、回路データには入りません。', 'These display preferences are saved in this browser.')}
           </p>
         </section>
       </div>

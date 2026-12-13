@@ -4,6 +4,7 @@ import { svgPointAt } from '../common/canvas';
 import { EditorToolbar, ToolbarButton, ToolbarGroup, toolbarIcons } from '../common/EditorToolbar';
 import { useKeyBinding, useKeyShortcut } from '../common/keyboard';
 import { useCanvasViewport } from '../common/useCanvasViewport';
+import { CreateModuleModal } from './CreateModuleModal';
 import { DesignCheckPanel } from './DesignCheckPanel';
 import { OperatingPointOverlay } from '../simulation/OperatingPointOverlay';
 import { SimulationPanel } from '../simulation/SimulationPanel';
@@ -17,7 +18,6 @@ import {
   netLabelName,
   type HierarchyCanvasModel
 } from './hierarchyCanvas';
-import { ModuleInterfacePanel } from './ModuleInterfacePanel';
 import { ModuleSwitcher } from './ModuleSwitcher';
 import {
   routeFromPoints,
@@ -27,7 +27,7 @@ import { SchematicAnnotations } from './SchematicAnnotations';
 import { SchematicCanvasBackground } from './SchematicCanvasBackground';
 import { createSchematicConnectionInteractions } from './schematicConnectionInteractions';
 import { SchematicEditDialogs } from './SchematicEditDialogs';
-import { SchematicGesturePreview } from './SchematicGesturePreview';
+import { SchematicGesturePreview, SchematicSnapCursor } from './SchematicGesturePreview';
 import { SchematicInteractionOverlay, SchematicJunctions } from './SchematicInteractionOverlay';
 import { createSchematicLabelCommands } from './schematicLabelCommands';
 import { SchematicLabels } from './SchematicLabels';
@@ -87,8 +87,14 @@ export function SchematicWorkspace(props: Props) {
   }, [props.componentPositions, groupPreview]);
   const [showSelectionFilter, setShowSelectionFilter] = useState(true);
   const [showDesignCheck, setShowDesignCheck] = useState(false);
-  const [showModulePanel, setShowModulePanel] = useState(false);
   const [showSimulation, setShowSimulation] = useState(false);
+  const [pendingModuleRect, setPendingModuleRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  const nextModuleRefdes = useMemo(() => {
+    const used = new Set((props.hierarchy?.instances ?? []).map((inst) => inst.refdes.toUpperCase()));
+    let n = 1;
+    while (used.has(`M${n}`)) n += 1;
+    return `M${n}`;
+  }, [props.hierarchy]);
   const [designCheckSeverity, setDesignCheckSeverity] = useState<'all' | 'error' | 'warning' | 'info'>('all');
   const [activeDesignIssue, setActiveDesignIssue] = useState<number | null>(null);
   /// Which footprint each part is mapped to, and the dialog that fixes the ones
@@ -448,6 +454,9 @@ export function SchematicWorkspace(props: Props) {
         stroke_width: rectStyle.strokeWidth,
       });
     },
+    onDrawModuleRect: (rect) => {
+      setPendingModuleRect(rect);
+    },
     onPlaceText: (at) => {
       setTextTarget({ id: null, at });
       setTextDraft('');
@@ -711,7 +720,7 @@ export function SchematicWorkspace(props: Props) {
 
 
   const dialogs = useSchematicDialogs({ props, hierarchyCanvas, sheetSelection, flushLabels, setViewport });
-  const { showSheetSettings, setShowSheetSettings, setShowExtraction, setUnitTarget, setShowStaleValues } = dialogs;
+  const { showSheetSettings, setShowSheetSettings, setUnitTarget, setShowStaleValues } = dialogs;
 
   /// Which tools click pins. With the select tool a pin click starts a wire,
   /// so it only needs the targets when the circuit may be edited.
@@ -807,6 +816,11 @@ export function SchematicWorkspace(props: Props) {
         applyPage={applyPage}
         schematicZoom={schematicZoom}
         renameLabel={renameLabel}
+        onResizeModuleInstance={(instanceId, x, y, size) => {
+          props.onBeginComponentDrag();
+          props.onMoveModuleInstance(instanceId, x, y, size);
+          props.onEndComponentDrag();
+        }}
         activateTool={activateTool}
         activeModuleId={props.activeModuleId}
         availableFootprints={props.availableFootprints}
@@ -814,10 +828,10 @@ export function SchematicWorkspace(props: Props) {
         canEditCircuit={props.canEditCircuit}
         canEditLayout={props.canEditLayout}
         onApplyStaleValueFixes={props.onApplyStaleValueFixes}
-        onExtractionConfirmed={props.onExtractionConfirmed}
+        onRenameModule={props.onRenameModule}
+        onUpdateModulePort={props.onUpdateModulePort}
         onUpdateComponentProperties={props.onUpdateComponentProperties}
         projectId={props.projectId}
-        selectedComponentIds={props.selectedComponentIds}
         staleValueFixes={props.staleValueFixes}
       />
       <div className="schematic-layout">
@@ -830,13 +844,6 @@ export function SchematicWorkspace(props: Props) {
               busy={props.busy}
               onSelectModule={props.onSelectModule}
               onRemoveModule={props.onRemoveModule}
-            />
-            <ToolbarButton
-              label={uiText('新規モジュール', 'New module')}
-              title={uiText('新しいモジュールを作る', 'Create a module')}
-              icon={toolbarIcons.plus}
-              disabled={props.busy}
-              onClick={props.onCreateModule}
             />
           </ToolbarGroup>
           <ToolbarGroup compact>
@@ -870,7 +877,6 @@ export function SchematicWorkspace(props: Props) {
               active={showDesignCheck}
               onClick={() => {
                 setShowDesignCheck((previous) => !previous);
-                setShowModulePanel(false);
                 setShowSimulation(false);
               }}
             >
@@ -901,7 +907,6 @@ export function SchematicWorkspace(props: Props) {
               active={showSimulation}
               onClick={() => {
                 setShowSimulation((previous) => !previous);
-                setShowModulePanel(false);
                 setShowDesignCheck(false);
               }}
             />
@@ -928,8 +933,6 @@ export function SchematicWorkspace(props: Props) {
             canEditLayout={props.canEditLayout}
             busy={props.busy}
             insideModule={insideModule}
-            hasSelectedComponents={props.selectedComponentIds.length > 0}
-            showModulePanel={showModulePanel}
             showSelectionFilter={showSelectionFilter}
             onActivateTool={activateTool}
             onOpenHierarchicalLabel={() => {
@@ -938,12 +941,6 @@ export function SchematicWorkspace(props: Props) {
               setHierLabelPromptOpen(true);
             }}
             onOpenAddParts={props.onOpenAddParts}
-            onOpenExtraction={() => setShowExtraction(true)}
-            onToggleModulePanel={() => {
-              setShowModulePanel((previous) => !previous);
-              setShowDesignCheck(false);
-              setShowSimulation(false);
-            }}
             onToggleSelectionFilter={() => setShowSelectionFilter((previous) => !previous)}
             onFitView={() => window.dispatchEvent(new CustomEvent('air-desktop:zoom', { detail: 'fit' }))}
           />
@@ -1126,7 +1123,6 @@ export function SchematicWorkspace(props: Props) {
                 wirePreviewPoints={wirePreviewPoints}
                 wireSnapPin={wireSnapPin}
                 selectionBox={selectionBox}
-                snapCursorPoint={snapCursorPoint}
                 heldConnection={heldConnection}
                 hierarchyCanvas={hierarchyCanvas}
                 pinAnchors={pinAnchors}
@@ -1204,6 +1200,7 @@ export function SchematicWorkspace(props: Props) {
               />
 
               <SchematicPlacementPreview
+                toolMode={toolMode}
                 placingSymbol={placingSymbol}
                 placingHierLabelName={placingHierLabelName}
                 snapCursorPoint={snapCursorPoint}
@@ -1247,6 +1244,8 @@ export function SchematicWorkspace(props: Props) {
                 selectedNetLineKey={props.selectedNetLineKey}
               />
 
+              <SchematicSnapCursor toolMode={toolMode} snapCursorPoint={snapCursorPoint} />
+
             </svg>
 
             {showSelectionFilter ? (
@@ -1280,24 +1279,6 @@ export function SchematicWorkspace(props: Props) {
             ) : null}
           </div>
 
-          <ModuleInterfacePanel
-            open={showModulePanel}
-            module={props.activeModule}
-            hierarchy={props.hierarchy}
-            busy={props.busy}
-            canEdit={props.canEditCircuit}
-            error={props.moduleError}
-            onDismissError={props.onDismissModuleError}
-            onRenameModule={props.onRenameModule}
-            onAddPort={props.onAddModulePort}
-            onUpdatePort={props.onUpdateModulePort}
-            onRemovePort={props.onRemoveModulePort}
-            onConnectPort={props.onConnectModulePort}
-            onDisconnectPort={props.onDisconnectModulePort}
-            onAcceptInstanceVersion={props.onAcceptInstanceVersion}
-            onClose={() => setShowModulePanel(false)}
-          />
-
           <DesignCheckPanel
             open={showDesignCheck}
             issues={designCheck.issues}
@@ -1321,6 +1302,33 @@ export function SchematicWorkspace(props: Props) {
             onFocusComponent={props.onShowComponentPath
               ? (path) => props.onShowComponentPath?.(path, '')
               : undefined}
+          />
+
+          <CreateModuleModal
+            open={pendingModuleRect !== null}
+            rect={pendingModuleRect}
+            defaultRefdes={nextModuleRefdes}
+            busy={props.busy}
+            onConfirm={async ({ name, refdes, openAfterCreate }) => {
+              if (!pendingModuleRect) return;
+              const moduleId = `module-${Date.now().toString(36)}`;
+              const placed = await props.onPlaceModuleInstance(
+                {
+                  moduleId,
+                  moduleName: name,
+                  description: null,
+                  instanceId: `inst-${moduleId}`,
+                  refdes,
+                },
+                pendingModuleRect,
+                { openAfterCreate },
+              );
+              if (placed !== false) {
+                setPendingModuleRect(null);
+                activateTool('select');
+              }
+            }}
+            onClose={() => setPendingModuleRect(null)}
           />
 
         </div>

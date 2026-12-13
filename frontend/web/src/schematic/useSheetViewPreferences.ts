@@ -14,7 +14,7 @@
 /// annotations.
 
 import { useEffect, useMemo, useState } from 'react';
-import { DEFAULT_SHEET_COLORS, type SheetColors } from './SheetSettingsModal';
+import { normalizeSheetColors, SHEET_COLORS_STORAGE_KEY, useSheetColors } from '../common/sheetColors';
 import { DEFAULT_RECT_STYLE, DEFAULT_TEXT_STYLE, type RectStyle, type TextStyle } from './ToolSettingsPanel';
 
 const VIEW_PREFERENCES_KEY = 'air-eda:schematic-view';
@@ -32,7 +32,6 @@ const GRID_PRESET_MIL = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500] as const;
 type StoredPreferences = {
   gridUnit?: 'mm' | 'mil';
   gridStepMil?: number;
-  colors?: SheetColors;
   rectStyle?: RectStyle;
   textStyle?: TextStyle;
 };
@@ -40,7 +39,7 @@ type StoredPreferences = {
 export function useSheetViewPreferences() {
   const [gridUnit, setGridUnit] = useState<'mm' | 'mil'>('mil');
   const [gridStepMil, setGridStepMil] = useState<number>(BASE_GRID_MIL);
-  const [sheetColors, setSheetColors] = useState<SheetColors>(DEFAULT_SHEET_COLORS);
+  const [sheetColors, setSheetColors] = useSheetColors();
   const [rectStyle, setRectStyle] = useState<RectStyle>(DEFAULT_RECT_STYLE);
   const [textStyle, setTextStyle] = useState<TextStyle>(DEFAULT_TEXT_STYLE);
   const [hydrated, setHydrated] = useState(false);
@@ -57,7 +56,11 @@ export function useSheetViewPreferences() {
         if (typeof parsed.gridStepMil === 'number' && parsed.gridStepMil > 0) {
           setGridStepMil(parsed.gridStepMil);
         }
-        if (parsed.colors) setSheetColors({ ...DEFAULT_SHEET_COLORS, ...parsed.colors });
+        const legacyColors = (parsed as { colors?: unknown }).colors;
+        if (legacyColors && !localStorage.getItem(SHEET_COLORS_STORAGE_KEY)) {
+          // Persist legacy colors to the shared store before this effect rewrites VIEW_PREFERENCES_KEY without `colors`.
+          localStorage.setItem(SHEET_COLORS_STORAGE_KEY, JSON.stringify(normalizeSheetColors(legacyColors)));
+        }
         if (parsed.rectStyle) setRectStyle({ ...DEFAULT_RECT_STYLE, ...parsed.rectStyle });
         if (parsed.textStyle) setTextStyle({ ...DEFAULT_TEXT_STYLE, ...parsed.textStyle });
       }
@@ -75,9 +78,9 @@ export function useSheetViewPreferences() {
     }
     localStorage.setItem(
       VIEW_PREFERENCES_KEY,
-      JSON.stringify({ gridUnit, gridStepMil, colors: sheetColors, rectStyle, textStyle } satisfies StoredPreferences),
+      JSON.stringify({ gridUnit, gridStepMil, rectStyle, textStyle } satisfies StoredPreferences),
     );
-  }, [hydrated, gridUnit, gridStepMil, sheetColors, rectStyle, textStyle]);
+  }, [hydrated, gridUnit, gridStepMil, rectStyle, textStyle]);
 
   /// The grid in sheet units, which is what the canvas draws and snaps to.
   /// Never below 2: a grid finer than a couple of pixels is a grey wash, and

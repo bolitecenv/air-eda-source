@@ -1681,32 +1681,34 @@ export function PcbWorkspace(props: Props) {
                 </div>
               ) : null}
 
-              <div hidden={viewOnly || !showSelectionFilter} className="pcb-select-filter" role="group" aria-label="Selection Filter">
-                <span className="pcb-select-filter-title">{uiText('選択フィルター', 'Selection filter')}</span>
-                <label className="pcb-select-filter-row pcb-select-filter-all">
-                  <input
-                    type="checkbox"
-                    checked={allSelectable}
-                    ref={(element) => {
-                      if (element) {
-                        element.indeterminate = !allSelectable && !noneSelectable;
-                      }
-                    }}
-                    onChange={(event) => controller.setAllSelectionFilter(event.target.checked)}
-                  />
-                  <span>{uiText('すべて', 'All')}</span>
-                </label>
-                {selectionFilterRows.map((row) => (
-                  <label key={row.kind} className="pcb-select-filter-row">
+              {!viewOnly && showSelectionFilter ? (
+                <div className="pcb-select-filter" role="group" aria-label="Selection Filter">
+                  <span className="pcb-select-filter-title">{uiText('選択フィルター', 'Selection filter')}</span>
+                  <label className="pcb-select-filter-row pcb-select-filter-all">
                     <input
                       type="checkbox"
-                      checked={controller.selectionFilter[row.kind]}
-                      onChange={() => controller.toggleSelectionFilter(row.kind)}
+                      checked={allSelectable}
+                      ref={(element) => {
+                        if (element) {
+                          element.indeterminate = !allSelectable && !noneSelectable;
+                        }
+                      }}
+                      onChange={(event) => controller.setAllSelectionFilter(event.target.checked)}
                     />
-                    <span>{row.label}</span>
+                    <span>{uiText('すべて', 'All')}</span>
                   </label>
-                ))}
-              </div>
+                  {selectionFilterRows.map((row) => (
+                    <label key={row.kind} className="pcb-select-filter-row">
+                      <input
+                        type="checkbox"
+                        checked={controller.selectionFilter[row.kind]}
+                        onChange={() => controller.toggleSelectionFilter(row.kind)}
+                      />
+                      <span>{row.label}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
             {props.readOnly && <aside className="pcb-right-nav" aria-label={uiText('表示レイヤー', 'Visible layers')}><PcbLayerPanel layers={controller.layers} activeLayer={controller.activeLayer} onSelect={controller.selectLayer} onToggle={controller.toggleLayer} /></aside>}

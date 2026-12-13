@@ -66,18 +66,12 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
   const pcbDeleteHandlerRef = useRef<(() => void) | null>(null);
   const schematicDeleteHandlerRef = useRef<(() => boolean) | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [showCreateModule, setShowCreateModule] = useState(false);
-  const [newModuleName, setNewModuleName] = useState('');
-  /// A module create request waiting for a spot on the sheet, carried on the
-  /// cursor the same way a part taken from the library is. Nothing is created
-  /// on the backend until it is dropped.
-  const [pendingModulePlacement, setPendingModulePlacement] = useState<ModulePlacementDraft | null>(null);
 
   const componentCount = useMemo(() => project?.schematic.components.length ?? 0, [project]);
   const projectName = project?.name && project.name !== 'AIR-eda demo project' ? project.name : projectId;
 
   const activeModuleId = hierarchyNavigation.activeModuleId ?? hierarchyNavigation.hierarchy?.top_module_id ?? null;
-  const { moduleError, setModuleError, removeModule, applyModuleOperation } = useModuleOperations({
+  const { removeModule, updateModule, updateModulePort } = useModuleOperations({
     projectId, activeModuleId,
     topModuleId: hierarchyNavigation.hierarchy?.top_module_id ?? null,
     setActiveModuleId: hierarchyNavigation.setActiveModuleId,
@@ -215,36 +209,19 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
       : null;
   useSharedSelection(projectId, sharedSelection, !readOnly);
 
-  async function createEmptyModule() {
-    const name = newModuleName.trim();
-    if (!name) {
-      setStatus(uiText('モジュール名を入力してください', 'Enter a module name'));
-      return;
-    }
-    // IDs and first interface version are internal identity, not information
-    // an operator should have to invent before they can start drawing.
-    const moduleId = `module-${Date.now().toString(36)}`;
-    const instanceNumber = (hierarchyNavigation.hierarchy?.instances.length ?? 0) + 1;
-    // Keep the existing create-and-place workflow: the next sheet click gives
-    // the block a location, while every identifier is generated for the user.
-    setPendingModulePlacement({
-      moduleId,
-      moduleName: name,
-      description: null,
-      instanceId: `inst-${moduleId}`,
-      refdes: `M${instanceNumber}`,
-    });
-    setNewModuleName('');
-    setShowCreateModule(false);
-    setStatus(uiText(`モジュールを配置します: ${name}`, `Place module: ${name}`));
-  }
-
-  function placeModuleInstance(draft: ModulePlacementDraft, at: SchematicPoint) {
-    void schematic.createModuleAndPlaceInstance(draft, at).then((placed) => {
-      if (placed) {
-        hierarchyNavigation.refresh();
+  async function placeModuleInstance(
+    draft: ModulePlacementDraft,
+    at: SchematicPoint & { width?: number; height?: number },
+    options?: { openAfterCreate?: boolean },
+  ): Promise<boolean> {
+    const placed = await schematic.createModuleAndPlaceInstance(draft, at);
+    if (placed) {
+      hierarchyNavigation.refresh();
+      if (options?.openAfterCreate) {
+        hierarchyNavigation.setActiveModuleId(draft.moduleId);
       }
-    });
+    }
+    return placed;
   }
 
 
@@ -418,19 +395,6 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
           ) : null}
 
           {activePage === 'schematic' ? (
-            <>
-            {showCreateModule ? (
-              <div className="overlay-backdrop" onClick={() => setShowCreateModule(false)}>
-                <div className="overlay-panel" onClick={(event) => event.stopPropagation()}>
-                  <div className="overlay-header"><h3>Create Module</h3></div>
-                  <div className="overlay-content controls control-grid">
-                    <label>Name<input autoFocus value={newModuleName} onChange={(event) => setNewModuleName(event.target.value)} /></label>
-                    <div className="actions"><button type="button" onClick={() => void createEmptyModule()} disabled={busy}>Place on Sheet</button><button type="button" onClick={() => setShowCreateModule(false)}>Cancel</button></div>
-                    <p className="hint">{uiText('ID と初期設定は自動で作成されます。続けてシート上をクリックして配置してください。', 'ID and initial settings are created automatically. Click the sheet to place it.')}</p>
-                  </div>
-                </div>
-              </div>
-            ) : null}
             <SchematicWorkspace
               projectId={projectId}
               focusRequest={schematicFocusReady}
@@ -441,80 +405,12 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
               activeModule={hierarchyNavigation.activeModule}
               moduleCache={hierarchyNavigation.moduleCache}
               onSelectModule={hierarchyNavigation.setActiveModuleId}
-              onCreateModule={() => {
-                setNewModuleName('');
-                setShowCreateModule(true);
-              }}
-              placingModule={pendingModulePlacement}
+              placingModule={null}
               onPlaceModuleInstance={placeModuleInstance}
-              onCancelPlacingModule={() => setPendingModulePlacement(null)}
+              onCancelPlacingModule={() => {}}
               onRemoveModule={(moduleId) => { void removeModule(moduleId); }}
-              moduleError={moduleError}
-              onDismissModuleError={() => setModuleError(null)}
-              onRenameModule={(moduleId, name) => {
-                void applyModuleOperation(
-                  { op: 'update_module', module_id: moduleId, name, description: null },
-                  `rename module ${moduleId}`,
-                  uiText(`モジュール名を変更しました: ${name}`, `Renamed module: ${name}`),
-                );
-              }}
-              onAddModulePort={(moduleId, port) => {
-                void applyModuleOperation(
-                  { op: 'add_module_port', module_id: moduleId, port },
-                  `add port ${port.id} to ${moduleId}`,
-                  uiText(`ポートを追加しました: ${port.name}`, `Added port: ${port.name}`),
-                );
-              }}
-              onUpdateModulePort={(moduleId, portId, port) => {
-                void applyModuleOperation(
-                  { op: 'update_module_port', module_id: moduleId, port_id: portId, port },
-                  `update port ${portId} in ${moduleId}`,
-                  uiText(`ポートを更新しました: ${port.name}`, `Updated port: ${port.name}`),
-                );
-              }}
-              onRemoveModulePort={(moduleId, portId) => {
-                void applyModuleOperation(
-                  { op: 'remove_module_port', module_id: moduleId, port_id: portId },
-                  `remove port ${portId} from ${moduleId}`,
-                  uiText(`ポートを削除しました: ${portId}`, `Removed port: ${portId}`),
-                );
-              }}
-              onConnectModulePort={(moduleId, portId, netName) => {
-                void applyModuleOperation(
-                  {
-                    op: 'connect_module_endpoint',
-                    module_id: moduleId,
-                    net_name: netName,
-                    endpoint: { kind: 'module_port', port_id: portId },
-                  },
-                  `connect port ${portId} to ${netName}`,
-                  uiText(`ポートを接続しました: ${portId} → ${netName}`, `Connected port: ${portId} → ${netName}`),
-                );
-              }}
-              onDisconnectModulePort={(moduleId, portId, netName) => {
-                void applyModuleOperation(
-                  {
-                    op: 'disconnect_module_endpoint',
-                    module_id: moduleId,
-                    net_name: netName,
-                    endpoint: { kind: 'module_port', port_id: portId },
-                  },
-                  `disconnect port ${portId} from ${netName}`,
-                  uiText(`ポートを切り離しました: ${portId} ← ${netName}`, `Disconnected port: ${portId} ← ${netName}`),
-                );
-              }}
-              onAcceptInstanceVersion={(parentModuleId, instanceId, version) => {
-                void applyModuleOperation(
-                  {
-                    op: 'accept_module_instance_interface_version',
-                    parent_module_id: parentModuleId,
-                    instance_id: instanceId,
-                    expected_interface_version: version,
-                  },
-                  `accept interface v${version} for ${instanceId}`,
-                  uiText(`インターフェース v${version} を受け入れました: ${instanceId}`, `Accepted interface v${version}: ${instanceId}`),
-                );
-              }}
+              onRenameModule={updateModule}
+              onUpdateModulePort={updateModulePort}
               onUndo={() => { void schematic.undo(); }}
               onRedo={() => { void schematic.redo(); }}
               onRegisterDeleteHandler={(handler) => {
@@ -552,7 +448,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
               onNudgeSelected={(dx, dy) => schematic.nudgeSelected(dx, dy)}
               onMoveGroup={schematic.moveGroup}
               onMoveComponent={(id, x, y) => schematic.moveComponentTo(id, x, y)}
-              onMoveModuleInstance={(id, x, y) => schematic.moveModuleInstanceTo(id, x, y)}
+              onMoveModuleInstance={(id, x, y, size) => schematic.moveModuleInstanceTo(id, x, y, size)}
               onBeginComponentDrag={() => schematic.beginComponentDrag()}
               onEndComponentDrag={() => schematic.endComponentDrag()}
               onLayoutPersisted={schematic.notifySheetChanged}
@@ -579,15 +475,6 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
               }}
               onSelectComponent={schematic.setSelectedComponentId}
               onSelectComponents={schematic.setSelectedComponentIds}
-              onExtractionConfirmed={(nextProject, moduleId) => {
-                setProject(nextProject as ProjectDto);
-                schematic.setSelectedComponentId(null);
-                schematic.setSelectedComponentIds([]);
-                schematic.clearSelectedPins();
-                hierarchyNavigation.refresh();
-                hierarchyNavigation.setActiveModuleId(moduleId);
-                setStatus(`Module extracted: ${moduleId}`);
-              }}
               onSelectNetLine={schematic.setSelectedNetLineKey}
               onOpenAddParts={() => schematic.setShowAddPartsOverlay(true)}
               onSearchSymbols={schematic.searchSymbols}
@@ -613,7 +500,6 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
                 void schematic.assignSymbolToComponent(componentId, symbolRef);
               }}
             />
-            </>
           ) : null}
 
           {activePage === 'pcb' || (activePage === 'analysis' && !readOnly) ? (

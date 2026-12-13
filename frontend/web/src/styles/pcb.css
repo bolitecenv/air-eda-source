@@ -131,6 +131,10 @@
   user-select: none;
 }
 
+.pcb-select-filter[hidden] {
+  display: none;
+}
+
 .pcb-select-filter-title {
   font-weight: 700;
   font-size: 10px;

@@ -1,5 +1,5 @@
 import type { Viewport } from '../common/useCanvasViewport';
-import type { SheetColors } from './SheetSettingsModal';
+import type { SheetColors } from '../common/sheetColors';
 import type { SchematicPageDto } from './types';
 
 const UNITS_PER_MM = 20 / 2.54;

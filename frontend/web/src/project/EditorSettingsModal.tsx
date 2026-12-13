@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { KeyBindingsEditor } from '../common/keyboard';
 import { LanguageSelect, useText } from '../common/language';
+import { SHEET_COLOR_PRESETS, useSheetColors } from '../common/sheetColors';
 import {
   useActivityTimelinePreference,
   useCloudAutoSyncPreference,
@@ -25,12 +26,20 @@ type Props = {
 export function EditorSettingsModal({ projectSync, onClose }: Props) {
   const uiText = useText();
   const { theme, saving: savingTheme, error: themeError, setTheme } = useWorkspaceTheme();
+  const [sheetColors, setSheetColors] = useSheetColors();
   const [activityExpanded, setActivityExpanded] = useActivityTimelinePreference();
   const [liveSync, setLiveSync] = useLiveSyncPreference();
   const [cloudAutoSync, setCloudAutoSync] = useCloudAutoSyncPreference();
   const desktop = typeof window !== 'undefined' && Boolean((window as Window & { airDesktop?: unknown }).airDesktop);
   const [tab, setTab] = useState<SettingsTab>('display');
   const [capturingKey, setCapturingKey] = useState(false);
+
+  const activeSheetPreset = SHEET_COLOR_PRESETS.find(
+    (preset) =>
+      preset.colors.background === sheetColors.background
+      && preset.colors.grid === sheetColors.grid
+      && preset.colors.wire === sheetColors.wire,
+  );
 
   return (
     <WorkspaceDialog
@@ -112,6 +121,52 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
                 ))}
               </fieldset>
               {themeError ? <p className="editor-settings-error" role="alert">{themeError}</p> : null}
+            </section>
+
+            <section className="editor-settings-group">
+              <h3>{uiText('回路図の配色', 'Schematic colors')}</h3>
+              <div className="editor-sheet-color-presets" role="group" aria-label={uiText('回路図の配色プリセット', 'Schematic color presets')}>
+                {SHEET_COLOR_PRESETS.map((preset) => {
+                  const selected = activeSheetPreset?.name === preset.name;
+                  return (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      className={`editor-sheet-color-preset ${selected ? 'is-selected' : ''}`}
+                      aria-pressed={selected}
+                      onClick={() => setSheetColors(preset.colors)}
+                    >
+                      <span className="editor-sheet-color-swatch" style={{ background: preset.colors.background }} aria-hidden="true">
+                        <span className="editor-sheet-color-swatch-grid" style={{ background: preset.colors.grid }} />
+                        <span className="editor-sheet-color-swatch-wire" style={{ background: preset.colors.wire }} />
+                      </span>
+                      <span>{uiText(preset.japaneseLabel, preset.label)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="editor-sheet-color-pickers">
+                {(
+                  [
+                    { key: 'background', label: uiText('背景', 'Background') },
+                    { key: 'grid', label: uiText('グリッド', 'Grid') },
+                    { key: 'wire', label: uiText('配線', 'Wire') },
+                  ] as const
+                ).map((row) => (
+                  <label className="editor-sheet-color-picker" key={row.key} htmlFor={`editor-sheet-color-${row.key}`}>
+                    <span>{row.label}</span>
+                    <input
+                      id={`editor-sheet-color-${row.key}`}
+                      type="color"
+                      value={sheetColors[row.key]}
+                      onChange={(event) => setSheetColors({ ...sheetColors, [row.key]: event.target.value })}
+                    />
+                  </label>
+                ))}
+              </div>
+              <p className="editor-settings-hint">
+                {uiText('表示だけの設定です。ブラウザに保存され、回路データには入りません。', 'Display preference saved in this browser; not stored in the project.')}
+              </p>
             </section>
 
             <section className="editor-settings-group">

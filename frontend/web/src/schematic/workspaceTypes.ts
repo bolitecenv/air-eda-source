@@ -65,30 +65,26 @@ export type SchematicWorkspaceProps = {
   activeModule: SchematicModuleDto | null;
   moduleCache: Record<string, SchematicModuleDto>;
   onSelectModule: (moduleId: string) => void;
-  onCreateModule: () => void;
   /// A module create request waiting for a spot on the sheet — the drop point
   /// decides where the instance lands, the same as a part taken from the
   /// library. Null when nothing is being placed.
   placingModule: ModulePlacementDraft | null;
-  /// The drop: creates the module definition and the instance in one
-  /// changeset, at the point the operator clicked.
-  onPlaceModuleInstance: (draft: ModulePlacementDraft, at: SchematicPoint) => void;
+  /// Creates the module definition and the instance in one changeset at the
+  /// drawn bounds (or clicked point), optionally opening the new module sheet.
+  onPlaceModuleInstance: (
+    draft: ModulePlacementDraft,
+    at: SchematicPoint & { width?: number; height?: number },
+    options?: { openAfterCreate?: boolean },
+  ) => Promise<boolean> | void;
   /// Escape, or the drop itself, clears the pending placement.
   onCancelPlacingModule: () => void;
   onRemoveModule: (moduleId: string) => void;
-  moduleError: string | null;
-  onDismissModuleError: () => void;
-  onRenameModule: (moduleId: string, name: string) => void;
-  onAddModulePort: (moduleId: string, port: ModulePortDto) => void;
-  onUpdateModulePort: (moduleId: string, portId: string, port: ModulePortDto) => void;
-  onRemoveModulePort: (moduleId: string, portId: string) => void;
-  onConnectModulePort: (moduleId: string, portId: string, netName: string) => void;
-  onDisconnectModulePort: (moduleId: string, portId: string, netName: string) => void;
+  onRenameModule: (moduleId: string, name: string) => Promise<boolean>;
+  onUpdateModulePort: (moduleId: string, portId: string, port: ModulePortDto) => Promise<boolean>;
   /// Server-owned label commands resolve attachment targets and persistent
   /// geometry atomically from pointer/pin intent.
   onPlaceSchematicLabel: (name: string, at: SchematicPoint | null, pin: string | null) => Promise<boolean>;
   onPlaceHierarchicalLabel: (name: string, at: SchematicPoint | null, pin: string | null) => Promise<boolean>;
-  onAcceptInstanceVersion: (parentModuleId: string, instanceId: string, version: number) => void;
   onUndo: () => void;
   onRedo: () => void;
   /// Lets the sheet claim the Delete key for what only it knows is selected
@@ -164,7 +160,6 @@ export type SchematicWorkspaceProps = {
   onDeleteNetLine: (key: string) => void;
   onSelectComponent: (id: string | null) => void;
   onSelectComponents: (ids: string[]) => void;
-  onExtractionConfirmed: (project: ProjectDto, moduleId: string) => void;
   onSelectNetLine: (key: string | null) => void;
   onOpenAddParts: () => void;
   onSearchSymbols: (query: string, limit?: number) => Promise<SymbolIndexEntry[]>;

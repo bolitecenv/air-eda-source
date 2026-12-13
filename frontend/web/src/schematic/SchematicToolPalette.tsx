@@ -12,14 +12,10 @@ type Props = {
   canEditLayout: boolean;
   busy: boolean;
   insideModule: boolean;
-  hasSelectedComponents: boolean;
-  showModulePanel: boolean;
   showSelectionFilter: boolean;
   onActivateTool: (tool: ToolMode) => void;
   onOpenHierarchicalLabel: () => void;
   onOpenAddParts: () => void;
-  onOpenExtraction: () => void;
-  onToggleModulePanel: () => void;
   onToggleSelectionFilter: () => void;
   onFitView: () => void;
 };
@@ -32,14 +28,10 @@ export function SchematicToolPalette({
   canEditLayout,
   busy,
   insideModule,
-  hasSelectedComponents,
-  showModulePanel,
   showSelectionFilter,
   onActivateTool,
   onOpenHierarchicalLabel,
   onOpenAddParts,
-  onOpenExtraction,
-  onToggleModulePanel,
   onToggleSelectionFilter,
   onFitView,
 }: Props) {
@@ -144,10 +136,11 @@ export function SchematicToolPalette({
       {
         id: 'module',
         caption: t('モジュール', 'Module'),
-        label: t('モジュールのインターフェース（ポート）', 'Module interface (ports)'),
+        label: t('モジュール枠を描く（ドラッグで新規作成）', 'Draw module box (drag to create)'),
         icon: toolbarIcons.module,
-        active: showModulePanel,
-        onSelect: onToggleModulePanel,
+        active: toolMode === 'module',
+        disabled: !canEditCircuit,
+        onSelect: () => onActivateTool('module'),
       },
       {
         id: 'hierlabel',
@@ -163,20 +156,6 @@ export function SchematicToolPalette({
         active: toolMode === 'hierlabel' || hierLabelPromptOpen,
         disabled: !canEditCircuit || !insideModule,
         onSelect: onOpenHierarchicalLabel,
-      },
-      {
-        id: 'extract',
-        caption: t('切り出し', 'Extract'),
-        label: t('選択した部品を切り出す', 'Extract selection'),
-        icon: (
-          <>
-            <rect x="3" y="3" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2 2" />
-            <rect x="13" y="13" width="8" height="8" rx="1" fill="none" stroke="currentColor" strokeWidth="1.8" />
-            <path d="M8 8 L15.5 15.5 M11 15.5 H15.5 V11" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          </>
-        ),
-        disabled: busy || !canEditCircuit || !hasSelectedComponents,
-        onSelect: onOpenExtraction,
       },
     ],
     [

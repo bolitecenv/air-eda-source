@@ -1,10 +1,12 @@
 import { modulePortMarkerPath, truncateLabel } from './schematicHelpers';
+import type { ToolMode } from './schematicInteractionHelpers';
 import { parseSymbolRef, renderSymbolGhost } from './symbolGraphics';
 import type { useSchematicPlacementTools } from './useSchematicPlacementTools';
 import type { useCanvasInteraction } from './useCanvasInteraction';
 import type { SchematicWorkspaceProps } from './workspaceTypes';
 
 type Props = Pick<SchematicWorkspaceProps, 'placingModule' | 'symbolGraphics'> & {
+  toolMode: ToolMode;
   placingSymbol: ReturnType<typeof useSchematicPlacementTools>['placingSymbol'];
   placingHierLabelName: string | null;
   snapCursorPoint: ReturnType<typeof useCanvasInteraction>['snapCursorPoint'];
@@ -12,7 +14,12 @@ type Props = Pick<SchematicWorkspaceProps, 'placingModule' | 'symbolGraphics'> &
 };
 
 export function SchematicPlacementPreview(props: Props) {
-  const { placingSymbol, placingHierLabelName, snapCursorPoint, rectDraft } = props;
+  const { toolMode, placingSymbol, placingHierLabelName, snapCursorPoint, rectDraft } = props;
+  const draftX = rectDraft ? Math.min(rectDraft.x1, rectDraft.x2) : 0;
+  const draftY = rectDraft ? Math.min(rectDraft.y1, rectDraft.y2) : 0;
+  const draftW = rectDraft ? Math.abs(rectDraft.x2 - rectDraft.x1) : 0;
+  const draftH = rectDraft ? Math.abs(rectDraft.y2 - rectDraft.y1) : 0;
+
   return <>
     {/* The part in hand, drawn where it would land. */}
     {placingSymbol && snapCursorPoint ? (() => {
@@ -84,14 +91,32 @@ export function SchematicPlacementPreview(props: Props) {
     ) : null}
 
     {rectDraft ? (
-      <rect
-        x={Math.min(rectDraft.x1, rectDraft.x2)}
-        y={Math.min(rectDraft.y1, rectDraft.y2)}
-        width={Math.abs(rectDraft.x2 - rectDraft.x1)}
-        height={Math.abs(rectDraft.y2 - rectDraft.y1)}
-        className="schematic-annotation-preview"
-        pointerEvents="none"
-      />
+      toolMode === 'module' ? (
+        <g className="schematic-module-draft" pointerEvents="none">
+          <rect
+            x={draftX}
+            y={draftY}
+            width={draftW}
+            height={draftH}
+            rx="4"
+            className="schematic-module-draft-rect"
+          />
+          {draftW >= 24 && draftH >= 20 ? (
+            <text x={draftX + 10} y={draftY + 18} className="schematic-module-draft-label">
+              {`Module (${Math.round(Math.max(180, draftW))}×${Math.round(Math.max(80, draftH))})`}
+            </text>
+          ) : null}
+        </g>
+      ) : (
+        <rect
+          x={draftX}
+          y={draftY}
+          width={draftW}
+          height={draftH}
+          className="schematic-annotation-preview"
+          pointerEvents="none"
+        />
+      )
     ) : null}
 
   </>;

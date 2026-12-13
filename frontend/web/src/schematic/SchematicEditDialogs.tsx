@@ -5,8 +5,6 @@ import { StaleValuesModal } from './StaleValuesModal';
 import { SymbolUnitsModal } from './SymbolUnitsModal';
 import { PropertiesModal } from './PropertiesModal';
 import { AnnotationTextModal } from './AnnotationTextModal';
-import { ModuleExtractionDialog } from './ModuleExtractionDialog';
-import { physicalComponentId } from './symbolUnits';
 import type { SchematicPageDto } from './types';
 import type { useSchematicDialogs } from './useSchematicDialogs';
 import type { useSchematicPlacementTools } from './useSchematicPlacementTools';
@@ -15,7 +13,20 @@ import type { useSheetViewPreferences } from './useSheetViewPreferences';
 import type { SchematicWorkspaceProps } from './workspaceTypes';
 import type { ToolMode } from './schematicInteractionHelpers';
 
-type Props = Pick<SchematicWorkspaceProps, 'activeModuleId' | 'availableFootprints' | 'busy' | 'canEditCircuit' | 'canEditLayout' | 'onApplyStaleValueFixes' | 'onExtractionConfirmed' | 'onUpdateComponentProperties' | 'projectId' | 'selectedComponentIds' | 'staleValueFixes'> & {
+type Props = Pick<
+  SchematicWorkspaceProps,
+  | 'activeModuleId'
+  | 'availableFootprints'
+  | 'busy'
+  | 'canEditCircuit'
+  | 'canEditLayout'
+  | 'onApplyStaleValueFixes'
+  | 'onRenameModule'
+  | 'onUpdateModulePort'
+  | 'onUpdateComponentProperties'
+  | 'projectId'
+  | 'staleValueFixes'
+> & {
   dialogs: ReturnType<typeof useSchematicDialogs>;
   placementTools: ReturnType<typeof useSchematicPlacementTools>;
   annotationTools: Pick<ReturnType<typeof useSheetAnnotations>, 'textTarget' | 'textDraft' | 'setTextTarget' | 'setTextDraft' | 'applyTextAnnotation'>;
@@ -24,6 +35,7 @@ type Props = Pick<SchematicWorkspaceProps, 'activeModuleId' | 'availableFootprin
   applyPage: (page: SchematicPageDto | null) => void;
   schematicZoom: number;
   renameLabel: (key: string, name: string) => Promise<void>;
+  onResizeModuleInstance: (instanceId: string, x: number, y: number, size: { width: number; height: number }) => void;
   activateTool: (tool: ToolMode) => void;
 };
 
@@ -43,7 +55,7 @@ export function SchematicEditDialogs(props: Props) {
     renameLabel, activateTool,
   } = props;
   const {
-    showSheetSettings, setShowSheetSettings, showExtraction, setShowExtraction, unitTarget,
+    showSheetSettings, setShowSheetSettings, unitTarget,
     setUnitTarget, propertiesTarget, setPropertiesTarget, showStaleValues, setShowStaleValues,
   } = dialogs;
   const {
@@ -53,7 +65,7 @@ export function SchematicEditDialogs(props: Props) {
   } = placementTools;
   const {
     gridUnit, setGridUnit, gridStepMil, setGridStepMil, gridStepMm, gridPresetsMil,
-    selectedGridPresetMil, setGridStepFromInput, sheetColors, setSheetColors,
+    selectedGridPresetMil, setGridStepFromInput,
   } = viewPreferences;
   const { textTarget, textDraft, setTextTarget, setTextDraft, applyTextAnnotation } = annotationTools;
   return <>
@@ -100,8 +112,6 @@ export function SchematicEditDialogs(props: Props) {
       onSetGridStep={setGridStepFromInput}
       onSetGridPresetMil={setGridStepMil}
       zoom={schematicZoom}
-      colors={sheetColors}
-      onSetColors={setSheetColors}
       onClose={() => setShowSheetSettings(false)}
     />
     {showStaleValues ? (
@@ -126,6 +136,9 @@ export function SchematicEditDialogs(props: Props) {
         existingNets={existingNetNames}
         onApplyComponent={props.onUpdateComponentProperties}
         onRenameLabel={renameLabel}
+        onRenameModule={props.onRenameModule}
+        onResizeModuleInstance={props.onResizeModuleInstance}
+        onUpdateModulePort={props.onUpdateModulePort}
         onClose={() => setPropertiesTarget(null)}
       />
     ) : null}
@@ -146,13 +159,5 @@ export function SchematicEditDialogs(props: Props) {
         </button>
       </div>
     ) : null}
-    <ModuleExtractionDialog
-      open={showExtraction}
-      projectId={props.projectId}
-      activeModuleId={props.activeModuleId}
-      selectedComponentIds={[...new Set(props.selectedComponentIds.filter(id => !id.startsWith("module-instance:")).map(physicalComponentId))]}
-      onClose={() => setShowExtraction(false)}
-      onConfirmed={props.onExtractionConfirmed}
-    />
   </>;
 }

@@ -10,7 +10,7 @@ export const KEY_BINDING_ACTIONS = [
   { id: 'schematic.addPart', scope: 'Schematic', label: '部品を追加', englishLabel: 'Add parts', defaultKey: 'a' },
   { id: 'schematic.fit', scope: 'Schematic', label: '全体表示', englishLabel: 'Fit to sheet', defaultKey: 'f' },
   { id: 'schematic.rotate', scope: 'Schematic', label: '選択部品を90°回転', englishLabel: 'Rotate selected component 90°', defaultKey: 'r' },
-  { id: 'schematic.properties', scope: 'Schematic', label: '選択した部品/ラベルのプロパティ', englishLabel: 'Properties of the selected component or label', defaultKey: 'p' },
+  { id: 'schematic.properties', scope: 'Schematic', label: '選択した部品/モジュール/ラベルのプロパティ', englishLabel: 'Properties of the selected part, module, or label', defaultKey: 'e' },
   { id: 'schematic.mirrorLabel', scope: 'Schematic', label: '選択ラベルを左右反転', englishLabel: 'Mirror selected label', defaultKey: 'x' },
   { id: 'schematic.showInPcb', scope: 'Schematic', label: '選択部品を PCB で表示', englishLabel: 'Show selected part on PCB', defaultKey: 's' },
   { id: 'schematic.noConnectTool', scope: 'Schematic', label: 'No Connect ツール', englishLabel: 'No-connect tool', defaultKey: 'q' },

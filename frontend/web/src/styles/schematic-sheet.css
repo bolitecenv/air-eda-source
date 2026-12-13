@@ -326,6 +326,20 @@
   stroke-width: 1.5;
 }
 
+.schematic-module-draft-rect {
+  fill: rgba(22, 163, 74, 0.1);
+  stroke: #16a34a;
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.schematic-module-draft-label {
+  fill: #15803d;
+  font-family: var(--font-data);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 /* The block's own rule above is a descendant selector, so it outranks the
    plain `.schematic-label-hit-target` class and draws the invisible grab area
    around each port as a second box on the block. Matched depth for depth so
@@ -733,6 +747,14 @@
   opacity: 0.95;
 }
 
+.schematic-snap-cursor-module line,
+.schematic-snap-cursor-module circle {
+  stroke: #16a34a;
+  fill: #16a34a;
+  stroke-width: 1.25;
+  opacity: 0.95;
+}
+
 .wire-handle {
   stroke: transparent;
   stroke-width: 14;
@@ -781,218 +803,6 @@
   stroke: #ffffff;
   stroke-width: 0.8;
   pointer-events: none;
-}
-
-/* Module interface panel: name, ports, and instances waiting on a version. */
-.schematic-module-name-input {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  background: rgba(255, 255, 255, 0.08);
-  color: #e2e8f0;
-  border-radius: 6px;
-  padding: 3px 8px;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 12px;
-}
-
-.schematic-module-port-list {
-  display: grid;
-  gap: 4px;
-  max-height: 28vh;
-  overflow-y: auto;
-}
-
-.schematic-module-port-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid #334155;
-  border-radius: 8px;
-  background: #0b1220;
-  padding: 5px 8px;
-  font-size: 11px;
-}
-
-.schematic-module-port-name {
-  font-family: 'IBM Plex Mono', monospace;
-  font-weight: 600;
-  color: #dbeafe;
-}
-
-.schematic-module-port-meta {
-  color: #94a3b8;
-}
-
-.schematic-module-port-remove {
-  margin-left: auto;
-  border: 0;
-  background: transparent;
-  color: #94a3b8;
-  cursor: pointer;
-  font-size: 11px;
-}
-
-.schematic-module-port-remove:hover:enabled {
-  color: #fca5a5;
-}
-
-.schematic-module-port-edit-button {
-  margin-left: auto;
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  background: rgba(255, 255, 255, 0.08);
-  color: #e2e8f0;
-  border-radius: 999px;
-  padding: 2px 10px;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.schematic-module-port-edit-button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.schematic-module-port-edit {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-}
-
-.schematic-module-port-edit input:not([type]),
-.schematic-module-port-edit select {
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  background: rgba(255, 255, 255, 0.08);
-  color: #e2e8f0;
-  border-radius: 6px;
-  padding: 3px 8px;
-  font-size: 11px;
-  min-width: 0;
-  flex: 1 1 90px;
-}
-
-.schematic-module-port-edit button {
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  background: #1f3f76;
-  color: #ffffff;
-  border-radius: 999px;
-  padding: 4px 12px;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.schematic-module-port-edit button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.schematic-module-port-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.schematic-module-port-form input[type='text'],
-.schematic-module-port-form input:not([type]),
-.schematic-module-port-form select {
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  background: rgba(255, 255, 255, 0.08);
-  color: #e2e8f0;
-  border-radius: 6px;
-  padding: 3px 8px;
-  font-size: 11px;
-  min-width: 0;
-  flex: 1 1 90px;
-}
-
-.schematic-module-port-required {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: #cbd5f5;
-}
-
-.schematic-module-port-form button {
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  background: #1f3f76;
-  color: #ffffff;
-  border-radius: 999px;
-  padding: 4px 12px;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.schematic-module-port-form button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.schematic-module-port-net {
-  margin-left: auto;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-  color: #86efac;
-}
-
-.schematic-module-port-connected {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.schematic-module-port-disconnect {
-  border: 1px solid rgba(239, 68, 68, 0.5);
-  background: rgba(239, 68, 68, 0.12);
-  color: #fca5a5;
-  border-radius: 999px;
-  padding: 2px 10px;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.schematic-module-port-disconnect:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.schematic-module-port-disconnect:hover:enabled {
-  background: rgba(239, 68, 68, 0.25);
-}
-
-.schematic-module-port-connect {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.schematic-module-port-connect select {
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  background: rgba(255, 255, 255, 0.08);
-  color: #e2e8f0;
-  border-radius: 6px;
-  padding: 2px 6px;
-  font-size: 11px;
-}
-
-.schematic-module-port-connect button {
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  background: rgba(255, 255, 255, 0.08);
-  color: #e2e8f0;
-  border-radius: 999px;
-  padding: 2px 10px;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.schematic-module-port-connect button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
 /* Pin-end targets sit above every label and symbol. A faint ring under the

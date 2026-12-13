@@ -65,6 +65,27 @@ describe('schematic placement sequencing', () => {
     expect(request.operations[1]).toMatchObject({ parent_module_id: 'child', instance: { module_id: 'power', id: 'power-1', refdes: 'P1' } });
   });
 
+  it('uses drawn custom bounds for created module instances and enforces minimum dimensions', async () => {
+    const { commands, params } = fixture();
+    await expect(commands.createModuleAndPlaceInstance({
+      moduleId: 'usb-if',
+      moduleName: 'USB IF',
+      description: null,
+      instanceId: 'inst-usb-if',
+      refdes: 'M2',
+    }, { x: 100, y: 120, width: 320, height: 160 })).resolves.toBe(true);
+    expect(params.seedInstancePlacement).toHaveBeenCalledWith('inst-usb-if', { x: 100, y: 120, width: 320, height: 160 });
+
+    await expect(commands.createModuleAndPlaceInstance({
+      moduleId: 'tiny',
+      moduleName: 'Tiny',
+      description: null,
+      instanceId: 'inst-tiny',
+      refdes: 'M3',
+    }, { x: 40, y: 60, width: 50, height: 40 })).resolves.toBe(true);
+    expect(params.seedInstancePlacement).toHaveBeenLastCalledWith('inst-tiny', { x: 40, y: 60, width: 180, height: 80 });
+  });
+
   it('does not flush or close the library when component creation is rejected', async () => {
     const { commands, params, fetchMock } = fixture();
     fetchMock.mockResolvedValue(new Response('rejected', { status: 422 }));

@@ -12,7 +12,6 @@ type Props = {
   wirePreviewPoints: Interaction['wirePreviewPoints'];
   wireSnapPin: Interaction['wireSnapPin'];
   selectionBox: Interaction['selectionBox'];
-  snapCursorPoint: Interaction['snapCursorPoint'];
   heldConnection: Pick<ReturnType<typeof useHeldConnection>, 'heldPort' | 'heldNetLabel' | 'heldPinLabel'>;
   hierarchyCanvas: Pick<HierarchyCanvasModel, 'labels'>;
   pinAnchors: Parameters<typeof useCanvasInteraction>[0]['pinAnchors'];
@@ -20,7 +19,7 @@ type Props = {
 
 export function SchematicGesturePreview(props: Props) {
   const {
-    toolMode, wireStartPoint, wireCursor, wirePreviewPoints, wireSnapPin, selectionBox, snapCursorPoint,
+    toolMode, wireStartPoint, wireCursor, wirePreviewPoints, wireSnapPin, selectionBox,
     heldConnection, hierarchyCanvas, pinAnchors,
   } = props;
   return <>
@@ -61,13 +60,25 @@ export function SchematicGesturePreview(props: Props) {
       />
     ) : null}
 
-    {snapCursorPoint ? (
-      <g className={`schematic-snap-cursor schematic-snap-cursor-${toolMode}`} pointerEvents="none">
-        <line x1={snapCursorPoint.x - 7} y1={snapCursorPoint.y} x2={snapCursorPoint.x + 7} y2={snapCursorPoint.y} />
-        <line x1={snapCursorPoint.x} y1={snapCursorPoint.y - 7} x2={snapCursorPoint.x} y2={snapCursorPoint.y + 7} />
-        <circle cx={snapCursorPoint.x} cy={snapCursorPoint.y} r="1.8" />
-      </g>
-    ) : null}
-
   </>;
+}
+
+/** Custom grid-snapped crosshair rendered on top of all sheet layers. */
+export function SchematicSnapCursor({
+  toolMode,
+  snapCursorPoint,
+}: {
+  toolMode: Interaction['toolMode'];
+  snapCursorPoint: Interaction['snapCursorPoint'];
+}) {
+  if (!snapCursorPoint) {
+    return null;
+  }
+  return (
+    <g className={`schematic-snap-cursor schematic-snap-cursor-${toolMode}`} pointerEvents="none">
+      <line x1={snapCursorPoint.x - 7} y1={snapCursorPoint.y} x2={snapCursorPoint.x + 7} y2={snapCursorPoint.y} />
+      <line x1={snapCursorPoint.x} y1={snapCursorPoint.y - 7} x2={snapCursorPoint.x} y2={snapCursorPoint.y + 7} />
+      <circle cx={snapCursorPoint.x} cy={snapCursorPoint.y} r="1.8" />
+    </g>
+  );
 }

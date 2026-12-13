@@ -34,10 +34,12 @@ export function useSchematicSelection({ stateScopeKey, project, moduleInstanceId
     const components = project?.schematic.components ?? [];
 
     if (selectedComponentId) {
-      const exists = components.some((component, index) => {
-        const instanceKey = `${component.id}#${index}`;
-        return component.id === physicalComponentId(selectedComponentId) || instanceKey === selectedComponentId;
-      });
+      const exists = selectedComponentId.startsWith(MODULE_INSTANCE_PREFIX)
+        ? moduleInstanceIds.includes(selectedComponentId.slice(MODULE_INSTANCE_PREFIX.length))
+        : components.some((component, index) => {
+            const instanceKey = `${component.id}#${index}`;
+            return component.id === physicalComponentId(selectedComponentId) || instanceKey === selectedComponentId;
+          });
       if (!exists) {
         setSelectedComponentId(null);
       }
