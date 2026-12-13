@@ -55,6 +55,7 @@ pub fn issues(
         }
         for v in &project.board.vias {
             if v.net_name.as_deref() == Some(region.net_name.as_str())
+                && v.connects_layer(&region.layer)
                 && region.contains_anchor(v.x, v.y)
             {
                 anchors.push((format!("via:{}", v.id), v.x, v.y));

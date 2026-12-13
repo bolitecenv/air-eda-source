@@ -1,5 +1,6 @@
 //! Additive HDI routing. A laser drill joins exactly one build-up pair.
 //! Core transfers use the whole buried barrel, never an arbitrary skip via.
+mod cluster;
 mod pairs;
 mod reduce;
 use super::*;
@@ -271,15 +272,50 @@ fn preserves_rules(
     trial: &Project,
     lib: &HashMap<String, ComponentFootprint>,
 ) -> bool {
+    checked_rules(p, trial, lib, false)
+}
+fn preserves_pair_rules(
+    p: &Project,
+    trial: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+) -> bool {
+    checked_rules(p, trial, lib, true)
+}
+fn checked_rules(
+    p: &Project,
+    trial: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    allow_pair_drills: bool,
+) -> bool {
     let source = |q: &Project| {
         crate::common::drc::source_rules::issues(q, lib)
             .into_iter()
             .map(|i| (i.code, i.message, format!("{:?}", i.location)))
             .collect::<BTreeSet<_>>()
     };
-    source(trial).is_subset(&source(p))
-        && cleanup::physical_issue_fingerprints(trial, lib)
-            .is_subset(&cleanup::physical_issue_fingerprints(p, lib))
+    if !source(trial).is_subset(&source(p)) {
+        return false;
+    }
+    let mut allowed = cleanup::physical_issue_fingerprints(p, lib);
+    if allow_pair_drills && trial.board.vias.len() > p.board.vias.len() {
+        // Intentional filled laser landings still require process review at export.
+        // Accept only the advisory for these new drill IDs in the route preview.
+        let added = &trial.board.vias[p.board.vias.len()..];
+        allowed.extend(
+            crate::common::assembly_dfm::assembly_dfm_issues(trial, lib)
+                .into_iter()
+                .filter(|i| {
+                    i.code == "DFM_VIA_IN_PAD_PROCESS"
+                        && i.location
+                            .as_ref()
+                            .and_then(|l| l.via_id.as_ref())
+                            .is_some_and(|id| added.iter().any(|v| &v.id == id))
+                })
+                .map(cleanup::canonicalize_issue_fingerprint),
+        );
+    }
+    let found = cleanup::physical_issue_fingerprints(trial, lib);
+    found.is_subset(&allowed)
 }
 
 fn preserves_planes(
@@ -511,6 +547,22 @@ pub(in crate::auto_router) fn route(
             && issues(&trial).is_subset(&baseline)
             && preserves_planes(p, &trial, lib)
         {
+            *p = trial;
+            state = board_connectivity(p, lib);
+        }
+    }
+    if remaining >= 6 && iterations >= 2 && !progress.is_cancelled() {
+        let mut trial = p.clone();
+        cluster::retry(
+            &mut trial,
+            lib,
+            &routes,
+            &fixed,
+            start_traces,
+            start_vias,
+            progress,
+        );
+        if !progress.is_cancelled() && issues(&trial).is_subset(&baseline) {
             *p = trial;
             state = board_connectivity(p, lib);
         }
@@ -910,6 +962,54 @@ mod tests {
             1,
         );
         assert!(p.board.traces.is_empty());
+        let mut blocked = p.clone();
+        blocked.board.keepouts.push(serde_json::from_value(json!({
+            "id":"surface-barrier","outline":[[70.,0.],[90.,0.],[90.,90.],[70.,90.]],"layers":["front_copper"],"forbid_traces":true
+        })).unwrap());
+        let mut impossible = blocked.clone();
+        impossible.board.keepouts[0].forbid_vias = true;
+        impossible.board.keepouts[0].outline = vec![[0., 0.], [160., 0.], [160., 90.], [0., 90.]];
+        route(&mut impossible, &lib, None, None, &progress, 1);
+        assert!(impossible.board.traces.is_empty() && impossible.board.vias.is_empty());
+        let mut mixed = blocked.clone();
+        mixed.board.parts[1].flipped = true;
+        mixed.board.parts[1].layer = "back".into();
+        let result = route(&mut mixed, &lib, None, None, &progress, 1);
+        assert_eq!(result.nets_routed, 2);
+        for n in ["SIG7", "SIG12"] {
+            let spans: Vec<_> = mixed
+                .board
+                .vias
+                .iter()
+                .filter(|v| v.net_name.as_deref() == Some(n))
+                .map(|v| v.layer_span())
+                .collect();
+            assert_eq!(spans.len(), 5);
+            assert!(spans.contains(&(2, 7)));
+        }
+        assert!(board_copper_drc_uncapped(&mixed, &lib).is_empty());
+        let paired = route(&mut blocked, &lib, None, None, &progress, 1);
+        assert_eq!(paired.nets_routed, 2);
+        assert_eq!(blocked.board.vias.len(), 8);
+        assert!(blocked.board.traces.iter().all(|t| t.layer == "in2_copper"));
+        for n in ["SIG7", "SIG12"] {
+            for span in [(0, 1), (1, 2)] {
+                assert_eq!(
+                    blocked
+                        .board
+                        .vias
+                        .iter()
+                        .filter(|v| v.net_name.as_deref() == Some(n) && v.layer_span() == span)
+                        .count(),
+                    2
+                );
+            }
+        }
+        assert!(board_copper_drc_uncapped(&blocked, &lib).is_empty());
+        assert!(crate::common::reference_plane::reference_plane_issues(&blocked, &lib).is_empty());
+        assert!(crate::common::drc::board_manufacturing_drc(&blocked, &lib)
+            .iter()
+            .any(|i| i.code == "DFM_VIA_IN_PAD_PROCESS"));
         let result = route(&mut p, &lib, None, None, &progress, 1);
         assert_eq!(result.nets_routed, 2);
         assert_eq!(p.board.traces.len(), 2);
@@ -1031,6 +1131,65 @@ mod tests {
         );
         assert_eq!(p.board.vias.len(), 1);
         assert!(p.board.vias[0].stack.is_none());
+        assert!(board_connectivity(&p, &lib).open_connections.is_empty());
+        assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
+    }
+    #[test]
+    fn joint_search_reroutes_two_nets_and_keeps_a_locked_third() {
+        let (mut p, mut lib) = fixture(5.);
+        lib.get_mut("bga")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads
+            .retain(|a| ["7", "12", "17"].contains(&a.pin.as_str()));
+        let (mut routes, _, _) = collect_net_routes(&p, &lib, None);
+        let layers = copper_layers(10);
+        for r in &mut routes {
+            r.width = 0.9;
+            let a = &r.anchors[0];
+            let b = &r.anchors[1];
+            for pad in [a, b] {
+                p.board.vias.push(via(
+                    format!("arv-{}", pad.label),
+                    &r.name,
+                    (pad.x, pad.y),
+                    &layers,
+                    0,
+                    1,
+                    ViaKind::Micro,
+                    ViaSpec::from_rules(&p.design_rules),
+                ));
+            }
+            p.board.traces.push(BoardTrace {
+                id: format!("ar-{}", r.name),
+                net_name: Some(r.name.clone()),
+                layer: layers[1].clone(),
+                x1: a.x,
+                y1: a.y,
+                x2: b.x,
+                y2: b.y,
+                width: 0.9,
+            });
+        }
+        assert_eq!(p.board.vias.len(), 6);
+        let fixed = BTreeSet::from(["SIG17".to_string()]);
+        cluster::retry(
+            &mut p,
+            &lib,
+            &routes,
+            &fixed,
+            0,
+            0,
+            &ProgressReporter::new(None, String::new()),
+        );
+        assert_eq!(p.board.vias.len(), 2);
+        assert!(p
+            .board
+            .vias
+            .iter()
+            .all(|v| v.net_name.as_deref() == Some("SIG17")));
         assert!(board_connectivity(&p, &lib).open_connections.is_empty());
         assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
     }

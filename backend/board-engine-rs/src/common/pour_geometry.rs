@@ -576,11 +576,15 @@ pub fn with_board_copper(
     for v in &project.board.vias {
         if let Some(net) = &v.net_name {
             for layer in &layers {
+                let diameter = v.diameter_on(layer);
+                if diameter <= 0.0 {
+                    continue;
+                }
                 let circle = body_contour((0..128).map(|i| {
                     let a = std::f64::consts::TAU * i as f64 / 128.0;
                     [
-                        v.x + v.diameter / 2.0 * a.cos(),
-                        v.y + v.diameter / 2.0 * a.sin(),
+                        v.x + diameter / 2.0 * a.cos(),
+                        v.y + diameter / 2.0 * a.sin(),
                     ]
                 }));
                 groups
@@ -1146,7 +1150,7 @@ impl CopperRegion {
     pub fn extends_beyond_via(&self, via: &BoardVia) -> bool {
         self.shape.iter().flatten().any(|p| {
             (p.x as f64 / 1000.0 - via.x).hypot(p.y as f64 / 1000.0 - via.y)
-                > via.diameter / 2.0 + 0.002
+                > via.diameter_on(&self.layer) / 2.0 + 0.002
         })
     }
     pub fn covers_trace(&self, trace: &BoardTrace) -> bool {

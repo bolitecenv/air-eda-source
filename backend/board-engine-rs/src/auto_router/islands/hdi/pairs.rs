@@ -3,6 +3,9 @@ use super::*;
 use crate::common::{footprint::BoardPad, reference_plane::reference_layer};
 
 fn offset(line: &[P], side: f64) -> Option<Vec<P>> {
+    if line.len() < 2 || line.windows(2).any(|w| w[0] == w[1]) {
+        return None;
+    }
     let normals: Vec<_> = line
         .windows(2)
         .map(|w| {
@@ -30,36 +33,176 @@ fn offset(line: &[P], side: f64) -> Option<Vec<P>> {
     Some(result)
 }
 
+// Build the same sequence of legal spans on both legs at each end.
+// A core drill always spans the whole core. It cannot terminate part-way.
+fn escape(
+    p: &mut Project,
+    pads: &[BoardPad],
+    ends: [[&BoardPad; 2]; 2],
+    layer: usize,
+    pair: &core_rs::BoardDiffPairConstraint,
+) -> Option<()> {
+    let layers = copper_layers(p.board.layer_count);
+    let n = layers.len();
+    let (lo, hi) = p.design_rules.hdi_core(n)?;
+    let outline = board_outline_polygon(&p.board)?;
+    for (end, landings) in ends.iter().enumerate() {
+        let back = landings[0].side == "back";
+        if landings[1].side != landings[0].side {
+            return None;
+        }
+        let mut z = if back { n - 1 } else { 0 };
+        while z != layer {
+            let next = if z == lo && layer > lo {
+                hi.min(layer)
+            } else if z == hi && layer < hi {
+                lo.max(layer)
+            } else if z < layer {
+                z + 1
+            } else {
+                z - 1
+            };
+            let (a, b, kind) = transition(&p.design_rules, n, z, next)?;
+            if kind == ViaKind::Through {
+                return None;
+            }
+            for (leg, pad) in landings.iter().enumerate() {
+                if pad.w.max(pad.h) > 8. || pad.land().point_sdf(pad.cx, pad.cy) > -1.25 + 1e-6 {
+                    return None;
+                }
+                let net = pad.net.as_deref()?;
+                let id = format!("arv-pair-{}-{end}-{leg}-{a}-{b}", pair.id);
+                if p.board.vias.iter().any(|v| v.id == id)
+                    || p.board.traces.iter().any(|t| t.id == id)
+                {
+                    return None;
+                }
+                let v = via(
+                    id,
+                    net,
+                    (pad.cx, pad.cy),
+                    &layers,
+                    a,
+                    b,
+                    kind,
+                    ViaSpec::from_rules(&p.design_rules),
+                );
+                if p.board.keepouts.iter().any(|k| {
+                    k.forbid_vias
+                        && (point_in_polygon(v.x, v.y, &k.outline)
+                            || point_polygon_boundary_distance(v.x, v.y, &k.outline)
+                                <= v.diameter / 2.)
+                }) {
+                    return None;
+                }
+                let scene = build_via_clearance_scene(p, pads, net, v.diameter, v.drill, (a, b));
+                if scene.check(v.x, v.y, Some(&outline)).is_some() {
+                    return None;
+                }
+                p.board.vias.push(v);
+            }
+            z = next;
+        }
+    }
+    Some(())
+}
+
+// Connect a drill centre to the offset lane with a symmetric straight
+// lead and a 45-degree taper. Keep the first bend clear of the antipad.
+fn taper(line: &mut Vec<P>, land: P) -> Option<()> {
+    let (x, y) = (line[1].0 - line[0].0, line[1].1 - line[0].1);
+    let d = x.hypot(y);
+    let (u, v) = (x / d, y / d);
+    let (a, b) = (land.0 - line[0].0, land.1 - line[0].1);
+    let lateral = (a * v - b * u).abs();
+    let along = a * u + b * v;
+    if lateral < 1e-6 {
+        if along >= d {
+            return None;
+        }
+        line[0] = land;
+    } else {
+        let reach = 5.;
+        let t = along + reach + lateral;
+        if t >= d - 1e-6 {
+            return None;
+        }
+        let join = (line[0].0 + t * u, line[0].1 + t * v);
+        line.splice(..1, [land, (land.0 + reach * u, land.1 + reach * v), join]);
+    }
+    Some(())
+}
+
+// The only missing reference copper allowed is the clearance disc at
+// the terminal itself. Require one filled region along the entire run.
+fn supported(
+    p: &Project,
+    t: &BoardTrace,
+    reference: &str,
+    region: &crate::common::pour_geometry::CopperRegion,
+    vias: &[BoardVia],
+) -> bool {
+    let mut segment = t.clone();
+    let d = (t.x2 - t.x1).hypot(t.y2 - t.y1);
+    if d < 1e-6 {
+        return false;
+    }
+    let trim = |x: f64, y: f64| {
+        vias.iter()
+            .filter(|v| {
+                v.net_name == t.net_name
+                    && v.connects_layer(reference)
+                    && (v.x - x).hypot(v.y - y) < 1e-6
+            })
+            .map(|v| {
+                (v.diameter_on(reference) + t.width) / 2.
+                    + p.board
+                        .zones
+                        .iter()
+                        .filter(|z| region.zone_ids.contains(&z.id))
+                        .map(|z| z.clearance)
+                        .fold(0., f64::max)
+                    + 0.01
+            })
+            .fold(0., f64::max)
+    };
+    let (a, b) = (trim(t.x1, t.y1), trim(t.x2, t.y2));
+    if a + b >= d {
+        return false;
+    }
+    segment.x1 += a * (t.x2 - t.x1) / d;
+    segment.y1 += a * (t.y2 - t.y1) / d;
+    segment.x2 -= b * (t.x2 - t.x1) / d;
+    segment.y2 -= b * (t.y2 - t.y1) / d;
+    region.covers_trace(&segment)
+}
+
 fn propose(
     p: &Project,
     lib: &HashMap<String, ComponentFootprint>,
     routes: &[NetRoute],
     pair: &core_rs::BoardDiffPairConstraint,
     pads: &[BoardPad],
-) -> Option<Vec<BoardTrace>> {
+    layer: usize,
+) -> Option<(Vec<BoardTrace>, Vec<BoardVia>)> {
     let names = [pair.plus_net.as_str(), pair.minus_net.as_str()];
-    let reference = reference_layer(pair.reference_layer.as_deref()?);
-    if !p
-        .board
-        .zones
-        .iter()
-        .any(|z| z.layer == reference && z.net_name.eq_ignore_ascii_case("GND"))
-    {
-        return None;
-    }
+    let layers = copper_layers(p.board.layer_count);
+    let inner = layer > 0 && layer + 1 < layers.len();
     let terminals = names.map(|n| {
         pads.iter()
             .filter(|a| a.net.as_deref() == Some(n))
             .collect::<Vec<_>>()
     });
     let [a, b] = terminals;
-    if a.len() != 2 || b.len() != 2 || a.iter().chain(&b).any(|t| t.plated || t.side != a[0].side) {
+    if a.len() != 2
+        || b.len() != 2
+        || a.iter()
+            .chain(&b)
+            .any(|t| t.plated || (!inner && t.side != a[0].side))
+    {
         return None;
     }
-    let count = p.board.layer_count;
-    let layer = if a[0].side == "back" { count - 1 } else { 0 };
-    let layers = copper_layers(count);
-    if layers[if layer == 0 { 1 } else { count - 2 }] != reference {
+    if !inner && (a[0].side == "back") != (layer > 0) {
         return None;
     }
     let width = routes.iter().find(|r| r.name == names[0])?.width;
@@ -75,12 +218,20 @@ fn propose(
     let ends = [[a[0], b[j]], [a[1], b[1 - j]]];
     let pitch = width + pair.spacing;
     // Far-apart terminals need a breakout, not a constant-pitch lane.
-    if ends
-        .iter()
-        .any(|[x, y]| distance(x, y) > pitch + (x.w.hypot(x.h) + y.w.hypot(y.h)) / 2.)
+    if !inner
+        && ends
+            .iter()
+            .any(|[x, y]| distance(x, y) > pitch + (x.w.hypot(x.h) + y.w.hypot(y.h)) / 2.)
     {
         return None;
     }
+    let vias = if inner {
+        let mut trial = p.clone();
+        escape(&mut trial, pads, ends, layer, pair)?;
+        trial.board.vias.split_off(p.board.vias.len())
+    } else {
+        vec![]
+    };
     let mut m = build_map(
         p,
         lib,
@@ -103,15 +254,34 @@ fn propose(
     }
     let (_, mut path) = m.search(1, &[start], &[vec![goal]], 350_000)?;
     path.reverse();
-    let line: Vec<_> = path
+    let mut line: Vec<_> = path
         .iter()
         .enumerate()
         .filter(|&(i, _)| i == 0 || i + 1 == path.len() || path[i - 1] + path[i + 1] != 2 * path[i])
         .map(|(_, u)| m.pos(*u))
         .collect();
+    if inner {
+        let dx = (ends[0][0].cx + ends[0][1].cx) / 2. - line[0].0;
+        let dy = (ends[0][0].cy + ends[0][1].cy) / 2. - line[0].1;
+        for pt in &mut line {
+            pt.0 += dx;
+            pt.1 += dy;
+        }
+    }
     let mut lines = [offset(&line, pitch / 2.)?, offset(&line, -pitch / 2.)?];
     let fits = |t: &BoardPad, x: P| t.land().point_sdf(x.0, x.1) <= 1e-6;
-    if !fits(a[0], lines[0][0]) {
+    if inner {
+        let distance = |pt: P| (pt.0 - a[0].cx).hypot(pt.1 - a[0].cy);
+        if distance(lines[0][0]) > distance(lines[1][0]) {
+            lines.swap(0, 1);
+        }
+        for (i, l) in lines.iter_mut().enumerate() {
+            for end in ends {
+                taper(l, (end[i].cx, end[i].cy))?;
+                l.reverse();
+            }
+        }
+    } else if !fits(a[0], lines[0][0]) {
         lines.swap(0, 1);
     }
     for i in 0..2 {
@@ -156,7 +326,7 @@ fn propose(
             });
         }
     }
-    Some(result)
+    Some((result, vias))
 }
 
 pub(super) fn route(
@@ -191,37 +361,69 @@ pub(super) fn route(
         {
             continue;
         }
-        let Some(traces) = propose(p, lib, routes, &pair, &pads) else {
+        let Some(reference) = pair.reference_layer.as_deref().map(reference_layer) else {
             continue;
         };
-        let mut trial = p.clone();
-        trial.board.traces.extend(traces);
-        let before = board_connectivity(p, lib);
-        let after = board_connectivity(&trial, lib);
-        if !names.iter().all(|&n| {
-            before.open_connections.iter().any(|c| c.net_name == n)
-                && !after.open_connections.iter().any(|c| c.net_name == n)
-        }) {
-            continue;
-        }
-        let new = resolved_copper_regions(&trial, lib);
-        // A nominal ground zone is insufficient: require the entire pair
-        // projection to lie on a single continuous piece of actual fill.
-        let reference = reference_layer(pair.reference_layer.as_deref().unwrap());
-        if !new.iter().any(|r| {
-            r.layer == reference
-                && r.net_name.eq_ignore_ascii_case("GND")
-                && trial.board.traces[p.board.traces.len()..]
-                    .iter()
-                    .all(|t| r.covers_trace(t))
-        }) {
-            continue;
-        }
-        if preserves_planes(p, &trial, lib)
-            && preserves_rules(p, &trial, lib)
-            && !progress.is_cancelled()
+        if !p
+            .board
+            .zones
+            .iter()
+            .any(|z| z.layer == reference && z.net_name.eq_ignore_ascii_case("GND"))
         {
-            *p = trial;
+            continue;
+        }
+        let layers = copper_layers(p.board.layer_count);
+        let Some(z) = layers.iter().position(|l| l == &reference) else {
+            continue;
+        };
+        // Prefer the near surface, then try every adjacent inner signal layer.
+        let mut choices: Vec<_> = (0..layers.len()).filter(|&l| l.abs_diff(z) == 1).collect();
+        choices.sort_by_key(|&l| l.min(layers.len() - 1 - l));
+        for layer in choices {
+            if progress.is_cancelled() {
+                return;
+            }
+
+            let Some((traces, vias)) = propose(p, lib, routes, &pair, &pads, layer) else {
+                continue;
+            };
+            let mut trial = p.clone();
+            trial.board.traces.extend(traces);
+            trial.board.vias.extend(vias);
+            let before = board_connectivity(p, lib);
+            let after = board_connectivity(&trial, lib);
+            if !names.iter().all(|&n| {
+                before.open_connections.iter().any(|c| c.net_name == n)
+                    && !after.open_connections.iter().any(|c| c.net_name == n)
+            }) {
+                continue;
+            }
+            let new = resolved_copper_regions(&trial, lib);
+            // A nominal ground zone is insufficient: require the entire pair
+            // projection to lie on a single continuous piece of actual fill.
+
+            if !new.iter().any(|r| {
+                r.layer == reference
+                    && r.net_name.eq_ignore_ascii_case("GND")
+                    && trial.board.traces[p.board.traces.len()..].iter().all(|t| {
+                        supported(
+                            &trial,
+                            t,
+                            &reference,
+                            r,
+                            &trial.board.vias[p.board.vias.len()..],
+                        )
+                    })
+            }) {
+                continue;
+            }
+            if preserves_planes(p, &trial, lib)
+                && preserves_pair_rules(p, &trial, lib)
+                && !progress.is_cancelled()
+            {
+                *p = trial;
+                break;
+            }
         }
     }
 }

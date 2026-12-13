@@ -755,6 +755,20 @@ fn connect(
     prefer_smooth: bool,
     progress: &ProgressReporter,
 ) -> usize {
+    connect_tuned(p, lib, routes, lengths, cell, prefer_smooth, progress, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn connect_tuned(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    routes: &[NetRoute],
+    lengths: &BTreeSet<String>,
+    cell: f64,
+    prefer_smooth: bool,
+    progress: &ProgressReporter,
+    tuning: Option<exchange::Tuning>,
+) -> usize {
     let before = board_connectivity(p, lib);
     if before.open_connections.is_empty() || routes.len() >= BLOCK as usize - 1 {
         return 0;
@@ -809,6 +823,7 @@ fn connect(
         }
         let Some(m) = map.as_mut() else { continue };
         m.prefer_smooth = prefer_smooth;
+        m.tuning = tuning;
         let net = &r.name;
         let id = idx as u16 + 1;
         let roots = pour_pad_components(&trial, lib, &regions, net);

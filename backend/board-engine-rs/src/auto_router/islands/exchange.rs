@@ -51,6 +51,13 @@ pub(super) struct Tuning {
     wide: bool,
 }
 impl Tuning {
+    pub(super) fn economical() -> Self {
+        Self {
+            via_cost: 600,
+            surface: Some(0),
+            ..Self::quick()
+        }
+    }
     fn quick() -> Self {
         Self {
             pressure: 85,

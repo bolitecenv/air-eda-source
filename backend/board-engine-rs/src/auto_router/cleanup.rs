@@ -1846,7 +1846,7 @@ fn canonicalize_json_value(val: &mut serde_json::Value) {
     }
 }
 
-fn canonicalize_issue_fingerprint(mut issue: core_rs::ValidationIssue) -> String {
+pub(super) fn canonicalize_issue_fingerprint(mut issue: core_rs::ValidationIssue) -> String {
     if let Some(loc) = issue.location.as_mut() {
         if let Some(tid) = loc.trace_id.as_mut() {
             if tid.starts_with("ar-") {

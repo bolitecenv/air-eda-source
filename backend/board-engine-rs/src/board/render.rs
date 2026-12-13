@@ -515,13 +515,20 @@ pub fn spoke_is_clear(
     SpokeObstacles::of(zone, board, pads).clear_of(spoke, clr)
 }
 
+// Call only for layers reached by the barrel. Keep the legacy fallback
+// for incomplete through-hole dimensions.
+fn pour_land_diameter(via: &core_rs::BoardVia, layer: &str) -> f64 {
+    let diameter = via.diameter_on(layer);
+    if diameter > 0.0 { diameter } else { 6.0 }
+}
+
 /// The foreign copper that can block a zone's thermal spokes: pads on its
 /// layer, tracks on its layer and vias, each of another net. A zone has many
 /// spokes; select these once per zone rather than once per spoke.
 struct SpokeObstacles<'a> {
     pads: Vec<&'a BoardPad>,
     traces: Vec<(&'a BoardTrace, [f64; 4])>,
-    vias: Vec<&'a core_rs::BoardVia>,
+    vias: Vec<(&'a core_rs::BoardVia, f64)>,
 }
 
 impl<'a> SpokeObstacles<'a> {
@@ -541,7 +548,8 @@ impl<'a> SpokeObstacles<'a> {
             vias: board
                 .vias
                 .iter()
-                .filter(|via| foreign(via.net_name.as_deref()))
+                .filter(|via| via.connects_layer(&zone.layer) && foreign(via.net_name.as_deref()))
+                .map(|via| (via, pour_land_diameter(via, &zone.layer)))
                 .collect(),
         }
     }
@@ -574,14 +582,9 @@ impl<'a> SpokeObstacles<'a> {
                 return false;
             }
         }
-        for via in &self.vias {
+        for &(via, diameter) in &self.vias {
             let dx = ((via.x - sx).abs() - shw).max(0.0);
             let dy = ((via.y - sy).abs() - shh).max(0.0);
-            let diameter = if via.diameter > 0.0 {
-                via.diameter
-            } else {
-                6.0
-            };
             if dx.hypot(dy) < diameter / 2.0 + clr {
                 return false;
             }
@@ -914,13 +917,13 @@ fn render_pours(
                 });
             }
         }
-        // Foreign vias cross every layer.
+        // Blind and buried barrels only cut the planes they traverse.
         for v in board
             .vias
             .iter()
-            .filter(|v| v.net_name.as_deref() != Some(zone.net_name.as_str()))
+            .filter(|v| v.connects_layer(&zone.layer) && v.net_name.as_deref() != Some(zone.net_name.as_str()))
         {
-            let d = if v.diameter > 0.0 { v.diameter } else { 6.0 };
+            let d = pour_land_diameter(v, &zone.layer);
             if point_farther_than(&zone.outline, zone_box, [v.x, v.y], d / 2.0 + clr) {
                 continue;
             }
@@ -953,9 +956,9 @@ fn render_pours(
             for v in board
                 .vias
                 .iter()
-                .filter(|v| v.net_name.as_deref() == Some(zone.net_name.as_str()))
+                .filter(|v| v.connects_layer(&zone.layer) && v.net_name.as_deref() == Some(zone.net_name.as_str()))
             {
-                let d = if v.diameter > 0.0 { v.diameter } else { 6.0 };
+                let d = pour_land_diameter(v, &zone.layer);
                 items.push((v.x, v.y, d, d, true));
             }
             for (cx, cy, w, h, round) in items {
