@@ -22,6 +22,44 @@ pub(in crate::auto_router) fn settle_hdi(
     landings::compact(q, nt, &pads, &graphics, outline.as_ref());
 }
 
+pub(in crate::auto_router) fn smooth_hdi(
+    q: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    nt: usize,
+    progress: &ProgressReporter,
+) {
+    let pads = resolve_board_pads(q, lib);
+    let graphics = crate::common::copper_graphics::resolved(q, lib);
+    let outline = board_outline_polygon(&q.board);
+    // Keep indices stable for the HDI caller's per-net connectivity rollback.
+    for reroute in [false, true] {
+        for (ids, path) in plan_sweep(q, nt, &pads, &graphics, outline.as_ref(), progress, reroute)
+        {
+            apply_shortcut(q, &ids, &path);
+        }
+    }
+}
+
+fn apply_shortcut(q: &mut Project, ids: &[usize], path: &[Point]) {
+    // Use the widest leg for clearance checks and for the actual
+    // replacement so a width transition cannot become a neck-down.
+    let width = ids
+        .iter()
+        .map(|&i| q.board.traces[i].width)
+        .fold(0., f64::max);
+    for (i, s) in ids.iter().copied().zip(path.windows(2)) {
+        let t = &mut q.board.traces[i];
+        t.width = width;
+        (t.x1, t.y1) = s[0];
+        (t.x2, t.y2) = s[1];
+    }
+    // Keep indices stable until the end of this sweep.
+    for &i in &ids[path.len() - 1..] {
+        let t = &mut q.board.traces[i];
+        t.net_name = None;
+    }
+}
+
 pub(in crate::auto_router) fn polish_completed(
     p: &mut Project,
     lib: &HashMap<String, ComponentFootprint>,
@@ -84,20 +122,7 @@ pub(in crate::auto_router) fn polish_completed(
             let net = q.board.traces[ids[0]].net_name.clone().unwrap();
             let old: Vec<_> = ids.iter().map(|&i| q.board.traces[i].clone()).collect();
             let roots = pour_pad_components(&q, lib, &regions, &net);
-            // Use the widest leg for clearance checks and for the actual
-            // replacement so a width transition cannot become a neck-down.
-            let width = old.iter().map(|t| t.width).fold(0., f64::max);
-            for (i, s) in ids.iter().copied().zip(path.windows(2)) {
-                let t = &mut q.board.traces[i];
-                t.width = width;
-                (t.x1, t.y1) = s[0];
-                (t.x2, t.y2) = s[1];
-            }
-            // Keep indices stable until the end of this sweep.
-            for &i in &ids[path.len() - 1..] {
-                let t = &mut q.board.traces[i];
-                t.net_name = None;
-            }
+            apply_shortcut(&mut q, &ids, &path);
             let next = pour_pad_components(&q, lib, &regions, &net);
             if crate::auto_router::bridge::preserves_groups(&roots.pads, &next.pads) {
                 removed.extend(ids[path.len() - 1..].iter().copied());

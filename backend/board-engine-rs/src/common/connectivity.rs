@@ -96,7 +96,7 @@ fn point_key(x: f64, y: f64) -> (u64, u64) {
     )
 }
 
-fn pad_token(pad: &BoardPad) -> String {
+pub(crate) fn pad_token(pad: &BoardPad) -> String {
     let component = pad
         .component_path
         .as_deref()

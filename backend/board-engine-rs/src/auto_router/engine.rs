@@ -128,7 +128,7 @@ pub fn autoroute_project(
             length_targets,
             progress,
             if optimize {
-                max_iterations.clamp(1, 5)
+                max_iterations.clamp(1, 8)
             } else {
                 1
             },

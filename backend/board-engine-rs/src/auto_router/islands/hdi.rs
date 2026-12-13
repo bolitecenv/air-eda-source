@@ -97,6 +97,7 @@ fn fanout(
     p: &mut Project,
     lib: &HashMap<String, ComponentFootprint>,
     names: &BTreeSet<String>,
+    pins: &BTreeSet<&str>,
     pass: usize,
     progress: &ProgressReporter,
 ) {
@@ -108,14 +109,29 @@ fn fanout(
     let pads = resolve_board_pads(p, lib);
     let outline = board_outline_polygon(&p.board);
     let mut arrays = BTreeMap::<_, Vec<_>>::new();
+    // After two array passes, restrict speculative stacks to endpoints
+    // of open connections. This leaves room for nearby nets on inner layers.
+    let focused = pass >= 2;
     for pad in &pads {
-        if pad.round && !pad.plated && (pad.w - pad.h).abs() < 1e-6 && (2.5..=4.).contains(&pad.w) {
+        if pad.plated {
+            continue;
+        }
+        let eligible = if focused {
+            // Limit rescue to small SMD lands (up to 0.8 mm), excluding
+            // long edge contacts. The entire laser land must fit inside.
+            pad.w.max(pad.h) <= 8.
+                && pad.land().point_sdf(pad.cx, pad.cy) <= -1.25 + 1e-6
+                && pins.contains(crate::common::connectivity::pad_token(pad).as_str())
+        } else {
+            pad.round && (pad.w - pad.h).abs() < 1e-6 && (2.5..=4.).contains(&pad.w)
+        };
+        if eligible {
             arrays.entry(&pad.component_id).or_default().push(pad);
         }
     }
     let spec = ViaSpec::from_rules(&p.design_rules);
     let mut serial = 0;
-    for array in arrays.values().filter(|a| a.len() >= 9) {
+    for array in arrays.values().filter(|a| focused || a.len() >= 9) {
         for pad in array {
             if progress.is_cancelled() {
                 return;
@@ -271,7 +287,7 @@ pub(in crate::auto_router) fn route(
             .collect::<BTreeSet<_>>()
     };
     let baseline = issues(p);
-    for (pass, cell) in [1., 0.8, 0.55, 0.65, 0.5]
+    for (pass, cell) in [1., 0.8, 0.55, 0.65, 0.5, 0.6, 0.5, 0.45]
         .into_iter()
         .take(passes)
         .enumerate()
@@ -297,7 +313,12 @@ pub(in crate::auto_router) fn route(
         iterations += 1;
         let mut trial = p.clone();
         let start = trial.board.vias.len();
-        fanout(&mut trial, lib, &names, pass, progress);
+        let pins = state
+            .open_connections
+            .iter()
+            .flat_map(|c| [c.from.as_str(), c.to.as_str()])
+            .collect();
+        fanout(&mut trial, lib, &names, &pins, pass, progress);
         let end = trial.board.vias.len();
         connect(&mut trial, lib, &routes, &fixed, cell, true, progress);
         prune(&mut trial, start, end);
@@ -334,11 +355,16 @@ pub(in crate::auto_router) fn route(
             s.partial_vias = p.board.vias[nv..].to_vec();
         });
     }
-    if iterations > 0 && !progress.is_cancelled() {
+    // Commit endpoint alignment separately: a shortcut that disconnects a
+    // branch must never undo earlier repairs elsewhere on the same net.
+    for finish in [cleanup::settle_hdi, cleanup::smooth_hdi] {
+        if iterations == 0 || progress.is_cancelled() {
+            break;
+        }
         // Preserve every pad group, including partial nets. A constant
         // number of opens alone cannot prove a branch survived a trim.
         let mut trial = p.clone();
-        cleanup::settle_hdi(&mut trial, lib, nt, progress);
+        finish(&mut trial, lib, nt, progress);
         // Keep original indices for per-net rollback, but remove retired
         // copper before deriving plane contacts or submitting the board.
         let edits = trial.board.traces.split_off(nt);
@@ -352,7 +378,9 @@ pub(in crate::auto_router) fn route(
             .iter()
             .zip(&edits)
             .filter(|(a, b)| {
-                b.net_name.is_none() || (a.x1, a.y1, a.x2, a.y2) != (b.x1, b.y1, b.x2, b.y2)
+                b.net_name.is_none()
+                    || a.width != b.width
+                    || (a.x1, a.y1, a.x2, a.y2) != (b.x1, b.y1, b.x2, b.y2)
             })
             .filter_map(|(t, _)| t.net_name.as_deref())
             .collect();
@@ -466,6 +494,51 @@ mod tests {
         }
         p.schematic.synchronize_top_module_from_legacy_view();
         (p, HashMap::from([("bga".into(), fp)]))
+    }
+
+    #[test]
+    fn hdi_rescue_targets_only_open_smd_lands_that_fit_the_via() {
+        let (mut p, mut lib) = fixture(5.);
+        let pads = &mut lib
+            .get_mut("bga")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads;
+        for pad in pads.iter_mut() {
+            pad.round = Some(false);
+            pad.shape = Some("rect".into());
+            pad.width = 3.;
+            pad.height = 3.;
+        }
+        pads[7].width = 2.4;
+        pads[11].plated_through = Some(true);
+        pads[11].hole_diameter = Some(1.);
+        pads[17].height = 10.;
+        let resolved = resolve_board_pads(&p, &lib);
+        let names = resolved.iter().filter_map(|pad| pad.net.clone()).collect();
+        let tokens: Vec<_> = resolved
+            .iter()
+            .filter(|a| a.refdes == "U1" && a.pin != "13")
+            .map(crate::common::connectivity::pad_token)
+            .collect();
+        let pins = tokens.iter().map(String::as_str).collect();
+        let progress = ProgressReporter::new(None, String::new());
+        fanout(&mut p, &lib, &names, &pins, 5, &progress);
+        assert!(!p.board.vias.is_empty());
+        let target = resolved
+            .iter()
+            .find(|a| a.refdes == "U1" && a.pin == "12")
+            .unwrap();
+        assert!(p
+            .board
+            .vias
+            .iter()
+            .all(|v| v.net_name == target.net && (v.x, v.y) == (target.cx, target.cy)));
+        let end = p.board.vias.len();
+        prune(&mut p, 0, end);
+        assert!(p.board.vias.is_empty());
     }
 
     #[test]
