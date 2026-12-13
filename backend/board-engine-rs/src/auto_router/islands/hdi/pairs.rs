@@ -240,6 +240,7 @@ fn propose(
     pair: &core_rs::BoardDiffPairConstraint,
     pads: &[BoardPad],
     layer: usize,
+    bypass: bool,
 ) -> Option<(Vec<BoardTrace>, Vec<BoardVia>)> {
     let names = [pair.plus_net.as_str(), pair.minus_net.as_str()];
     let layers = copper_layers(p.board.layer_count);
@@ -432,12 +433,18 @@ fn propose(
         }
         Some(lines)
     };
-    let direct = if inner {
+    let direct = if bypass {
+        breakout::detours(lands).into_iter().find_map(&lanes)
+    } else if inner {
         breakout::spines(lands).into_iter().find_map(&lanes)
     } else {
         None
     };
-    let lines = direct.or_else(|| grid().and_then(lanes))?;
+    let lines = if bypass {
+        direct?
+    } else {
+        direct.or_else(|| grid().and_then(lanes))?
+    };
     let mut result = vec![];
     for (i, end) in ends.iter().enumerate() {
         for (j, pad) in end.iter().enumerate() {
@@ -508,6 +515,17 @@ pub(super) fn route(
     fixed: &BTreeSet<String>,
     progress: &ProgressReporter,
 ) {
+    search(p, lib, routes, fixed, progress, false);
+}
+
+pub(super) fn search(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    routes: &[NetRoute],
+    fixed: &BTreeSet<String>,
+    progress: &ProgressReporter,
+    bypass: bool,
+) {
     let pads = resolve_board_pads(p, lib);
     for pair in p.board.diff_pair_constraints.clone() {
         if progress.is_cancelled() {
@@ -552,11 +570,14 @@ pub(super) fn route(
         let mut choices: Vec<_> = (0..layers.len()).filter(|&l| l.abs_diff(z) == 1).collect();
         choices.sort_by_key(|&l| l.min(layers.len() - 1 - l));
         for layer in choices {
+            if bypass && (layer == 0 || layer + 1 == layers.len()) {
+                continue;
+            }
             if progress.is_cancelled() {
                 return;
             }
 
-            let Some((traces, vias)) = propose(p, lib, routes, &pair, &pads, layer) else {
+            let Some((traces, vias)) = propose(p, lib, routes, &pair, &pads, layer, bypass) else {
                 continue;
             };
             let mut trial = p.clone();

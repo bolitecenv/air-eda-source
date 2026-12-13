@@ -40,6 +40,42 @@ pub(in crate::auto_router) fn smooth_hdi(
     }
 }
 
+// A single invalid edit must not discard unrelated improvements on a
+// large plane net. Preserve indices until the end of each disjoint sweep.
+pub(in crate::auto_router) fn select_hdi_shortcuts(
+    q: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    nt: usize,
+    progress: &ProgressReporter,
+    mut keep: impl FnMut(&Project, &str) -> bool,
+) {
+    let pads = resolve_board_pads(q, lib);
+    let graphics = crate::common::copper_graphics::resolved(q, lib);
+    let outline = board_outline_polygon(&q.board);
+    for reroute in [false, true] {
+        for (ids, path) in plan_sweep(q, nt, &pads, &graphics, outline.as_ref(), progress, reroute)
+        {
+            if progress.is_cancelled() {
+                return;
+            }
+            let old: Vec<_> = ids.iter().map(|&i| q.board.traces[i].clone()).collect();
+            let Some(net) = old[0].net_name.as_deref() else {
+                continue;
+            };
+            apply_shortcut(q, &ids, &path);
+            if !keep(q, net) {
+                for (i, t) in ids.into_iter().zip(old) {
+                    q.board.traces[i] = t;
+                }
+            }
+        }
+        let suffix = q.board.traces.split_off(nt);
+        q.board
+            .traces
+            .extend(suffix.into_iter().filter(|t| t.net_name.is_some()));
+    }
+}
+
 fn apply_shortcut(q: &mut Project, ids: &[usize], path: &[Point]) {
     // Use the widest leg for clearance checks and for the actual
     // replacement so a width transition cannot become a neck-down.

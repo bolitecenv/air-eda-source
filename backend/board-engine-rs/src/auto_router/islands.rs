@@ -679,7 +679,24 @@ fn endpoints(
     id: u16,
     roots: &crate::common::connectivity::PourPadComponents,
 ) -> Vec<Vec<usize>> {
+    terminals(m, p, lib, net, id, roots, BTreeMap::new())
+}
+
+fn terminals(
+    m: &Map,
+    p: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    net: &str,
+    id: u16,
+    roots: &crate::common::connectivity::PourPadComponents,
+    extra: BTreeMap<usize, Vec<usize>>,
+) -> Vec<Vec<usize>> {
     let mut groups: BTreeMap<_, Vec<usize>> = roots.pads.iter().map(|&i| (i, vec![])).collect();
+    for (root, points) in extra {
+        if let Some(group) = groups.get_mut(&root) {
+            group.extend(points);
+        }
+    }
     for (pad, r) in resolve_board_pads(p, lib)
         .iter()
         .filter(|a| a.net.as_deref() == Some(net))

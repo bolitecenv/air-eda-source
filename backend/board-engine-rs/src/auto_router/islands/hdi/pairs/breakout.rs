@@ -174,3 +174,47 @@ pub(super) fn balance(lines: &mut [Vec<P>; 2], limit: f64, swapped: bool) -> Opt
     line.splice(i + 1..i + 1, [x, y, z, end]);
     Some(())
 }
+
+// Bypass a blocked trunk as one pair. The two parallel chamfers at
+// each end have opposite turns, so the lane offsets add no net skew.
+pub(super) fn detours(lands: [[P; 2]; 2]) -> Vec<Vec<P>> {
+    let mut out = vec![];
+    for path in spines(lands).into_iter().take(12) {
+        let Some((i, w)) = path
+            .windows(2)
+            .enumerate()
+            .max_by(|(_, a), (_, b)| length(sub(a[1], a[0])).total_cmp(&length(sub(b[1], b[0]))))
+        else {
+            continue;
+        };
+        let delta = sub(w[1], w[0]);
+        let u = direction(delta);
+        let n = normal(u);
+        for shift in [8., -8., 12., -12., 20., -20., 32., -32.] {
+            let run = f64::abs(shift);
+            let lead = if i == 0 || i + 2 == path.len() {
+                19.
+            } else {
+                6.
+            };
+            if length(delta) < 2. * (lead + run) + 12. {
+                continue;
+            }
+            let a = add(w[0], u, lead);
+            let b = add(w[1], u, -lead);
+            let mut line = path.clone();
+            line.splice(
+                i + 1..i + 1,
+                [
+                    a,
+                    add(add(a, u, run), n, shift),
+                    add(add(b, u, -run), n, shift),
+                    b,
+                ],
+            );
+            out.push(line);
+        }
+    }
+    out.sort_by(|a, b| total(a).total_cmp(&total(b)));
+    out
+}

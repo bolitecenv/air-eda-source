@@ -362,6 +362,52 @@ pub(in crate::auto_router) fn route(
     progress: &ProgressReporter,
     passes: usize,
 ) -> AutorouteOutcome {
+    let (nt, nv) = (p.board.traces.len(), p.board.vias.len());
+    let mut result = select(p, lib, filter, lengths, progress, passes);
+    if passes < 6
+        || progress.is_cancelled()
+        || p.board.zones.is_empty()
+        || p.board.imported_zone_fills.is_some()
+        || !p.board.zone_fills.is_empty()
+        || p.design_rules.hdi_core(p.board.layer_count).is_none()
+        || !result.unresolved_pins.is_empty()
+        || !result.skipped_parts.is_empty()
+        || result.unrouted_connections.is_empty()
+    {
+        return result;
+    }
+    let (mut routes, _, _) = collect_net_routes(p, lib, filter);
+    apply_widths(p, &mut routes);
+    let fixed = lengths
+        .into_iter()
+        .flat_map(|m| m.keys().cloned())
+        .collect();
+    progress.report(|s| s.message = "プレーン接続・BGA引き出し・差動ペアを再探索中…".into());
+    let mut trial = p.clone();
+    merge::refine(&mut trial, lib, &routes, &fixed, nt, nv, progress);
+    if progress.is_cancelled() {
+        return result;
+    }
+    let state = board_connectivity(&trial, lib);
+    let old = result.unrouted_connections.len();
+    update_outcome(&mut result, &trial, &state, &routes, filter, nt, nv);
+    *p = trial;
+    progress.report(|s| {
+        s.routed += old.saturating_sub(result.unrouted_connections.len());
+        s.partial_traces = p.board.traces[nt..].to_vec();
+        s.partial_vias = p.board.vias[nv..].to_vec();
+    });
+    result
+}
+
+fn select(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    filter: Option<&BTreeSet<String>>,
+    lengths: Option<&HashMap<String, f64>>,
+    progress: &ProgressReporter,
+    passes: usize,
+) -> AutorouteOutcome {
     let layers = copper_layers(p.board.layer_count);
     let corridors = reservation::corridors(p, &layers);
     let (nt, nv) = (p.board.traces.len(), p.board.vias.len());
@@ -1151,6 +1197,54 @@ mod tests {
     }
 
     #[test]
+    fn plane_goal_connects_to_filled_copper_beside_the_terminal() {
+        let (mut p, mut lib) = fixture(5.);
+        lib.get_mut("bga")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads
+            .retain(|a| a.pin == "12");
+        p.board.zones.push(plane("SIG12"));
+        let (mut routes, _, _) = collect_net_routes(&p, &lib, None);
+        apply_widths(&p, &mut routes);
+        let a = &routes[0].anchors[0];
+        let layers = copper_layers(10);
+        p.board.vias.push(via(
+            "fixed".into(),
+            "SIG12",
+            (a.x, a.y),
+            &layers,
+            0,
+            1,
+            ViaKind::Micro,
+            ViaSpec::from_rules(&p.design_rules),
+        ));
+        let b = &routes[0].anchors[1];
+        p.board.keepouts.push(serde_json::from_value(json!({"id":"no-hole","outline":[[b.x-1.,b.y-1.],[b.x+1.,b.y-1.],[b.x+1.,b.y+1.],[b.x-1.,b.y+1.]],"layers":["front_copper"],"forbid_vias":true})).unwrap());
+        assert_eq!(board_connectivity(&p, &lib).open_connections.len(), 1);
+        merge::refine(
+            &mut p,
+            &lib,
+            &routes,
+            &BTreeSet::new(),
+            0,
+            1,
+            &ProgressReporter::new(None, String::new()),
+        );
+        assert!(board_connectivity(&p, &lib).open_connections.is_empty());
+        assert_eq!(p.board.vias[0].id, "fixed");
+        assert_eq!(p.board.vias.len(), 2);
+        assert!(p
+            .board
+            .traces
+            .iter()
+            .all(|t| (t.x2 - t.x1).hypot(t.y2 - t.y1) < 20.));
+        assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
+    }
+
+    #[test]
     fn hdi_uses_the_first_reachable_plane_and_respects_filter() {
         let (mut p, lib) = fixture(5.);
         p.board.zones.push(plane("SIG12"));
@@ -1336,6 +1430,40 @@ mod tests {
         blocked.board.keepouts.push(serde_json::from_value(json!({
             "id":"surface-barrier","outline":[[70.,0.],[90.,0.],[90.,90.],[70.,90.]],"layers":["front_copper"],"forbid_traces":true
         })).unwrap());
+        // The direct inner pair would hit a foreign trace. Both lanes
+        // must take the same bypass and keep the original reference.
+        let mut detour = blocked.clone();
+        let (mut routes, _, _) = collect_net_routes(&detour, &lib, None);
+        apply_widths(&detour, &mut routes);
+        let middle = routes
+            .iter()
+            .flat_map(|r| r.anchors.iter())
+            .fold((0., 0.), |(x, y), a| (x + a.x / 4., y + a.y / 4.));
+        detour.board.traces.push(BoardTrace {
+            id: "fixed".into(),
+            layer: "in2_copper".into(),
+            net_name: Some("wall".into()),
+            width: 0.9,
+            x1: middle.0,
+            y1: middle.1 - 3.,
+            x2: middle.0,
+            y2: middle.1 + 3.,
+        });
+        pairs::search(
+            &mut detour,
+            &lib,
+            &routes,
+            &BTreeSet::new(),
+            &progress,
+            true,
+        );
+        assert!(board_connectivity(&detour, &lib)
+            .open_connections
+            .is_empty());
+        assert_eq!(detour.board.vias.len(), 8);
+        assert!(reservation::supported(&detour, &lib, 1));
+        assert_eq!(reservation::gaps(&detour), 0);
+        assert!(board_copper_drc_uncapped(&detour, &lib).is_empty());
         for edge in [true, false] {
             let mut q = blocked.clone();
             let mut parts = lib.clone();

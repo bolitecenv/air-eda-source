@@ -1,4 +1,6 @@
+mod rescue;
 use super::*;
+pub(super) use rescue::run as refine;
 
 // Overlay the two generated suffixes once. A donor route can only be
 // transplanted if every recipient net it collides with moves with it.
