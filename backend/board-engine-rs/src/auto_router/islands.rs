@@ -31,6 +31,35 @@ fn free(v: u16, id: u16) -> bool {
     v == 0 || v == id
 }
 
+#[derive(Default)]
+struct TurnContext {
+    step: isize,
+    base: u32,
+    heading: Option<(isize, isize)>,
+    previous: Option<isize>,
+    avoid_detours: bool,
+}
+
+impl TurnContext {
+    fn cost(&self, step: isize, dx: isize, dy: isize) -> u32 {
+        if self.step == 0 || self.step == step {
+            return 0;
+        }
+        // Discourage replacing a staircase with a single sharp corner.
+        // In pours a long detour can sever a plane. Keep the S surcharge
+        // below one axial step (10) there and allow more margin elsewhere.
+        // Two successive 45-degree bends only form an S if the second
+        // restores the heading from before the short middle leg.
+        if self.heading.is_some_and(|(x, y)| x * dx + y * dy <= 0) {
+            self.base + if self.avoid_detours { 48 } else { 100 }
+        } else if self.previous == Some(step) {
+            self.base + if self.avoid_detours { 8 } else { 24 }
+        } else {
+            self.base
+        }
+    }
+}
+
 struct Map<'a> {
     g: RouteGrid,
     layers: Vec<String>,
@@ -46,6 +75,7 @@ struct Map<'a> {
     width: f64,
     via: ViaSpec,
     penalize_jogs: bool,
+    prefer_smooth: bool,
     tuning: Option<exchange::Tuning>,
     history: HashMap<usize, u32>,
 }
@@ -121,6 +151,62 @@ impl Map<'_> {
             },
         );
     }
+
+    // Price the incoming run once per expansion, not once per neighbor.
+    // A via resets the run: the next layer can leave in any direction.
+    fn turn_context(&self, u: usize, initial: bool) -> TurnContext {
+        let prev = self.parent[u];
+        if prev == EMPTY || prev as usize / self.n != u / self.n {
+            return TurnContext::default();
+        }
+        let cols = self.g.cols;
+        let dx = (u % cols) as isize - (prev as usize % cols) as isize;
+        let dy = (u / cols) as isize - (prev as usize / cols) as isize;
+        let step = u as isize - prev as isize;
+        let mut turn = TurnContext {
+            step,
+            base: 32,
+            heading: initial.then_some((dx, dy)),
+            previous: None,
+            avoid_detours: !self.penalize_jogs,
+        };
+        // The middle leg of an S counts as short through 1 mm. A diagonal
+        // grid step is sqrt(2) times as long as an axial one.
+        let span = if dx * dy == 0 {
+            10.
+        } else {
+            10. * std::f64::consts::FRAC_1_SQRT_2
+        };
+        // Keep the old close-bend surcharge off pours: an unnecessary
+        // detour can split a plane. Exchange passes keep their old costs.
+        let depth = if initial {
+            (span / self.g.cell) as usize + 1
+        } else if self.penalize_jogs {
+            (10. / self.g.cell) as usize
+        } else {
+            0
+        };
+        let mut back = prev as usize;
+        for _ in 1..depth {
+            let parent = self.parent[back];
+            if parent == EMPTY || parent as usize / self.n != back / self.n {
+                break;
+            }
+            let earlier = back as isize - parent as isize;
+            if earlier != step {
+                if self.penalize_jogs {
+                    turn.base += 42;
+                }
+                if initial {
+                    turn.previous = Some(earlier);
+                }
+                break;
+            }
+            back = parent as usize;
+        }
+        turn
+    }
+
     fn search(
         &mut self,
         id: u16,
@@ -252,37 +338,7 @@ impl Map<'_> {
                 break;
             }
             let (x, y) = (u % cols, u % self.n / cols);
-            let prev = self.parent[u];
-            let delta = if prev == EMPTY {
-                0
-            } else {
-                u as isize - prev as isize
-            };
-            // A second turn within 1 mm tends to form a narrow stair step.
-            let mut turn_cost = 32;
-            let mut back = u;
-            // With pours, forcing a wider detour can split a plane and cause
-            // rejection of the entire net. Keep the ordinary bend cost there.
-            let lookback = if self.penalize_jogs {
-                (10. / self.g.cell) as usize
-            } else {
-                0
-            };
-            for _ in 0..lookback {
-                let parent = self.parent[back];
-                if parent == EMPTY {
-                    break;
-                }
-                let step = back as isize - parent as isize;
-                if step.unsigned_abs() >= self.n {
-                    break;
-                }
-                if step != delta {
-                    turn_cost += 42;
-                    break;
-                }
-                back = parent as usize;
-            }
+            let turn = self.turn_context(u, self.prefer_smooth);
             let mut offer = |v: usize, nc: u32| {
                 let nc = nc
                     + soft.map_or(0, |(tr, via)| {
@@ -320,11 +376,7 @@ impl Map<'_> {
                     continue;
                 }
                 let step = dy * cols as isize + dx;
-                let bend = if delta == 0 || delta == step || delta.unsigned_abs() >= self.n {
-                    0
-                } else {
-                    turn_cost
-                };
+                let bend = turn.cost(step, dx, dy);
                 offer(
                     u.wrapping_add_signed(step),
                     cost + bend
@@ -393,6 +445,7 @@ fn build<'a>(
         tuning: None,
         history: HashMap::new(),
         penalize_jogs: p.board.zones.is_empty(),
+        prefer_smooth: false,
     };
     let ids: HashMap<_, _> = routes
         .iter()
@@ -598,6 +651,7 @@ fn connect(
     routes: &[NetRoute],
     lengths: &BTreeSet<String>,
     cell: f64,
+    prefer_smooth: bool,
     progress: &ProgressReporter,
 ) -> usize {
     let before = board_connectivity(p, lib);
@@ -653,6 +707,7 @@ fn connect(
             map = build(&trial, lib, routes, r.width, cell, &p.design_rules);
         }
         let Some(m) = map.as_mut() else { continue };
+        m.prefer_smooth = prefer_smooth;
         let net = &r.name;
         let id = idx as u16 + 1;
         let roots = pour_pad_components(&trial, lib, &regions, net);
@@ -783,6 +838,42 @@ pub(super) fn candidate(
     lib: &HashMap<String, ComponentFootprint>,
     progress: &ProgressReporter,
 ) -> Option<RouteCandidate> {
+    // Detours can split a refilled plane. On boards with pours, compare
+    // physical opens against the original search before committing to
+    // repairs. Keep the existing topology on ties between incomplete routes.
+    if progress.is_cancelled() {
+        return None;
+    }
+    let smooth = initial_candidate(base, lib, progress, true);
+    if progress.is_cancelled() {
+        return None;
+    }
+    if smooth
+        .as_ref()
+        .is_some_and(|c| c.fallbacks == 0 || base.board.zones.is_empty())
+    {
+        return smooth;
+    }
+    let conventional = initial_candidate(base, lib, progress, false);
+    if progress.is_cancelled() {
+        return None;
+    }
+    let chosen = match (smooth, conventional) {
+        (Some(a), Some(b)) if a.fallbacks < b.fallbacks => Some(a),
+        (a, b) => b.or(a),
+    };
+    if let Some(c) = &chosen {
+        progress.report(|slot| slot.routed = slot.total_conns.saturating_sub(c.fallbacks));
+    }
+    chosen
+}
+
+fn initial_candidate(
+    base: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    progress: &ProgressReporter,
+    prefer_smooth: bool,
+) -> Option<RouteCandidate> {
     let before = board_connectivity(base, lib);
     let names = before.nets.iter().map(|n| n.net_name.clone()).collect();
     let (routes, _, skipped) = collect_net_routes(base, lib, Some(&names));
@@ -796,12 +887,27 @@ pub(super) fn candidate(
         4 => [0.8, 0.8, 0.65],
         _ => [1., 0.8, 0.65],
     };
-    progress.mark_started(1, before.open_connections.len(), cells.len() * routes.len());
+    if prefer_smooth {
+        progress.mark_started(1, before.open_connections.len(), cells.len() * routes.len());
+    } else {
+        progress.report(|s| {
+            s.total_steps += cells.len() * routes.len();
+            s.message = "初期配線の接続数を比較中…".into();
+        });
+    }
     for cell in cells {
         if progress.is_cancelled() {
             return None;
         }
-        connect(&mut trial, lib, &routes, &lengths, cell, progress);
+        connect(
+            &mut trial,
+            lib,
+            &routes,
+            &lengths,
+            cell,
+            prefer_smooth,
+            progress,
+        );
     }
     protect(base, &mut trial, lib, progress);
     if progress.is_cancelled() {
@@ -869,12 +975,10 @@ mod tests {
         assert!(!free(v, 1) && !free(v, 2));
     }
 
-    #[test]
-    fn a_layer_change_respects_barrel_exclusions_and_reuses_search_storage() {
-        let g = RouteGrid::new(0., 0., 12., 6., 1.);
+    fn test_map(rules: &DesignRulesConfig) -> Map<'_> {
+        let g = RouteGrid::new(0., 0., 20., 14., 1.);
         let n = g.cols * g.rows;
-        let rules = Project::default().design_rules;
-        let mut m = Map {
+        Map {
             g,
             layers: copper_layers(2),
             n,
@@ -883,13 +987,93 @@ mod tests {
             cost: vec![EMPTY; 2 * n],
             parent: vec![EMPTY; 2 * n],
             goal: vec![0; 2 * n],
-            rules: &rules,
+            rules,
             width: 1.6,
             via: ViaSpec::default(),
             penalize_jogs: true,
+            prefer_smooth: true,
             tuning: None,
             history: HashMap::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn initial_astar_prefers_a_chamfer_over_an_equal_length_staircase() {
+        let rules = Project::default().design_rules;
+        let mut m = test_map(&rules);
+        m.penalize_jogs = false;
+        let cols = m.g.cols;
+        let at = |x: usize, y: usize| y * cols + x;
+        m.track.fill(BLOCK);
+        // The two targets cost the same in distance and bend count.
+        // Only the lower-index target returns to the original heading.
+        for (x, y) in [
+            (1, 1),
+            (2, 1),
+            (3, 1),
+            (4, 1),
+            (5, 2),
+            (6, 3),
+            (7, 3),
+            (8, 3),
+            (6, 4),
+            (6, 5),
+        ] {
+            m.track[at(x, y)] = 0;
+        }
+        let goals = [vec![at(8, 3)], vec![at(6, 5)]];
+        m.prefer_smooth = false;
+        assert_eq!(m.search(1, &[at(1, 1)], &goals, 100).unwrap().0, 0);
+        m.prefer_smooth = true;
+        let (target, _) = m.search(1, &[at(1, 1)], &goals, 100).unwrap();
+        assert_eq!(target, 1);
+        m.track[at(6, 4)] = BLOCK;
+        assert_eq!(m.search(1, &[at(1, 1)], &goals, 100).unwrap().0, 0);
+    }
+
+    #[test]
+    fn straight_run_at_one_mm_still_counts_but_a_longer_run_does_not() {
+        let rules = Project::default().design_rules;
+        let mut m = test_map(&rules);
+        let diag = m.g.cols + 1;
+        m.parent[diag] = 0;
+        for i in 1..=11 {
+            m.parent[diag + i] = (diag + i - 1) as u32;
+        }
+        let short = m.turn_context(diag + 10, true);
+        assert_eq!(short.previous, Some(diag as isize));
+        assert_eq!(m.turn_context(diag + 11, true).previous, None);
+        m.penalize_jogs = false;
+        let poured = m.turn_context(diag + 10, true);
+        assert!(short.cost(diag as isize, 1, 1) > poured.cost(diag as isize, 1, 1));
+    }
+
+    #[test]
+    fn turn_memory_observes_physical_length_and_layer_changes() {
+        let rules = Project::default().design_rules;
+        let mut m = test_map(&rules);
+        m.penalize_jogs = false;
+        let diag = m.g.cols + 1;
+        m.parent[1] = 0;
+        for i in 1..=8 {
+            m.parent[1 + i * diag] = (1 + (i - 1) * diag) as u32;
+        }
+        let u = 1 + 7 * diag;
+        let turn = m.turn_context(u, true);
+        assert!(turn.cost(1, 1, 0) > turn.cost(m.g.cols as isize, 0, 1));
+        assert!(turn.cost(-1, -1, 0) > turn.cost(1, 1, 0));
+        assert_eq!(turn.cost(diag as isize, 1, 1), 0);
+        assert_eq!(m.turn_context(u + diag, true).previous, None);
+        assert_eq!(m.turn_context(u, false).cost(1, 1, 0), 32);
+        m.parent[u + m.n] = u as u32;
+        assert_eq!(m.turn_context(u + m.n, true).cost(1, 1, 0), 0);
+    }
+
+    #[test]
+    fn a_layer_change_respects_barrel_exclusions_and_reuses_search_storage() {
+        let rules = Project::default().design_rules;
+        let mut m = test_map(&rules);
+        let n = m.n;
         let from = 3 * m.g.cols + 1;
         let goals = [vec![n + from + 10]];
         assert!(m.search(1, &[from], &goals, 500).is_none());
