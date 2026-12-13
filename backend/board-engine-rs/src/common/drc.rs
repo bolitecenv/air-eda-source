@@ -18,7 +18,8 @@ use std::collections::{BTreeSet, HashMap};
 /// rounding residue as an exact constraint boundary, not a spacing violation.
 const GEOMETRY_EPSILON: f64 = 1e-6;
 
-mod source_rules;
+mod hdi;
+pub(crate) mod source_rules;
 
 /// P2: copper clearance / short DRC over the placed board. Computed at the API
 /// layer because it needs footprint pad geometry (core-rs can't see it). Checks
@@ -68,6 +69,7 @@ fn board_copper_drc_with_limit(
         .collect();
     let vias: Vec<&BoardVia> = board.vias.iter().collect();
     let pads = resolve_board_pads(project, library);
+    issues.extend(hdi::geometry(project, &pads));
     let part_ids: HashMap<&str, &str> = board
         .parts
         .iter()
@@ -448,8 +450,9 @@ fn board_copper_drc_with_limit(
             if !via.connects_layer(&trace.layer) {
                 continue;
             }
-            let via_track_clr =
-                policy.via_track(via.net_name.as_deref(), trace.net_name.as_deref());
+            let via_track_clr = policy
+                .via_track(via.net_name.as_deref(), trace.net_name.as_deref())
+                .max(dr.via_trace_gap(via.diameter_on(&trace.layer), via.drill));
             if beyond_reach(
                 box_gap(
                     [via.x, via.y, via.x, via.y],
@@ -565,8 +568,11 @@ fn board_copper_drc_with_limit(
             if via_diameter <= 0.0 {
                 continue;
             }
-            let via_pad_clr =
-                policy.via_pad(via.net_name.as_deref(), pad.net.as_deref());
+            let via_pad_clr = policy.via_pad_for(
+                via.net_name.as_deref(),
+                pad.net.as_deref(),
+                via.is_through(),
+            );
             let pad_land = pad.land();
             if let Some((kind, gap)) = check_via_vs_pad(
                 via.x,
@@ -1522,7 +1528,7 @@ fn board_manufacturing_drc_impl(
     // Manufacturing spacing applies to drilled holes even when their copper
     // belongs to one net. Do not put this behind the electrical same-net
     // exemption or the parts-empty shortcut.
-    let hole_clearance = project.design_rules.min_via_hole_clearance;
+
     for (i, first) in board.vias.iter().enumerate() {
         for second in board.vias.iter().skip(i + 1) {
             // Holes drilled through different dielectrics (a stacked microvia
@@ -1530,6 +1536,10 @@ fn board_manufacturing_drc_impl(
             if !first.drill_overlaps(second) {
                 continue;
             }
+            let hole_clearance = project.design_rules.via_hole_gap(same_net(
+                first.net_name.as_deref(),
+                second.net_name.as_deref(),
+            ));
             let Some((_, gap)) = check_via_vs_via_drill(
                 first.x,
                 first.y,
@@ -1551,7 +1561,7 @@ fn board_manufacturing_drc_impl(
                 code: "MFG_VIA_HOLE_CLEARANCE".into(),
                 severity: ValidationSeverity::Error,
                 message: format!(
-                    "Drilled holes {} and {} have {:.4} mm edge spacing (minimum {:.3} mm), regardless of net",
+                    "Drilled holes {} and {} have {:.4} mm edge spacing (minimum {:.3} mm)",
                     first.id, second.id, gap / 10.0, hole_clearance / 10.0,
                 ),
                 hint: Some("Merge redundant vias or move and reconnect them; same-net holes must also remain separated".into()),

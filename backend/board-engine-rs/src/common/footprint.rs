@@ -630,9 +630,17 @@ pub fn footprint_model_to_resolved(model: &FootprintModel) -> ResolvedGeom {
             .iter()
             .map(|pad| {
                 let plated = pad.plated_through.unwrap_or(false);
-                let npth = !plated
-                    && pad.hole_width.unwrap_or(0.0) > 0.0
-                    && pad.hole_height.unwrap_or(0.0) > 0.0;
+                // Diameter-only library records describe a round drill. Never
+                // infer a missing slot axis or override an explicit dimension.
+                let (hole_width, hole_height) =
+                    match (pad.hole_width, pad.hole_height, pad.hole_shape.as_deref()) {
+                        (None, None, None | Some("circle" | "round")) => {
+                            let d = pad.hole_diameter.unwrap_or(0.0);
+                            (d, d)
+                        }
+                        (w, h, _) => (w.unwrap_or(0.0), h.unwrap_or(0.0)),
+                    };
+                let npth = !plated && hole_width > 0.0 && hole_height > 0.0;
                 PadCenter {
                     pin: pad.pin.clone(),
                     cx: (pad.x + pad.width / 2.0),
@@ -655,8 +663,8 @@ pub fn footprint_model_to_resolved(model: &FootprintModel) -> ResolvedGeom {
                         .into()
                     }),
                     roundrect_rratio: pad.roundrect_rratio.unwrap_or(0.25),
-                    hole_width: pad.hole_width.unwrap_or(0.0),
-                    hole_height: pad.hole_height.unwrap_or(0.0),
+                    hole_width,
+                    hole_height,
                     hole_angle: pad.angle.unwrap_or(0.0),
                     opposite_side: pad.opposite_side.unwrap_or(false) && !plated && !npth,
                 }
@@ -1411,6 +1419,24 @@ mod tests {
 
     use crate::{FootprintBody, FootprintPad};
     use core_rs::{BoardPart, Component, Net};
+
+    #[test]
+    fn diameter_only_round_drill_does_not_invent_a_slot() {
+        let lib = two_pad_library();
+        let mut model = lib
+            .values()
+            .next()
+            .unwrap()
+            .footprint_model
+            .clone()
+            .unwrap();
+        model.pads[0].plated_through = Some(true);
+        model.pads[0].hole_diameter = Some(27.0);
+        let pad = &footprint_model_to_resolved(&model).pads[0];
+        assert_eq!((pad.hole_width, pad.hole_height), (27.0, 27.0));
+        model.pads[0].hole_shape = Some("oval".into());
+        assert_eq!(footprint_model_to_resolved(&model).pads[0].hole_width, 0.0);
+    }
 
     fn two_pad_library() -> HashMap<String, ComponentFootprint> {
         // 40 x 20 body; pad 1 on the left, pad 2 on the right, both 10 x 10.

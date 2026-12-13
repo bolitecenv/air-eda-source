@@ -6394,3 +6394,34 @@ async fn interactive_via_and_place_via_reject_same_net_via_hole_clearance_violat
     .into_response();
     assert_eq!(direct_resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[test]
+fn hdi_route_via_reaches_only_the_selected_build_up_pair() {
+    let mut p = Project::default();
+    p.board.layer_count = 10;
+    p.design_rules = core_rs::DesignRulesConfig::jlcpcb_hdi(2);
+    let base = BoardVia {
+        id: "v".into(),
+        net_name: Some("CLK".into()),
+        x: 20.,
+        y: 30.,
+        diameter: 6.,
+        drill: 3.,
+        stack: None,
+    };
+    let laser = crate::auto_router::hdi_transfer(&p, base, "in1_copper", "front_copper").unwrap();
+    assert_eq!((laser.diameter, laser.drill), (2.5, 1.));
+    p.board.vias.push(laser);
+    for (layer, allowed) in [("front_copper", true), ("in1_copper", true), ("in2_copper", false), ("back_copper", false)] {
+        let mut req = InteractiveRouteRequest {
+            x1: 20., y1: 30., x2: 60., y2: 30.,
+            requested_layer: Some(layer.into()),
+            width_override: None,
+            source_anchor: None,
+            start_is_anchor: false,
+            continuation: None,
+            start_via_id: Some("v".into()),
+        };
+        assert_eq!(resolve_route_continuation(&p, &mut req, &mut Vec::new()).is_ok(), allowed);
+    }
+}

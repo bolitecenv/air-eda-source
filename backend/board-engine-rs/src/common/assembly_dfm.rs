@@ -105,6 +105,12 @@ fn process_geometry_key(
         p.hole_height,
         p.hole_angle
     ]);
+    if let Some(steps) = project.design_rules.hdi_steps {
+        geometry.as_array_mut().unwrap().push(serde_json::json!({
+            "hdi_steps": steps, "stackup": project.board.stackup,
+            "via_pad_gap": project.design_rules.min_via_pad_clearance
+        }));
+    }
     if p.angle.abs() > 1e-9 {
         geometry
             .as_array_mut()
@@ -189,9 +195,23 @@ pub fn assembly_dfm_issues(
                 } else {
                     "Via hole partially overlaps an SMD land; filled/capped process requires verification"
                 }.into();
+                let laser = via
+                    .stack
+                    .as_ref()
+                    .is_some_and(|s| s.kind == core_rs::ViaKind::Micro);
+                let process = if laser {
+                    "copper_filled_planarized"
+                } else {
+                    "epoxy_filled_capped"
+                };
+                if laser {
+                    issue.hint=Some("Confirm copper filling, planarization, ENIG and adjacent land clearance for this laser via and stackup.".into());
+                }
                 let key = process_geometry_key(project, via, p, side);
                 let approved = project.design_rules.dfm_process_approvals.iter().find(|a| {
                     a.geometry_key == key
+                        && matches!(a.process, core_rs::DfmViaProcess::CopperFilledPlanarized)
+                            == laser
                         && !a.evidence.trim().is_empty()
                         && !a.reviewed_by.trim().is_empty()
                 });
@@ -201,6 +221,8 @@ pub fn assembly_dfm_issues(
                     .iter()
                     .find(|a| {
                         a.geometry_key == key
+                            && matches!(a.process, core_rs::DfmViaProcess::CopperFilledPlanarized)
+                                == laser
                             && !a.reason.trim().is_empty()
                             && !a.accepted_by.trim().is_empty()
                     });
@@ -208,14 +230,14 @@ pub fn assembly_dfm_issues(
                 detail.requirements.push(core_rs::IssueRequirement {
                     field: "dfm_process_approval".into(),
                     actual_value: approved
-                        .map(|a| format!("epoxy_filled_capped; {}; {}", a.reviewed_by, a.evidence)),
+                        .map(|a| format!("{process}; {}; {}", a.reviewed_by, a.evidence)),
                     required_value: key.clone(),
                 });
                 if let Some(acceptance) = accepted {
                     detail.requirements.push(core_rs::IssueRequirement {
                         field: "dfm_owner_process_acceptance".into(),
                         actual_value: Some(format!(
-                            "epoxy_filled_capped; {}; {}",
+                            "{process}; {}; {}",
                             acceptance.accepted_by, acceptance.reason
                         )),
                         required_value: key,
@@ -227,7 +249,9 @@ pub fn assembly_dfm_issues(
                 } else if accepted.is_some() {
                     issue.severity = ValidationSeverity::Info;
                     issue.message = "Via-in-pad POFV accepted by designer for this exact geometry; manufacturer confirmation is not recorded".into();
-                    issue.hint = Some("Designer acceptance permits fabrication export for this process finding only. Epoxy filling, planarization and copper capping remain required. Manufacturer qualification remains unverified; copper/drill clearances, annular rings, connectivity and other manufacturing checks remain enforced.".into());
+                    if !laser {
+                        issue.hint = Some("Designer acceptance permits fabrication export for this process finding only. Epoxy filling, planarization and copper capping remain required. Manufacturer qualification remains unverified; copper/drill clearances, annular rings, connectivity and other manufacturing checks remain enforced.".into());
+                    }
                 }
             } else {
                 issue = recommendation(issue);

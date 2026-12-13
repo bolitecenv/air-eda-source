@@ -50,7 +50,8 @@ pub fn build_via_clearance_scene(
             let land = (p.w.is_finite() && p.h.is_finite() && p.w > 0.0 && p.h > 0.0)
                 .then(|| p.land().routing_land())?;
             let is_same = same_net(p.net.as_deref(), Some(net_name));
-            let clearance = policy.via_pad(Some(net_name), p.net.as_deref());
+            let clearance =
+                policy.via_pad_for(Some(net_name), p.net.as_deref(), span == (0, max_layer_idx));
             Some(ViaCheckPad {
                 land,
                 same_net: is_same,
@@ -68,7 +69,9 @@ pub fn build_via_clearance_scene(
         .iter()
         .filter(|t| t.layer.ends_with("_copper") && !same_net(t.net_name.as_deref(), Some(net_name)))
         .map(|t| {
-            let clearance = policy.via_track(Some(net_name), t.net_name.as_deref());
+            let clearance = policy
+                .via_track(Some(net_name), t.net_name.as_deref())
+                .max(dr.via_trace_gap(via_diameter, via_drill));
             ViaCheckTrace {
                 x1: t.x1,
                 y1: t.y1,
@@ -110,7 +113,12 @@ pub fn build_via_clearance_scene(
         layer_count,
         min_layer: span.0.min(max_layer_idx),
         max_layer: span.1.min(max_layer_idx),
-        edge_clearance: policy.edge(),
+        edge_clearance: if dr.hdi_steps.is_some() {
+            policy.edge().max(3.5 - (via_diameter - via_drill) / 2.)
+        } else {
+            policy.edge()
+        },
+        same_net_hole_clearance: dr.hdi_steps.map(|_| dr.via_hole_gap(true)),
         min_via_hole_clearance: policy.via_via_hole(),
         min_hole_clearance: policy.hole_to_copper(),
         pads: via_pads,

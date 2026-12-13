@@ -677,7 +677,17 @@ fn resolve_route_continuation(
                 .ok_or_else(|| {
                     "route continuation via is not persisted at the trace endpoint".to_string()
                 })?;
-            let _ = via;
+            if !via.connects_layer(&trace.layer)
+                || request
+                    .requested_layer
+                    .as_deref()
+                    .is_some_and(|l| !via.connects_layer(l))
+            {
+                return Err("This via does not reach the requested copper layer".into());
+            }
+            if request.requested_layer.is_none() {
+                request.requested_layer = Some(trace.layer.clone());
+            }
             (true, "front")
         }
         // Layer selection is locked to `trace.layer` above. Marking the
@@ -737,6 +747,16 @@ fn resolve_route_via_start(
         .net_name
         .clone()
         .ok_or_else(|| "route start via has no net".to_string())?;
+    if request
+        .requested_layer
+        .as_deref()
+        .is_some_and(|l| !via.connects_layer(l))
+    {
+        return Err("This via does not reach the requested copper layer".into());
+    }
+    if request.requested_layer.is_none() && !via.is_through() {
+        request.requested_layer = via.stack.as_ref().map(|s| s.start_layer.clone());
+    }
     let component_id = format!("__via_{}", via.id);
     pads.push(BoardPad {
         angle: 0.0,
@@ -754,7 +774,7 @@ fn resolve_route_via_start(
         part_cx: via.x,
         part_cy: via.y,
         side: "front".to_string(),
-        // Through via: every copper layer of the stackup may leave it.
+        // The actual span has already been checked above.
         plated: true,
         round: true,
     });
@@ -1960,24 +1980,50 @@ pub(crate) async fn commit_interactive_route_via(
                 .into_response()
         }
     };
-    if let Err(error) = board_engine_rs::common::via_clearance_scene::check_via_placement(
-        project, &pads, &net_name, x, y, diameter, drill,
-    ) {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(ErrorResponse { error }),
-        )
-            .into_response();
-    }
-    let via = BoardVia {
+    let candidate = BoardVia {
         id: next_board_id(&project.board, "via"),
         x,
         y,
         diameter,
         drill,
-        net_name: Some(net_name),
+        net_name: Some(net_name.clone()),
         stack: None,
     };
+    let via = match crate::auto_router::hdi_transfer(
+        project,
+        candidate,
+        &trace.layer,
+        &request.requested_layer,
+    ) {
+        Ok(v) => v,
+        Err(error) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ErrorResponse { error }),
+            )
+                .into_response()
+        }
+    };
+    let (lo, hi) = via.layer_span();
+    let span = (lo, hi.min(project.board.layer_count.saturating_sub(1)));
+    let scene = board_engine_rs::common::via_clearance_scene::build_via_clearance_scene(
+        project,
+        &pads,
+        &net_name,
+        via.diameter,
+        via.drill,
+        span,
+    );
+    let outline = crate::common::geometry::board_outline_polygon(&project.board);
+    if let Some(violation) = scene.check(x, y, outline.as_deref()) {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(ErrorResponse {
+                error: violation.format_message(),
+            }),
+        )
+            .into_response();
+    }
     let before = project.clone();
     let changeset = ChangeSet {
         id: format!("interactive-via-{}", via.id),

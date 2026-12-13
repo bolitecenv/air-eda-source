@@ -9,7 +9,7 @@ mod contour;
 mod joints;
 mod polish;
 pub(super) use joints::align_joints;
-pub(super) use polish::polish_completed;
+pub(super) use polish::{polish_completed, settle_hdi};
 
 type Point = (f64, f64);
 type Key = (u64, u64);

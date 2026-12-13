@@ -5,6 +5,23 @@ use super::*;
 use crate::auto_router::ProgressReporter;
 use crate::common::{connectivity::pour_pad_components, pour_geometry::resolved_copper_regions};
 
+/// The HDI router also finishes partially routed boards. It emits only
+/// unconstrained nets after nt, and checks the scratch geometry before commit.
+pub(in crate::auto_router) fn settle_hdi(
+    q: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    nt: usize,
+    progress: &ProgressReporter,
+) {
+    let pads = resolve_board_pads(q, lib);
+    let graphics = crate::common::copper_graphics::resolved(q, lib);
+    let outline = board_outline_polygon(&q.board);
+    for _ in 0..2 {
+        landings::settle(q, nt, &pads, &graphics, outline.as_ref(), progress);
+    }
+    landings::compact(q, nt, &pads, &graphics, outline.as_ref());
+}
+
 pub(in crate::auto_router) fn polish_completed(
     p: &mut Project,
     lib: &HashMap<String, ComponentFootprint>,

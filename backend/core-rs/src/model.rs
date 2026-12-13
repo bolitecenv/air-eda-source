@@ -1967,7 +1967,10 @@ pub struct DfmOwnerProcessAcceptance {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum DfmViaProcess { EpoxyFilledCapped }
+pub enum DfmViaProcess {
+    EpoxyFilledCapped,
+    CopperFilledPlanarized,
+}
 
 /// PCB design-rule configuration (clearances, via sizes, track widths). All
 /// values are in canvas units (10 units = 1 mm). The JLCPCB defaults reflect
@@ -1986,6 +1989,9 @@ pub struct DesignRulesConfig {
     /// Preset name, e.g. "JLCPCB 2-layer" or "Custom".
     #[serde(default = "default_preset_name")]
     pub preset: String,
+    /// Sequential build-up steps per face. Kept when copper values are customized.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hdi_steps: Option<usize>,
     // ── Clearances (canvas units) ──
     /// Minimum copper-to-copper clearance between different nets (track-track, track-pad).
     #[serde(default = "default_clearance")]
@@ -2107,12 +2113,52 @@ impl DesignRulesConfig {
     pub fn jlcpcb_four_layer() -> Self {
         Self {
             preset: "JLCPCB 4-layer".to_string(),
+            min_track_width: 0.9,
             min_clearance: 0.9,                 // 0.09 mm track to track
             min_pad_track_clearance: Some(1.0), // 0.10 mm
             min_pth_track_clearance: Some(2.8), // 0.28 mm
             min_via_diameter: 4.5,
             min_via_drill: 2.5,
             ..Self::jlcpcb_default()
+        }
+    }
+
+    /// Mechanical through vias retain their own size floor. Laser diameters
+    /// are selected only for the adjacent build-up pairs below.
+    pub fn jlcpcb_hdi(steps: usize) -> Self {
+        Self {
+            preset: format!("JLCPCB HDI {steps}-step"),
+            hdi_steps: Some(steps),
+            min_via_pad_clearance: 1.5,
+            min_via_clearance: 1.5,
+            min_via_track_clearance: 0.9,
+            min_via_hole_clearance: 2.4,
+            default_track_width: 0.9,
+            jlcdfm_assembly_checks: true,
+            ..Self::jlcpcb_four_layer()
+        }
+    }
+
+    pub fn hdi_core(&self, layers: usize) -> Option<(usize, usize)> {
+        let n = self.hdi_steps?;
+        ((1..=3).contains(&n) && (2 * n + 2..=20).contains(&layers) && layers % 2 == 0)
+            .then(|| (n, layers - 1 - n))
+    }
+
+    pub fn via_hole_gap(&self, same: bool) -> f64 {
+        if self.hdi_steps.is_some() && same {
+            1.3
+        } else {
+            self.min_via_hole_clearance
+        }
+    }
+
+    pub fn via_trace_gap(&self, diameter: f64, drill: f64) -> f64 {
+        if self.hdi_steps.is_some() {
+            self.min_via_track_clearance
+                .max(1.5 - (diameter - drill) * 0.5)
+        } else {
+            self.min_via_track_clearance
         }
     }
 
@@ -2126,6 +2172,7 @@ impl DesignRulesConfig {
             dfm_process_approvals: Vec::new(),
             dfm_owner_process_acceptances: Vec::new(),
             preset: "JLCPCB 2-layer".to_string(),
+            hdi_steps: None,
             min_clearance: 1.5,      // 0.15 mm
             min_edge_clearance: 2.0, // 0.2 mm
             min_via_clearance: 2.0,  // 0.2 mm
@@ -2153,6 +2200,13 @@ impl DesignRulesConfig {
     /// consistent before a board, router, or persistent project consumes them.
     pub fn validate(&self) -> Result<(), DesignRulesValidationError> {
         let mut violations = Vec::new();
+        if self.hdi_steps.is_some_and(|n| !(1..=3).contains(&n)) {
+            violations.push(DesignRulesViolation {
+                field: "hdi_steps",
+                code: "invalid_hdi_steps",
+                message: "JLCPCB HDI requires 1 to 3 build-up steps per face".into(),
+            });
+        }
 
         let mut keys = std::collections::HashSet::new();
         for approval in &self.dfm_process_approvals {

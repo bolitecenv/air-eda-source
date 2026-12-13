@@ -28,10 +28,19 @@ export function PcbDesignRulesPanel({
         >
           <option value="JLCPCB 2-layer">JLCPCB 2-layer</option>
           <option value="JLCPCB 4-layer">JLCPCB 4-layer</option>
+          <option value="JLCPCB Standard Multilayer">JLCPCB Standard Multilayer</option>
+          <option value="JLCPCB HDI 1-step">JLCPCB HDI 1-step</option>
+          <option value="JLCPCB HDI 2-step">JLCPCB HDI 2-step</option>
+          <option value="JLCPCB HDI 3-step">JLCPCB HDI 3-step</option>
           <option value="Custom">Custom</option>
         </select>
         <span className="pcb-dr-preset-badge">{config.preset}</span>
       </div>
+      {config.hdi_steps && <p className="pcb-drc-clean">
+        HDI {config.hdi_steps}+N+{config.hdi_steps} · Laser Ø0.10 mm / land Ø0.25 mm.
+        Via fields below apply to through vias. Confirm ENIG, filled and capped stacks,
+        dielectric thickness and 0.15 mm land-to-pad spacing with the fabricator.
+      </p>}
       <label className="pcb-dr-toggle" title="Uses saved manufacturing clearances, including same-net slits. Assembly recommendations appear as information. Actual clearance violations and unconfirmed via-in-pad processes block fabrication; preview export remains available.">
         <input type="checkbox" checked={config.jlcdfm_assembly_checks ?? false}
           onChange={(e) => updateField('jlcdfm_assembly_checks', e.target.checked)} />

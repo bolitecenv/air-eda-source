@@ -148,7 +148,7 @@ pub struct NetRoute {
 }
 
 /// Classify the local rail name. KiCad can qualify it with a sheet path.
-fn is_power_net(name: &str) -> bool {
+pub(super) fn is_power_net(name: &str) -> bool {
     let leaf = name.rsplit('/').next().unwrap_or(name).trim();
     let upper = leaf.to_ascii_uppercase();
     let voltage = upper.strip_prefix(['+', '-']).unwrap_or(&upper);

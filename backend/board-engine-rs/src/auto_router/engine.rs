@@ -26,6 +26,42 @@ pub enum RouteMode {
     Astar,
 }
 
+/// Build the same physical transition as A* for an explicitly selected
+/// layer pair. Preserve the net's mechanical dimensions for a through via.
+pub fn hdi_transfer(
+    p: &Project,
+    mut candidate: core_rs::BoardVia,
+    from: &str,
+    to: &str,
+) -> Result<core_rs::BoardVia, String> {
+    let r = &p.design_rules;
+    if r.hdi_steps.is_none() {
+        return Ok(candidate);
+    }
+    let layers = copper_layers(p.board.layer_count);
+    let index = |name: &str| {
+        layers
+            .iter()
+            .position(|l| l == name)
+            .ok_or_else(|| format!("Unknown copper layer {name}"))
+    };
+    let (lo, hi, kind) = islands::hdi::transition(r, layers.len(), index(from)?, index(to)?)
+        .ok_or("Invalid HDI layer pair or build-up")?;
+    if kind != core_rs::ViaKind::Through {
+        candidate = islands::hdi::via(
+            candidate.id,
+            candidate.net_name.as_deref().ok_or("Missing via net")?,
+            (candidate.x, candidate.y),
+            &layers,
+            lo,
+            hi,
+            kind,
+            ViaSpec::from_rules(r),
+        );
+    }
+    Ok(candidate)
+}
+
 /// Resume a dense-board search with an explicit fixed copper prefix.
 /// The caller supplies the number of leading traces and vias that must stay
 /// fixed. Only the generated suffix is eligible for exchange. Returns the
@@ -81,6 +117,23 @@ pub fn autoroute_project(
     length_targets: Option<&HashMap<String, f64>>,
     progress: &ProgressReporter,
 ) -> AutorouteOutcome {
+    if mode == RouteMode::Astar && project.design_rules.hdi_steps.is_some() {
+        if let Some(count) = layer_count {
+            project.board.layer_count = count.clamp(2, 20);
+        }
+        return islands::hdi::route(
+            project,
+            library,
+            net_filter,
+            length_targets,
+            progress,
+            if optimize {
+                max_iterations.clamp(1, 5)
+            } else {
+                1
+            },
+        );
+    }
     // Plane stitching is fixed copper for all remaining nets. Materialize it
     // before grid construction so signal routes keep clearance from the final
     // GND stubs and vias rather than discovering those conflicts afterwards.

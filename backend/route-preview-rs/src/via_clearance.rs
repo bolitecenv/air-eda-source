@@ -372,6 +372,8 @@ pub struct ViaClearanceScene {
     #[serde(default)]
     pub min_via_hole_clearance: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_net_hole_clearance: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_hole_clearance: Option<f64>,
     #[serde(default)]
     pub pads: Vec<ViaCheckPad>,
@@ -607,6 +609,12 @@ impl ViaClearanceScene {
             if via.same_net && (vx - via.x).hypot(vy - via.y) <= 1e-4 {
                 continue;
             }
+            let hole_gap = if via.same_net {
+                self.same_net_hole_clearance
+                    .unwrap_or(self.min_via_hole_clearance)
+            } else {
+                self.min_via_hole_clearance
+            };
             let drill_overlaps = span.0 < via.max_layer && via.min_layer < span.1;
             if !(via.same_net && !drill_overlaps) {
                 if let Some((kind, gap)) = check_via_vs_via(
@@ -630,7 +638,7 @@ impl ViaClearanceScene {
                     );
                 }
             }
-            if drill_overlaps && via_drill > 0.0 && via.drill > 0.0 && self.min_via_hole_clearance > 0.0 {
+            if drill_overlaps && via_drill > 0.0 && via.drill > 0.0 && hole_gap > 0.0 {
                 if let Some((kind, gap)) = check_via_vs_via_drill(
                     vx,
                     vy,
@@ -638,7 +646,7 @@ impl ViaClearanceScene {
                     via.x,
                     via.y,
                     via.drill,
-                    self.min_via_hole_clearance,
+                    hole_gap,
                     VIA_CLEARANCE_EPSILON,
                 ) {
                     Self::record_worst(
@@ -646,7 +654,7 @@ impl ViaClearanceScene {
                         ViaClearanceViolation {
                             kind,
                             gap,
-                            required: self.min_via_hole_clearance,
+                            required: hole_gap,
                             target: via.label.clone(),
                         },
                     );
@@ -815,6 +823,12 @@ impl ViaClearanceScene {
             if via.same_net && (vx - via.x).hypot(vy - via.y) <= 1e-4 {
                 continue;
             }
+            let hole_gap = if via.same_net {
+                self.same_net_hole_clearance
+                    .unwrap_or(self.min_via_hole_clearance)
+            } else {
+                self.min_via_hole_clearance
+            };
             let drill_overlaps = span.0 < via.max_layer && via.min_layer < span.1;
             if !(via.same_net && !drill_overlaps)
                 && check_via_vs_via(
@@ -834,7 +848,7 @@ impl ViaClearanceScene {
             if drill_overlaps
                 && self.via_drill > 0.0
                 && via.drill > 0.0
-                && self.min_via_hole_clearance > 0.0
+                && hole_gap > 0.0
                 && check_via_vs_via_drill(
                     vx,
                     vy,
@@ -842,7 +856,7 @@ impl ViaClearanceScene {
                     via.x,
                     via.y,
                     via.drill,
-                    self.min_via_hole_clearance + margin,
+                    hole_gap + margin,
                     VIA_CLEARANCE_EPSILON,
                 )
                 .is_some()
@@ -902,6 +916,7 @@ mod tests {
             min_layer: 0,
             max_layer: 1,
             edge_clearance: 3.0,
+            same_net_hole_clearance: None,
             min_via_hole_clearance: 2.0,
             min_hole_clearance: None,
             pads: vec![
@@ -954,6 +969,7 @@ mod tests {
             min_layer: 0,
             max_layer: 1,
             edge_clearance: 3.0,
+            same_net_hole_clearance: None,
             min_via_hole_clearance: 2.0,
             min_hole_clearance: None,
             pads: vec![],
@@ -1024,6 +1040,7 @@ mod tests {
             min_layer: 0,
             max_layer: 3,
             edge_clearance: 2.0,
+            same_net_hole_clearance: None,
             min_via_hole_clearance: 6.0,
             min_hole_clearance: Some(4.0),
             pads: vec![],

@@ -1,5 +1,6 @@
 //! Additive, fine-pitch A* over physical copper components. A pad, a barrel
 //! or any point along a connected track can be the beginning or end of a path.
+pub(super) mod hdi;
 use super::*;
 use crate::{
     common::{
@@ -68,6 +69,8 @@ struct Map<'a> {
     // always block, even if one of the overlapping objects is on this net.
     track: Vec<u16>,
     barrel: Vec<u16>,
+    // Only HDI builds pay for per-layer partial-depth drill keepouts.
+    partial: Option<Vec<u16>>,
     cost: Vec<u32>,
     parent: Vec<u32>,
     goal: Vec<u16>,
@@ -100,7 +103,7 @@ impl Map<'_> {
         };
         let tr = (self.width + t.width) / 2. + self.rules.min_clearance;
         let vr = (self.via.diameter + t.width) / 2.
-            + self.rules.min_via_track_clearance
+            + self.rules.via_trace_gap(self.via.diameter, self.via.drill)
             + self.tuning.map_or(0., |t| t.margin);
         // Allow for the distance between adjacent samples at corners.
         let tr = tr.hypot(self.g.cell * 0.708);
@@ -108,6 +111,11 @@ impl Map<'_> {
             let d = point_segment_distance(p.0, p.1, t.x1, t.y1, t.x2, t.y2);
             if d < tr {
                 paint(&mut self.track[l * self.n + i], id);
+            }
+            if let Some(mask) = &mut self.partial {
+                if d < (3.5 + t.width) / 2. + self.rules.via_trace_gap(3.5, 1.5) {
+                    paint(&mut mask[l * self.n + i], id);
+                }
             }
             if d < vr {
                 paint(&mut self.barrel[i], id);
@@ -125,8 +133,9 @@ impl Map<'_> {
             .iter()
             .map(|l| {
                 if v.connects_layer(l) {
-                    ((self.width + v.diameter_on(l)) / 2. + self.rules.min_via_track_clearance)
-                        .hypot(self.g.cell * 0.708)
+                    ((self.width + v.diameter_on(l)) / 2.
+                        + self.rules.via_trace_gap(v.diameter_on(l), v.drill))
+                    .hypot(self.g.cell * 0.708)
                 } else {
                     0.
                 }
@@ -143,6 +152,19 @@ impl Map<'_> {
                 for (l, &r) in radii.iter().enumerate() {
                     if d < r {
                         paint(&mut self.track[l * self.n + i], id);
+                    }
+                }
+                if let Some(mask) = &mut self.partial {
+                    for (l, layer) in self.layers.iter().enumerate() {
+                        if v.connects_layer(layer)
+                            && d < ripup::via_spacing(
+                                self.rules,
+                                (3.5, 1.5),
+                                (v.diameter_on(layer), v.drill),
+                            )
+                        {
+                            mask[l * self.n + i] = BLOCK;
+                        }
                     }
                 }
                 if d < vr {
@@ -259,7 +281,7 @@ impl Map<'_> {
         let tiles = cols.div_ceil(8);
         let h = self.g.rows.div_ceil(8);
         let mut distance = Vec::new();
-        if self.tuning.is_some() {
+        if self.tuning.is_some() || (self.rules.hdi_steps.is_some() && ends.len() > 3) {
             distance = vec![1_000_000u32; tiles * h];
             for list in ends {
                 for &u in list {
@@ -384,10 +406,34 @@ impl Map<'_> {
                         + if dx * dy == 0 { 10 } else { 14 },
                 );
             }
-            if free(self.barrel[u % self.n], id) {
+            let clear = free(self.barrel[u % self.n], id);
+            if clear || self.partial.is_some() {
                 for l in 0..self.layers.len() {
                     if l != u / self.n {
-                        offer(l * self.n + u % self.n, cost + via_cost);
+                        let extra = if self.rules.hdi_steps.is_some() {
+                            let Some((lo, hi, kind)) =
+                                hdi::transition(self.rules, self.layers.len(), u / self.n, l)
+                            else {
+                                continue;
+                            };
+                            if kind == core_rs::ViaKind::Through {
+                                if !clear {
+                                    continue;
+                                }
+                            } else if self.partial.as_ref().is_none_or(|mask| {
+                                (lo..=hi).any(|z| !free(mask[z * self.n + u % self.n], id))
+                            }) {
+                                continue;
+                            }
+                            match kind {
+                                core_rs::ViaKind::Micro => 0,
+                                core_rs::ViaKind::Buried => 40,
+                                _ => 120,
+                            }
+                        } else {
+                            0
+                        };
+                        offer(l * self.n + u % self.n, cost + via_cost + extra);
                     }
                 }
             }
@@ -436,6 +482,7 @@ fn build<'a>(
         n,
         track: vec![0; size],
         barrel: vec![0; n],
+        partial: rules.hdi_steps.map(|_| vec![0; size]),
         cost: vec![EMPTY; size],
         parent: vec![EMPTY; size],
         goal: vec![0; size],
@@ -460,8 +507,15 @@ fn build<'a>(
         } else {
             -1.
         };
-        if gap < via.diameter / 2. {
+        if gap < via.diameter / 2.
+            || (rules.hdi_steps.is_some() && gap + rules.min_edge_clearance < 3.5 + via.drill / 2.)
+        {
             m.barrel[i] = BLOCK;
+            if let Some(mask) = &mut m.partial {
+                for l in 0..m.layers.len() {
+                    mask[l * n + i] = BLOCK;
+                }
+            }
         }
         if gap < (width / 2.).hypot(cell * 0.708) {
             for l in 0..m.layers.len() {
@@ -489,7 +543,11 @@ fn build<'a>(
             + if drill.is_some() {
                 drill_gap
             } else {
-                rules.min_via_pad_clearance
+                if rules.hdi_steps.is_some() {
+                    rules.min_via_pad_clearance.max(2.)
+                } else {
+                    rules.min_via_pad_clearance
+                }
             };
         let (w, h) = land.world_half_extents();
         visit(
@@ -501,6 +559,18 @@ fn build<'a>(
                 let d = land.point_sdf(q.0, q.1);
                 if d < vr {
                     m.barrel[i] = BLOCK;
+                }
+                if let Some(mask) = &mut m.partial {
+                    if d < vr {
+                        for l in 0..m.layers.len() {
+                            if drill.is_some()
+                                || flash.plated
+                                || l == if back { m.layers.len() - 1 } else { 0 }
+                            {
+                                mask[l * n + i] = BLOCK;
+                            }
+                        }
+                    }
                 }
                 if d < tr {
                     for l in 0..m.layers.len() {
@@ -514,6 +584,9 @@ fn build<'a>(
                 }
             },
         );
+    }
+    if rules.hdi_steps.is_some() {
+        hdi::keepouts(&mut m, p);
     }
     for t in p
         .board
@@ -532,6 +605,11 @@ fn build<'a>(
         visit(&m.g, a, b, radius, |i, q| {
             if point_segment_distance(q.0, q.1, a.0, a.1, b.0, b.1) < radius {
                 m.barrel[i] = BLOCK;
+                if let Some(mask) = &mut m.partial {
+                    for l in 0..m.layers.len() {
+                        mask[l * n + i] = BLOCK;
+                    }
+                }
             }
         });
     };
@@ -718,7 +796,12 @@ fn connect(
             }
             groups.sort_by_key(|a| Reverse(a.len()));
             let start = groups.pop().unwrap();
-            let Some((j, path)) = m.search(id, &start, &groups, 350_000) else {
+            let budget = if p.design_rules.hdi_steps.is_some() && cell < 0.7 {
+                800_000
+            } else {
+                350_000
+            };
+            let Some((j, path)) = m.search(id, &start, &groups, budget) else {
                 continue;
             };
             let Some((traces, vias)) = emit(m, &path, net, r.width, &mut next) else {
@@ -984,6 +1067,7 @@ mod tests {
             n,
             track: vec![0; 2 * n],
             barrel: vec![BLOCK; n],
+            partial: None,
             cost: vec![EMPTY; 2 * n],
             parent: vec![EMPTY; 2 * n],
             goal: vec![0; 2 * n],
@@ -1102,15 +1186,30 @@ fn emit(
         let step = path[i + 1] as isize - u as isize;
         i += 1;
         if u / m.n != path[i] / m.n {
-            vias.push(BoardVia {
-                id: next(&format!("arv-{net}")),
-                x: a.0,
-                y: a.1,
-                diameter: m.via.diameter,
-                drill: m.via.drill,
-                net_name: Some(net.clone()),
-                stack: None,
-            });
+            if m.rules.hdi_steps.is_some() {
+                let (lo, hi, kind) =
+                    hdi::transition(m.rules, m.layers.len(), u / m.n, path[i] / m.n)?;
+                vias.push(hdi::via(
+                    next("arv-hdi"),
+                    net,
+                    a,
+                    &m.layers,
+                    lo,
+                    hi,
+                    kind,
+                    m.via,
+                ));
+            } else {
+                vias.push(BoardVia {
+                    id: next(&format!("arv-{net}")),
+                    x: a.0,
+                    y: a.1,
+                    diameter: m.via.diameter,
+                    drill: m.via.drill,
+                    net_name: Some(net.clone()),
+                    stack: None,
+                });
+            }
         } else {
             while i + 1 < path.len() && path[i + 1] as isize - path[i] as isize == step {
                 i += 1;
@@ -1136,7 +1235,7 @@ fn emit(
     if vias.iter().enumerate().any(|(i, v)| {
         vias[..i]
             .iter()
-            .any(|w| (v.x - w.x).hypot(v.y - w.y) < spacing)
+            .any(|w| v.drill_overlaps(w) && (v.x - w.x).hypot(v.y - w.y) < spacing)
     }) {
         return None;
     }

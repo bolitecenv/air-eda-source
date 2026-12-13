@@ -314,6 +314,10 @@ const PRESETS: &[PresetInfo] = &[
         description:
             "JLCPCB 4-layer capability (0.09 mm track/space, 0.1 mm track-pad, 0.28 mm track-PTH)",
     },
+    PresetInfo { name: "JLCPCB Standard Multilayer", description: "Standard multilayer, 0.09 mm track/space" },
+    PresetInfo { name: "JLCPCB HDI 1-step", description: "Sequential build-up per face, filled 0.10 mm laser drills, verify stackup before ordering" },
+    PresetInfo { name: "JLCPCB HDI 2-step", description: "Sequential build-up per face, filled 0.10 mm laser drills, verify stackup before ordering" },
+    PresetInfo { name: "JLCPCB HDI 3-step", description: "Sequential build-up per face, filled 0.10 mm laser drills, verify stackup before ordering" },
     PresetInfo {
         name: "Custom",
         description: "User-defined design rules",
@@ -502,6 +506,17 @@ pub(crate) async fn apply_design_rules_preset(
     };
 
     let mut new_rules = match body.preset.as_str() {
+        "Custom" => DesignRulesConfig {
+            preset: "Custom".into(),
+            ..project.design_rules.clone()
+        },
+        "JLCPCB Standard Multilayer" => DesignRulesConfig {
+            preset: body.preset.clone(),
+            ..DesignRulesConfig::jlcpcb_four_layer()
+        },
+        "JLCPCB HDI 1-step" => DesignRulesConfig::jlcpcb_hdi(1),
+        "JLCPCB HDI 2-step" => DesignRulesConfig::jlcpcb_hdi(2),
+        "JLCPCB HDI 3-step" => DesignRulesConfig::jlcpcb_hdi(3),
         "JLCPCB 2-layer" => DesignRulesConfig::jlcpcb_default(),
         "JLCPCB 4-layer" => DesignRulesConfig::jlcpcb_four_layer(),
         _ => {
@@ -516,7 +531,18 @@ pub(crate) async fn apply_design_rules_preset(
     };
 
     // Assembly qualification is independent of the copper capability preset.
-    new_rules.jlcdfm_assembly_checks = project.design_rules.jlcdfm_assembly_checks;
+    if new_rules.hdi_steps.is_some() && new_rules.hdi_core(project.board.layer_count).is_none() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error:
+                    "Choose an even layer count with at least two core layers before applying HDI"
+                        .into(),
+            }),
+        )
+            .into_response();
+    }
+    new_rules.jlcdfm_assembly_checks |= project.design_rules.jlcdfm_assembly_checks;
     new_rules.dfm_process_approvals = project.design_rules.dfm_process_approvals.clone();
     new_rules.dfm_owner_process_acceptances =
         project.design_rules.dfm_owner_process_acceptances.clone();
@@ -671,6 +697,48 @@ mod tests {
             updated.default_track_width
         );
         assert_eq!(stored.design_rules.min_clearance, updated.min_clearance);
+    }
+
+    #[tokio::test]
+    async fn hdi_preset_validates_layers_and_keeps_process_on_custom_edits() {
+        let state = test_state();
+        insert_project(&state, "hdi").await;
+        let app = config_app(state.clone());
+        let apply = || {
+            Request::post("/api/v1/projects/hdi/design-rules-config/preset")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"preset":"JLCPCB HDI 2-step"}"#))
+                .unwrap()
+        };
+        assert_eq!(
+            app.clone().oneshot(apply()).await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
+        state
+            .projects
+            .write()
+            .await
+            .get_mut("hdi")
+            .unwrap()
+            .board
+            .layer_count = 10;
+        assert_eq!(
+            app.clone().oneshot(apply()).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let edit = Request::put("/api/v1/projects/hdi/design-rules-config")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                r#"{"preset":"Custom","default_track_width":1.1}"#,
+            ))
+            .unwrap();
+        assert_eq!(app.oneshot(edit).await.unwrap().status(), StatusCode::OK);
+        let projects = state.projects.read().await;
+        let rules = &projects["hdi"].design_rules;
+        assert_eq!(rules.hdi_core(10), Some((2, 7)));
+        assert!(rules.jlcdfm_assembly_checks);
+        assert_eq!(rules.min_track_width, 0.9);
+        assert_eq!(rules.min_via_drill, 2.5);
     }
 
     #[tokio::test]

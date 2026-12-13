@@ -98,7 +98,8 @@ pub fn endpoint_contact<P>(
     }
     if project.board.vias.iter().any(|v| {
         same(&v.net_name, &t.net_name)
-            && distance(p, [v.x, v.y]) <= (t.width + v.diameter) / 2.0 + EPS
+            && v.connects_layer(&t.layer)
+            && distance(p, [v.x, v.y]) <= (t.width + v.diameter_on(&t.layer)) / 2.0 + EPS
     }) {
         return EndpointContact::Via;
     }
@@ -223,7 +224,7 @@ impl<'a> ContactIndex<'a> {
                 nets.entry(net)
                     .or_default()
                     .vias
-                    .insert(i, c, c, v.diameter / 2.0);
+                    .insert(i, c, c, v.max_diameter() / 2.0);
             }
         }
         for (i, u) in traces.iter().enumerate() {
@@ -264,7 +265,8 @@ impl<'a> ContactIndex<'a> {
             if cells.vias.any(p, reach, |i| {
                 let v = &self.project.board.vias[i];
                 same(&v.net_name, &t.net_name)
-                    && distance(p, [v.x, v.y]) <= (t.width + v.diameter) / 2.0 + EPS
+                    && v.connects_layer(&t.layer)
+                    && distance(p, [v.x, v.y]) <= (t.width + v.diameter_on(&t.layer)) / 2.0 + EPS
             }) {
                 return EndpointContact::Via;
             }
@@ -483,7 +485,9 @@ fn inside_terminal_copper(project: &Project, pads: &[(GerberFlash, bool)], t: &B
                 && on_layer(pad, *back, &t.layer)
                 && Land::from_pad(pad).point_sdf(p[0], p[1]) <= EPS
         }) || project.board.vias.iter().any(|v| {
-            same(&v.net_name, &t.net_name) && distance(p, [v.x, v.y]) <= v.diameter / 2.0 + EPS
+            same(&v.net_name, &t.net_name)
+                && v.connects_layer(&t.layer)
+                && distance(p, [v.x, v.y]) <= v.diameter_on(&t.layer) / 2.0 + EPS
         })
     };
     (0..=8).all(|k| {
@@ -822,7 +826,8 @@ pub fn geometry_issues(
                 continue;
             }
             let same_vp_net = same_net(p.net.as_deref(), v.net_name.as_deref());
-            let minimum = policy.via_pad(v.net_name.as_deref(), p.net.as_deref());
+            let minimum =
+                policy.via_pad_for(v.net_name.as_deref(), p.net.as_deref(), v.is_through());
             if let Some((kind, gap)) = check_via_vs_pad(
                 v.x,
                 v.y,
@@ -962,6 +967,18 @@ pub fn geometry_issues(
     }
     for v in &project.board.vias {
         let mut layers = BTreeSet::new();
+        // Two plated barrels in consecutive dielectric spans carry
+        // current through their shared landing, even without a trace.
+        if !v.is_through() {
+            for other in &project.board.vias {
+                if same(&v.net_name, &other.net_name)
+                    && !v.drill_overlaps(other)
+                    && crate::common::connectivity::vias_touch(v, other)
+                {
+                    layers.extend(v.shared_layers(other, &via_copper_layers));
+                }
+            }
+        }
         // A real SMD terminal is functional even when its copper is exactly
         // the same size as the VIP annulus. Otherwise an equal-diameter BGA
         // land is erased from the layer count by extends_beyond_via below.
@@ -973,6 +990,7 @@ pub fn geometry_issues(
                 && !pad.mechanical
                 && pad.component_path.is_some()
                 && !pad.pin.trim().is_empty()
+                && v.connects_layer(side(*back))
                 && same(&pad.net, &v.net_name)
                 && Land::from_pad(pad).point_sdf(v.x, v.y) <= -v.drill / 2.0 + EPS
             {

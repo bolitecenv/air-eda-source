@@ -83,7 +83,6 @@ describe('busRefusal', () => {
 describe('snapDragEndpointTarget', () => {
   const dragged: PcbSegment = {
     id: 'ar-clean-via-4',
-    kind: 'trace',
     layer: 'front_copper',
     netName: 'PIN_20_BOOT1',
     width: 1.6,
@@ -143,7 +142,6 @@ describe('snapDragEndpointTarget', () => {
     ];
     const peer: PcbSegment = {
       id: 'other-trace',
-      kind: 'trace',
       layer: 'front_copper',
       netName: 'PIN_20_BOOT1',
       width: 1.6,
@@ -154,7 +152,6 @@ describe('snapDragEndpointTarget', () => {
     };
     const sameCornerConnected: PcbSegment = {
       id: 'corner-peer',
-      kind: 'trace',
       layer: 'front_copper',
       netName: 'PIN_20_BOOT1',
       width: 1.6,
@@ -211,7 +208,8 @@ describe('snapDragEndpointTarget', () => {
       side: 'front',
       plated: false,
       angle: 0,
-      shape: 'rect',
+      refdes: 'R7',
+      component_path: null,
     };
     expect(blocksDragForInteriorContacts({ endpoint: 'end', group: [dragged] }, [dragged], [], [r7Pad])).toBe(false);
     expect(blocksDragForInteriorContacts({ endpoint: undefined, group: [dragged] }, [dragged], [], [r7Pad])).toBe(true);

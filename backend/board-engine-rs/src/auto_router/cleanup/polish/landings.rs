@@ -87,7 +87,7 @@ pub(super) fn settle(
                     &|_| false,
                 )
             };
-            let best = plan(q, nt, &adj, &group, &used, clear);
+            let best = plan(q, nt, &adj, &group, &used, pads, clear);
             if let Some(edits) = best {
                 for (i, t) in edits {
                     q.board.traces[i] = t;
@@ -138,6 +138,7 @@ fn plan(
     adj: &Junctions,
     group: &[End],
     used: &BTreeSet<usize>,
+    pads: &[BoardPad],
     clear: impl Fn(&BoardTrace) -> bool,
 ) -> Option<Vec<(usize, BoardTrace)>> {
     let ts = &q.board.traces;
@@ -216,13 +217,25 @@ fn plan(
                             length(&[far, (v.x, v.y)])
                                 <= (v.diameter_on(&t.layer) + t.width) / 2. + EPS
                         });
-                    let Some(v) = via else { continue 'site };
-                    let center = (v.x, v.y);
+                    let land = if via.is_none() && q.design_rules.hdi_steps.is_some() {
+                        pads.iter().find(|p| {
+                            p.net == t.net_name
+                                && pad_on(p, &t.layer)
+                                && p.land().point_sdf(far.0, far.1) <= EPS
+                        })
+                    } else {
+                        None
+                    };
+                    if via.is_none() && land.is_none() {
+                        continue 'site;
+                    }
                     let Some(p) = (0..=12)
                         .flat_map(|j| [j, -j])
                         .map(|j| along(base, u, j as f64 * 0.1))
                         .find(|&p| {
-                            length(&[p, center]) <= v.diameter_on(&t.layer) / 2. + EPS
+                            (via.is_some_and(|v| {
+                                length(&[p, (v.x, v.y)]) <= v.diameter_on(&t.layer) / 2. + EPS
+                            }) || land.is_some_and(|pad| pad.land().point_sdf(p.0, p.1) <= EPS))
                                 && clear(&moved(t, k, at, p))
                         })
                     else {
@@ -250,6 +263,150 @@ fn plan(
     best
 }
 
+// A two-leg link shorter than its width can have overlapping outer caps
+// even though its elbow is already exact. Replace the elbow with the nearest
+// octilinear stroke only if it still touches all the same copper.
+pub(super) fn compact(
+    q: &mut Project,
+    nt: usize,
+    pads: &[BoardPad],
+    graphics: &[BoardTrace],
+    outline: Option<&Vec<[f64; 2]>>,
+) {
+    use crate::common::connectivity::{trace_touches_pad, traces_touch, via_touches_trace};
+    let mut adj = Junctions::new();
+    for (i, t) in q.board.traces.iter().enumerate() {
+        for (k, p) in ends(t).into_iter().enumerate() {
+            adj.entry((t.net_name.clone(), t.layer.clone(), junction(p)))
+                .or_default()
+                .push((i, k));
+        }
+    }
+    let mut pairs: Vec<_> = adj.values().filter(|v| v.len() == 2).collect();
+    pairs.sort_unstable();
+    let mut used = BTreeSet::new();
+    for pair in pairs {
+        let [(i, k), (j, h)] = [pair[0], pair[1]];
+        if i < nt || j < nt || i == j || used.contains(&i) || used.contains(&j) {
+            continue;
+        }
+        let ts = &q.board.traces;
+        let (a, b) = (&ts[i], &ts[j]);
+        let (x, y) = (ends(a)[1 - k], ends(b)[1 - h]);
+        let tip = ends(a)[k];
+        let loose = |p| adj[&(a.net_name.clone(), a.layer.clone(), junction(p))].len() == 1;
+        if !loose(x)
+            || !loose(y)
+            || a.width != b.width
+            || length(&[x, y]) > a.width + EPS
+            || (dot(unit(diff(x, tip)), unit(diff(y, tip))) + std::f64::consts::FRAC_1_SQRT_2).abs()
+                > EPS
+        {
+            continue;
+        }
+        // A wide power connection can be shorter than its own width
+        // when search stops at the first grid cell inside an SMD land.
+        // Extend the free ends towards the land centres along the existing
+        // headings before considering any replacement of the elbow.
+        let extend = |t: &BoardTrace, k: usize, tip: Point| {
+            let u = unit(diff(tip, ends(t)[k]));
+            let pad = pads.iter().find(|p| {
+                p.net == t.net_name
+                    && pad_on(p, &t.layer)
+                    && p.land().point_sdf(tip.0, tip.1) <= EPS
+            })?;
+            let n = dot(diff((pad.cx, pad.cy), tip), u);
+            if n <= EPS || n > t.width {
+                return None;
+            }
+            let end = along(tip, u, n);
+            if pad.land().point_sdf(end.0, end.1) > EPS
+                || !segment_clears_board(
+                    q,
+                    pads,
+                    ts,
+                    graphics,
+                    outline,
+                    &t.layer,
+                    t.net_name.as_deref(),
+                    t.width,
+                    tip,
+                    end,
+                    &|_| false,
+                )
+            {
+                return None;
+            }
+            Some(moved(t, 1 - k, end, ends(t)[k]))
+        };
+        let left = extend(a, k, x);
+        let right = extend(b, h, y);
+        if length(&[
+            ends(left.as_ref().unwrap_or(a))[1 - k],
+            ends(right.as_ref().unwrap_or(b))[1 - h],
+        ]) > a.width + EPS
+        {
+            if let Some(t) = left {
+                q.board.traces[i] = t;
+            }
+            if let Some(t) = right {
+                q.board.traces[j] = t;
+            }
+            used.extend([i, j]);
+            continue;
+        }
+        let mut dirs = [(1., 0.), (0., 1.), unit((1., 1.)), unit((1., -1.))];
+        dirs.sort_by(|&u, &v| {
+            cross(diff(y, x), u)
+                .abs()
+                .total_cmp(&cross(diff(y, x), v).abs())
+        });
+        for u in dirs {
+            let mid = ((x.0 + y.0) / 2., (x.1 + y.1) / 2.);
+            let project = |p| along(mid, u, dot(diff(p, mid), u));
+            let (s, e) = (project(x), project(y));
+            if length(&[s, e]) < EPS || length(&[s, x]) > a.width / 4. {
+                continue;
+            }
+            let t = moved(a, 0, s, e);
+            if !segment_clears_board(
+                q,
+                pads,
+                ts,
+                graphics,
+                outline,
+                &t.layer,
+                t.net_name.as_deref(),
+                t.width,
+                s,
+                e,
+                &|_| false,
+            ) {
+                continue;
+            }
+            if pads.iter().any(|p| {
+                p.net == t.net_name
+                    && (trace_touches_pad(a, p) || trace_touches_pad(b, p))
+                    && !trace_touches_pad(&t, p)
+            }) || q.board.vias.iter().any(|v| {
+                v.net_name == t.net_name
+                    && (via_touches_trace(v, a) || via_touches_trace(v, b))
+                    && !via_touches_trace(v, &t)
+            }) || ts.iter().any(|r| {
+                r.net_name == t.net_name
+                    && (traces_touch(a, r) || traces_touch(b, r))
+                    && !traces_touch(&t, r)
+            }) {
+                continue;
+            }
+            q.board.traces[i] = t;
+            q.board.traces[j].net_name = None;
+            used.extend([i, j]);
+            break;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,6 +432,31 @@ mod tests {
             None,
             &ProgressReporter::new(None, String::new()),
         );
+    }
+
+    #[test]
+    fn hdi_short_elbow_preserves_fixed_and_shared_endpoints() {
+        let mut p = Project::default();
+        p.design_rules = core_rs::DesignRulesConfig::jlcpcb_hdi(2);
+        let a = trace("ar-a", (5., 5.), (5.5, 5.5));
+        let b = trace("ar-b", (5.5, 5.5), (6., 5.5));
+        p.board.traces = vec![a.clone(), b.clone()];
+        compact(&mut p, 1, &[], &[], None);
+        assert!(p.board.traces.iter().all(|t| t.net_name.is_some()));
+        p.board.traces.push(trace("fixed", (6., 5.5), (12., 5.5)));
+        compact(&mut p, 0, &[], &[], None);
+        assert!(p.board.traces.iter().all(|t| t.net_name.is_some()));
+        p.board.traces = vec![a, b];
+        compact(&mut p, 0, &[], &[], None);
+        assert_eq!(
+            p.board
+                .traces
+                .iter()
+                .filter(|t| t.net_name.is_some())
+                .count(),
+            1
+        );
+        assert_eq!(p.board.traces[0].width, 1.6);
     }
 
     #[test]

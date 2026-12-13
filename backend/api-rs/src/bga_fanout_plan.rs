@@ -393,6 +393,15 @@ fn via_sizes(project: &Project, request: &BgaFanoutPlanRequest) -> Vec<(ViaSize,
             "requested",
         )];
     }
+    if r.hdi_steps.is_some() && request.style == FanoutStyle::ViaInPad {
+        return vec![(
+            ViaSize {
+                diameter: 2.5,
+                drill: 1.,
+            },
+            "HDI laser",
+        )];
+    }
     let default = ViaSize {
         diameter: r.default_via_diameter,
         drill: r.default_via_drill,
@@ -743,6 +752,8 @@ fn plan_bga_fanout(
     });
     let tag = id_part(&package.refdes);
     let mut planned: Vec<Escape> = Vec::new();
+    let mut hdi = (project.design_rules.hdi_steps.is_some() && style == FanoutStyle::ViaInPad)
+        .then(|| project.clone());
     for ball in &targets {
         let pad = ball.pad;
         let net = pad.net.clone();
@@ -769,7 +780,36 @@ fn plan_bga_fanout(
                 stack: None,
             };
             let in_pad = style == FanoutStyle::ViaInPad;
-            if let Some(reason) = via_conflict(&via, pad, in_pad, &obstacles, &planned, &rules) {
+            let mut via = via;
+            if let Some(scratch) = &hdi {
+                let layers = core_rs::copper_layer_names(scratch.board.layer_count);
+                let i = if pad.side == "back" {
+                    layers.len() - 2
+                } else {
+                    0
+                };
+                via = crate::auto_router::hdi_transfer(scratch, via, &layers[i], &layers[i + 1])?;
+                if (via.diameter - size.diameter).abs() > EPS
+                    || (via.drill - size.drill).abs() > EPS
+                {
+                    return Err("The HDI fanout uses 0.10 mm laser holes with 0.25 mm lands".into());
+                }
+                let scene = board_engine_rs::common::via_clearance_scene::build_via_clearance_scene(
+                    scratch,
+                    &pads,
+                    net.as_deref().unwrap_or_default(),
+                    via.diameter,
+                    via.drill,
+                    (i, i + 1),
+                );
+                let outline = crate::common::geometry::board_outline_polygon(&scratch.board);
+                if let Some(v) = scene.check(x, y, outline.as_deref()) {
+                    first_reason.get_or_insert(v.format_message());
+                    continue;
+                }
+            } else if let Some(reason) =
+                via_conflict(&via, pad, in_pad, &obstacles, &planned, &rules)
+            {
                 first_reason.get_or_insert(reason);
                 continue;
             }
@@ -801,6 +841,9 @@ fn plan_bga_fanout(
                 e.via.id = unique_id(e.via.id.clone(), &mut taken);
                 if let Some(t) = &mut e.trace {
                     t.id = unique_id(t.id.clone(), &mut taken);
+                }
+                if let Some(scratch) = &mut hdi {
+                    scratch.board.vias.push(e.via.clone());
                 }
                 planned.push(e);
             }

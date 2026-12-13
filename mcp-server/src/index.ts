@@ -558,16 +558,16 @@ server.registerTool(
           jlcdfm_assembly_checks: z.boolean().optional().describe("Enable manufacturing DFM using saved copper clearances. Assembly recommendations are information; actual manufacturing violations and unconfirmed via-in-pad processes block fabrication. Preview export remains available."),
           dfm_process_approvals: z.array(z.object({
             geometry_key: z.string().startsWith("via-in-pad-v1:"),
-            process: z.literal("epoxy_filled_capped"),
+            process: z.enum(["epoxy_filled_capped", "copper_filled_planarized"]),
             evidence: z.string().trim().min(1),
             reviewed_by: z.string().trim().min(1),
           }).strict()).optional().describe("Recorded manufacturer process qualifications only. Copy the current DFM_VIA_IN_PAD_PROCESS detail requirement key exactly; provide real evidence and reviewer, never invent them to clear a gate. Geometry changes invalidate the qualification. Does not waive spacing, shorts, annular rings or topology."),
           dfm_owner_process_acceptances: z.array(z.object({
             geometry_key: z.string().startsWith("via-in-pad-v1:"),
-            process: z.literal("epoxy_filled_capped"),
+            process: z.enum(["epoxy_filled_capped", "copper_filled_planarized"]),
             reason: z.string().trim().min(1),
             accepted_by: z.string().trim().min(1),
-          }).strict()).optional().describe("Explicit designer/project-owner acceptance, only when authorized by the user. Copy the exact current DFM_VIA_IN_PAD_PROCESS requirement key. Removes only that geometry's process blocker; epoxy fill, planarization and copper capping remain mandatory. Keeps manufacturer confirmation unverified and does not waive any geometry/electrical rule. Omit to preserve; use [] to revoke all owner acceptances."),
+          }).strict()).optional().describe("Explicit designer/project-owner acceptance, only when authorized by the user. Copy the exact current DFM_VIA_IN_PAD_PROCESS requirement key. Removes only that geometry's process blocker; the specified epoxy or laser copper-fill process remains mandatory. Keeps manufacturer confirmation unverified and does not waive any geometry/electrical rule. Omit to preserve; use [] to revoke all owner acceptances."),
           min_clearance: z.number().optional(),
           min_edge_clearance: z.number().optional(),
           min_via_clearance: z.number().optional(),
@@ -606,10 +606,10 @@ server.registerTool(
   {
     description:
       "Apply a named manufacturing preset to a project's design rules (e.g. 'JLCPCB 2-layer', " +
-      "'JLCPCB 4-layer'). This replaces all design-rule values with the preset defaults.",
+      "'JLCPCB HDI 2-step'). Set an even copper layer count first. HDI requires at least two core layers. Net classes and source rules are preserved.",
     inputSchema: z.object({
       project_id: z.string(),
-      preset: z.enum(["JLCPCB 2-layer", "JLCPCB 4-layer"]).describe("Manufacturing preset name"),
+      preset: z.enum(["JLCPCB 2-layer", "JLCPCB 4-layer", "JLCPCB Standard Multilayer", "JLCPCB HDI 1-step", "JLCPCB HDI 2-step", "JLCPCB HDI 3-step", "Custom"]).describe("Manufacturing preset name"),
     }),
   },
   tool(async ({ project_id, preset }) => {
@@ -628,7 +628,7 @@ server.registerTool(
   "list_design_rules_presets",
   {
     description:
-      "List the available manufacturing presets (JLCPCB 2-layer, JLCPCB 4-layer, Custom).",
+      "List the available manufacturing presets (JLCPCB 2-layer, JLCPCB 4-layer, Standard Multilayer, HDI 1–3 step, Custom).",
     inputSchema: z.object({}),
   },
   tool(async () => ok(await get("/api/v1/design-rules-presets"))),

@@ -1,5 +1,6 @@
 //! Measure physical connectivity on a fresh in-memory copy of a self-contained
 //! project. Arguments: project.json [routing time limit in seconds] [trials].
+//! Use project.json --keep [trials] for additive HDI routing with the existing copper.
 //! Use project.json --inspect to independently remeasure existing copper.
 //! Use project.json --resume fixed.json to refine the generated suffix of an
 //! existing result. The fixed project must contain the exact copper prefix.
@@ -120,7 +121,8 @@ fn main() {
     let mode = args.next();
     let inspect = mode.as_deref() == Some("--inspect");
     let resume = mode.as_deref() == Some("--resume");
-    let seconds: u64 = if inspect || resume {
+    let keep = mode.as_deref() == Some("--keep");
+    let seconds: u64 = if inspect || resume || keep {
         0
     } else {
         mode.map(|s| s.parse().unwrap()).unwrap_or(0)
@@ -209,6 +211,12 @@ fn main() {
             "fixed vias differ"
         );
         Some((nt, nv))
+    } else if keep {
+        assert!(
+            p.design_rules.hdi_steps.is_some(),
+            "--keep requires an HDI profile"
+        );
+        None
     } else {
         p.board.traces.retain(|t| !layers.contains(&t.layer));
         p.board.vias.clear();
@@ -306,6 +314,7 @@ fn main() {
         "steps": latest.step,
         "iterations": iterations,
         "resumed": resume,
+        "kept_input_copper": keep,
         "committed_before_cleanup": latest.routed,
         "start": start,
         "end": end,

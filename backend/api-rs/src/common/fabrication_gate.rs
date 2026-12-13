@@ -127,6 +127,20 @@ pub(crate) fn configuration_issues(project: &Project) -> Vec<ValidationIssue> {
         }
     }
     issues.extend(via_span_issues(project));
+    if project.design_rules.hdi_steps.is_some() {
+        let stack = project.board.stackup.as_ref();
+        if !stack
+            .and_then(|s| s.copper_finish.as_deref())
+            .is_some_and(|f| f.eq_ignore_ascii_case("ENIG"))
+        {
+            issues.push(ValidationIssue {
+                code:"MFG_HDI_STACKUP_REQUIRED".into(), severity:ValidationSeverity::Error,
+                message:"The JLCPCB HDI profile requires a verified stackup with dielectric depths and ENIG finish".into(),
+                hint:Some("Confirm the fabricator's layer pairs, dielectric thicknesses and finish. A preset alone does not specify a physical stackup.".into()),
+                location:None,detail:None,
+            });
+        }
+    }
     if let Some(stackup) = &project.board.stackup {
         let problems = stackup.problems(project.board.layer_count);
         if !problems.is_empty() {
@@ -178,7 +192,15 @@ pub(crate) fn recorded_via_process(
     issues
         .iter()
         .any(|i| {
-            i.code == "DFM_VIA_IN_PAD_PROCESS" && matches!(i.severity, ValidationSeverity::Info)
+            i.code == "DFM_VIA_IN_PAD_PROCESS"
+                && matches!(i.severity, ValidationSeverity::Info)
+                && !i.detail.as_ref().is_some_and(|d| {
+                    d.requirements.iter().any(|r| {
+                        r.actual_value
+                            .as_deref()
+                            .is_some_and(|v| v.starts_with("copper_filled_planarized;"))
+                    })
+                })
         })
         .then_some(crate::export::GerberViaProcess::EpoxyFilledCapped)
 }

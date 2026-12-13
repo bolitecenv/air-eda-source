@@ -609,6 +609,7 @@ mod tests {
                 max_layer: 1,
                 edge_clearance: 3.0,
                 min_via_hole_clearance: 2.0,
+                same_net_hole_clearance: None,
                 min_hole_clearance: None,
                 pads: vec![
                     ViaCheckPad {

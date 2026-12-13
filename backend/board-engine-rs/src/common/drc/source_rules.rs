@@ -14,7 +14,7 @@ use core_rs::{
 };
 use std::collections::{BTreeMap, HashMap};
 
-pub(super) fn issues(
+pub(crate) fn issues(
     project: &Project,
     library: &HashMap<String, ComponentFootprint>,
 ) -> Vec<ValidationIssue> {

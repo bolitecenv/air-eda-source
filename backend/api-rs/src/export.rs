@@ -2031,7 +2031,16 @@ pub(crate) fn generate_gerber_files_with_process(
             span.1,
             kind
         );
-        if via_process.is_some() && function == "Plated" {
+        if project.design_rules.hdi_steps.is_some()
+            && function == "Plated"
+            && span != (1, layer_count)
+        {
+            if project.design_rules.hdi_core(layer_count) == Some((span.0 - 1, span.1 - 1)) {
+                drill.push_str("; HDI core: mechanical drill, resin fill and copper cap.\n");
+            } else {
+                drill.push_str("; HDI build-up: laser drill, copper fill and planarize.\n");
+            }
+        } else if via_process.is_some() && function == "Plated" {
             drill.push_str("; BoardVia holes only: epoxy fill, planarize, copper cap both faces.\n; Leave ComponentDrill and MechanicalDrill holes open.\n");
         }
         for ((size, aperture_function), (tool, _)) in tools {
@@ -2838,7 +2847,13 @@ pub(crate) async fn export_gerber(
             blocking_issues: issues,
             via_process,
             via_process_acceptance,
-            via_process_scope: via_process.map(|_| "all_board_vias"),
+            via_process_scope: via_process.map(|_| {
+                if project.design_rules.hdi_steps.is_some() {
+                    "through_board_vias"
+                } else {
+                    "all_board_vias"
+                }
+            }),
         }),
     )
         .into_response()
@@ -2849,6 +2864,98 @@ mod tests {
     use super::*;
     use crate::common::footprint::KicadSilkDto;
     use crate::{FootprintBody, FootprintModel, FootprintPad};
+
+    #[test]
+    fn hdi_pair_drills_and_process_gate() {
+        use crate::common::fabrication_gate::{blocks_fabrication, configuration_issues};
+        use core_rs::{BoardVia, ViaKind, ViaStack};
+        let mut p = Project::new("hdi");
+        p.board.layer_count = 10;
+        p.design_rules = core_rs::DesignRulesConfig::jlcpcb_hdi(2);
+        let layers = core_rs::copper_layer_names(10);
+        for (a, b) in [(0, 1), (1, 2), (2, 7), (7, 8), (8, 9)] {
+            let core = a == 2;
+            p.board.vias.push(BoardVia {
+                id: format!("v{a}"),
+                x: 60.,
+                y: 70.,
+                net_name: Some("GND".into()),
+                diameter: if core { 3.5 } else { 2.5 },
+                drill: if core { 1.5 } else { 1. },
+                stack: Some(ViaStack {
+                    kind: if core {
+                        ViaKind::Buried
+                    } else {
+                        ViaKind::Micro
+                    },
+                    start_layer: layers[a].clone(),
+                    end_layer: layers[b].clone(),
+                    filling: Some(true),
+                    capping: Some(true),
+                    layer_diameters: Default::default(),
+                }),
+            });
+        }
+        assert!(configuration_issues(&p)
+            .iter()
+            .any(|i| i.code == "MFG_HDI_STACKUP_REQUIRED" && blocks_fabrication(i)));
+        let files = generate_gerber_files(&p, &HashMap::new());
+        verify_hdi_drills(&p, &files);
+        assert!(!files["hdi.drl"].contains("ViaDrill"));
+    }
+
+    fn verify_hdi_drills(p: &Project, files: &std::collections::BTreeMap<String, String>) {
+        let n = p.board.layer_count;
+        let mut pairs = std::collections::BTreeMap::new();
+        for via in p.board.vias.iter().filter(|v| !v.is_through()) {
+            let (a, b) = via.layer_span();
+            *pairs.entry((a + 1, b.min(n - 1) + 1)).or_insert(0usize) += 1;
+        }
+        assert!(!pairs.is_empty());
+        for ((a, b), count) in pairs {
+            let tag = format!("TF.FileFunction,Plated,{a},{b},");
+            let matches: Vec<_> = files.values().filter(|data| data.contains(&tag)).collect();
+            assert_eq!(matches.len(), 1);
+            let data = matches[0];
+            assert_eq!(data.lines().filter(|l| l.starts_with('X')).count(), count);
+            let core = p.design_rules.hdi_core(n) == Some((a - 1, b - 1));
+            assert!(data.contains(if core {
+                "mechanical drill"
+            } else {
+                "laser drill"
+            }));
+            assert!(data.contains(if core { "C0.1500" } else { "C0.1000" }));
+            println!("L{a}-L{b}: {count}");
+        }
+    }
+
+    /// Audit a locally routed measurement without checking customer data into Git.
+    #[test]
+    #[ignore = "set AIR_HDI_PROJECT to a routed HDI measurement"]
+    fn hdi_local_manufacturing_preview() {
+        let path = std::env::var("AIR_HDI_PROJECT").unwrap();
+        let p: Project = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let lib = p
+            .library
+            .footprints
+            .iter()
+            .map(|(k, v)| (k.clone(), ComponentFootprint::from_record(k, v).unwrap()))
+            .collect();
+        pth_drill_gate(&p, &lib).unwrap();
+        let issues =
+            crate::projects::board_design_check_issues(&p, &lib, std::path::Path::new("."));
+        let mut counts = std::collections::BTreeMap::new();
+        for i in issues
+            .iter()
+            .filter(|i| crate::common::fabrication_gate::blocks_fabrication(i))
+        {
+            *counts.entry(i.code.as_str()).or_insert(0usize) += 1;
+        }
+        println!("Fabrication blockers: {counts:?}");
+        let files = generate_gerber_files(&p, &lib);
+        assert!(verify_gerber_outline(&p, &lib, &files).is_empty());
+        verify_hdi_drills(&p, &files);
+    }
 
     #[test]
     fn native_profile_gerber_retains_circle_and_fillet_arcs() {

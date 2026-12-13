@@ -10,17 +10,18 @@ export type DesignRulesConfig = {
   jlcdfm_assembly_checks?: boolean;
   dfm_process_approvals?: Array<{
     geometry_key: string;
-    process: 'epoxy_filled_capped';
+    process: 'epoxy_filled_capped' | 'copper_filled_planarized';
     evidence: string;
     reviewed_by: string;
   }>;
   dfm_owner_process_acceptances?: Array<{
     geometry_key: string;
-    process: 'epoxy_filled_capped';
+    process: 'epoxy_filled_capped' | 'copper_filled_planarized';
     reason: string;
     accepted_by: string;
   }>;
   preset: string;
+  hdi_steps?: number;
   min_clearance: number;
   min_edge_clearance: number;
   min_via_clearance: number;

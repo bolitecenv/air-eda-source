@@ -200,6 +200,17 @@ impl<'a> ClearancePolicy<'a> {
         }
     }
 
+    /// The provisional HDI land exception is for a laser via. A mechanical
+    /// through barrel keeps the standard 0.20 mm foreign-pad clearance.
+    pub fn via_pad_for(&self, via: Option<&str>, pad: Option<&str>, through: bool) -> f64 {
+        let gap = self.via_pad(via, pad);
+        if self.rules.hdi_steps.is_some() && through && !same_net(via, pad) {
+            gap.max(2.0)
+        } else {
+            gap
+        }
+    }
+
     /// Via-to-via copper land clearance: same-net uses `min_via_clearance`; foreign-net raises via net classes.
     pub fn via_via_copper(&self, net_a: Option<&str>, net_b: Option<&str>) -> f64 {
         if same_net(net_a, net_b) {
@@ -229,7 +240,7 @@ impl<'a> ClearancePolicy<'a> {
     ) -> f64 {
         let copper = (d1 + d2) / 2.0 + self.via_via_copper(net1, net2);
         if drill_overlaps && drill1 > 0.0 && drill2 > 0.0 {
-            copper.max((drill1 + drill2) / 2.0 + self.rules.min_via_hole_clearance)
+            copper.max((drill1 + drill2) / 2.0 + self.rules.via_hole_gap(same_net(net1, net2)))
         } else {
             copper
         }
