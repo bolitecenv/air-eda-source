@@ -26,6 +26,37 @@ pub enum RouteMode {
     Astar,
 }
 
+/// Resume a dense-board search with an explicit fixed copper prefix.
+/// The caller supplies the number of leading traces and vias that must stay
+/// fixed. Only the generated suffix is eligible for exchange. Returns the
+/// number of search passes executed. Does not regenerate plane stitches.
+pub fn refine_generated_routes(
+    project: &mut Project,
+    library: &HashMap<String, ComponentFootprint>,
+    fixed_traces: usize,
+    fixed_vias: usize,
+    progress: &ProgressReporter,
+) -> usize {
+    if !project.board.diff_pair_constraints.is_empty()
+        || !project.board.power_paths.is_empty()
+        || fixed_traces > project.board.traces.len()
+        || fixed_vias > project.board.vias.len()
+        || project.board.traces[fixed_traces..]
+            .iter()
+            .any(|t| !t.id.starts_with("ar-") && !t.id.starts_with("stitch-"))
+        || project.board.vias[fixed_vias..]
+            .iter()
+            .any(|v| !v.id.starts_with("arv-") && !v.id.starts_with("stitch-"))
+    {
+        return 0;
+    }
+    let gaps = crate::common::connectivity::board_connectivity(project, library)
+        .open_connections
+        .len();
+    progress.mark_started(1, gaps, 7);
+    islands::finish(project, library, fixed_traces, fixed_vias, 8, progress)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn autoroute_project(
     project: &mut Project,
@@ -90,6 +121,7 @@ pub fn autoroute_project(
     };
     let used_fine = fine.is_some();
     let (best, iterations, remaining_shorts) = {
+        let mut executed = if used_fine { 1 } else { trials };
         let mut cand = if let Some(c) = fine {
             c
         } else if use_grid {
@@ -177,6 +209,43 @@ pub fn autoroute_project(
                 cand.unrouted_connections = updated;
                 cand.fallbacks = cand.unrouted_connections.len();
             }
+            if used_fine
+                && trials > 1
+                && scratch
+                    .board
+                    .traces
+                    .iter()
+                    .take(kept_traces.len())
+                    .map(|t| &t.id)
+                    .eq(kept_traces.iter().map(|t| &t.id))
+                && scratch
+                    .board
+                    .vias
+                    .iter()
+                    .take(kept_vias.len())
+                    .map(|v| &v.id)
+                    .eq(kept_vias.iter().map(|v| &v.id))
+            {
+                executed += islands::finish(
+                    &mut scratch,
+                    library,
+                    kept_traces.len(),
+                    kept_vias.len(),
+                    trials,
+                    progress,
+                );
+                cand.unrouted_connections =
+                    crate::common::connectivity::board_connectivity(&scratch, library)
+                        .open_connections
+                        .into_iter()
+                        .map(|c| UnroutedConnection {
+                            net: c.net_name,
+                            from: c.from,
+                            to: c.to,
+                        })
+                        .collect();
+                cand.fallbacks = cand.unrouted_connections.len();
+            }
             let kept_via_ids: BTreeSet<_> = kept_vias.iter().map(|v| v.id.as_str()).collect();
             cand.vias = scratch
                 .board
@@ -197,7 +266,7 @@ pub fn autoroute_project(
                 .sum();
         }
         let shorts = score_candidate(project, library, &kept_traces, &kept_vias, &cand).1;
-        (cand, if used_fine { 1 } else { trials }, shorts)
+        (cand, executed, shorts)
     };
 
     // Apply the winning candidate: replace routed-net traces/vias, keep the rest.

@@ -46,6 +46,8 @@ struct Map<'a> {
     width: f64,
     via: ViaSpec,
     penalize_jogs: bool,
+    tuning: Option<exchange::Tuning>,
+    history: HashMap<usize, u32>,
 }
 
 fn visit(g: &RouteGrid, a: P, b: P, r: f64, mut f: impl FnMut(usize, P)) {
@@ -67,7 +69,9 @@ impl Map<'_> {
             return;
         };
         let tr = (self.width + t.width) / 2. + self.rules.min_clearance;
-        let vr = (self.via.diameter + t.width) / 2. + self.rules.min_via_track_clearance;
+        let vr = (self.via.diameter + t.width) / 2.
+            + self.rules.min_via_track_clearance
+            + self.tuning.map_or(0., |t| t.margin);
         // Allow for the distance between adjacent samples at corners.
         let tr = tr.hypot(self.g.cell * 0.708);
         visit(&self.g, (t.x1, t.y1), (t.x2, t.y2), tr.max(vr), |i, p| {
@@ -124,6 +128,16 @@ impl Map<'_> {
         ends: &[Vec<usize>],
         limit: usize,
     ) -> Option<(usize, Vec<usize>)> {
+        self.solve(id, starts, ends, limit, None)
+    }
+    fn solve(
+        &mut self,
+        id: u16,
+        starts: &[usize],
+        ends: &[Vec<usize>],
+        limit: usize,
+        soft: Option<(&[u16], &[u16])>,
+    ) -> Option<(usize, Vec<usize>)> {
         if starts.is_empty()
             || ends.is_empty()
             || ends.len() >= BLOCK as usize
@@ -133,7 +147,10 @@ impl Map<'_> {
         }
         let cols = self.g.cols;
         // On deep stacks keep the component side accessible for fanout.
-        let surface = if self.layers.len() >= 6 { 8 } else { 0 };
+        let surface = self
+            .tuning
+            .and_then(|t| t.surface)
+            .unwrap_or(if self.layers.len() >= 6 { 8 } else { 0 });
         let mut x0 = cols;
         let mut x1 = 0;
         let mut y0 = self.g.rows;
@@ -150,11 +167,62 @@ impl Map<'_> {
         }
         // Weighted octile lower bound to the bounding box of all targets.
         // This bounded pass prioritizes finding a path over proving optimality.
+        // For dispersed islands a single bounding box may cover the whole
+        // board. A coarse two-pass distance transform guides the repair
+        // search toward the nearest occupied goal tile.
+        let tiles = cols.div_ceil(8);
+        let h = self.g.rows.div_ceil(8);
+        let mut distance = Vec::new();
+        if self.tuning.is_some() {
+            distance = vec![1_000_000u32; tiles * h];
+            for list in ends {
+                for &u in list {
+                    distance[(u % cols) / 8 + tiles * (u % self.n / cols / 8)] = 0;
+                }
+            }
+            for i in 0..distance.len() {
+                if i % tiles > 0 {
+                    distance[i] = distance[i].min(distance[i - 1] + 112);
+                }
+                if i >= tiles {
+                    distance[i] = distance[i].min(distance[i - tiles] + 112);
+                    if i % tiles > 0 {
+                        distance[i] = distance[i].min(distance[i - tiles - 1] + 160);
+                    }
+                    if i % tiles + 1 < tiles {
+                        distance[i] = distance[i].min(distance[i - tiles + 1] + 160);
+                    }
+                }
+            }
+            for i in (0..distance.len()).rev() {
+                if i % tiles + 1 < tiles {
+                    distance[i] = distance[i].min(distance[i + 1] + 112);
+                }
+                if i + tiles < distance.len() {
+                    distance[i] = distance[i].min(distance[i + tiles] + 112);
+                    if i % tiles > 0 {
+                        distance[i] = distance[i].min(distance[i + tiles - 1] + 160);
+                    }
+                    if i % tiles + 1 < tiles {
+                        distance[i] = distance[i].min(distance[i + tiles + 1] + 160);
+                    }
+                }
+            }
+        }
         let heuristic = |x: usize, y: usize| {
             let dx = x.abs_diff(x.clamp(x0, x1)) as u32;
             let dy = y.abs_diff(y.clamp(y0, y1)) as u32;
-            14 * dx.max(dy) + 6 * dx.min(dy)
+            (14 * dx.max(dy) + 6 * dx.min(dy)).max(
+                distance
+                    .get(x / 8 + tiles * (y / 8))
+                    .copied()
+                    .unwrap_or(0)
+                    .saturating_sub(140),
+            )
         };
+        let (pressure, via_pressure, via_cost) = self
+            .tuning
+            .map_or((0, 0, 260), |t| (t.pressure, t.via_pressure, t.via_cost));
         let mut queue = BinaryHeap::new();
         let mut changed = Vec::new();
         for &u in starts {
@@ -216,6 +284,14 @@ impl Map<'_> {
                 back = parent as usize;
             }
             let mut offer = |v: usize, nc: u32| {
+                let nc = nc
+                    + soft.map_or(0, |(tr, via)| {
+                        let foreign = !free(tr[v], id);
+                        let hit = u / self.n != v / self.n && !free(via[v % self.n], id);
+                        self.history.get(&v).copied().unwrap_or(0)
+                            + (if foreign { pressure } else { 0 })
+                            + (if hit { via_pressure } else { 0 })
+                    });
                 if nc >= self.cost[v] || !free(self.track[v], id) {
                     return;
                 }
@@ -259,7 +335,7 @@ impl Map<'_> {
             if free(self.barrel[u % self.n], id) {
                 for l in 0..self.layers.len() {
                     if l != u / self.n {
-                        offer(l * self.n + u % self.n, cost + 260);
+                        offer(l * self.n + u % self.n, cost + via_cost);
                     }
                 }
             }
@@ -314,6 +390,8 @@ fn build<'a>(
         rules,
         width,
         via,
+        tuning: None,
+        history: HashMap::new(),
         penalize_jogs: p.board.zones.is_empty(),
     };
     let ids: HashMap<_, _> = routes
@@ -502,6 +580,7 @@ fn endpoints(
             }
         });
     }
+    groups.remove(&usize::MAX);
     groups
         .into_values()
         .filter_map(|mut list| {
@@ -587,53 +666,9 @@ fn connect(
             let Some((j, path)) = m.search(id, &start, &groups, 350_000) else {
                 continue;
             };
-            let mut traces = vec![];
-            let mut vias: Vec<BoardVia> = vec![];
-            let mut i = 0;
-            while i + 1 < path.len() {
-                let u = path[i];
-                let a = m.pos(u);
-                let step = path[i + 1] as isize - u as isize;
-                i += 1;
-                if u / m.n != path[i] / m.n {
-                    vias.push(BoardVia {
-                        id: next(&format!("arv-{net}")),
-                        x: a.0,
-                        y: a.1,
-                        diameter: m.via.diameter,
-                        drill: m.via.drill,
-                        net_name: Some(net.clone()),
-                        stack: None,
-                    });
-                } else {
-                    while i + 1 < path.len() && path[i + 1] as isize - path[i] as isize == step {
-                        i += 1;
-                    }
-                    let b = m.pos(path[i]);
-                    traces.push(BoardTrace {
-                        id: next("ar-island"),
-                        layer: m.layers[u / m.n].clone(),
-                        width: r.width,
-                        net_name: Some(net.clone()),
-                        x1: a.0,
-                        y1: a.1,
-                        x2: b.0,
-                        y2: b.1,
-                    });
-                }
-            }
-            let spacing = ripup::via_spacing(
-                m.rules,
-                (m.via.diameter, m.via.drill),
-                (m.via.diameter, m.via.drill),
-            );
-            if vias.iter().enumerate().any(|(i, v)| {
-                vias[..i]
-                    .iter()
-                    .any(|w| (v.x - w.x).hypot(v.y - w.y) < spacing)
-            }) {
+            let Some((traces, vias)) = emit(m, &path, net, r.width, &mut next) else {
                 continue;
-            }
+            };
             for t in &traces {
                 m.trace(t, id);
             }
@@ -852,6 +887,8 @@ mod tests {
             width: 1.6,
             via: ViaSpec::default(),
             penalize_jogs: true,
+            tuning: None,
+            history: HashMap::new(),
         };
         let from = 3 * m.g.cols + 1;
         let goals = [vec![n + from + 10]];
@@ -864,3 +901,63 @@ mod tests {
         assert!(m.goal.iter().all(|&c| c == 0));
     }
 }
+
+fn emit(
+    m: &Map,
+    path: &[usize],
+    net: &String,
+    width: f64,
+    next: &mut impl FnMut(&str) -> String,
+) -> Option<(Vec<BoardTrace>, Vec<BoardVia>)> {
+    let mut traces = vec![];
+    let mut vias: Vec<BoardVia> = vec![];
+    let mut i = 0;
+    while i + 1 < path.len() {
+        let u = path[i];
+        let a = m.pos(u);
+        let step = path[i + 1] as isize - u as isize;
+        i += 1;
+        if u / m.n != path[i] / m.n {
+            vias.push(BoardVia {
+                id: next(&format!("arv-{net}")),
+                x: a.0,
+                y: a.1,
+                diameter: m.via.diameter,
+                drill: m.via.drill,
+                net_name: Some(net.clone()),
+                stack: None,
+            });
+        } else {
+            while i + 1 < path.len() && path[i + 1] as isize - path[i] as isize == step {
+                i += 1;
+            }
+            let b = m.pos(path[i]);
+            traces.push(BoardTrace {
+                id: next("ar-island"),
+                layer: m.layers[u / m.n].clone(),
+                width,
+                net_name: Some(net.clone()),
+                x1: a.0,
+                y1: a.1,
+                x2: b.0,
+                y2: b.1,
+            });
+        }
+    }
+    let spacing = ripup::via_spacing(
+        m.rules,
+        (m.via.diameter, m.via.drill),
+        (m.via.diameter, m.via.drill),
+    );
+    if vias.iter().enumerate().any(|(i, v)| {
+        vias[..i]
+            .iter()
+            .any(|w| (v.x - w.x).hypot(v.y - w.y) < spacing)
+    }) {
+        return None;
+    }
+
+    Some((traces, vias))
+}
+mod exchange;
+pub(super) use exchange::finish;

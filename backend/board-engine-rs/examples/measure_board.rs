@@ -1,5 +1,8 @@
 //! Measure physical connectivity on a fresh in-memory copy of a self-contained
-//! project. Arguments: project.json [routing time limit in seconds].
+//! project. Arguments: project.json [routing time limit in seconds] [trials].
+//! Use project.json --inspect to independently remeasure existing copper.
+//! Use project.json --resume fixed.json to refine the generated suffix of an
+//! existing result. The fixed project must contain the exact copper prefix.
 //! A zero limit runs to completion. A nonzero limit requests cancellation
 //! and measures the partial copper after cleanup. Use the same thread count
 //! and time limit for comparisons. The input file is never modified.
@@ -114,7 +117,19 @@ fn shape(p: &Project, pads: &[BoardPad]) -> Value {
 fn main() {
     let mut args = std::env::args().skip(1);
     let file = args.next().expect("project.json");
-    let seconds: u64 = args.next().map(|s| s.parse().unwrap()).unwrap_or(0);
+    let mode = args.next();
+    let inspect = mode.as_deref() == Some("--inspect");
+    let resume = mode.as_deref() == Some("--resume");
+    let seconds: u64 = if inspect || resume {
+        0
+    } else {
+        mode.map(|s| s.parse().unwrap()).unwrap_or(0)
+    };
+    let trials: usize = if resume {
+        8
+    } else {
+        args.next().map(|s| s.parse().unwrap()).unwrap_or(1)
+    };
     let mut p: Project = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     let lib: HashMap<_, _> = p
         .library
@@ -129,12 +144,10 @@ fn main() {
         .all(|part| lib.contains_key(&part.footprint_ref)));
     // Imported outlines share the trace list. Strip only routed copper.
     let layers = copper_layers(p.board.layer_count);
-    p.board.traces.retain(|t| !layers.contains(&t.layer));
+
     let outline = board_engine_rs::common::geometry::board_outline_polygon(&p.board);
     eprintln!("outline vertices: {:?}", outline.as_ref().map(Vec::len));
-    p.board.vias.clear();
-    p.board.zone_fills.clear();
-    p.board.imported_zone_fills = None;
+
     let measure = |p: &Project| -> Value {
         let c = board_connectivity(p, &lib);
         let mut required = 0;
@@ -166,6 +179,43 @@ fn main() {
             "copper_drc": drc
         })
     };
+    if inspect {
+        let pads = resolve_board_pads(&p, &lib);
+        println!(
+            "{}",
+            json!({"id":p.id,"parts":p.board.parts.len(),"layers":p.board.layer_count,
+            "end":measure(&p),"shape":shape(&p,&pads),"vias":p.board.vias.len(),"traces":p.board.traces.len()})
+        );
+        return;
+    }
+    let fixed = if resume {
+        let path = args.next().expect("missing fixed project");
+        let fixed: Project = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(fixed.id, p.id);
+        let nt = fixed.board.traces.len();
+        let nv = fixed.board.vias.len();
+        assert!(
+            nt <= p.board.traces.len() && nv <= p.board.vias.len(),
+            "fixed copper exceeds the result"
+        );
+        assert!(
+            serde_json::to_value(&fixed.board.traces).unwrap()
+                == serde_json::to_value(&p.board.traces[..nt]).unwrap(),
+            "fixed traces differ"
+        );
+        assert!(
+            serde_json::to_value(&fixed.board.vias).unwrap()
+                == serde_json::to_value(&p.board.vias[..nv]).unwrap(),
+            "fixed vias differ"
+        );
+        Some((nt, nv))
+    } else {
+        p.board.traces.retain(|t| !layers.contains(&t.layer));
+        p.board.vias.clear();
+        p.board.zone_fills.clear();
+        p.board.imported_zone_fills = None;
+        None
+    };
     let (routes, _, _) = collect_net_routes(&p, &lib, None);
     let edges: usize = routes
         .iter()
@@ -196,19 +246,30 @@ fn main() {
         });
     }
     let t = Instant::now();
-    let r = autoroute_project(
-        &mut p,
-        &lib,
-        None,
-        "front_copper",
-        RouteMode::Astar,
-        true,
-        false,
-        1,
-        None,
-        None,
-        &reporter,
-    );
+    let (iterations, unresolved, skipped, shorts) = if let Some((nt, nv)) = fixed {
+        let rounds = refine_generated_routes(&mut p, &lib, nt, nv, &reporter);
+        (rounds, Value::Null, Value::Null, Value::Null)
+    } else {
+        let r = autoroute_project(
+            &mut p,
+            &lib,
+            None,
+            "front_copper",
+            RouteMode::Astar,
+            true,
+            trials > 1,
+            trials,
+            None,
+            None,
+            &reporter,
+        );
+        (
+            r.iterations,
+            json!(r.unresolved_pins),
+            json!(r.skipped_parts),
+            json!(r.remaining_shorts),
+        )
+    };
     let elapsed = t.elapsed().as_secs_f64();
     let cancelled = cancel.load(Ordering::Relaxed);
     let progress = state.lock().unwrap();
@@ -225,11 +286,15 @@ fn main() {
     }
     let end = measure(&p);
     assert_eq!(start["required"], end["required"]);
-    // The router publishes the selected copper before trace cleanup. This
-    // benchmark starts without any pre-existing traces or vias.
+    // A resumed job reports only the mutable suffix before simplification.
     let mut raw = p.clone();
-    raw.board.traces.clone_from(&latest.partial_traces);
-    raw.board.vias.clone_from(&latest.partial_vias);
+    let (nt, nv) = fixed.unwrap_or_default();
+    if !resume || !latest.partial_traces.is_empty() || !latest.partial_vias.is_empty() {
+        raw.board.traces.truncate(nt);
+        raw.board.vias.truncate(nv);
+        raw.board.traces.extend_from_slice(&latest.partial_traces);
+        raw.board.vias.extend_from_slice(&latest.partial_vias);
+    }
     let pads = resolve_board_pads(&p, &lib);
     let result = json!({
         "before_cleanup": shape(&raw, &pads),
@@ -239,15 +304,17 @@ fn main() {
         "outline_vertices": outline.as_ref().map(Vec::len),
         "mst_edges": edges,
         "steps": latest.step,
+        "iterations": iterations,
+        "resumed": resume,
         "committed_before_cleanup": latest.routed,
         "start": start,
         "end": end,
         "seconds": elapsed,
         "limit": seconds,
         "cancelled": cancelled,
-        "unresolved": r.unresolved_pins,
-        "skipped": r.skipped_parts,
-        "shorts": r.remaining_shorts,
+        "unresolved": unresolved,
+        "skipped": skipped,
+        "shorts": shorts,
         "shape": shape(&p,&pads),
         "vias": p.board.vias.len(),
         "traces": p.board.traces.len()
