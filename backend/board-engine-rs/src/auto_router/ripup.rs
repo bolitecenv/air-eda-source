@@ -11,7 +11,7 @@ use crate::common::pad_geometry::Land;
 use crate::ComponentFootprint;
 use core_rs::{BoardTrace, BoardVia, Project};
 use serde::Serialize;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use tracing::info;
 
 #[derive(Debug, Clone, Serialize)]
@@ -207,6 +207,59 @@ pub fn score_candidate(
     (cost, shorts)
 }
 
+/// Compare emitted copper, including fixed tracks and pours. A grid connection
+/// may be redundant or removed by the clearance guard, so counting queue
+/// successes alone is insufficient. Lower ranks win.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct CopperRank {
+    shorts: usize,
+    violations: usize,
+    open: usize,
+    incomplete_nets: usize,
+    fallbacks: usize,
+    vias: usize,
+    segments: usize,
+    length: u64,
+}
+
+fn copper_rank(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    kept_traces: &[BoardTrace],
+    kept_vias: &[BoardVia],
+    candidate: &RouteCandidate,
+) -> CopperRank {
+    let mut scratch = project.clone();
+    scratch.board.traces = kept_traces
+        .iter()
+        .chain(&candidate.traces)
+        .cloned()
+        .collect();
+    scratch.board.vias = kept_vias.iter().chain(&candidate.vias).cloned().collect();
+    let violations = board_copper_drc_uncapped(&scratch, library);
+    let progress = crate::common::connectivity::board_connectivity(&scratch, library);
+    let mut open = 0;
+    let mut incomplete_nets = 0;
+    for net in progress.nets {
+        let missing = net.required_segments.saturating_sub(net.connected_segments);
+        open += missing;
+        incomplete_nets += usize::from(missing != 0);
+    }
+    CopperRank {
+        shorts: violations
+            .iter()
+            .filter(|v| v.code.ends_with("_SHORT"))
+            .count(),
+        violations: violations.len(),
+        open,
+        incomplete_nets,
+        fallbacks: candidate.fallbacks,
+        vias: candidate.vias.len(),
+        segments: candidate.traces.len(),
+        length: (candidate.wirelength * 1000.).round() as u64,
+    }
+}
+
 // ===================== Rip-up & retry router ===========================
 // A negotiated-congestion maze router (Freerouting-style). Connections are
 // routed one at a time on a shared two-layer occupancy grid; a via move links
@@ -331,7 +384,7 @@ impl ViaSpec {
 }
 
 /// Minimum centre distance for two through vias, including the drilled holes.
-fn via_spacing(
+pub(super) fn via_spacing(
     rules: &core_rs::DesignRulesConfig,
     (diameter_a, drill_a): (f64, f64),
     (diameter_b, drill_b): (f64, f64),
@@ -353,6 +406,15 @@ pub enum Violation {
         hh: f64,
         layers: Vec<bool>,
     },
+}
+
+impl Violation {
+    fn involves(&self, i: usize) -> bool {
+        match self {
+            Self::ConnConn(a, b) => *a == i || *b == i,
+            Self::ConnPad { victim, .. } => *victim == i,
+        }
+    }
 }
 
 pub struct PadObstacle {
@@ -620,6 +682,44 @@ fn rip_up_cascade(
     ripped
 }
 
+// Pad and self violations have only one possible victim. For pairwise
+// conflicts, drop a high-degree connection first, then remove its incident
+// edges so an already resolved pair never costs a second connection.
+fn clearance_victims(
+    violations: &[Violation],
+    count: usize,
+    protect: impl Fn(usize) -> bool,
+) -> Vec<usize> {
+    let mut conflicts = vec![BTreeSet::new(); count];
+    let mut forced = BTreeSet::new();
+    for violation in violations {
+        match *violation {
+            Violation::ConnConn(a, b) if a != b => {
+                conflicts[a].insert(b);
+                conflicts[b].insert(a);
+            }
+            Violation::ConnConn(victim, _) | Violation::ConnPad { victim, .. } => {
+                forced.insert(victim);
+            }
+        }
+    }
+    let mut victims = Vec::new();
+    while let Some(v) = forced.pop_first().or_else(|| {
+        conflicts
+            .iter()
+            .enumerate()
+            .filter(|(_, set)| !set.is_empty())
+            .max_by_key(|(i, set)| (set.len(), !protect(*i), std::cmp::Reverse(*i)))
+            .map(|(i, _)| i)
+    }) {
+        victims.push(v);
+        for neighbor in std::mem::take(&mut conflicts[v]) {
+            conflicts[neighbor].remove(&v);
+        }
+    }
+    victims
+}
+
 /// Exact-geometry verification of committed connections: reports copper that is
 /// closer than the clearance to another net's track or to a foreign pad. This
 /// catches sub-cell violations the grid's cell-resolution bookkeeping misses
@@ -870,6 +970,40 @@ fn assemble_candidate(
     nets_routed: usize,
     via: ViaSpec,
 ) -> RouteCandidate {
+    assemble_filtered(routed, conns, routes, nets_routed, via, &BTreeSet::new())
+}
+
+// Apply the same dependency cascade as an actual rip-up without modifying
+// the live occupancy grid, queue, history or via mask.
+fn excluded_branches(routed: &[Option<RoutedConn>], victims: Vec<usize>) -> BTreeSet<usize> {
+    let mut excluded: BTreeSet<_> = victims.into_iter().collect();
+    if !excluded.is_empty() {
+        loop {
+            let before = excluded.len();
+            for (i, rc) in routed.iter().enumerate() {
+                if rc
+                    .as_ref()
+                    .is_some_and(|r| r.deps.iter().any(|d| excluded.contains(d)))
+                {
+                    excluded.insert(i);
+                }
+            }
+            if excluded.len() == before {
+                break;
+            }
+        }
+    }
+    excluded
+}
+
+fn assemble_filtered(
+    routed: &[Option<RoutedConn>],
+    conns: &[Conn],
+    routes: &[NetRoute],
+    nets_routed: usize,
+    via: ViaSpec,
+    excluded: &BTreeSet<usize>,
+) -> RouteCandidate {
     let mut traces: Vec<BoardTrace> = Vec::new();
     let mut out_vias: Vec<BoardVia> = Vec::new();
     let mut trace_seq = 0usize;
@@ -877,7 +1011,7 @@ fn assemble_candidate(
     let mut unrouted = 0usize;
     let mut unrouted_connections = Vec::new();
     for (c, slot) in routed.iter().enumerate() {
-        let Some(rc) = slot else {
+        let Some(rc) = slot.as_ref().filter(|_| !excluded.contains(&c)) else {
             unrouted += 1;
             let conn = &conns[c];
             unrouted_connections.push(UnroutedConnection {
@@ -1006,7 +1140,7 @@ fn merge_overlapping_collinear_traces(mut traces: Vec<BoardTrace>) -> Vec<BoardT
 /// A shared routing run must meet every selected net's via preference. A
 /// single-net run uses that net's explicit values, clamped by manufacturing
 /// minima; mixed runs use the largest requested geometry conservatively.
-fn via_spec_for_routes(project: &Project, routes: &[NetRoute]) -> ViaSpec {
+pub(super) fn via_spec_for_routes(project: &Project, routes: &[NetRoute]) -> ViaSpec {
     let mut rules = project.design_rules.clone();
     if !routes.is_empty() {
         rules.default_via_diameter = routes
@@ -1073,6 +1207,235 @@ fn preferred_connection_layer(
     } else {
         index % layer_count
     }
+}
+
+fn set_comparison_ids(traces: &mut [BoardTrace], vias: &mut [BoardVia]) {
+    // The normal IDs contain global serials. Inserting a single edge
+    // would renumber unrelated tracks and vias in DRC fingerprints.
+    for t in traces {
+        t.id = format!(
+            "trial-t-{}-{}-{:x}-{:x}-{:x}-{:x}-{:x}",
+            t.net_name.as_deref().unwrap_or_default(),
+            t.layer,
+            t.width.to_bits(),
+            t.x1.to_bits(),
+            t.y1.to_bits(),
+            t.x2.to_bits(),
+            t.y2.to_bits()
+        );
+    }
+    for v in vias {
+        v.id = format!(
+            "trial-v-{}-{:x}-{:x}-{:x}-{:x}",
+            v.net_name.as_deref().unwrap_or_default(),
+            v.x.to_bits(),
+            v.y.to_bits(),
+            v.diameter.to_bits(),
+            v.drill.to_bits()
+        );
+    }
+}
+
+// A replacement can miss a same-net branch or divide a fill even when
+// it has no geometric conflicts. Compare actual pad connectivity.
+fn improves_swap(
+    before: &Project,
+    after: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    gap: &str,
+    affected: &BTreeSet<&str>,
+) -> bool {
+    use crate::common::connectivity::{board_connectivity, pour_pad_components};
+    use crate::common::pour_geometry::resolved_copper_regions;
+    let old = board_connectivity(before, library);
+    let new = board_connectivity(after, library);
+    if !old.nets.iter().any(|n| n.net_name == gap)
+        || !old.nets.iter().all(|n| {
+            new.nets.iter().any(|m| {
+                m.net_name == n.net_name
+                    && m.required_segments == n.required_segments
+                    && m.connected_segments >= n.connected_segments + usize::from(n.net_name == gap)
+            })
+        })
+    {
+        return false;
+    }
+    let old_regions = resolved_copper_regions(before, library);
+    let new_regions = resolved_copper_regions(after, library);
+    for net in affected {
+        let a = pour_pad_components(before, library, &old_regions, net);
+        let b = pour_pad_components(after, library, &new_regions, net);
+        if !super::bridge::preserves_groups(&a.pads, &b.pads) {
+            return false;
+        }
+    }
+    super::cleanup::routing_issue_fingerprints(after, library)
+        .is_subset(&super::cleanup::routing_issue_fingerprints(before, library))
+}
+
+// The queue belongs exclusively to a swap until it commits or rolls back.
+struct LocalSwap {
+    gap: usize,
+    originals: Vec<(usize, RoutedConn)>,
+}
+
+impl LocalSwap {
+    fn start(
+        gap: usize,
+        blockers: &[usize],
+        routed: &mut [Option<RoutedConn>],
+        grid: &mut LayerGrid,
+    ) -> Self {
+        let mut originals = Vec::with_capacity(blockers.len());
+        for &i in blockers {
+            let old = routed[i].take().expect("validated blocker");
+            grid.release(i as i32, &old.owned);
+            originals.push((i, old));
+        }
+        Self { gap, originals }
+    }
+
+    fn completed_prefix(&self, remaining: usize, routed: &[Option<RoutedConn>]) -> bool {
+        let attempted = 1 + self.originals.len() - remaining;
+        self.members().take(attempted).all(|i| routed[i].is_some())
+    }
+
+    fn members(&self) -> impl Iterator<Item = usize> + '_ {
+        std::iter::once(self.gap).chain(self.originals.iter().map(|(i, _)| *i))
+    }
+
+    fn rollback(self, routed: &mut [Option<RoutedConn>], grid: &mut LayerGrid) {
+        // Release every provisional claim first: a replacement may occupy
+        // the other blocker's former cells.
+        for i in self.members() {
+            if let Some(rc) = routed[i].take() {
+                grid.release(i as i32, &rc.owned);
+            }
+        }
+        for (i, old) in self.originals {
+            grid.restore(i as i32, &old.owned);
+            routed[i] = Some(old);
+        }
+    }
+}
+
+fn independent_blocker(i: usize, conns: &[Conn], routed: &[Option<RoutedConn>]) -> bool {
+    let Some(rc) = &routed[i] else {
+        return false;
+    };
+    let edge = &conns[i];
+    rc.deps.is_empty()
+        && !routed.iter().flatten().any(|r| r.deps.contains(&i))
+        && ((rc.a, rc.b) == (edge.a, edge.b) || (rc.b, rc.a) == (edge.a, edge.b))
+}
+
+// Count occupied cells along pad-to-escape stubs, preferring the traces that
+// close off several exits. Ties use the connection index for reproducibility.
+const MAX_BLOCKERS: usize = 2;
+// Two retry orders for each of the first 96 independent pairs. This
+// also bounds the extra work when no user timeout is configured.
+const MAX_PAIR_GAPS: usize = 96;
+
+fn escape_blockers(
+    grid: &LayerGrid,
+    conn: &Conn,
+    route: &NetRoute,
+    via: ViaSpec,
+    conns: &[Conn],
+) -> Vec<usize> {
+    let mut hits = HashMap::<usize, usize>::new();
+    for a in [&route.anchors[conn.a], &route.anchors[conn.b]] {
+        for (x, y) in pad_escape_cells(grid, a, via) {
+            let (ex, ey) = grid.center(x, y);
+            for l in pad_layer_indexes(a.layer, grid.layer_count) {
+                for (c, r) in grid.seg_cells(a.x, a.y, ex, ey) {
+                    let owner = grid.owner(l, c, r);
+                    if owner >= 0 && conns[owner as usize].net != conn.net {
+                        *hits.entry(owner as usize).or_default() += 1;
+                    }
+                }
+            }
+        }
+    }
+    let mut blockers: Vec<_> = hits.into_iter().collect();
+    blockers.sort_by_key(|&(i, n)| (std::cmp::Reverse(n), i));
+    blockers
+        .into_iter()
+        .take(MAX_BLOCKERS)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+// Limits count priority-queue pops, not wall time. This keeps the same
+// search effort across native and WASM, even when a worker is preempted.
+const SHORT_PROBE: usize = 24_000;
+const LONG_PROBE: usize = 180_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Probe {
+    Forward,
+    Refine,
+    Fanout,
+    Tap,
+    Reverse,
+    Bridge { last_gap: bool },
+}
+
+impl Probe {
+    fn limit(self) -> usize {
+        match self {
+            Self::Tap | Self::Forward | Self::Bridge { last_gap: false } => SHORT_PROBE,
+            Self::Fanout | Self::Refine | Self::Reverse | Self::Bridge { last_gap: true } => {
+                LONG_PROBE
+            }
+        }
+    }
+}
+
+// Both primary directions have already been probed before the bridge pass.
+// Alternatives are sorted by length and span the original MST cut.
+fn candidate_edges(conn: &Conn, probe: Option<Probe>) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let primary = match probe {
+        Some(Probe::Reverse) => Some((conn.b, conn.a)),
+        Some(Probe::Bridge { .. }) => None,
+        _ => Some((conn.a, conn.b)),
+    };
+    let count = match probe {
+        None => conn.alternatives.len(),
+        Some(Probe::Bridge { last_gap: true }) => 5,
+        Some(Probe::Fanout | Probe::Bridge { last_gap: false }) => 2,
+        _ => 0,
+    };
+    primary
+        .into_iter()
+        .chain(conn.alternatives.iter().copied().take(count))
+}
+
+// Smaller jobs benefit from completing difficult nets before nearby channels fill.
+const MIN_PROBE_CONNECTIONS: usize = 256;
+
+// Recount after the first pass. A large fan-out net can now be just one
+// edge away from completion. Keep the distance order within each group.
+fn completion_order(
+    order: &[usize],
+    net_count: usize,
+    net: impl Fn(usize) -> usize,
+    committed: impl Fn(usize) -> bool,
+    distance: impl Fn(usize) -> f64,
+) -> (Vec<usize>, Vec<usize>) {
+    let mut gaps = vec![0usize; net_count];
+    let mut pending = Vec::new();
+    for &c in order {
+        if !committed(c) {
+            gaps[net(c)] += 1;
+            pending.push(c);
+        }
+    }
+    pending.sort_by(|&a, &b| {
+        (gaps[net(a)] != 1).cmp(&(gaps[net(b)] != 1))
+            .then_with(|| distance(a).total_cmp(&distance(b)))
+    });
+    (pending, gaps)
 }
 
 pub struct RetryOptions {
@@ -1150,7 +1513,13 @@ pub fn rip_up_retry_route(
             (v.x, v.y, spacing)
         })
         .collect();
-    let budget = conns.len() * (RRR_MAX_RIPUP + 4 + RRR_MAX_REPAIR * 4) + 32;
+    // A shortest-path probe cannot enforce a requested length target.
+    let staged =
+        conns.len() >= MIN_PROBE_CONNECTIONS && length_targets.is_none_or(HashMap::is_empty);
+    let extra_passes = if staged { 6 + 2 * MAX_BLOCKERS } else { 0 };
+    let budget = conns.len() * (RRR_MAX_RIPUP + 4 + RRR_MAX_REPAIR * 4 + extra_passes)
+        + 32
+        + if staged { 6 * MAX_PAIR_GAPS } else { 0 };
 
     info!(
         "rrr: start conns={} budget={} nets_routed={} trials={}",
@@ -1178,6 +1547,9 @@ pub fn rip_up_retry_route(
         .design_rules
         .min_hole_clearance
         .unwrap_or(project.design_rules.min_clearance);
+    let rank = |candidate: &RouteCandidate| {
+        copper_rank(project, library, &fixed_traces, &fixed_vias, candidate)
+    };
     let route_with_order = |order: &[usize],
                             report_partial: bool,
                             time_limit: Option<std::time::Duration>|
@@ -1276,7 +1648,26 @@ pub fn rip_up_retry_route(
                 rules.min_edge_clearance + via_spec.diameter / 2.0,
             );
         }
-        grid.via_blocked = via_grid.blocked;
+        grid.via_blocked = std::mem::take(&mut via_grid.blocked);
+        // During the append-only probes a new barrel must clear every
+        // committed track, including stubs. Return to the fixed mask before
+        // negotiated routing, where those tracks may be ripped up.
+        let mut fixed_via_mask = staged.then(|| grid.via_blocked.clone());
+        let cell = grid.cell;
+        let via_halo = |track_halo: i64, width: f64| {
+            let clearance = (via_spec.diameter + width) / 2.0 + rules.min_via_track_clearance;
+            (track_halo + 1).max((clearance / cell).ceil() as i64)
+        };
+        let mut reserve_via_sites = |grid: &mut LayerGrid, rc: &RoutedConn| {
+            let radius = (via_spec.diameter + rc.width) / 2.0 + rules.min_via_track_clearance;
+            std::mem::swap(&mut grid.via_blocked, &mut via_grid.blocked);
+            for (points, _) in &rc.segments {
+                for w in points.windows(2) {
+                    via_grid.block_segment_with_radius(w[0].0, w[0].1, w[1].0, w[1].1, radius);
+                }
+            }
+            std::mem::swap(&mut grid.via_blocked, &mut via_grid.blocked);
+        };
         let stub_obstacles = StubObstacles {
             pads: &pad_obstacles,
             nonplated_drills: &nonplated_drills,
@@ -1294,7 +1685,65 @@ pub fn rip_up_retry_route(
 
         let mut routed: Vec<Option<RoutedConn>> = (0..conns.len()).map(|_| None).collect();
         let mut ripups = vec![0usize; conns.len()];
-        let mut queue: std::collections::VecDeque<usize> = order.iter().copied().collect();
+        let prioritize = |routed: &[Option<RoutedConn>]| {
+            completion_order(
+                order,
+                routes.len(),
+                |i| conns[i].net,
+                |i| routed[i].is_some(),
+                |i| conn_len(&conns[i]),
+            )
+        };
+        let mut queue = VecDeque::new();
+        if staged {
+            let (pending, _) = prioritize(&routed);
+            queue.extend(pending.into_iter().map(|i| (i, Some(Probe::Forward))));
+        } else {
+            queue.extend(order.iter().map(|&i| (i, None)));
+        }
+        enum Stage {
+            Reverse,
+            Bridge,
+            FindBlockers,
+            Swap,
+            Refine,
+            Pairs,
+            RetryPairs,
+            Negotiated,
+        }
+        let mut stage = if staged {
+            Stage::Reverse
+        } else {
+            Stage::Negotiated
+        };
+        let mut swaps = VecDeque::new();
+        let mut pairs: VecDeque<(usize, [usize; 2])> = VecDeque::new();
+        let mut pair_baseline = None;
+        let mut stable_mask = None;
+        let mut variable = BTreeSet::new();
+
+        let snapshot = |routed: &[Option<RoutedConn>], hits: &[Violation]| {
+            // Match the final clearance guard: uncommittable copper cannot
+            // count towards either side of the connectivity comparison.
+            let victims = clearance_victims(hits, conns.len(), |i| {
+                routes[conns[i].net].anchors.len() == 2
+            });
+            let removed = excluded_branches(routed, victims);
+            let mut candidate =
+                assemble_filtered(routed, &conns, routes, nets_routed, via_spec, &removed);
+            set_comparison_ids(&mut candidate.traces, &mut candidate.vias);
+            let mut scratch = project.clone();
+            scratch.board.traces = fixed_traces
+                .iter()
+                .cloned()
+                .chain(candidate.traces)
+                .collect();
+            scratch.board.vias = fixed_vias.iter().cloned().chain(candidate.vias).collect();
+            scratch
+        };
+        let mut hints = vec![Vec::new(); conns.len()];
+        let mut trial: Option<LocalSwap> = None;
+        let mut refinement: Option<usize> = None;
         let mut failed = vec![false; conns.len()];
         let mut steps = 0usize;
         let mut halo_bonus: i64 = 0;
@@ -1304,22 +1753,361 @@ pub fn rip_up_retry_route(
         let is_timed_out =
             || time_limit.is_some_and(|limit| rrr_start.elapsed() >= limit);
 
+        // Checkpoint before refinement and destructive changes. Pure retries that
+        // haven't added any copper since the last removal need no new scan.
+        let mut best: Option<(CopperRank, RouteCandidate)> = None;
+        let mut dirty = false;
+        let mut checkpoint = |routed: &[Option<RoutedConn>], violations: &[Violation]| {
+            let victims = clearance_victims(violations, conns.len(), |c| {
+                routes[conns[c].net].anchors.len() == 2
+            });
+            let excluded = excluded_branches(routed, victims);
+            let candidate = assemble_filtered(
+                routed, &conns, routes, nets_routed, via_spec, &excluded,
+            );
+            let key = rank(&candidate);
+            if best.as_ref().is_none_or(|(old, _)| key < *old) {
+                info!("rrr: checkpoint {:?}", key);
+                best = Some((key, candidate));
+            }
+        };
+
         for repair_round in 0..=RRR_MAX_REPAIR {
             // Drain the queue: route (and rip-up/retry) every pending connection.
-            while let Some(c) = queue.pop_front() {
+            loop {
+                // Grid occupancy can miss sub-cell conflicts. A final pad retry
+                // is additive: discard its new copper if it would force a
+                // previously committed trace or dependent branch off the board.
+                // Resolve this even if cancellation arrived during the search.
+                if let Some(i) = refinement.take() {
+                    if let Some(rc) = &routed[i] {
+                        let hits = rrr_find_violations(
+                            &routed, &conns, routes, &pad_obstacles, layer_count, via_spec, rules,
+                        );
+                        if hits.iter().any(|v| v.involves(i)) {
+                            grid.release(i as i32, &rc.owned);
+                            routed[i] = None;
+                        } else {
+                            reserve_via_sites(&mut grid, rc);
+                        }
+                    }
+                }
+                // No partial trial is published. A multi-route trial rebuilds
+                // via exclusions from fixed copper before each ordering.
                 if steps >= budget || is_timed_out() || progress.is_cancelled() {
+                    if let Some(t) = trial.take() {
+                        t.rollback(&mut routed, &mut grid);
+                        if let Some(mask) = fixed_via_mask.take() {
+                            grid.via_blocked = mask;
+                        }
+                    }
                     break;
+                }
+                if let Some(t) = trial.take() {
+                    if !queue.is_empty() && t.completed_prefix(queue.len(), &routed) {
+                        trial = Some(t);
+                    } else {
+                        let pair: Vec<_> = t.members().collect();
+                        let complete = pair.iter().all(|&i| routed[i].is_some());
+                        let hits = if complete {
+                            rrr_find_violations(
+                                &routed,
+                                &conns,
+                                routes,
+                                &pad_obstacles,
+                                layer_count,
+                                via_spec,
+                                rules,
+                            )
+                        } else {
+                            Vec::new()
+                        };
+                        let valid =
+                            complete && hits.iter().all(|v| !pair.iter().any(|&i| v.involves(i)));
+                        let valid = valid
+                            && (pair.len() == 2 || {
+                                let after = snapshot(&routed, &hits);
+                                let name = |i: usize| routes[conns[i].net].name.as_str();
+                                let affected = pair.iter().map(|&i| name(i)).collect();
+                                if improves_swap(
+                                    pair_baseline.as_ref().unwrap(),
+                                    &after,
+                                    library,
+                                    name(t.gap),
+                                    &affected,
+                                ) {
+                                    info!(
+                                        "rrr: committed multi-swap net={} edges={:?}",
+                                        name(t.gap),
+                                        pair
+                                    );
+                                    pair_baseline = Some(after);
+                                    true
+                                } else {
+                                    false
+                                }
+                            });
+                        if valid {
+                            // Keep the old via exclusion conservatively until negotiated
+                            // routing restores the fixed mask. Other tracks may share it.
+                            dirty = true;
+                            if pair.len() == 2 {
+                                for i in pair {
+                                    reserve_via_sites(&mut grid, routed[i].as_ref().unwrap());
+                                }
+                            }
+                        } else {
+                            // Changing only the blocker order cannot rescue a
+                            // failed first search for the gap itself.
+                            if pair.len() == 3
+                                && routed[t.gap].is_none()
+                                && pairs.front().is_some_and(|(gap, _)| *gap == t.gap)
+                            {
+                                pairs.pop_front();
+                            }
+                            queue.clear();
+                            t.rollback(&mut routed, &mut grid);
+                        }
+                    }
+                }
+                while queue.is_empty() {
+                    match stage {
+                        Stage::Reverse => {
+                            let (pending, _) = prioritize(&routed);
+                            queue.extend(pending.into_iter().map(|i| (i, Some(Probe::Reverse))));
+                            stage = Stage::Bridge;
+                        }
+                        Stage::Bridge => {
+                            let (pending, gaps) = prioritize(&routed);
+                            for i in pending {
+                                let conn = &conns[i];
+                                if !conn.alternatives.is_empty() {
+                                    let last_gap = gaps[conn.net] == 1;
+                                    queue.push_back((i, Some(Probe::Bridge { last_gap })));
+                                }
+                            }
+                            stage = Stage::FindBlockers;
+                        }
+                        Stage::FindBlockers => {
+                            let (pending, _) = prioritize(&routed);
+                            for i in pending {
+                                let conn = &conns[i];
+                                for b in escape_blockers(&grid, conn, &routes[conn.net], via_spec, &conns) {
+                                    swaps.push_back((i, b));
+                                }
+                            }
+                            stage = Stage::Swap;
+                        }
+                        Stage::Swap => {
+                            let Some((gap, blocker)) = swaps.pop_front() else {
+                                // The swaps established new trunks. Try joining each
+                                // remaining multi-pad edge to its connected copper once.
+                                let (pending, _) = prioritize(&routed);
+                                for i in pending {
+                                    if !conns[i].alternatives.is_empty() {
+                                        queue.push_back((i, Some(Probe::Tap)));
+                                    }
+                                }
+                                stage = Stage::Refine;
+                                continue;
+                            };
+                            if routed[gap].is_some() {
+                                continue;
+                            }
+                            if !independent_blocker(blocker, &conns, &routed) {
+                                continue;
+                            }
+                            let swap = LocalSwap::start(gap, &[blocker], &mut routed, &mut grid);
+                            queue.extend(swap.members().map(|i| (i, Some(Probe::Reverse))));
+                            trial = Some(swap);
+                        }
+                        Stage::Refine => {
+                            // Keep the fast result. Extra copper may split an existing
+                            // pour even if every new track passes the grid checks.
+                            let (pending, _) = prioritize(&routed);
+                            if dirty && !pending.is_empty() {
+                                let violations = rrr_find_violations(
+                                    &routed,
+                                    &conns,
+                                    routes,
+                                    &pad_obstacles,
+                                    layer_count,
+                                    via_spec,
+                                    rules,
+                                );
+                                checkpoint(&routed, &violations);
+                                dirty = false;
+                            }
+                            queue.extend(pending.into_iter().map(|i| (i, Some(Probe::Refine))));
+                            stage = Stage::Pairs;
+                        }
+                        Stage::Pairs => {
+                            let (pending, _) = prioritize(&routed);
+                            let protected = |i: usize| {
+                                let name = &routes[conns[i].net].name;
+                                project
+                                    .board
+                                    .diff_pair_constraints
+                                    .iter()
+                                    .any(|p| p.plus_net == *name || p.minus_net == *name)
+                                    || project
+                                        .board
+                                        .power_paths
+                                        .iter()
+                                        .any(|p| p.nets.contains(name))
+                            };
+                            for gap in pending {
+                                if protected(gap) {
+                                    continue;
+                                }
+                                let edge = &conns[gap];
+                                let mut blockers = std::mem::take(&mut hints[gap]);
+                                for i in escape_blockers(
+                                    &grid,
+                                    edge,
+                                    &routes[edge.net],
+                                    via_spec,
+                                    &conns,
+                                ) {
+                                    if !blockers.contains(&i) {
+                                        blockers.push(i);
+                                    }
+                                }
+                                if blockers.len() < 2 {
+                                    continue;
+                                }
+                                let (a, b) = (blockers[0], blockers[1]);
+                                if [a, b].into_iter().any(|i| {
+                                    protected(i) || !independent_blocker(i, &conns, &routed)
+                                }) {
+                                    continue;
+                                }
+                                pairs.push_back((gap, [a, b]));
+                                pairs.push_back((gap, [b, a]));
+                                if pairs.len() >= 2 * MAX_PAIR_GAPS {
+                                    break;
+                                }
+                            }
+                            if !pairs.is_empty() {
+                                let violations = rrr_find_violations(
+                                    &routed,
+                                    &conns,
+                                    routes,
+                                    &pad_obstacles,
+                                    layer_count,
+                                    via_spec,
+                                    rules,
+                                );
+                                if dirty {
+                                    checkpoint(&routed, &violations);
+                                    dirty = false;
+                                }
+                                pair_baseline = Some(snapshot(&routed, &violations));
+                            }
+
+                            // Only members of a scheduled swap can change. Rasterize
+                            // all other tracks once, retaining overlapping keepouts.
+                            if !pairs.is_empty() {
+                                for &(gap, [a, b]) in &pairs {
+                                    variable.extend([gap, a, b]);
+                                }
+                                grid.via_blocked
+                                    .clone_from(fixed_via_mask.as_ref().unwrap());
+                                for (i, rc) in routed.iter().enumerate() {
+                                    if !variable.contains(&i) {
+                                        if let Some(rc) = rc {
+                                            reserve_via_sites(&mut grid, rc);
+                                        }
+                                    }
+                                }
+                                stable_mask = Some(grid.via_blocked.clone());
+                            }
+                            stage = Stage::RetryPairs;
+                        }
+                        Stage::RetryPairs => {
+                            let Some((gap, blockers)) = pairs.pop_front() else {
+                                pair_baseline = None;
+                                stable_mask = None;
+                                // Rebuild the via exclusions even if the last swap
+                                // failed, before adding any more copper.
+                                let (pending, _) = prioritize(&routed);
+                                if !pending.is_empty() {
+                                    if dirty {
+                                        let hits = rrr_find_violations(
+                                            &routed,
+                                            &conns,
+                                            routes,
+                                            &pad_obstacles,
+                                            layer_count,
+                                            via_spec,
+                                            rules,
+                                        );
+                                        checkpoint(&routed, &hits);
+                                        dirty = false;
+                                    }
+                                    grid.via_blocked
+                                        .clone_from(fixed_via_mask.as_ref().unwrap());
+                                    for rc in routed.iter().flatten() {
+                                        reserve_via_sites(&mut grid, rc);
+                                    }
+                                    queue.extend(
+                                        pending.into_iter().map(|i| (i, Some(Probe::Fanout))),
+                                    );
+                                }
+                                queue.extend(order.iter().map(|&i| (i, None)));
+                                stage = Stage::Negotiated;
+                                continue;
+                            };
+                            if routed[gap].is_some()
+                                || !blockers
+                                    .iter()
+                                    .all(|&i| independent_blocker(i, &conns, &routed))
+                            {
+                                continue;
+                            }
+
+                            // Do not let the old copper of either blocker
+                            // prevent a via on the newly released path.
+                            let swap = LocalSwap::start(gap, &blockers, &mut routed, &mut grid);
+                            grid.via_blocked.clone_from(stable_mask.as_ref().unwrap());
+                            for &i in &variable {
+                                if let Some(rc) = &routed[i] {
+                                    reserve_via_sites(&mut grid, rc);
+                                }
+                            }
+                            queue.extend(swap.members().map(|i| (i, Some(Probe::Refine))));
+                            trial = Some(swap);
+                        }
+                        Stage::Negotiated => break,
+                    }
+                }
+                let Some((c, probe)) = queue.pop_front() else {
+                    break;
+                };
+                let probe_limit = probe.map(Probe::limit);
+                let quick = probe.is_some();
+                let multi = trial.as_ref().is_some_and(|s| s.originals.len() == 2);
+                let fanout = probe == Some(Probe::Fanout);
+                let verify = trial.is_none() && (fanout || probe == Some(Probe::Refine));
+                let reserve_now = multi || (quick && trial.is_none() && !verify);
+                if !quick {
+                    if let Some(mask) = fixed_via_mask.take() {
+                        grid.via_blocked = mask;
+                    }
                 }
                 steps += 1;
                 if routed[c].is_some() || failed[c] {
                     continue;
+                }
+                if verify {
+                    refinement = Some(c);
                 }
                 // Report progress every step (cheap write; the web editor polls it).
                 // Periodically ship the copper committed so far so the web editor
                 // can render the wiring progressively as it is being built.
                 let routed_count = routed.iter().filter(|r| r.is_some()).count();
                 let mut live_partial: Option<(Vec<BoardTrace>, Vec<BoardVia>)> = None;
-                if report_partial
+                if report_partial && trial.is_none()
                     && routed_count > 0
                     && routed_count != last_partial_routed
                     && (last_partial_routed == 0
@@ -1332,7 +2120,7 @@ pub fn rip_up_retry_route(
                     last_partial_routed = routed_count;
                     last_partial_emit = super::clock::Instant::now();
                 }
-                if report_partial {
+                if report_partial && trial.is_none() {
                     progress.report(|p| {
                         p.step = steps;
                         p.routed = routed_count;
@@ -1346,6 +2134,49 @@ pub fn rip_up_retry_route(
                 }
                 let conn = &conns[c];
                 let route = &routes[conn.net];
+                // Check the actual path out of the pad against live copper.
+                // Ownership of the escape cell alone is not sufficient, and
+                // assembling the entire merged board here is quadratic.
+                let live_clear = |routed: &[Option<RoutedConn>],
+                                  layer: &str,
+                                  width: f64,
+                                  a: (f64, f64),
+                                  b: (f64, f64)| {
+                    if !multi && !fanout {
+                        return true;
+                    }
+                    routed.iter().enumerate().all(|(i, slot)| {
+                        let Some(other) = slot else {
+                            return true;
+                        };
+                        if conns[i].net == conn.net {
+                            return true;
+                        }
+                        let gap = (width + other.width) / 2. + rules.min_clearance - 1e-6;
+                        other.segments.iter().all(|(pts, l)| {
+                            l != layer
+                                || pts.windows(2).all(|w| {
+                                    w[0].0.min(w[1].0) > a.0.max(b.0) + gap
+                                        || w[0].0.max(w[1].0) < a.0.min(b.0) - gap
+                                        || w[0].1.min(w[1].1) > a.1.max(b.1) + gap
+                                        || w[0].1.max(w[1].1) < a.1.min(b.1) - gap
+                                        || segment_segment_distance(a, b, w[0], w[1]) >= gap
+                                })
+                        }) && other.vias.iter().all(|&(x, y)| {
+                            let diameter = if other
+                                .via_in_pad
+                                .iter()
+                                .any(|&(px, py)| (px - x).hypot(py - y) < 0.01)
+                            {
+                                via_spec.pad_diameter
+                            } else {
+                                via_spec.diameter
+                            };
+                            point_segment_distance(x, y, a.0, a.1, b.0, b.1)
+                                >= (diameter + width) / 2. + rules.min_via_track_clearance - 1e-6
+                        })
+                    })
+                };
                 let anchor_a = &route.anchors[conn.a];
                 let anchor_b = &route.anchors[conn.b];
                 if !pads_already_connected(conn.net, conn.a, conn.b, &conns, routes, &routed) {
@@ -1366,14 +2197,15 @@ pub fn rip_up_retry_route(
                                 owner >= 0 && conn_net[owner as usize] != conn.net as i32
                             });
                             let clear_obstacles = points.windows(2).all(|pair| {
-                                stub_obstacles.clear(
-                                    layer,
-                                    &layer_name,
-                                    &route.name,
-                                    conn.width,
-                                    pair[0],
-                                    pair[1],
-                                )
+                                live_clear(&routed, &layer_name, conn.width, pair[0], pair[1])
+                                    && stub_obstacles.clear(
+                                        layer,
+                                        &layer_name,
+                                        &route.name,
+                                        conn.width,
+                                        pair[0],
+                                        pair[1],
+                                    )
                             });
                             if !crosses_foreign && clear_obstacles {
                                 let hr =
@@ -1405,6 +2237,10 @@ pub fn rip_up_retry_route(
                         }
                     }
                     if linked {
+                        dirty |= trial.is_none();
+                        if reserve_now {
+                            reserve_via_sites(&mut grid, routed[c].as_ref().unwrap());
+                        }
                         continue;
                     }
                 }
@@ -1436,13 +2272,16 @@ pub fn rip_up_retry_route(
                 // end up with two identical edges while a third pad is silently
                 // orphaned (still reported as 0 unrouted). If every candidate is
                 // redundant the connection is already satisfied by other copper.
-                let candidate_pairs: Vec<(usize, usize)> = std::iter::once((conn.a, conn.b))
-                    .chain(conn.alternatives.iter().copied())
+                let candidate_pairs: Vec<_> = candidate_edges(conn, probe)
                     .filter(|&(a, b)| {
                         !pads_already_connected(conn.net, a, b, &conns, routes, &routed)
                     })
                     .collect();
                 if candidate_pairs.is_empty() {
+                    // A partial list of alternatives cannot prove connectivity.
+                    if trial.is_some() || matches!(probe, Some(Probe::Bridge { .. })) {
+                        continue;
+                    }
                     // Every pad pair is already joined through other committed
                     // copper: this connection needs no new track.
                     routed[c] = Some(RoutedConn {
@@ -1478,6 +2317,74 @@ pub fn rip_up_retry_route(
                         break;
                     }
                     let width = legal_connection_width(route, a, b, minimum_width);
+                    let clear = |anchor: &RouteAnchor, end, layer: usize| {
+                        let mut points = pad_attach(
+                            (anchor.x, anchor.y),
+                            (anchor.pw / 2.0, anchor.ph / 2.0),
+                            end,
+                        );
+                        points.push(end);
+                        points.windows(2).all(|w| {
+                            live_clear(&routed, &layer_names[layer], width, w[0], w[1])
+                                && stub_obstacles.clear(
+                                    layer,
+                                    &layer_names[layer],
+                                    &route.name,
+                                    width,
+                                    w[0],
+                                    w[1],
+                                )
+                        })
+                    };
+                    // Test each pad escape independently. A Cartesian product
+                    // repeats the same exact geometry checks for both pads.
+                    let prepared = if fanout {
+                        let exits = |anchor: &RouteAnchor| {
+                            let mut states = vec![];
+                            let layers = pad_layer_indexes(anchor.layer, layer_count);
+                            for (x, y) in pad_escape_cells(&grid, anchor, via_spec)
+                                .into_iter()
+                                .chain(alternate_exits(&grid, anchor))
+                            {
+                                for &l in &layers {
+                                    let owner = grid.owner(l, x, y);
+                                    if grid.is_hard(l, x, y)
+                                        || (owner >= 0
+                                            && conn_net[owner as usize] != conn.net as i32)
+                                        || states.contains(&(x, y, l))
+                                    {
+                                        continue;
+                                    }
+                                    let end = grid.center(x, y);
+                                    // Match the crossing check on the attachment in connection_search.
+                                    if grid.seg_cells(anchor.x, anchor.y, end.0, end.1).iter().any(
+                                        |&(cx, cy)| {
+                                            let owner = grid.owner(l, cx, cy);
+                                            owner >= 0
+                                                && conn_net[owner as usize] != conn.net as i32
+                                        },
+                                    ) {
+                                        continue;
+                                    }
+                                    if clear(anchor, end, l) {
+                                        states.push((x, y, l));
+                                    }
+                                }
+                            }
+                            states
+                        };
+                        let starts = exits(&route.anchors[a]);
+                        if starts.is_empty() {
+                            continue;
+                        }
+                        let goals = exits(&route.anchors[b]);
+                        if goals.is_empty() {
+                            continue;
+                        }
+                        Some((starts, goals))
+                    } else {
+                        None
+                    };
                     let path_is_clear = |attempt: &RouteAttempt, path: &CellPath| {
                         if !attempt.via_in_pad.iter().all(|&(x, y)| {
                             stub_obstacles.via_clear(&route.name, x, y, via_spec.pad_diameter)
@@ -1518,24 +2425,6 @@ pub fn rip_up_retry_route(
                                 return false;
                             }
                         }
-                        let clear = |anchor: &RouteAnchor, end, layer: usize| {
-                            let mut points = pad_attach(
-                                (anchor.x, anchor.y),
-                                (anchor.pw / 2.0, anchor.ph / 2.0),
-                                end,
-                            );
-                            points.push(end);
-                            points.windows(2).all(|w| {
-                                stub_obstacles.clear(
-                                    layer,
-                                    &layer_names[layer],
-                                    &route.name,
-                                    width,
-                                    w[0],
-                                    w[1],
-                                )
-                            })
-                        };
                         clear(&route.anchors[a], (aex, aey), sl)
                             && clear(&route.anchors[b], (bex, bey), el)
                     };
@@ -1556,7 +2445,9 @@ pub fn rip_up_retry_route(
                             .contains(&pref_layer)
                             && pad_layer_indexes(route.anchors[b].layer, layer_count)
                                 .contains(&pref_layer);
-                    let initial_force_layer = if (layer_count > 2 && pads_reach_pref_without_via)
+                    let initial_force_layer = if quick {
+                        None
+                    } else if (layer_count > 2 && pads_reach_pref_without_via)
                         || (cfg!(test)
                             && std::env::var("AIR_EDA_EXPERIMENT_PREFERRED_LAYER").is_ok())
                     {
@@ -1564,23 +2455,10 @@ pub fn rip_up_retry_route(
                     } else {
                         None
                     };
-                    let pad_candidate = best_connection_attempt(
-                        &grid,
-                        &route.anchors[a],
-                        &route.anchors[b],
-                        conn.net as i32,
-                        &conn_net,
-                        &via_keepout,
-                        min_length,
-                        c,
-                        initial_force_layer,
-                        via_spec,
-                        &path_is_clear,
-                    )
-                    // Fall back to unrestricted routing if force_layer fails.
-                    .or_else(|| {
-                        initial_force_layer?;
-                        best_connection_attempt(
+                    let pad_candidate = if probe == Some(Probe::Tap) {
+                        None
+                    } else {
+                        connection_search(
                             &grid,
                             &route.anchors[a],
                             &route.anchors[b],
@@ -1589,11 +2467,31 @@ pub fn rip_up_retry_route(
                             &via_keepout,
                             min_length,
                             c,
-                            None,
+                            initial_force_layer,
                             via_spec,
                             &path_is_clear,
+                            probe_limit,
+                            fanout || probe == Some(Probe::Refine),
+                            prepared,
                         )
-                    });
+                        // Fall back to unrestricted routing if force_layer fails.
+                        .or_else(|| {
+                            initial_force_layer?;
+                            best_connection_attempt(
+                                &grid,
+                                &route.anchors[a],
+                                &route.anchors[b],
+                                conn.net as i32,
+                                &conn_net,
+                                &via_keepout,
+                                min_length,
+                                c,
+                                None,
+                                via_spec,
+                                &path_is_clear,
+                            )
+                        })
+                    };
                     if let Some((crossings, diversity, wire_cost, attempt, path)) = pad_candidate {
                         let rank = (crossings, diversity, wire_cost);
                         if selected.as_ref().is_none_or(|best| rank < best.rank) {
@@ -1619,7 +2517,14 @@ pub fn rip_up_retry_route(
                     // already has committed copper of this net, allow tapping directly into
                     // the closest copper cell rather than running a parallel track all the
                     // way back to a pad.
-                    if min_length.is_none() && !progress.is_cancelled() {
+                    let try_tap = match probe {
+                        None | Some(Probe::Tap) => true,
+                        Some(Probe::Forward) => selected.as_ref().is_some_and(|best| {
+                            best.path.windows(2).any(|w| w[0].2 != w[1].2)
+                        }),
+                        _ => false,
+                    };
+                    if try_tap && min_length.is_none() && !progress.is_cancelled() {
                         let root_a = uf.find(a);
                         let root_b = uf.find(b);
                         let w_bits = width.to_bits();
@@ -1724,7 +2629,7 @@ pub fn rip_up_retry_route(
                                     }
                                     true
                                 };
-                            if let Some(cand) = best_steiner_attempt(
+                            if let Some(cand) = steiner_search(
                                 &grid,
                                 &route.anchors[a],
                                 &route.anchors[b],
@@ -1735,6 +2640,7 @@ pub fn rip_up_retry_route(
                                 &via_keepout,
                                 via_spec,
                                 &steiner_clear,
+                                probe_limit,
                             ) {
                                 if selected.as_ref().is_none_or(|best| cand.rank < best.rank) {
                                     selected = Some(SelectedRoute {
@@ -1777,6 +2683,10 @@ pub fn rip_up_retry_route(
                     ..
                 }) = selected
                 else {
+                    if quick {
+                        // Defer, never mark a bounded miss as unroutable.
+                        continue;
+                    }
                     failed[c] = true;
                     info!(
                         "rrr: FAIL no-path net={} {} -> {}",
@@ -1800,7 +2710,7 @@ pub fn rip_up_retry_route(
 
                 for &(vx, vy) in &via_in_pad {
                     let (vc, vr) = grid.cell_of(vx, vy);
-                    for layer in 0..=1 {
+                    for layer in 0..layer_count {
                         let owner = grid.owner(layer, vc, vr);
                         if owner >= 0 && conn_net[owner as usize] != conn.net as i32 {
                             crossed.insert(owner as usize);
@@ -1849,7 +2759,7 @@ pub fn rip_up_retry_route(
                     // their annular copper.
                     let hr = (((selected_width / 2.0 + 3.0) / grid.cell).ceil() as i64).max(2)
                         + halo_bonus;
-                    let hr_via = hr + 1;
+                    let hr_via = via_halo(hr, selected_width);
                     let mut owned: Vec<(u8, usize)> = Vec::new();
                     for &(cc, rr, ll) in &path {
                         grid.mark(ll, cc, rr, hr, c as i32, &mut owned);
@@ -1859,8 +2769,9 @@ pub fn rip_up_retry_route(
                     }
                     for &(vx, vy) in &vias {
                         let (vc, vr) = grid.cell_of(vx, vy);
-                        grid.mark(0, vc, vr, hr_via, c as i32, &mut owned);
-                        grid.mark(1, vc, vr, hr_via, c as i32, &mut owned);
+                        for layer in 0..layer_count {
+                            grid.mark(layer, vc, vr, hr_via, c as i32, &mut owned);
+                        }
                     }
                     let mut deps = Vec::new();
                     if let PathEndpoint::Copper(tap) = end_a {
@@ -1871,6 +2782,7 @@ pub fn rip_up_retry_route(
                             deps.push(tap.dep_conn);
                         }
                     }
+                    dirty |= trial.is_none();
                     routed[c] = Some(RoutedConn {
                         a: selected_a,
                         b: selected_b,
@@ -1882,6 +2794,14 @@ pub fn rip_up_retry_route(
                         wirelength: wire,
                         deps,
                     });
+                    if reserve_now {
+                        reserve_via_sites(&mut grid, routed[c].as_ref().unwrap());
+                    }
+                } else if quick {
+                    if probe == Some(Probe::Refine) && trial.is_none() && crossed.len() <= 2 {
+                        hints[c] = crossed.into_iter().collect();
+                    }
+                    continue;
                 } else if ripups[c] >= RRR_MAX_RIPUP {
                     // Out of rip-up budget for this connection: leave it unrouted,
                     // but mark the region it kept crossing so repair rounds and any
@@ -1908,11 +2828,18 @@ pub fn rip_up_retry_route(
                     }
                     // Rip up the blockers (and any Steiner branches tapping them),
                     // re-queue them, and retry this connection.
+                    if dirty {
+                        let violations = rrr_find_violations(
+                            &routed, &conns, routes, &pad_obstacles, layer_count, via_spec, rules,
+                        );
+                        checkpoint(&routed, &violations);
+                        dirty = false;
+                    }
                     for b in rip_up_cascade(crossed, &mut routed, &mut grid, false) {
-                        queue.push_back(b);
+                        queue.push_back((b, None));
                     }
                     ripups[c] += 1;
-                    queue.push_front(c);
+                    queue.push_front((c, None));
                 }
             }
 
@@ -1947,6 +2874,10 @@ pub fn rip_up_retry_route(
                 violations.len(),
                 rrr_start.elapsed().as_secs_f64(),
             );
+            if dirty {
+                checkpoint(&routed, &violations);
+                dirty = false;
+            }
             halo_bonus += 1;
             let mut victims: BTreeSet<usize> = BTreeSet::new();
             for v in violations {
@@ -1981,7 +2912,7 @@ pub fn rip_up_retry_route(
             for v in rip_up_cascade(victims, &mut routed, &mut grid, true) {
                 failed[v] = false;
                 ripups[v] = 0;
-                queue.push_back(v);
+                queue.push_back((v, None));
             }
         }
 
@@ -2002,25 +2933,21 @@ pub fn rip_up_retry_route(
             if violations.is_empty() {
                 break;
             }
-            let mut removed = false;
-            for viol in violations {
-                let victim = match viol {
-                    Violation::ConnConn(x, _) => x,
-                    Violation::ConnPad { victim, .. } => victim,
-                };
-                for dropped in rip_up_cascade([victim], &mut routed, &mut grid, false) {
-                    removed = true;
-                    let conn = &conns[dropped];
-                    info!(
-                        "rrr: FAIL dropped-final-guard net={} {} -> {}",
-                        routes[conn.net].name,
-                        routes[conn.net].anchors[conn.a].label,
-                        routes[conn.net].anchors[conn.b].label,
-                    );
-                }
-            }
-            if !removed {
+            let victims = clearance_victims(&violations, conns.len(), |c| {
+                routes[conns[c].net].anchors.len() == 2
+            });
+            let dropped = rip_up_cascade(victims, &mut routed, &mut grid, false);
+            if dropped.is_empty() {
                 break;
+            }
+            for c in dropped {
+                let conn = &conns[c];
+                info!(
+                    "rrr: FAIL dropped-final-guard net={} {} -> {}",
+                    routes[conn.net].name,
+                    routes[conn.net].anchors[conn.a].label,
+                    routes[conn.net].anchors[conn.b].label,
+                );
             }
         }
 
@@ -2031,6 +2958,9 @@ pub fn rip_up_retry_route(
         // cleared, accepting any replacement that reduces via count, bends, or
         // wirelength with zero crossings and zero new DRC violations.
         if !progress.is_cancelled() && !is_timed_out() && routed.iter().any(Option::is_some) {
+            // A locally shorter route can lose an incidental same-net contact.
+            // Keep the verified pre-polish result for the final comparison.
+            checkpoint(&routed, &[]);
             grid.clear_hist();
             let mut has_dependent = vec![false; conns.len()];
             for rc in routed.iter().flatten() {
@@ -2188,7 +3118,7 @@ pub fn rip_up_retry_route(
                     vias.extend(attempt.via_in_pad.iter().copied());
                     for &(vx, vy) in &attempt.via_in_pad {
                         let (vc, vr) = grid.cell_of(vx, vy);
-                        for layer in 0..=1 {
+                        for layer in 0..layer_count {
                             let owner = grid.owner(layer, vc, vr);
                             if owner >= 0 && conn_net[owner as usize] != conn.net as i32 {
                                 crossed.insert(owner as usize);
@@ -2228,7 +3158,7 @@ pub fn rip_up_retry_route(
                     if improved {
                         let hr = (((width / 2.0 + 3.0) / grid.cell).ceil() as i64).max(2)
                             + halo_bonus;
-                        let hr_via = hr + 1;
+                        let hr_via = via_halo(hr, width);
                         let mut new_owned: Vec<(u8, usize)> = Vec::new();
                         for &(cc, rr, ll) in &path {
                             grid.mark(ll, cc, rr, hr, c as i32, &mut new_owned);
@@ -2238,8 +3168,9 @@ pub fn rip_up_retry_route(
                         }
                         for &(vx, vy) in &vias {
                             let (vc, vr) = grid.cell_of(vx, vy);
-                            grid.mark(0, vc, vr, hr_via, c as i32, &mut new_owned);
-                            grid.mark(1, vc, vr, hr_via, c as i32, &mut new_owned);
+                            for layer in 0..layer_count {
+                                grid.mark(layer, vc, vr, hr_via, c as i32, &mut new_owned);
+                            }
                         }
                         let verify_owned = new_owned.clone();
                         routed[c] = Some(RoutedConn {
@@ -2280,8 +3211,15 @@ pub fn rip_up_retry_route(
 
         // Assemble the candidate from committed connections (also used for the
         // live partial rendering shipped during routing).
-        let candidate = assemble_candidate(&routed, &conns, routes, nets_routed, via_spec);
-        let routed_count = routed.iter().filter(|r| r.is_some()).count();
+        let mut candidate = assemble_candidate(&routed, &conns, routes, nets_routed, via_spec);
+        if let Some((saved_rank, saved)) = best {
+            let final_rank = rank(&candidate);
+            if saved_rank < final_rank {
+                info!("rrr: restored {:?} over {:?}", saved_rank, final_rank);
+                candidate = saved;
+            }
+        }
+        let routed_count = conns.len() - candidate.fallbacks;
         if report_partial {
             progress.report(|p| {
                 p.routed = routed_count;
@@ -2328,30 +3266,14 @@ pub fn rip_up_retry_route(
     // the single-pass router can solve cleanly there is no point in burning
     // minutes on permutation trials that cannot improve on 0 shorts / 0
     // unrouted.
-    let kept_traces = collect_kept_traces(project, net_filter);
-    let kept_vias = collect_kept_vias(project, net_filter);
     let baseline_candidate = route_with_order(&orderings[0], true, baseline_time_limit);
-    let (baseline_cost, baseline_shorts) = score_candidate(
-        project,
-        library,
-        &kept_traces,
-        &kept_vias,
-        &baseline_candidate,
-    );
-    if baseline_shorts == 0 && baseline_candidate.unrouted_connections.is_empty() {
-        info!(
-            "rrr: early convergence — baseline trial is clean (cost={:.0} shorts=0 unrouted=0), skipping {} more trial(s)",
-            baseline_cost, orderings.len() - 1,
-        );
+    let baseline_cost = rank(&baseline_candidate);
+    if baseline_cost.shorts == 0 && baseline_cost.open == 0 && baseline_candidate.fallbacks == 0 {
         return baseline_candidate;
     }
 
     // ── Optimiser ──
-    // Try remaining orderings, each on its own grid, in parallel.  Score each
-    // candidate against the whole board and keep the best (fewest shorts,
-    // then fewest fallbacks, then shortest wirelength + fewest vias).
-    // Re-run baseline in the parallel batch so every trial originates from
-    // the same clean-slate grid.
+    // Use the same copper ordering within and across independent trials.
     let remaining = &orderings[1..];
     if remaining.is_empty()
         || progress.is_cancelled()
@@ -2384,8 +3306,7 @@ pub fn rip_up_retry_route(
                     p.current_net = String::new();
                 });
                 let candidate = route_with_order(order, true, Some(trial_limit));
-                let (cost, _) =
-                    score_candidate(project, library, &kept_traces, &kept_vias, &candidate);
+                let cost = rank(&candidate);
                 out.push((candidate, cost));
             }
         }
@@ -2401,7 +3322,7 @@ pub fn rip_up_retry_route(
                 p.current_net = String::new();
             });
             let candidate = route_with_order(order, i == 0, None);
-            let (cost, _) = score_candidate(project, library, &kept_traces, &kept_vias, &candidate);
+            let cost = rank(&candidate);
             (candidate, cost)
         })
         .collect();
@@ -2419,6 +3340,156 @@ pub fn rip_up_retry_route(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checkpoints_prefer_clean_then_connected_then_complete_then_simple() {
+        let base = || CopperRank {
+            shorts: 0,
+            violations: 0,
+            open: 2,
+            incomplete_nets: 1,
+            fallbacks: 3,
+            vias: 4,
+            segments: 8,
+            length: 5000,
+        };
+        assert!(
+            base()
+                < CopperRank {
+                    shorts: 1,
+                    open: 0,
+                    ..base()
+                }
+        );
+        assert!(
+            base()
+                < CopperRank {
+                    violations: 1,
+                    open: 0,
+                    ..base()
+                }
+        );
+        assert!(
+            base()
+                < CopperRank {
+                    open: 3,
+                    fallbacks: 0,
+                    vias: 0,
+                    ..base()
+                }
+        );
+        assert!(
+            base()
+                < CopperRank {
+                    incomplete_nets: 2,
+                    vias: 0,
+                    ..base()
+                }
+        );
+        assert!(
+            base()
+                < CopperRank {
+                    vias: 5,
+                    length: 1,
+                    ..base()
+                }
+        );
+    }
+
+    #[test]
+    fn checkpoint_does_not_emit_orphaned_taps_or_modify_live_routes() {
+        let edge = |deps| {
+            Some(RoutedConn {
+                a: 0,
+                b: 1,
+                segments: vec![],
+                vias: vec![],
+                via_in_pad: vec![],
+                width: 1.5,
+                owned: vec![],
+                wirelength: 0.,
+                deps,
+            })
+        };
+        let routed = [edge(vec![1]), edge(vec![3]), edge(vec![]), edge(vec![])];
+        assert_eq!(
+            excluded_branches(&routed, vec![3]),
+            BTreeSet::from([0, 1, 3])
+        );
+        assert!(routed.iter().all(Option::is_some));
+        assert!(excluded_branches(&routed, vec![]).is_empty());
+    }
+
+    #[test]
+    fn refinement_conflicts_are_specific_to_the_added_edge() {
+        let conflicts = [
+            Violation::ConnConn(3, 1),
+            Violation::ConnConn(2, 2),
+            Violation::ConnPad {
+                victim: 4,
+                cx: 0.,
+                cy: 0.,
+                hw: 1.,
+                hh: 1.,
+                layers: vec![true, false],
+            },
+        ];
+        let affected = |i| conflicts.iter().any(|v| v.involves(i));
+        assert!(!affected(0));
+        assert!((1..=4).all(affected));
+        assert!(!affected(5));
+    }
+
+    #[test]
+    fn final_guard_drops_one_shared_blocker_and_keeps_resolved_neighbors() {
+        use Violation::ConnConn;
+        let pairs = [
+            ConnConn(0, 2),
+            ConnConn(1, 2),
+            ConnConn(2, 3),
+            ConnConn(2, 3),
+        ];
+        assert_eq!(clearance_victims(&pairs, 4, |_| false), [2]);
+        let forced = [ConnConn(0, 1), ConnConn(1, 1), ConnConn(1, 2)];
+        assert_eq!(clearance_victims(&forced, 3, |_| false), [1]);
+        assert_eq!(clearance_victims(&[ConnConn(0, 1)], 2, |i| i == 0), [1]);
+    }
+
+    #[test]
+    fn bridge_probes_only_try_nearby_alternatives_and_keep_full_retry_intact() {
+        let conn = Conn {
+            net: 0,
+            a: 0,
+            b: 1,
+            width: 1.5,
+            alternatives: (2..10).map(|i| (0, i)).collect(),
+        };
+        let edges = |probe| candidate_edges(&conn, probe).collect::<Vec<_>>();
+        assert_eq!(edges(Some(Probe::Forward)), [(0, 1)]);
+        assert_eq!(edges(Some(Probe::Reverse)), [(1, 0)]);
+        for (last_gap, count) in [(true, 5), (false, 2)] {
+            let probe = Probe::Bridge { last_gap };
+            assert_eq!(edges(Some(probe)), conn.alternatives[..count]);
+            assert_eq!(probe.limit(), if last_gap { LONG_PROBE } else { SHORT_PROBE });
+        }
+        let all = edges(None);
+        assert_eq!(all[0], (0, 1));
+        assert_eq!(all[1..], conn.alternatives);
+    }
+
+    #[test]
+    fn last_gap_priority_includes_partially_routed_fanout() {
+        let order = [0, 1, 2, 3, 4];
+        let (pending, gaps) = completion_order(
+            &order,
+            3,
+            |i| [0, 0, 1, 1, 2][i],
+            |i| i == 0,
+            |i| [20., 50., 10., 30., 40.][i],
+        );
+        assert_eq!(pending, [4, 1, 2, 3]);
+        assert_eq!(gaps, [1, 2, 1]);
+    }
 
     #[test]
     fn retained_fanout_prefers_inner_without_reclassifying_foreign_or_smd_anchors() {
@@ -3144,6 +4215,54 @@ mod tests {
     }
 
     #[test]
+    fn bounded_taps_preserve_dependencies_and_respect_limits_and_obstacles() {
+        let mut grid = LayerGrid::from_hard(&[RouteGrid::new(0., 0., 60., 60., 1.)]);
+        let pad = anchor(30., 40.);
+        let trunk = SteinerTapMap::from([(
+            (30, 10, 0),
+            SteinerTap {
+                dep_conn: 4,
+                point: (30., 10.),
+                segment: Some(((10., 10.), (50., 10.))),
+            },
+        )]);
+        let empty = SteinerTapMap::new();
+        let run = |grid: &LayerGrid, reverse, limit, clear| {
+            let (a, b) = if reverse {
+                (&empty, &trunk)
+            } else {
+                (&trunk, &empty)
+            };
+            steiner_search(
+                grid,
+                &pad,
+                &pad,
+                a,
+                b,
+                0,
+                &[1],
+                &[],
+                ViaSpec::default(),
+                &|_, _, _, _| clear,
+                Some(limit),
+            )
+        };
+        for reverse in [false, true] {
+            assert!(run(&grid, reverse, 1, true).is_none());
+            assert!(run(&grid, reverse, 10_000, false).is_none());
+            let best = run(&grid, reverse, 10_000, true).unwrap();
+            let tap = if reverse { best.end_b } else { best.end_a };
+            assert!(matches!(tap, PathEndpoint::Copper(t) if t.dep_conn == 4));
+            assert!(best.via_in_pad.is_empty());
+        }
+        for x in 0..grid.cols {
+            let idx = grid.idx(x, 15);
+            grid.own[0][idx] = 0;
+        }
+        assert!(run(&grid, false, 10_000, true).is_none());
+    }
+
+    #[test]
     fn steiner_t_junction_taps_existing_trunk_instead_of_parallel_return() {
         let mut project = Project::default();
         project.board.outline = Some(core_rs::BoardOutline::rectangle(
@@ -3269,6 +4388,143 @@ mod tests {
         assert_eq!(grid.owner(0, 1, 1), -1);
         assert_eq!(grid.owner(0, 3, 3), -1);
         assert_eq!(grid.owner(0, 5, 5), -1);
+    }
+
+    #[test]
+    fn escape_blockers_skip_own_net_and_rank_foreign_stubs() {
+        let mut grid = LayerGrid::from_hard(&[RouteGrid::new(0., 0., 100., 100., 1.)]);
+        let route = NetRoute {
+            name: "SIG".into(),
+            anchors: vec![anchor(25., 25.), anchor(75., 75.)],
+            width: 1.5,
+        };
+        let conns: Vec<_> = [0, 0, 1, 2, 3]
+            .into_iter()
+            .map(|net| Conn {
+                net,
+                a: 0,
+                b: 1,
+                width: 1.5,
+                alternatives: vec![],
+            })
+            .collect();
+        let mut owned = vec![];
+        grid.mark(0, 25, 25, 4, 1, &mut owned);
+        grid.mark(0, 75, 64, 1, 2, &mut owned);
+        grid.mark(0, 85, 75, 2, 3, &mut owned);
+        grid.mark(0, 75, 86, 0, 4, &mut owned);
+        let hits = escape_blockers(&grid, &conns[0], &route, ViaSpec::default(), &conns);
+        assert_eq!(hits, [3, 2]);
+    }
+
+    #[test]
+    fn comparison_ids_follow_copper_instead_of_route_order() {
+        let make = |id: &str, y| BoardTrace {
+            id: id.into(),
+            layer: "front_copper".into(),
+            net_name: Some("Net-(U39-BST1)".into()),
+            x1: 1.,
+            y1: y,
+            x2: 2.,
+            y2: y,
+            width: 1.6,
+        };
+        let mut traces = [
+            make("ar-Net-(U39-BST1)-23", 1.),
+            make("ar-Net-(U39-BST1)-21", 1.),
+            make("ar-Net-(U39-BST1)-23", 2.),
+        ];
+        set_comparison_ids(&mut traces, &mut []);
+        assert_eq!(traces[0].id, traces[1].id);
+        assert_ne!(traces[1].id, traces[2].id);
+    }
+
+    #[test]
+    fn multi_swap_restores_each_partial_order_without_losing_cells() {
+        for order in [[1usize, 2], [2, 1]] {
+            for completed in 0..=3 {
+                let mut grid = LayerGrid::from_hard(&[RouteGrid::new(0., 0., 30., 30., 1.)]);
+                let place = |g: &mut LayerGrid, id: usize, x: usize| {
+                    let mut owned = vec![];
+                    g.mark(0, x, 5, 1, id as i32, &mut owned);
+                    RoutedConn {
+                        a: 0,
+                        b: 1,
+                        segments: vec![],
+                        vias: vec![],
+                        via_in_pad: vec![],
+                        width: 1.5,
+                        owned,
+                        wirelength: x as f64,
+                        deps: vec![],
+                    }
+                };
+                let mut routed = vec![
+                    None,
+                    Some(place(&mut grid, 1, 5)),
+                    Some(place(&mut grid, 2, 10)),
+                    Some(place(&mut grid, 3, 15)),
+                ];
+                let before = grid.own.clone();
+                let trial = LocalSwap::start(0, &order, &mut routed, &mut grid);
+                for (i, x) in trial.members().zip([5, 10, 20]).take(completed) {
+                    routed[i] = Some(place(&mut grid, i, x));
+                }
+                assert!(trial.completed_prefix(3 - completed, &routed));
+                if completed < 3 {
+                    assert!(!trial.completed_prefix(2 - completed, &routed));
+                }
+                trial.rollback(&mut routed, &mut grid);
+                assert_eq!(grid.own, before);
+                assert!(routed[0].is_none());
+                for i in 1..=3 {
+                    assert_eq!(routed[i].as_ref().unwrap().wirelength, (i * 5) as f64);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn failed_swap_restores_only_the_old_copper_even_when_interrupted() {
+        for replaced in [false, true] {
+            let mut grid = LayerGrid::from_hard(&[RouteGrid::new(0., 0., 20., 20., 1.)]);
+            let place = |grid: &mut LayerGrid, id, x| {
+                let mut owned = vec![];
+                grid.mark(0, x, 5, 1, id, &mut owned);
+                RoutedConn {
+                    a: 0,
+                    b: 1,
+                    segments: vec![],
+                    vias: vec![],
+                    via_in_pad: vec![],
+                    width: 1.5,
+                    owned,
+                    wirelength: x as f64,
+                    deps: vec![],
+                }
+            };
+            let mut routed = vec![
+                None,
+                Some(place(&mut grid, 1, 4)),
+                Some(place(&mut grid, 2, 12)),
+            ];
+            let before = grid.own.clone();
+            let original = routed[1].take().unwrap();
+            grid.release(1, &original.owned);
+            let trial = LocalSwap {
+                gap: 0,
+                originals: vec![(1, original)],
+            };
+            routed[0] = Some(place(&mut grid, 0, 4));
+            if replaced {
+                routed[1] = Some(place(&mut grid, 1, 8));
+            }
+            trial.rollback(&mut routed, &mut grid);
+            assert_eq!(grid.own, before);
+            assert!(routed[0].is_none());
+            assert_eq!(routed[1].as_ref().unwrap().wirelength, 4.);
+            assert_eq!(routed[2].as_ref().unwrap().wirelength, 12.);
+        }
     }
 
     #[test]

@@ -1,0 +1,866 @@
+//! Additive, fine-pitch A* over physical copper components. A pad, a barrel
+//! or any point along a connected track can be the beginning or end of a path.
+use super::*;
+use crate::{
+    common::{
+        connectivity::{board_connectivity, pour_pad_components},
+        footprint::{collect_part_pad_flashes, resolve_board_pads},
+        geometry::*,
+        pour_geometry::resolved_copper_regions,
+    },
+    ComponentFootprint,
+};
+use core_rs::{BoardTrace, BoardVia, DesignRulesConfig, Project};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap},
+};
+
+type P = (f64, f64);
+const BLOCK: u16 = u16::MAX;
+const EMPTY: u32 = u32::MAX;
+
+fn paint(v: &mut u16, id: u16) {
+    if *v == 0 {
+        *v = id;
+    } else if *v != id {
+        *v = BLOCK;
+    }
+}
+fn free(v: u16, id: u16) -> bool {
+    v == 0 || v == id
+}
+
+struct Map<'a> {
+    g: RouteGrid,
+    layers: Vec<String>,
+    n: usize,
+    // Only the owner can traverse its copper. Overlapping foreign keepouts
+    // always block, even if one of the overlapping objects is on this net.
+    track: Vec<u16>,
+    barrel: Vec<u16>,
+    cost: Vec<u32>,
+    parent: Vec<u32>,
+    goal: Vec<u16>,
+    rules: &'a DesignRulesConfig,
+    width: f64,
+    via: ViaSpec,
+    penalize_jogs: bool,
+}
+
+fn visit(g: &RouteGrid, a: P, b: P, r: f64, mut f: impl FnMut(usize, P)) {
+    let (x0, y0) = g.cell_of(a.0.min(b.0) - r, a.1.min(b.1) - r);
+    let (x1, y1) = g.cell_of(a.0.max(b.0) + r, a.1.max(b.1) + r);
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            f(y * g.cols + x, g.center(x, y));
+        }
+    }
+}
+
+impl Map<'_> {
+    fn pos(&self, i: usize) -> P {
+        self.g.center(i % self.g.cols, i % self.n / self.g.cols)
+    }
+    fn trace(&mut self, t: &BoardTrace, id: u16) {
+        let Some(l) = self.layers.iter().position(|l| l == &t.layer) else {
+            return;
+        };
+        let tr = (self.width + t.width) / 2. + self.rules.min_clearance;
+        let vr = (self.via.diameter + t.width) / 2. + self.rules.min_via_track_clearance;
+        // Allow for the distance between adjacent samples at corners.
+        let tr = tr.hypot(self.g.cell * 0.708);
+        visit(&self.g, (t.x1, t.y1), (t.x2, t.y2), tr.max(vr), |i, p| {
+            let d = point_segment_distance(p.0, p.1, t.x1, t.y1, t.x2, t.y2);
+            if d < tr {
+                paint(&mut self.track[l * self.n + i], id);
+            }
+            if d < vr {
+                paint(&mut self.barrel[i], id);
+            }
+        });
+    }
+    fn hole(&mut self, v: &BoardVia, id: u16) {
+        let vr = ripup::via_spacing(
+            self.rules,
+            (self.via.diameter, self.via.drill),
+            (v.diameter, v.drill),
+        );
+        let radii: Vec<_> = self
+            .layers
+            .iter()
+            .map(|l| {
+                if v.connects_layer(l) {
+                    ((self.width + v.diameter_on(l)) / 2. + self.rules.min_via_track_clearance)
+                        .hypot(self.g.cell * 0.708)
+                } else {
+                    0.
+                }
+            })
+            .collect();
+        let p = (v.x, v.y);
+        visit(
+            &self.g,
+            p,
+            p,
+            radii.iter().copied().fold(vr, f64::max),
+            |i, q| {
+                let d = (q.0 - p.0).hypot(q.1 - p.1);
+                for (l, &r) in radii.iter().enumerate() {
+                    if d < r {
+                        paint(&mut self.track[l * self.n + i], id);
+                    }
+                }
+                if d < vr {
+                    self.barrel[i] = BLOCK;
+                }
+            },
+        );
+    }
+    fn search(
+        &mut self,
+        id: u16,
+        starts: &[usize],
+        ends: &[Vec<usize>],
+        limit: usize,
+    ) -> Option<(usize, Vec<usize>)> {
+        if starts.is_empty()
+            || ends.is_empty()
+            || ends.len() >= BLOCK as usize
+            || ends.iter().all(Vec::is_empty)
+        {
+            return None;
+        }
+        let cols = self.g.cols;
+        // On deep stacks keep the component side accessible for fanout.
+        let surface = if self.layers.len() >= 6 { 8 } else { 0 };
+        let mut x0 = cols;
+        let mut x1 = 0;
+        let mut y0 = self.g.rows;
+        let mut y1 = 0;
+        for (j, list) in ends.iter().enumerate() {
+            for &u in list {
+                self.goal[u] = j as u16 + 1;
+                let (x, y) = (u % cols, u % self.n / cols);
+                x0 = x0.min(x);
+                x1 = x1.max(x);
+                y0 = y0.min(y);
+                y1 = y1.max(y);
+            }
+        }
+        // Weighted octile lower bound to the bounding box of all targets.
+        // This bounded pass prioritizes finding a path over proving optimality.
+        let heuristic = |x: usize, y: usize| {
+            let dx = x.abs_diff(x.clamp(x0, x1)) as u32;
+            let dy = y.abs_diff(y.clamp(y0, y1)) as u32;
+            14 * dx.max(dy) + 6 * dx.min(dy)
+        };
+        let mut queue = BinaryHeap::new();
+        let mut changed = Vec::new();
+        for &u in starts {
+            self.cost[u] = 0;
+            self.parent[u] = EMPTY;
+            changed.push(u);
+            queue.push(Reverse((heuristic(u % cols, u % self.n / cols), 0, u)));
+        }
+        let mut result = None;
+        let mut count = 0;
+        while let Some(Reverse((_, cost, u))) = queue.pop() {
+            if cost != self.cost[u] {
+                continue;
+            }
+            if self.goal[u] != 0 {
+                let mut path = vec![u];
+                let mut v = u;
+                while self.parent[v] != EMPTY {
+                    v = self.parent[v] as usize;
+                    path.push(v);
+                }
+                result = Some((self.goal[u] as usize - 1, path));
+                break;
+            }
+            count += 1;
+            if count > limit {
+                break;
+            }
+            let (x, y) = (u % cols, u % self.n / cols);
+            let prev = self.parent[u];
+            let delta = if prev == EMPTY {
+                0
+            } else {
+                u as isize - prev as isize
+            };
+            // A second turn within 1 mm tends to form a narrow stair step.
+            let mut turn_cost = 32;
+            let mut back = u;
+            // With pours, forcing a wider detour can split a plane and cause
+            // rejection of the entire net. Keep the ordinary bend cost there.
+            let lookback = if self.penalize_jogs {
+                (10. / self.g.cell) as usize
+            } else {
+                0
+            };
+            for _ in 0..lookback {
+                let parent = self.parent[back];
+                if parent == EMPTY {
+                    break;
+                }
+                let step = back as isize - parent as isize;
+                if step.unsigned_abs() >= self.n {
+                    break;
+                }
+                if step != delta {
+                    turn_cost += 42;
+                    break;
+                }
+                back = parent as usize;
+            }
+            let mut offer = |v: usize, nc: u32| {
+                if nc >= self.cost[v] || !free(self.track[v], id) {
+                    return;
+                }
+                if self.cost[v] == EMPTY {
+                    changed.push(v);
+                }
+                self.cost[v] = nc;
+                self.parent[v] = u as u32;
+                queue.push(Reverse((
+                    nc + heuristic(v % cols, v % self.n / cols),
+                    nc,
+                    v,
+                )));
+            };
+            for (dx, dy) in [
+                (1, 0),
+                (-1, 0),
+                (0, 1),
+                (0, -1),
+                (1, 1),
+                (1, -1),
+                (-1, 1),
+                (-1, -1),
+            ] {
+                if x.wrapping_add_signed(dx) >= cols || y.wrapping_add_signed(dy) >= self.g.rows {
+                    continue;
+                }
+                let step = dy * cols as isize + dx;
+                let bend = if delta == 0 || delta == step || delta.unsigned_abs() >= self.n {
+                    0
+                } else {
+                    turn_cost
+                };
+                offer(
+                    u.wrapping_add_signed(step),
+                    cost + bend
+                        + if u / self.n == 0 { surface } else { 0 }
+                        + if dx * dy == 0 { 10 } else { 14 },
+                );
+            }
+            if free(self.barrel[u % self.n], id) {
+                for l in 0..self.layers.len() {
+                    if l != u / self.n {
+                        offer(l * self.n + u % self.n, cost + 260);
+                    }
+                }
+            }
+        }
+        for u in changed {
+            self.cost[u] = EMPTY;
+        }
+        for list in ends {
+            for &u in list {
+                self.goal[u] = 0;
+            }
+        }
+        result
+    }
+}
+
+fn build<'a>(
+    p: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    routes: &[NetRoute],
+    width: f64,
+    cell: f64,
+    rules: &'a DesignRulesConfig,
+) -> Option<Map<'a>> {
+    let outline = board_outline_polygon(&p.board)?;
+    let bounds = |k: usize| {
+        outline
+            .iter()
+            .map(|a| a[k])
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| {
+                (v.min(a), v.max(b))
+            })
+    };
+    let ((x0, x1), (y0, y1)) = (bounds(0), bounds(1));
+    let layers = copper_layers(p.board.layer_count);
+    if ((x1 - x0) / cell + 2.) * ((y1 - y0) / cell + 2.) * layers.len() as f64 > 22_000_000. {
+        return None;
+    }
+    let g = RouteGrid::new(x0, y0, x1, y1, cell);
+    let n = g.cols * g.rows;
+    let size = n * layers.len();
+    let via = ripup::via_spec_for_routes(p, routes);
+    let mut m = Map {
+        g,
+        layers,
+        n,
+        track: vec![0; size],
+        barrel: vec![0; n],
+        cost: vec![EMPTY; size],
+        parent: vec![EMPTY; size],
+        goal: vec![0; size],
+        rules,
+        width,
+        via,
+        penalize_jogs: p.board.zones.is_empty(),
+    };
+    let ids: HashMap<_, _> = routes
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (r.name.as_str(), i as u16 + 1))
+        .collect();
+    let owner = |net: Option<&str>| net.and_then(|s| ids.get(s).copied()).unwrap_or(BLOCK);
+    for i in 0..n {
+        let (x, y) = m.pos(i);
+        let gap = if point_in_polygon(x, y, &outline) {
+            point_polygon_boundary_distance(x, y, &outline) - rules.min_edge_clearance
+        } else {
+            -1.
+        };
+        if gap < via.diameter / 2. {
+            m.barrel[i] = BLOCK;
+        }
+        if gap < (width / 2.).hypot(cell * 0.708) {
+            for l in 0..m.layers.len() {
+                m.track[i + l * n] = BLOCK;
+            }
+        }
+    }
+    for (flash, back) in collect_part_pad_flashes(p, lib) {
+        let drill = nonplated_drill(&flash);
+        let land = drill.unwrap_or_else(|| crate::common::pad_geometry::Land::from_pad(&flash));
+        let id = if drill.is_some() {
+            BLOCK
+        } else {
+            owner(flash.net.as_deref())
+        };
+        let drill_gap = rules.min_hole_clearance.unwrap_or(rules.min_clearance);
+        let tr = (width / 2.
+            + if drill.is_some() {
+                drill_gap
+            } else {
+                rules.pad_track_clearance(flash.plated)
+            })
+        .hypot(cell * 0.708);
+        let vr = via.diameter / 2.
+            + if drill.is_some() {
+                drill_gap
+            } else {
+                rules.min_via_pad_clearance
+            };
+        let (w, h) = land.world_half_extents();
+        visit(
+            &m.g,
+            (land.x - w, land.y - h),
+            (land.x + w, land.y + h),
+            tr.max(vr),
+            |i, q| {
+                let d = land.point_sdf(q.0, q.1);
+                if d < vr {
+                    m.barrel[i] = BLOCK;
+                }
+                if d < tr {
+                    for l in 0..m.layers.len() {
+                        if drill.is_some()
+                            || flash.plated
+                            || l == if back { m.layers.len() - 1 } else { 0 }
+                        {
+                            paint(&mut m.track[l * n + i], id);
+                        }
+                    }
+                }
+            },
+        );
+    }
+    for t in p
+        .board
+        .traces
+        .iter()
+        .chain(&crate::common::copper_graphics::resolved(p, lib))
+    {
+        m.trace(t, owner(t.net_name.as_deref()));
+    }
+    for v in &p.board.vias {
+        m.hole(v, owner(v.net_name.as_deref()));
+    }
+    // Keep new via drills away from authored legends, including text strokes.
+    let mut legend = |a: P, b: P, w: f64| {
+        let radius = (w + via.drill) / 2. + 1.5;
+        visit(&m.g, a, b, radius, |i, q| {
+            if point_segment_distance(q.0, q.1, a.0, a.1, b.0, b.1) < radius {
+                m.barrel[i] = BLOCK;
+            }
+        });
+    };
+    use crate::common::{
+        board_artwork::{physical_layer, text_strokes},
+        board_graphics::silk_side,
+    };
+    for t in &p.board.traces {
+        if silk_side(&t.layer).is_some() {
+            legend((t.x1, t.y1), (t.x2, t.y2), t.width);
+        }
+    }
+    for text in &p.board.texts {
+        if silk_side(&physical_layer(
+            p,
+            text.owner_part_id.as_deref(),
+            &text.layer,
+        ))
+        .is_none()
+        {
+            continue;
+        }
+        for stroke in text_strokes(p, lib, text) {
+            for pair in stroke.points.windows(2) {
+                legend(
+                    (pair[0][0], pair[0][1]),
+                    (pair[1][0], pair[1][1]),
+                    stroke.width,
+                );
+            }
+        }
+    }
+    Some(m)
+}
+
+fn endpoints(
+    m: &Map,
+    p: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    net: &str,
+    id: u16,
+    roots: &crate::common::connectivity::PourPadComponents,
+) -> Vec<Vec<usize>> {
+    let mut groups: BTreeMap<_, Vec<usize>> = roots.pads.iter().map(|&i| (i, vec![])).collect();
+    for (pad, r) in resolve_board_pads(p, lib)
+        .iter()
+        .filter(|a| a.net.as_deref() == Some(net))
+        .zip(&roots.pads)
+    {
+        let land = pad.land();
+        let a = (pad.cx, pad.cy);
+        let list = groups.get_mut(r).unwrap();
+        visit(&m.g, a, a, pad.w.max(pad.h), |i, q| {
+            if land.point_sdf(q.0, q.1) <= 0. {
+                for (l, layer) in m.layers.iter().enumerate() {
+                    if cleanup::pad_on(pad, layer) {
+                        list.push(l * m.n + i);
+                    }
+                }
+            }
+        });
+    }
+    for (t, r) in p
+        .board
+        .traces
+        .iter()
+        .filter(|t| t.net_name.as_deref() == Some(net))
+        .zip(&roots.traces)
+    {
+        let Some(list) = groups.get_mut(r) else {
+            continue;
+        };
+        let Some(l) = m.layers.iter().position(|l| l == &t.layer) else {
+            continue;
+        };
+        visit(&m.g, (t.x1, t.y1), (t.x2, t.y2), t.width / 2., |i, q| {
+            if point_segment_distance(q.0, q.1, t.x1, t.y1, t.x2, t.y2) <= t.width / 2. {
+                list.push(l * m.n + i);
+            }
+        });
+    }
+    for (v, r) in p
+        .board
+        .vias
+        .iter()
+        .filter(|t| t.net_name.as_deref() == Some(net))
+        .zip(&roots.vias)
+    {
+        let Some(list) = groups.get_mut(r) else {
+            continue;
+        };
+        visit(&m.g, (v.x, v.y), (v.x, v.y), v.diameter / 2., |i, q| {
+            for (l, layer) in m.layers.iter().enumerate() {
+                if v.connects_layer(layer)
+                    && (q.0 - v.x).hypot(q.1 - v.y) < v.diameter_on(layer) / 2.
+                {
+                    list.push(l * m.n + i);
+                }
+            }
+        });
+    }
+    groups
+        .into_values()
+        .filter_map(|mut list| {
+            list.retain(|&u| free(m.track[u], id));
+            list.sort_unstable();
+            list.dedup();
+            (!list.is_empty()).then_some(list)
+        })
+        .collect()
+}
+
+fn connect(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    routes: &[NetRoute],
+    lengths: &BTreeSet<String>,
+    cell: f64,
+    progress: &ProgressReporter,
+) -> usize {
+    let before = board_connectivity(p, lib);
+    if before.open_connections.is_empty() || routes.len() >= BLOCK as usize - 1 {
+        return 0;
+    }
+    let mut order: Vec<_> = routes
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| {
+            bridge::unconstrained(p, &r.name, lengths)
+                && before.open_connections.iter().any(|c| c.net_name == r.name)
+        })
+        .collect();
+    order.sort_by(|(_, a), (_, b)| {
+        a.width
+            .total_cmp(&b.width)
+            .then(a.anchors.len().cmp(&b.anchors.len()))
+    });
+    let mut trial = p.clone();
+    let regions = resolved_copper_regions(p, lib);
+    let mut used: BTreeSet<_> = p
+        .board
+        .traces
+        .iter()
+        .map(|t| t.id.clone())
+        .chain(p.board.vias.iter().map(|v| v.id.clone()))
+        .chain(p.board.parts.iter().map(|t| t.id.clone()))
+        .chain(p.board.copper_graphics.iter().map(|t| t.id.clone()))
+        .chain(p.board.zones.iter().map(|t| t.id.clone()))
+        .collect();
+    let mut serial = 0;
+    let mut next = |prefix: &str| loop {
+        serial += 1;
+        let key = format!("{prefix}-{serial}");
+        if used.insert(key.clone()) {
+            break key;
+        }
+    };
+    // Reuse the occupancy map for each run of equal-width nets.
+    let mut map: Option<Map> = None;
+    let mut added = 0;
+    for (idx, r) in order {
+        if progress.is_cancelled() {
+            return 0;
+        }
+        progress.report(|slot| {
+            slot.step += 1;
+            slot.current_net.clone_from(&r.name);
+        });
+        if map.as_ref().is_none_or(|m| m.width != r.width) {
+            drop(map.take());
+            map = build(&trial, lib, routes, r.width, cell, &p.design_rules);
+        }
+        let Some(m) = map.as_mut() else { continue };
+        let net = &r.name;
+        let id = idx as u16 + 1;
+        let roots = pour_pad_components(&trial, lib, &regions, net);
+        let mut groups = endpoints(m, &trial, lib, net, id, &roots);
+        while groups.len() > 1 {
+            if progress.is_cancelled() {
+                return 0;
+            }
+            groups.sort_by_key(|a| Reverse(a.len()));
+            let start = groups.pop().unwrap();
+            let Some((j, path)) = m.search(id, &start, &groups, 350_000) else {
+                continue;
+            };
+            let mut traces = vec![];
+            let mut vias: Vec<BoardVia> = vec![];
+            let mut i = 0;
+            while i + 1 < path.len() {
+                let u = path[i];
+                let a = m.pos(u);
+                let step = path[i + 1] as isize - u as isize;
+                i += 1;
+                if u / m.n != path[i] / m.n {
+                    vias.push(BoardVia {
+                        id: next(&format!("arv-{net}")),
+                        x: a.0,
+                        y: a.1,
+                        diameter: m.via.diameter,
+                        drill: m.via.drill,
+                        net_name: Some(net.clone()),
+                        stack: None,
+                    });
+                } else {
+                    while i + 1 < path.len() && path[i + 1] as isize - path[i] as isize == step {
+                        i += 1;
+                    }
+                    let b = m.pos(path[i]);
+                    traces.push(BoardTrace {
+                        id: next("ar-island"),
+                        layer: m.layers[u / m.n].clone(),
+                        width: r.width,
+                        net_name: Some(net.clone()),
+                        x1: a.0,
+                        y1: a.1,
+                        x2: b.0,
+                        y2: b.1,
+                    });
+                }
+            }
+            let spacing = ripup::via_spacing(
+                m.rules,
+                (m.via.diameter, m.via.drill),
+                (m.via.diameter, m.via.drill),
+            );
+            if vias.iter().enumerate().any(|(i, v)| {
+                vias[..i]
+                    .iter()
+                    .any(|w| (v.x - w.x).hypot(v.y - w.y) < spacing)
+            }) {
+                continue;
+            }
+            for t in &traces {
+                m.trace(t, id);
+            }
+            for v in &vias {
+                m.hole(v, id);
+            }
+            trial.board.traces.extend(traces);
+            trial.board.vias.extend(vias);
+            groups[j].extend(start);
+            groups[j].extend(path);
+            added += 1;
+        }
+    }
+    drop(map);
+    if added == 0 {
+        return 0;
+    }
+    let after = board_connectivity(&trial, lib);
+    let gain = before
+        .open_connections
+        .len()
+        .saturating_sub(after.open_connections.len());
+    if gain > 0 {
+        *p = trial;
+    }
+    gain
+}
+// Foreign traces can split a plane after refill. Try all additions together,
+// then bisect failing batches by net. The original copper is never removed.
+fn protect(
+    base: &Project,
+    candidate: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    progress: &ProgressReporter,
+) {
+    if base.board.zones.is_empty() {
+        return;
+    }
+    let regions = resolved_copper_regions(base, lib);
+    let zones: BTreeSet<_> = base
+        .board
+        .zones
+        .iter()
+        .map(|z| z.net_name.as_str())
+        .collect();
+    let old: Vec<_> = zones
+        .iter()
+        .map(|net| (*net, pour_pad_components(base, lib, &regions, net).pads))
+        .collect();
+    let ok = |p: &Project| {
+        let fill = resolved_copper_regions(p, lib);
+        old.iter().all(|(net, pads)| {
+            bridge::preserves_groups(pads, &pour_pad_components(p, lib, &fill, net).pads)
+        })
+    };
+    if ok(candidate) {
+        return;
+    }
+    let t = &candidate.board.traces[base.board.traces.len()..];
+    let v = &candidate.board.vias[base.board.vias.len()..];
+    let mut groups = BTreeMap::<&str, (Vec<BoardTrace>, Vec<BoardVia>)>::new();
+    for trace in t {
+        groups
+            .entry(trace.net_name.as_deref().unwrap())
+            .or_default()
+            .0
+            .push(trace.clone());
+    }
+    for via in v {
+        groups
+            .entry(via.net_name.as_deref().unwrap())
+            .or_default()
+            .1
+            .push(via.clone());
+    }
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by_key(|(net, (ts, vs))| (!zones.contains(net), ts.len() + vs.len()));
+    let mut result = base.clone();
+    let mut stack = vec![groups.as_slice()];
+    let mut rejected = 0;
+    while let Some(batch) = stack.pop() {
+        if progress.is_cancelled() {
+            return;
+        }
+        let nt = result.board.traces.len();
+        let nv = result.board.vias.len();
+        for (_, (ts, vs)) in batch {
+            result.board.traces.extend_from_slice(ts);
+            result.board.vias.extend_from_slice(vs);
+        }
+        if !ok(&result) {
+            result.board.traces.truncate(nt);
+            result.board.vias.truncate(nv);
+            if batch.len() > 1 {
+                let (left, right) = batch.split_at(batch.len() / 2);
+                stack.push(right);
+                stack.push(left);
+            } else {
+                rejected += 1;
+            }
+        }
+    }
+    tracing::debug!(rejected, "rejected batches splitting a pour");
+    *candidate = result;
+}
+
+/// A full-board proposal. Only publish a geometrically verified improvement.
+/// The normal negotiated router remains available for constrained jobs and
+/// boards for which the fine grid is impractical or cannot make progress.
+pub(super) fn candidate(
+    base: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    progress: &ProgressReporter,
+) -> Option<RouteCandidate> {
+    let before = board_connectivity(base, lib);
+    let names = before.nets.iter().map(|n| n.net_name.clone()).collect();
+    let (routes, _, skipped) = collect_net_routes(base, lib, Some(&names));
+    if !skipped.is_empty() || routes.is_empty() {
+        return None;
+    }
+    let mut trial = base.clone();
+    let lengths = BTreeSet::new();
+    let cells = match base.board.layer_count {
+        2 => [1.25, 0.8, 0.65],
+        4 => [0.8, 0.8, 0.65],
+        _ => [1., 0.8, 0.65],
+    };
+    progress.mark_started(1, before.open_connections.len(), cells.len() * routes.len());
+    for cell in cells {
+        if progress.is_cancelled() {
+            return None;
+        }
+        connect(&mut trial, lib, &routes, &lengths, cell, progress);
+    }
+    protect(base, &mut trial, lib, progress);
+    if progress.is_cancelled() {
+        return None;
+    }
+    let after = board_connectivity(&trial, lib);
+    // Reject a weak first pass rather than displacing the negotiated router.
+    let required: usize = before.nets.iter().map(|n| n.required_segments).sum();
+    if after.open_connections.len() * 10 > required
+        || after.open_connections.len() >= before.open_connections.len()
+        || before.nets.iter().any(|n| {
+            !after
+                .nets
+                .iter()
+                .any(|a| a.net_name == n.net_name && a.connected_segments >= n.connected_segments)
+        })
+    {
+        return None;
+    }
+    // Adding copper changes both the count and representative coordinates
+    // in BOARD_NET_UNROUTED. Compare physical counts above independently.
+    let baseline = cleanup::physical_issue_fingerprints(base, lib);
+    if !cleanup::physical_issue_fingerprints(&trial, lib).is_subset(&baseline) {
+        return None;
+    }
+    let traces = trial.board.traces.split_off(base.board.traces.len());
+    let vias = trial.board.vias.split_off(base.board.vias.len());
+    let wirelength = traces
+        .iter()
+        .map(|t| (t.x1 - t.x2).hypot(t.y1 - t.y2))
+        .sum();
+    let unrouted_connections: Vec<_> = after
+        .open_connections
+        .into_iter()
+        .map(|c| UnroutedConnection {
+            net: c.net_name,
+            from: c.from,
+            to: c.to,
+        })
+        .collect();
+    progress
+        .report(|slot| slot.routed = before.open_connections.len() - unrouted_connections.len());
+    Some(RouteCandidate {
+        traces,
+        vias,
+        fallbacks: unrouted_connections.len(),
+        unrouted_connections,
+        wirelength,
+        nets_routed: routes.len(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlapping_clearances_are_never_reopened_by_the_last_writer() {
+        let mut v = 0;
+        paint(&mut v, 1);
+        paint(&mut v, 1);
+        assert!(free(v, 1) && !free(v, 2));
+        paint(&mut v, 2);
+        paint(&mut v, 1);
+        assert!(!free(v, 1) && !free(v, 2));
+    }
+
+    #[test]
+    fn a_layer_change_respects_barrel_exclusions_and_reuses_search_storage() {
+        let g = RouteGrid::new(0., 0., 12., 6., 1.);
+        let n = g.cols * g.rows;
+        let rules = Project::default().design_rules;
+        let mut m = Map {
+            g,
+            layers: copper_layers(2),
+            n,
+            track: vec![0; 2 * n],
+            barrel: vec![BLOCK; n],
+            cost: vec![EMPTY; 2 * n],
+            parent: vec![EMPTY; 2 * n],
+            goal: vec![0; 2 * n],
+            rules: &rules,
+            width: 1.6,
+            via: ViaSpec::default(),
+            penalize_jogs: true,
+        };
+        let from = 3 * m.g.cols + 1;
+        let goals = [vec![n + from + 10]];
+        assert!(m.search(1, &[from], &goals, 500).is_none());
+        m.barrel[from + 4] = 0;
+        assert!(m.search(1, &[from], &goals, 1).is_none());
+        let (_, path) = m.search(1, &[from], &goals, 500).unwrap();
+        assert!(path.contains(&(from + 4)) && path.contains(&(from + n + 4)));
+        assert!(m.cost.iter().all(|&c| c == EMPTY));
+        assert!(m.goal.iter().all(|&c| c == 0));
+    }
+}

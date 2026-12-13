@@ -302,6 +302,9 @@ pub fn board_connectivity_with_fill_validity(
 pub(crate) struct PourPadComponents {
     pub regions: Vec<Option<usize>>,
     pub pads: Vec<usize>,
+    /// In net trace order, using the same component IDs as pads.
+    pub traces: Vec<usize>,
+    pub vias: Vec<usize>,
 }
 
 pub(crate) fn pour_pad_components(
@@ -601,6 +604,8 @@ fn connectivity_from_regions<'a>(
             roots
                 .pads
                 .extend((0..pads.len()).map(|index| copper.find(pad_id(index))));
+            roots.traces.extend(trace_start.iter().map(|&id| copper.find(id)));
+            roots.vias.extend(via_ids.iter().map(|&id| copper.find(id)));
             roots.regions.extend(zone_ids.iter().map(|&id| {
                 let root = copper.find(id);
                 seen_roots.contains(&root).then_some(root)

@@ -1,6 +1,9 @@
 pub mod tuning;
 pub use tuning::*;
 pub mod astar;
+mod bridge;
+mod islands;
+pub mod diagnostics;
 pub mod cleanup;
 pub mod clock;
 pub mod engine;

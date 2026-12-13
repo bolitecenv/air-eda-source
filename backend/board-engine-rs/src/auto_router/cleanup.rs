@@ -5,6 +5,8 @@ use crate::ComponentFootprint;
 use core_rs::{BoardTrace, Project};
 use std::collections::{BTreeSet, HashMap};
 
+mod contour;
+
 type Point = (f64, f64);
 type Key = (u64, u64);
 const EPS: f64 = 1e-6;
@@ -48,14 +50,27 @@ pub(super) fn segment_clears_board(
     ignore_trace: &dyn Fn(&str) -> bool,
 ) -> bool {
     let rules = &project.design_rules;
+    // Reject distant copper before computing exact distances. The half
+    // sum of pad dimensions bounds its radius at every rotation.
+    let near = |p: Point, q: Point, r: f64| {
+        p.0.max(q.0) >= a.0.min(b.0) - r
+            && p.0.min(q.0) <= a.0.max(b.0) + r
+            && p.1.max(q.1) >= a.1.min(b.1) - r
+            && p.1.min(q.1) <= a.1.max(b.1) + r
+    };
     !pads.iter().any(|p| {
-        p.net.as_deref() != net
+        let center = (p.cx, p.cy);
+        let radius = (p.w + p.h + width) / 2. + rules.pad_track_clearance(p.plated);
+        near(center, center, radius)
+            && p.net.as_deref() != net
             && pad_on(p, layer)
             && p.land().line_gap([a.0, a.1], [b.0, b.1], width)
                 < rules.pad_track_clearance(p.plated) - EPS
     }) && !traces.iter().chain(graphics.iter()).any(|u| {
-        !ignore_trace(&u.id)
-            && u.layer == layer
+        let radius = (width + u.width) / 2. + rules.min_clearance;
+        u.layer == layer
+            && near((u.x1, u.y1), (u.x2, u.y2), radius)
+            && !ignore_trace(&u.id)
             && u.net_name.as_deref() != net
             && segment_segment_distance(a, b, ends(u)[0], ends(u)[1])
                 < width / 2.0 + u.width / 2.0 + rules.min_clearance - EPS
@@ -148,7 +163,7 @@ fn dir_bucket(a: Point, b: Point) -> usize {
     ((dy.atan2(dx) / std::f64::consts::FRAC_PI_4).round() as i32).rem_euclid(8) as usize
 }
 
-fn project_onto_segment(p: Point, a: Point, b: Point) -> (f64, Point) {
+pub(super) fn project_onto_segment(p: Point, a: Point, b: Point) -> (f64, Point) {
     let dx = b.0 - a.0;
     let dy = b.1 - a.1;
     let len2 = dx * dx + dy * dy;
@@ -384,6 +399,110 @@ fn pull_better(cand: &PullState, cur: &PullState) -> bool {
         || ((cand.sharp, cand.segs) == (cur.sharp, cur.segs) && cand.wire < cur.wire - EPS)
 }
 
+/// Count opposite turns separated by at most 1 mm. Use signed cross
+/// products so the result is independent of the chain's orientation.
+fn short_jogs(points: &[Point]) -> usize {
+    let turn = |a: Point, b: Point, c: Point| (b.0 - a.0) * (c.1 - b.1) - (b.1 - a.1) * (c.0 - b.0);
+    points
+        .windows(4)
+        .filter(|w| {
+            length(&w[1..3]) <= 10.0 + EPS && turn(w[0], w[1], w[2]) * turn(w[1], w[2], w[3]) < -EPS
+        })
+        .count()
+}
+
+/// Reconsider up to six adjacent legs around a short jog. Keep a change only if it
+/// removes a short jog without adding bends, sharp corners or wire length.
+fn relax_jogs(mut pts: Vec<Point>, clear: &impl Fn(Point, Point) -> bool) -> Vec<Point> {
+    let sharp = |p: &[Point]| {
+        p.windows(3)
+            .filter(|w| {
+                is_sharp_turn(
+                    (w[1].0 - w[0].0, w[1].1 - w[0].1),
+                    (w[2].0 - w[1].0, w[2].1 - w[1].1),
+                )
+            })
+            .count()
+    };
+    let mut jogs = short_jogs(&pts);
+    let mut start = 0;
+    while jogs > 0 && start + 2 < pts.len() {
+        let last = (start + 6).min(pts.len() - 1);
+        // Pulling one corner in isolation can just move a jog to its
+        // neighbour. Compare whole chains, including both boundary turns.
+        'span: for end in (start + 2..=last).rev() {
+            let span = &pts[start..=end];
+            if short_jogs(&pts[start.saturating_sub(2)..=(end + 2).min(pts.len() - 1)]) == 0 {
+                break;
+            }
+            let options = shortcuts(pts[start], pts[end]).into_iter()
+                .chain(std::iter::once_with(|| split_transition(span, clear)).flatten());
+            for path in options {
+                if path.windows(2).any(|w| length(w) < 3.0 - EPS)
+                    || length(&path) > length(span) + EPS
+                {
+                    continue;
+                }
+                let mut candidate = pts.clone();
+                candidate.splice(start..=end, path);
+                let candidate = merge_collinear_points(candidate);
+                let count = short_jogs(&candidate);
+                if count < jogs
+                    && candidate.len() >= 2
+                    && sharp(&candidate) <= sharp(&pts)
+                    && candidate.first() == pts.first()
+                    && candidate.last() == pts.last()
+                    && !has_self_contact(&candidate)
+                    && candidate.windows(2).all(|w| {
+                        pts.windows(2).any(|old| old == w)
+                            || (length(w) >= 3.0 - EPS && clear(w[0], w[1]))
+                    })
+                {
+                    pts = candidate;
+                    jogs = count;
+                    break 'span;
+                }
+            }
+        }
+        start += 1;
+    }
+    pts
+}
+
+/// Try shifting a 45° transition away from both endpoints. A pair of
+/// obstacles can block both shortest one-bend paths while leaving the
+/// middle clear. Try both axis-diagonal-axis and diagonal-axis-diagonal.
+fn split_transition(points: &[Point], clear: &impl Fn(Point, Point) -> bool) -> Option<Vec<Point>> {
+    if points.len() < 4 || (points.len() == 4 && short_jogs(points) == 0) {
+        return None;
+    }
+    let a = points[0];
+    let b = *points.last()?;
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let d = dx.abs().min(dy.abs());
+    let diagonal = (dx.signum() * d, dy.signum() * d);
+    let axis = (dx - diagonal.0, dy - diagonal.1);
+    for (outer, mid) in [(axis, diagonal), (diagonal, axis)] {
+        // Do not replace one staircase with another short reverse bend.
+        if mid.0.hypot(mid.1) <= 10.0 || outer.0.hypot(outer.1) < 6.0 {
+            continue;
+        }
+        for fraction in [0.5, 0.25, 0.75, 0.125, 0.875, 0.375, 0.625] {
+            let first = (a.0 + fraction * outer.0, a.1 + fraction * outer.1);
+            let last = (first.0 + mid.0, first.1 + mid.1);
+            let candidate = [a, first, last, b];
+            if length(&candidate) <= length(points) + EPS
+                && candidate
+                    .windows(2)
+                    .all(|w| length(w) >= 3.0 - EPS && clear(w[0], w[1]))
+            {
+                return Some(candidate.to_vec());
+            }
+        }
+    }
+    None
+}
+
 fn pull(points: &[Point], clear: impl Fn(Point, Point) -> bool) -> Vec<Point> {
     let n = points.len();
     if n < 3 {
@@ -484,6 +603,9 @@ fn pull(points: &[Point], clear: impl Fn(Point, Point) -> bool) -> Vec<Point> {
     for chunk in chunks.into_iter().rev() {
         result.extend_from_slice(&chunk[1..]);
     }
+    if let Some(shorter) = split_transition(&result, &clear) {
+        return shorter;
+    }
     // Never count retraced copper as useful routing or create a self-contact.
     for i in 0..result.len() - 1 {
         for j in i + 2..result.len() - 1 {
@@ -492,7 +614,7 @@ fn pull(points: &[Point], clear: impl Fn(Point, Point) -> bool) -> Vec<Point> {
             }
         }
     }
-    result
+    relax_jogs(result, &clear)
 }
 
 /// IDs explicitly identify newly generated copper; retained/manual tracks are
@@ -890,11 +1012,78 @@ pub fn cleanup_routes(
 
         let accepted_replacement = if pinned_indices.len() == 2 {
             let cleaned_pts = clean_span(&points);
-            if cleaned_pts == points {
-                None
+            // A tangent changes the directions at both ends. Do not optimize
+            // pinned subspans independently: the turn across a pin may form
+            // a short zigzag even if both subspans are smooth in isolation.
+            let tightened = if cleaned_pts.len() >= 4 {
+                let lines = contour::Contours::near_chain(
+                    project, &pads, &traces, &graphics, &removed, t, &points,
+                );
+                let net = t.net_name.as_ref().unwrap();
+                let mut trial = lines.simplify(cleaned_pts.clone(), &clear);
+                // Keep branches, via centres and constrained power paths fixed.
+                if short_jogs(&trial) > 0
+                    && !project
+                        .board
+                        .power_paths
+                        .iter()
+                        .any(|p| p.nets.contains(net))
+                {
+                    for _ in 0..2 {
+                        let end = trial[0];
+                        if adjacency
+                            .get(&(net.clone(), t.layer.clone(), key(end)))
+                            .is_some_and(|v| v.len() == 1)
+                            && !project.board.vias.iter().any(|v| {
+                                v.net_name == t.net_name
+                                    && (v.x - end.0).hypot(v.y - end.1)
+                                        <= (v.diameter + t.width) / 2. + EPS
+                            })
+                        {
+                            if let Some(pad) = pads.iter().find(|p| {
+                                p.net == t.net_name
+                                    && pad_on(p, &t.layer)
+                                    && !p.plated
+                                    && p.land().point_sdf(end.0, end.1) <= EPS
+                            }) {
+                                trial = contour::Contours::escape(trial, pad, t.width, &clear);
+                            }
+                        }
+                        trial.reverse();
+                    }
+                }
+                if trial != cleaned_pts
+                    && trial != points
+                    && contour::joins_are_smooth(&cleaned_pts, &trial, |point| {
+                        let mut incident = traces.iter().filter(|u| {
+                            u.net_name == t.net_name
+                                && u.layer == t.layer
+                                && ends(u).contains(&point)
+                                && !old_id_set.contains(u.id.as_str())
+                                && !removed.contains(&u.id)
+                        });
+                        let [a, b] = ends(incident.next()?);
+                        incident
+                            .next()
+                            .is_none()
+                            .then_some(if a == point { b } else { a })
+                    })
+                {
+                    validate_pts(&trial)
+                } else {
+                    None
+                }
             } else {
-                validate_pts(&cleaned_pts)
-            }
+                None
+            };
+            // Retry the ordinary pull if a tangent loses a contact or refill.
+            tightened.or_else(|| {
+                if cleaned_pts == points {
+                    None
+                } else {
+                    validate_pts(&cleaned_pts)
+                }
+            })
         } else {
             let num_subs = pinned_indices.len() - 1;
             let orig_subs: Vec<&[Point]> = pinned_indices
@@ -1673,6 +1862,23 @@ pub(super) fn routing_issue_fingerprints(
     p: &Project,
     library: &HashMap<String, ComponentFootprint>,
 ) -> BTreeSet<String> {
+    issue_fingerprints(p, library, true)
+}
+
+/// Used only when the caller separately compares every net's physical
+/// connectivity, including nets beyond the manufacturing report limit.
+pub(super) fn physical_issue_fingerprints(
+    p: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+) -> BTreeSet<String> {
+    issue_fingerprints(p, library, false)
+}
+
+fn issue_fingerprints(
+    p: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    include_opens: bool,
+) -> BTreeSet<String> {
     board_copper_drc_uncapped(p, library)
         .into_iter()
         .chain(board_manufacturing_drc(p, library))
@@ -1682,6 +1888,7 @@ pub(super) fn routing_issue_fingerprints(
         .chain(crate::common::reference_plane::reference_plane_issues(
             p, library,
         ))
+        .filter(|issue| include_opens || issue.code != "BOARD_NET_UNROUTED")
         .map(canonicalize_issue_fingerprint)
         .collect()
 }
@@ -1720,6 +1927,48 @@ mod tests {
             &BTreeSet::new(),
         )
     }
+    #[test]
+    fn diagonal_jog_can_shift_without_losing_endpoints_or_clearance() {
+        let path = vec![(0., 0.), (20., 0.), (25., 5.), (45., 5.)];
+        assert_eq!(short_jogs(&path), 1);
+        assert_eq!(relax_jogs(path.clone(), &|_, _| false), path);
+        for better in [
+            relax_jogs(path.clone(), &|_, _| true),
+            split_transition(&path, &|_, _| true).unwrap(),
+        ] {
+            assert_eq!(better.first(), path.first());
+            assert_eq!(better.last(), path.last());
+            assert!(length(&better) <= length(&path) + EPS);
+            assert_eq!(short_jogs(&better), 0);
+        }
+    }
+
+    #[test]
+    fn relaxes_a_staircase_when_individual_elbow_flips_are_blocked() {
+        let chain = vec![
+            (0., 0.), (8., 0.), (12., 4.), (20., 4.),
+            (24., 0.), (32., 0.),
+        ];
+        let direct = |a: Point, b: Point| a == (0., 0.) && b == (32., 0.);
+        assert!(short_jogs(&chain) > 0);
+        assert_eq!(relax_jogs(chain.clone(), &direct), [(0., 0.), (32., 0.)]);
+        assert_eq!(relax_jogs(chain.clone(), &|_, _| false), chain);
+    }
+
+    #[test]
+    fn shift_transition_keeps_endpoints_and_checks_all_legs() {
+        let route = [(0., 0.), (10., 0.), (20., 10.), (50., 10.), (60., 20.)];
+        let clear = |a, b| {
+            [(10., 10.), (30., 0.)].iter().all(|&p| {
+                segment_segment_distance(a, b, p, p) > EPS
+            })
+        };
+        let shifted = split_transition(&route, &clear).unwrap();
+        assert_eq!(shifted, [(0., 0.), (20., 0.), (40., 20.), (60., 20.)]);
+        assert!(split_transition(&route, &|_, _| false).is_none());
+        assert!(split_transition(&shifted, &clear).is_none());
+    }
+
     #[test]
     fn pulls_reentrant_relay_crank_without_arbitrary_angles() {
         let points = [
@@ -1797,6 +2046,35 @@ mod tests {
         assert!(out.iter().any(|t| t.id == "ar-1"));
         assert!(out.iter().any(|t| t.id == "tee"));
     }
+    #[test]
+    fn detour_follows_the_via_clearance_without_grid_rounding() {
+        let initial = [(0., 0.), (14., 14.), (46., 14.), (60., 0.)];
+        let mut p = board(&initial);
+        p.board.vias.push(core_rs::BoardVia {
+            id: "keep".into(),
+            x: 30.,
+            y: 0.,
+            diameter: 6.,
+            drill: 3.,
+            net_name: Some("OTHER".into()),
+            stack: None,
+        });
+        let gap = 3. + 0.75 + p.design_rules.min_via_track_clearance;
+        let out = clean(&p);
+        assert_eq!(out.len(), 3);
+        let mut total = 0.;
+        let mut closest = f64::INFINITY;
+        for t in &out {
+            total += length(&ends(t));
+            let (dx, dy) = ((t.x2 - t.x1).abs(), (t.y2 - t.y1).abs());
+            assert!(dy < EPS || (dx - dy).abs() < EPS);
+            closest = closest.min(point_segment_distance(30., 0., t.x1, t.y1, t.x2, t.y2));
+        }
+        assert!(closest >= gap && closest - gap < 5. * EPS, "{closest} vs {gap}");
+        assert!(total < length(&initial));
+        assert!((total - (60. + 2. * closest * (2f64.sqrt() - 1.))).abs() < EPS);
+    }
+
     #[test]
     fn foreign_track_and_through_via_block_shortcuts() {
         let mut p = board(&[(0., 0.), (0., 20.), (40., 20.), (40., 0.)]);
@@ -1929,8 +2207,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn prunes_redundant_parallel_loop_trace_between_connected_pads() {
+    fn two_terminal_board() -> (Project, HashMap<String, ComponentFootprint>) {
         let mut p = Project::default();
         p.schematic.components.push(
             serde_json::from_value(serde_json::json!({
@@ -2026,6 +2303,134 @@ mod tests {
             added_at: String::new(),
         };
         let library = HashMap::from([("fp-2p".to_string(), fp)]);
+        (p, library)
+    }
+
+    #[test]
+    fn island_search_joins_a_retained_stub_and_honors_cancellation() {
+        use super::super::{islands, ProgressReporter};
+        let (mut p, library) = two_terminal_board();
+        let outline = [(0., 0.), (100., 0.), (100., 100.), (0., 100.), (0., 0.)];
+        for (i, w) in outline.windows(2).enumerate() {
+            let mut edge = trace(&format!("edge{i}"), w[0], w[1], "unused");
+            edge.layer = "board_outline".into();
+            edge.net_name = None;
+            p.board.traces.push(edge);
+        }
+        p.board.traces.push(trace("stub", (20., 50.), (62., 50.), "VBUS"));
+        let reporter = ProgressReporter::new(None, String::new());
+        let cancelled = reporter.clone().with_cancel(std::sync::Arc::new(
+            std::sync::atomic::AtomicBool::new(true),
+        ));
+        assert!(islands::candidate(&p, &library, &cancelled).is_none());
+        let candidate = islands::candidate(&p, &library, &reporter).unwrap();
+        assert!(candidate.wirelength < 25.);
+        assert!(candidate.vias.is_empty());
+        p.board.traces.extend(candidate.traces);
+        assert!(board_connectivity(&p, &library).open_connections.is_empty());
+    }
+
+    #[test]
+    fn exit_diagnostics_follow_physical_connectivity() {
+        use super::super::diagnostics::diagnose_open;
+        let (mut p, library) = two_terminal_board();
+        let gaps = diagnose_open(&p, &library);
+        assert_eq!(gaps.len(), 1);
+        let gap = &gaps[0];
+        assert_eq!(gap.net, "VBUS");
+        assert_eq!((gap.a.pads, gap.b.pads), (1, 1));
+        assert!(gap.a.live && gap.b.live);
+        assert!((gap.nearest_mm - 6.).abs() < 1e-6);
+        p.board.traces.push(trace("join", (20., 50.), (80., 50.), "VBUS"));
+        assert!(diagnose_open(&p, &library).is_empty());
+    }
+
+    #[test]
+    fn local_reroute_moves_only_a_selected_unconstrained_blocker() {
+        use super::super::{bridge::repair_pass, NetRoute};
+        let (mut p, library) = two_terminal_board();
+        let routes = ["VBUS", "OTHER"].map(|name| NetRoute {
+            name: name.into(),
+            width: 1.5,
+            anchors: vec![],
+        });
+        let wall = trace("wall", (34., 15.), (34., 85.), "OTHER");
+        p.board.traces = vec![wall.clone()];
+        let owned = BTreeSet::from([wall.id.clone()]);
+        let empty = BTreeSet::new();
+        let constrained = BTreeSet::from(["OTHER".into()]);
+        for (nets, lengths, ids) in [
+            (&routes[..], &empty, &empty),
+            (&routes[..1], &empty, &owned),
+            (&routes[..], &constrained, &owned),
+        ] {
+            assert!(repair_pass(&mut p, &library, nets, lengths, Some(ids)).is_none());
+            assert_eq!(p.board.traces.len(), 1);
+            assert_eq!(ends(&p.board.traces[0]), ends(&wall));
+        }
+        let before = routing_issue_fingerprints(&p, &library);
+        let remaining = repair_pass(&mut p, &library, &routes, &empty, Some(&owned)).unwrap();
+        assert!(remaining.is_empty());
+        let legs: Vec<_> = p
+            .board
+            .traces
+            .iter()
+            .filter(|t| t.net_name == wall.net_name)
+            .collect();
+        assert_eq!(legs.len(), 3);
+        assert_eq!(ends(legs[0])[0], ends(&wall)[0]);
+        assert_eq!(ends(legs[2])[1], ends(&wall)[1]);
+        assert!(legs.windows(2).all(|w| ends(w[0])[1] == ends(w[1])[0]));
+        assert!(legs
+            .iter()
+            .all(|t| t.width == wall.width && t.layer == wall.layer));
+        assert!(routing_issue_fingerprints(&p, &library).is_subset(&before));
+    }
+
+    #[test]
+    fn bridge_joins_only_open_unconstrained_islands() {
+        use super::super::{bridge::close_gaps, NetRoute};
+        let (mut p, library) = two_terminal_board();
+        let routes = [NetRoute {
+            name: "VBUS".into(),
+            width: 1.5,
+            anchors: vec![],
+        }];
+        let lengths = BTreeSet::new();
+        assert!(close_gaps(&mut p, &library, &routes, &BTreeSet::from(["VBUS".into()])).is_none());
+        p.board
+            .traces
+            .push(trace("wall", (50., 0.), (50., 90.), "OTHER"));
+        assert!(close_gaps(&mut p, &library, &routes, &lengths).is_none());
+        p.board.traces = vec![trace("stub", (20., 50.), (60., 50.), "VBUS")];
+        assert!(close_gaps(&mut p, &library, &routes, &lengths)
+            .unwrap()
+            .is_empty());
+        assert_eq!(p.board.traces.len(), 2);
+        assert_eq!(length(&ends(&p.board.traces[1])), 20.);
+        assert!(close_gaps(&mut p, &library, &routes, &lengths).is_none());
+    }
+
+    #[test]
+    fn escape_requires_full_track_width_inside_smd_pad() {
+        let (p, library) = two_terminal_board();
+        let mut pad = resolve_board_pads(&p, &library).remove(0);
+        let path = vec![(20., 50.), (30., 50.), (32., 52.), (50., 52.)];
+        let escape =
+            |p: &BoardPad, width| contour::Contours::escape(path.clone(), p, width, &|_, _| true);
+        assert_eq!(escape(&pad, 1.5), vec![(20., 52.), (50., 52.)]);
+        assert_eq!(escape(&pad, 3.), path);
+        assert_eq!(
+            contour::Contours::escape(path.clone(), &pad, 1.5, &|_, _| false),
+            path
+        );
+        pad.plated = true;
+        assert_eq!(escape(&pad, 1.5), path);
+    }
+
+    #[test]
+    fn prunes_redundant_parallel_loop_trace_between_connected_pads() {
+        let (mut p, library) = two_terminal_board();
         // Pad 1 centre = (10 + 7 + 3, 40 + 7 + 3) = (20, 50)
         // Pad 2 centre = (10 + 67 + 3, 40 + 7 + 3) = (80, 50)
         // Two parallel tracks connecting pad 1 (20,50) to pad 2 (80,50):

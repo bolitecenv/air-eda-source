@@ -144,6 +144,33 @@ fn build_local_pad_points(
 /// (column, row, layer).
 pub type CellPath = Vec<(usize, usize, usize)>;
 
+/// Extra escape distances (tenths of a millimeter, per axis). Used only
+/// for pending connections after normal escapes and local swaps.
+pub(super) fn alternate_exits(grid: &LayerGrid, a: &RouteAnchor) -> Vec<(usize, usize)> {
+    let mut cells = vec![];
+    for offset in [6., 8., 10., 14.] {
+        for (dx, dy) in [
+            (1., 0.),
+            (-1., 0.),
+            (0., 1.),
+            (0., -1.),
+            (1., 1.),
+            (-1., 1.),
+            (1., -1.),
+            (-1., -1.),
+        ] {
+            let cell = grid.cell_of(
+                a.x + dx * (a.pw / 2. + offset),
+                a.y + dy * (a.ph / 2. + offset),
+            );
+            if !cells.contains(&cell) {
+                cells.push(cell);
+            }
+        }
+    }
+    cells
+}
+
 pub(super) fn pad_escape_cells(
     grid: &LayerGrid,
     anchor: &RouteAnchor,
@@ -342,6 +369,8 @@ pub fn connection_attempts(
     attempts
 }
 
+type RankedAttempt = (usize, usize, usize, RouteAttempt, CellPath);
+
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn best_connection_attempt(
     grid: &LayerGrid,
@@ -355,13 +384,42 @@ pub fn best_connection_attempt(
     force_layer: Option<usize>,
     via: ViaSpec,
     path_is_clear: &(dyn Fn(&RouteAttempt, &CellPath) -> bool + Sync),
-) -> Option<(
-    usize,
-    usize,
-    usize,
-    RouteAttempt,
-    Vec<(usize, usize, usize)>,
-)> {
+) -> Option<RankedAttempt> {
+    connection_search(
+        grid,
+        anchor_a,
+        anchor_b,
+        net,
+        conn_net,
+        via_keepout,
+        min_length,
+        conn_index,
+        force_layer,
+        via,
+        path_is_clear,
+        None,
+        false,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub(super) fn connection_search(
+    grid: &LayerGrid,
+    anchor_a: &RouteAnchor,
+    anchor_b: &RouteAnchor,
+    net: i32,
+    conn_net: &[i32],
+    via_keepout: &[(f64, f64, f64)],
+    min_length: Option<f64>,
+    conn_index: usize,
+    force_layer: Option<usize>,
+    via: ViaSpec,
+    path_is_clear: &(dyn Fn(&RouteAttempt, &CellPath) -> bool + Sync),
+    probe_limit: Option<usize>,
+    refine: bool,
+    prepared: Option<(CellPath, CellPath)>,
+) -> Option<RankedAttempt> {
     if grid.is_cancelled() {
         return None;
     }
@@ -371,59 +429,61 @@ pub fn best_connection_attempt(
     // If the cheapest multi-escape path is crossing-free and passes the exact
     // endpoint/outline clearance check, no via-in-pad or crossed attempt can
     // beat it; otherwise fall back to the full per-attempt parallel search.
-    let mut fast_via_free: Option<(
-        usize,
-        usize,
-        usize,
-        RouteAttempt,
-        Vec<(usize, usize, usize)>,
-    )> = None;
+    let mut fast_via_free: Option<RankedAttempt> = None;
     if min_length.is_none() && force_layer.is_none() {
-        let escapes_a = pad_escape_cells(grid, anchor_a, via);
-        let escapes_b = pad_escape_cells(grid, anchor_b, via);
-        // Pre-filter escape cells so blocked fine-pitch cardinal stubs (e.g. QFN/BGA)
-        // never pollute the single-shot multi-escape search and force a 36x fallback.
-        let mut valid_a: Vec<(usize, usize, usize)> = Vec::new();
-        let mut valid_b: Vec<(usize, usize, usize)> = Vec::new();
-        let mut seen_a: BTreeSet<(usize, usize, usize)> = BTreeSet::new();
-        let mut seen_b: BTreeSet<(usize, usize, usize)> = BTreeSet::new();
-        for &a_cell in &escapes_a {
-            let starts_a = pad_layer_states(a_cell, anchor_a.layer, grid.layer_count);
-            for &b_cell in &escapes_b {
-                let mut goal_layers = vec![false; grid.layer_count];
-                for l in pad_layer_indexes(anchor_b.layer, grid.layer_count) {
-                    goal_layers[l] = true;
-                }
-                let probe = RouteAttempt {
-                    a_cell,
-                    b_cell,
-                    starts: starts_a.clone(),
-                    goal_layers,
-                    via_in_pad: Vec::new(),
-                };
-                for &st in &starts_a {
-                    for (gl, &on) in probe.goal_layers.iter().enumerate() {
-                        if on && path_is_clear(&probe, &vec![st, (b_cell.0, b_cell.1, gl)]) {
-                            if seen_a.insert(st) {
-                                valid_a.push(st);
-                            }
-                            let g = (b_cell.0, b_cell.1, gl);
-                            if seen_b.insert(g) {
-                                valid_b.push(g);
+        let (valid_a, valid_b) = if let Some(states) = prepared {
+            states
+        } else {
+            let escapes_a = pad_escape_cells(grid, anchor_a, via);
+            let escapes_b = pad_escape_cells(grid, anchor_b, via);
+            // Pre-filter escape cells so blocked fine-pitch cardinal stubs (e.g. QFN/BGA)
+            // never pollute the single-shot multi-escape search and force a 36x fallback.
+            let mut valid_a: Vec<(usize, usize, usize)> = Vec::new();
+            let mut valid_b: Vec<(usize, usize, usize)> = Vec::new();
+            let mut seen_a: BTreeSet<(usize, usize, usize)> = BTreeSet::new();
+            let mut seen_b: BTreeSet<(usize, usize, usize)> = BTreeSet::new();
+            for &a_cell in &escapes_a {
+                let starts_a = pad_layer_states(a_cell, anchor_a.layer, grid.layer_count);
+                for &b_cell in &escapes_b {
+                    let mut goal_layers = vec![false; grid.layer_count];
+                    for l in pad_layer_indexes(anchor_b.layer, grid.layer_count) {
+                        goal_layers[l] = true;
+                    }
+                    let probe = RouteAttempt {
+                        a_cell,
+                        b_cell,
+                        starts: starts_a.clone(),
+                        goal_layers,
+                        via_in_pad: Vec::new(),
+                    };
+                    for &st in &starts_a {
+                        for (gl, &on) in probe.goal_layers.iter().enumerate() {
+                            if on && path_is_clear(&probe, &vec![st, (b_cell.0, b_cell.1, gl)]) {
+                                if seen_a.insert(st) {
+                                    valid_a.push(st);
+                                }
+                                let g = (b_cell.0, b_cell.1, gl);
+                                if seen_b.insert(g) {
+                                    valid_b.push(g);
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        if let Some(path) = rrr_astar_targets(
+            (valid_a, valid_b)
+        };
+        if let Some(path) = route_preview_rs::astar::search_with_terminals(
             grid,
             &valid_a,
             &valid_b,
             net,
             conn_net,
             via_keepout,
-            via,
+            via.diameter,
+            via.via_gap,
+            probe_limit.unwrap_or(usize::MAX),
+            refine.then_some(((anchor_a.x, anchor_a.y), (anchor_b.x, anchor_b.y))),
         ) {
             if let (Some(&(sc, sr, sl)), Some(&(ec, er, el))) = (path.first(), path.last()) {
                 let mut goal_layers = vec![false; grid.layer_count];
@@ -498,6 +558,14 @@ pub fn best_connection_attempt(
                 }
             }
         }
+    }
+    if probe_limit.is_some() {
+        // Refinement also feeds blocking connection IDs to the local retry.
+        // The caller never commits a crossing probe.
+        if refine {
+            return fast_via_free;
+        }
+        return None;
     }
     let attempts: Vec<RouteAttempt> =
         connection_attempts(grid, anchor_a, anchor_b, conn_index, force_layer, via)
@@ -695,6 +763,35 @@ pub fn best_steiner_attempt(
     via: ViaSpec,
     path_is_clear: &(dyn Fn(PathEndpoint, PathEndpoint, &[(f64, f64)], &CellPath) -> bool + Sync),
 ) -> Option<SteinerCandidate> {
+    steiner_search(
+        grid,
+        anchor_a,
+        anchor_b,
+        comp_a_copper,
+        comp_b_copper,
+        net,
+        conn_net,
+        via_keepout,
+        via,
+        path_is_clear,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn steiner_search(
+    grid: &LayerGrid,
+    anchor_a: &RouteAnchor,
+    anchor_b: &RouteAnchor,
+    comp_a_copper: &SteinerTapMap,
+    comp_b_copper: &SteinerTapMap,
+    net: i32,
+    conn_net: &[i32],
+    via_keepout: &[(f64, f64, f64)],
+    via: ViaSpec,
+    path_is_clear: &(dyn Fn(PathEndpoint, PathEndpoint, &[(f64, f64)], &CellPath) -> bool + Sync),
+    probe_limit: Option<usize>,
+) -> Option<SteinerCandidate> {
     if grid.is_cancelled() || (comp_a_copper.is_empty() && comp_b_copper.is_empty()) {
         return None;
     }
@@ -707,7 +804,10 @@ pub fn best_steiner_attempt(
         if path.is_empty() || !path_is_clear(end_a, end_b, &via_in_pad, &path) {
             return None;
         }
-        let path_vias = path.windows(2).filter(|pair| pair[0].2 != pair[1].2).count();
+        let path_vias = path
+            .windows(2)
+            .filter(|pair| pair[0].2 != pair[1].2)
+            .count();
         let mut crossed = BTreeSet::new();
         for &(cc, rr, layer) in &path {
             let owner = grid.owner(layer, cc, rr);
@@ -751,10 +851,8 @@ pub fn best_steiner_attempt(
                 crossed.insert(owner as usize);
             }
         }
-        let (_, _, _, wire) =
-            rrr_path_geometry_endpoints(grid, &path, end_a, end_b, conn_net, net);
-        let wire_cost =
-            (wire * 10.0).round() as usize + path_vias * 200 + via_in_pad.len() * 50;
+        let (_, _, _, wire) = rrr_path_geometry_endpoints(grid, &path, end_a, end_b, conn_net, net);
+        let wire_cost = (wire * 10.0).round() as usize + path_vias * 200 + via_in_pad.len() * 50;
         let rank = if crossed.is_empty() {
             (0usize, via_in_pad.len(), wire_cost)
         } else {
@@ -801,6 +899,19 @@ pub fn best_steiner_attempt(
         items
     };
 
+    let search = |starts: &[_], goals: &[_]| {
+        route_preview_rs::astar::search_targets(
+            grid,
+            starts,
+            goals,
+            net,
+            conn_net,
+            via_keepout,
+            via.diameter,
+            via.via_gap,
+            probe_limit.unwrap_or(usize::MAX),
+        )
+    };
     match (!comp_a_copper.is_empty(), !comp_b_copper.is_empty()) {
         // Both components already have committed copper: find the shortest bridge
         // between any cell of Comp(a)'s copper and any cell of Comp(b)'s copper.
@@ -809,7 +920,7 @@ pub fn best_steiner_attempt(
             let mut goals: Vec<(usize, usize, usize)> = comp_b_copper.keys().copied().collect();
             starts.sort_unstable();
             goals.sort_unstable();
-            let path = rrr_astar_targets(grid, &starts, &goals, net, conn_net, via_keepout, via)?;
+            let path = search(&starts, &goals)?;
             let start_tap = *comp_a_copper.get(path.first()?)?;
             let end_tap = *comp_b_copper.get(path.last()?)?;
             score_candidate(
@@ -845,15 +956,7 @@ pub fn best_steiner_attempt(
             }
             let mut fast_cand: Option<SteinerCandidate> = None;
             if !free_goals.is_empty() {
-                if let Some(mut path) = rrr_astar_targets(
-                    grid,
-                    &copper_starts,
-                    &free_goals,
-                    net,
-                    conn_net,
-                    via_keepout,
-                    via,
-                ) {
+                if let Some(mut path) = search(&copper_starts, &free_goals) {
                     if let Some(&end_tap) = path.first().and_then(|k| comp_b_copper.get(k)) {
                         path.reverse();
                         if let Some(cand) = score_candidate(
@@ -869,6 +972,9 @@ pub fn best_steiner_attempt(
                         }
                     }
                 }
+            }
+            if probe_limit.is_some() {
+                return None;
             }
             let fallback = targets
                 .par_iter()
@@ -925,15 +1031,7 @@ pub fn best_steiner_attempt(
             }
             let mut fast_cand: Option<SteinerCandidate> = None;
             if !free_goals.is_empty() {
-                if let Some(path) = rrr_astar_targets(
-                    grid,
-                    &copper_starts,
-                    &free_goals,
-                    net,
-                    conn_net,
-                    via_keepout,
-                    via,
-                ) {
+                if let Some(path) = search(&copper_starts, &free_goals) {
                     if let Some(&start_tap) = path.first().and_then(|k| comp_a_copper.get(k)) {
                         if let Some(cand) = score_candidate(
                             PathEndpoint::Copper(start_tap),
@@ -948,6 +1046,9 @@ pub fn best_steiner_attempt(
                         }
                     }
                 }
+            }
+            if probe_limit.is_some() {
+                return None;
             }
             let fallback = targets
                 .par_iter()
@@ -1698,6 +1799,88 @@ mod pad_escape_tests {
         assert_eq!(changes.len(), 1);
         assert_eq!((changes[0][0].0, changes[0][0].1), selected.3.a_cell);
         assert_eq!(pad_attach((a.x, a.y), (1.3, 1.3), escape), vec![(a.x, a.y)]);
+    }
+
+    #[test]
+    fn bounded_miss_defers_exhaustive_escapes_without_cancelling_the_grid() {
+        let grid = LayerGrid::from_hard(&[RouteGrid::new(0., 0., 120., 100., 2.)]);
+        let anchor = |x| RouteAnchor {
+            label: "pad".into(),
+            x,
+            ex: x,
+            y: 50.,
+            ey: 50.,
+            pw: 2.,
+            ph: 2.,
+            layer: PadLayer::Front,
+        };
+        let via = ViaSpec::from_rules(&core_rs::Project::default().design_rules);
+        let attempt = |limit| {
+            connection_search(
+                &grid,
+                &anchor(20.),
+                &anchor(100.),
+                0,
+                &[0],
+                &[],
+                None,
+                0,
+                None,
+                via,
+                &|_, _| true,
+                limit,
+                false,
+                None,
+            )
+        };
+        assert!(attempt(Some(1)).is_none());
+        assert!(!grid.is_cancelled());
+        let full = attempt(None).unwrap();
+        assert_eq!(attempt(Some(24_000)).unwrap().4, full.4);
+    }
+
+    #[test]
+    fn extended_exits_use_distinct_cells_and_recheck_the_selected_path() {
+        let grid = LayerGrid::from_hard(&[RouteGrid::new(0., 0., 120., 100., 2.)]);
+        let anchor = |x| RouteAnchor {
+            label: "pad".into(),
+            x,
+            ex: x,
+            y: 50.,
+            ey: 50.,
+            pw: 2.,
+            ph: 2.,
+            layer: PadLayer::Front,
+        };
+        let (a, b) = (anchor(20.), anchor(100.));
+        let exits = alternate_exits(&grid, &a);
+        assert_eq!(exits.len(), exits.iter().collect::<BTreeSet<_>>().len());
+        let (x, y) = grid.cell_of(27., 57.);
+        assert!(exits.contains(&(x, y)));
+        let (u, v) = grid.cell_of(93., 57.);
+        let via = ViaSpec::from_rules(&core_rs::Project::default().design_rules);
+        let run = |allow| {
+            connection_search(
+                &grid,
+                &a,
+                &b,
+                0,
+                &[0],
+                &[],
+                None,
+                0,
+                None,
+                via,
+                &|_, _| allow,
+                Some(24_000),
+                true,
+                Some((vec![(x, y, 0)], vec![(u, v, 0)])),
+            )
+        };
+        let path = run(true).unwrap().4;
+        assert_eq!(path.first(), Some(&(x, y, 0)));
+        assert_eq!(path.last(), Some(&(u, v, 0)));
+        assert!(run(false).is_none());
     }
 
     #[test]

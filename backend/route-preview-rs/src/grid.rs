@@ -15,14 +15,14 @@ pub const RRR_VIA_COST: i64 = 200; // cost of a layer change (lower = more layer
 /// Extra cost for a 45° heading change. Tracks then prefer a few long
 /// straight/45° runs over a staircase of one-cell zig-zags (which A* would
 /// otherwise treat as equal cost, since 10+14 == 14+10).
-pub const RRR_TURN_COST: i64 = 12;
+pub const RRR_TURN_COST: i64 = 18;
 
 /// Extra cost for a 90° heading change (both pure H↔V right angles and
 /// 45°↔135° V-notch triangles, i.e. `dot == 0`). Priced above two 45° turns
-/// plus one straight cell (`2 * 12 + 10 = 34`) so A* prefers 45° chamfers and
+/// plus one straight cell (`2 * 18 + 10 = 46`) so A* prefers 45° chamfers and
 /// smooth trapezoid detours, while staying tight enough to keep A* search
 /// expansion fast and well below `RRR_VIA_COST` (`200`).
-pub const RRR_RIGHT_ANGLE_COST: i64 = 42;
+pub const RRR_RIGHT_ANGLE_COST: i64 = 48;
 
 /// Extra cost (on top of `RRR_RIGHT_ANGLE_COST`) for a heading reversal of
 /// more than 90° (`dot < 0`, 135°/180° hairpin) — the trace doubling back on

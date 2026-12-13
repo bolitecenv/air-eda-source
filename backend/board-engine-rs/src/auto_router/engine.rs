@@ -67,10 +67,32 @@ pub fn autoroute_project(
     let kept_traces = collect_kept_traces(project, net_filter);
     let kept_vias = collect_kept_vias(project, net_filter);
 
-    // Astar mode uses the rip-up & retry router (multi-layer, via-aware, never
-    // shorts); direct mode lays straight pad-to-pad tracks.
+    // Try a fine component-to-component pass on unconstrained dense boards.
+    // A re-route must see only the same retained copper as rip-up and retry.
+    let dense = use_grid
+        && net_filter.is_none()
+        && length_targets.is_none_or(HashMap::is_empty)
+        && project.board.diff_pair_constraints.is_empty()
+        && project.board.power_paths.is_empty()
+        && routes
+            .iter()
+            .map(|r| r.anchors.len().saturating_sub(1))
+            .sum::<usize>()
+            >= 200
+        && crate::common::geometry::board_outline_polygon(&project.board).is_some();
+    let fine = if dense {
+        let mut base = project.clone();
+        base.board.traces.clone_from(&kept_traces);
+        base.board.vias.clone_from(&kept_vias);
+        islands::candidate(&base, library, progress)
+    } else {
+        None
+    };
+    let used_fine = fine.is_some();
     let (best, iterations, remaining_shorts) = {
-        let mut cand = if use_grid {
+        let mut cand = if let Some(c) = fine {
+            c
+        } else if use_grid {
             rip_up_retry_route(
                 project,
                 library,
@@ -143,6 +165,18 @@ pub fn autoroute_project(
                 &eligible_vias,
                 &length_nets,
             );
+            let direct = bridge::close_gaps(&mut scratch, library, &routes, &length_nets);
+            let local = bridge::repair_pass(
+                &mut scratch,
+                library,
+                &routes,
+                &length_nets,
+                Some(&eligible),
+            );
+            if let Some(updated) = local.or(direct) {
+                cand.unrouted_connections = updated;
+                cand.fallbacks = cand.unrouted_connections.len();
+            }
             let kept_via_ids: BTreeSet<_> = kept_vias.iter().map(|v| v.id.as_str()).collect();
             cand.vias = scratch
                 .board
@@ -163,7 +197,7 @@ pub fn autoroute_project(
                 .sum();
         }
         let shorts = score_candidate(project, library, &kept_traces, &kept_vias, &cand).1;
-        (cand, trials, shorts)
+        (cand, if used_fine { 1 } else { trials }, shorts)
     };
 
     // Apply the winning candidate: replace routed-net traces/vias, keep the rest.
@@ -185,7 +219,11 @@ pub fn autoroute_project(
     // Stitch poured-net pads that sit on the opposite layer from their plane
     // (e.g. a front SMD GND pad over a back GND plane) down to the plane with a
     // via — otherwise the plane never reaches them.
-    vias_created += stitch_pour_vias(project, library);
+    // The fine pass has already connected and verified the stitched
+    // copper. Regenerating stitches here could remove an attachment.
+    if !used_fine {
+        vias_created += stitch_pour_vias(project, library);
+    }
 
     // A candidate's counter is the number attempted, even if the final
     // clearance guard dropped every connection. Report actual endpoint
