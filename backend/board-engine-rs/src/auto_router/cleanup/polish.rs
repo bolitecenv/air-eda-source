@@ -29,6 +29,9 @@ pub(in crate::auto_router) fn polish_completed(
     progress.report(|s| s.message = "余分なビアと短い折り返しを整理中…".into());
     let baseline = physical_issue_fingerprints(p, lib);
     let mut q = p.clone();
+    // Grid landings can touch without sharing an endpoint. Expose those
+    // bends to the same chain search as exact grid junctions.
+    align_joints(&mut q, lib, |i, _| i < nt, progress);
     trim_vias(&mut q, lib, nv, progress);
     if progress.is_cancelled() {
         return;

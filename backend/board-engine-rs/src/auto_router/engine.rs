@@ -54,7 +54,7 @@ pub fn refine_generated_routes(
         .open_connections
         .len();
     progress.mark_started(1, gaps, 7);
-    islands::finish(
+    let rounds = islands::finish(
         project,
         library,
         fixed_traces,
@@ -62,7 +62,9 @@ pub fn refine_generated_routes(
         8,
         None,
         progress,
-    )
+    );
+    cleanup::align_joints(project, library, |i, _| i < fixed_traces, progress);
+    rounds
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -281,6 +283,14 @@ pub fn autoroute_project(
                 cand.fallbacks = cand.unrouted_connections.len();
             }
             let kept_ids: BTreeSet<_> = kept_traces.iter().map(|t| t.id.as_str()).collect();
+            if length_nets.is_empty() {
+                cleanup::align_joints(
+                    &mut scratch,
+                    library,
+                    |_, id| kept_ids.contains(id),
+                    progress,
+                );
+            }
             let kept_via_ids: BTreeSet<_> = kept_vias.iter().map(|v| v.id.as_str()).collect();
             cand.vias = scratch
                 .board

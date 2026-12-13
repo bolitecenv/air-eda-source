@@ -6,7 +6,9 @@ use core_rs::{BoardTrace, Project};
 use std::collections::{BTreeSet, HashMap};
 
 mod contour;
+mod joints;
 mod polish;
+pub(super) use joints::align_joints;
 pub(super) use polish::polish_completed;
 
 type Point = (f64, f64);
@@ -2306,6 +2308,81 @@ mod tests {
         };
         let library = HashMap::from([("fp-2p".to_string(), fp)]);
         (p, library)
+    }
+
+    fn offset_joint() -> Project {
+        let mut p = Project::default();
+        p.board.traces = vec![
+            trace("ar-a", (10., 50.), (40., 50.), "N"),
+            trace("ar-b", (40.65, 50.25), (60.9, 30.), "N"),
+        ];
+        p.board.traces[0].width = 1.52;
+        p.board.traces[1].width = 1.6;
+        p
+    }
+
+    #[test]
+    fn overlapping_caps_share_the_exact_intersection_after_routing() {
+        let mut p = offset_joint();
+        let reporter = super::super::ProgressReporter::new(None, String::new());
+        align_joints(&mut p, &HashMap::new(), |_, _| false, &reporter);
+        let a = &p.board.traces[0];
+        let b = &p.board.traces[1];
+        assert_eq!(ends(a)[1], ends(b)[0]);
+        assert_eq!(ends(a)[0], (10., 50.));
+        assert_eq!(ends(b)[1], (60.9, 30.));
+        assert!((a.x2 - 40.9).abs() < EPS);
+        assert_eq!(a.y2, 50.);
+        assert_eq!((a.width, b.width), (1.52, 1.6));
+    }
+
+    #[test]
+    fn align_both_ends_of_a_short_diagonal_only_with_unique_continuations() {
+        let reporter = super::super::ProgressReporter::new(None, String::new());
+        let mut p = Project::default();
+        p.board.traces = vec![
+            trace("ar-left", (10., 50.), (39.6, 50.), "N"),
+            trace("ar-mid", (40.3, 50.3), (40.65, 50.65), "N"),
+            trace("ar-right", (41.15, 50.98), (55., 50.98), "N"),
+        ];
+        align_joints(&mut p, &HashMap::new(), |_, _| false, &reporter);
+        assert_eq!(ends(&p.board.traces[0])[1], ends(&p.board.traces[1])[0]);
+        assert_eq!(ends(&p.board.traces[1])[1], ends(&p.board.traces[2])[0]);
+    }
+
+    #[test]
+    fn offset_joint_skips_branches_fixed_copper_and_unrelated_ends() {
+        let reporter = super::super::ProgressReporter::new(None, String::new());
+        for case in 0..7 {
+            let mut p = offset_joint();
+            match case {
+                0 => p.board.traces[1].layer = "back_copper".into(),
+                1 => p.board.traces[1].net_name = Some("B".into()),
+                2 => p.board.traces[1].id = "manual".into(),
+                3 => p
+                    .board
+                    .traces
+                    .push(trace("ar-c", (40., 50.), (40., 70.), "N")),
+                4 => p.board.traces[0].x2 = 35.,
+                5 => p
+                    .board
+                    .traces
+                    .push(trace("other", (40.9, 50.), (40.9, 70.), "B")),
+                _ => {}
+            }
+            let before = serde_json::to_value(&p.board.traces).unwrap();
+            align_joints(
+                &mut p,
+                &HashMap::new(),
+                |i, _| case == 6 && i == 0,
+                &reporter,
+            );
+            assert_eq!(
+                before,
+                serde_json::to_value(&p.board.traces).unwrap(),
+                "case {case}"
+            );
+        }
     }
 
     fn polish_via(id: &str, y: f64) -> core_rs::BoardVia {
