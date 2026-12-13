@@ -1,6 +1,7 @@
 //! Negotiate space on a scratch board. Keep the caller's copper and the
 //! original pad partitions, even when a route connects only part of a net.
 use super::*;
+use crate::common::footprint::PadLayer;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 struct Quality {
@@ -78,6 +79,104 @@ fn remove(p: &mut Project, nt: usize, nv: usize, names: &BTreeSet<String>) {
     });
 }
 
+// Return blockers, affected open nets, and the eligible two-pin nets.
+pub(super) fn neighborhood(
+    p: &Project,
+    routes: &[NetRoute],
+    fixed: &BTreeSet<String>,
+    nt: usize,
+    nv: usize,
+    before: &crate::common::connectivity::BoardConnectivity,
+) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
+    let open: BTreeSet<_> = before
+        .open_connections
+        .iter()
+        .map(|c| c.net_name.as_str())
+        .collect();
+    // Only generated copper can move. Rank blockers by distance to the
+    // opening of a pad or its direct escape corridor, not total net length.
+    let mut movable = BTreeSet::new();
+    let mut targets = BTreeSet::new();
+    let mut points = HashMap::new();
+    for r in routes {
+        if !bridge::unconstrained(p, &r.name, fixed) {
+            continue;
+        }
+        if open.contains(r.name.as_str()) {
+            targets.insert(r.name.clone());
+            for a in &r.anchors {
+                points.insert(a.label.as_str(), ((a.x, a.y), a.layer));
+            }
+        } else if r.anchors.len() == 2 {
+            movable.insert(r.name.clone());
+        }
+    }
+    let mut ripped = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    let mut blockers = BTreeMap::new();
+    for c in &before.open_connections {
+        if !targets.contains(&c.net_name) {
+            continue;
+        }
+        let (Some(&a), Some(&b)) = (points.get(c.from.as_str()), points.get(c.to.as_str())) else {
+            continue;
+        };
+        for ((u, face), (v, _)) in [(a, b), (b, a)] {
+            let on_face = |layer: &str| match face {
+                PadLayer::Front => layer == "front_copper",
+                PadLayer::Back => layer == "back_copper",
+                PadLayer::Both => true,
+            };
+            let scale = (15. / (u.0 - v.0).hypot(u.1 - v.1).max(1.)).min(1.);
+            let tip = (u.0 + (v.0 - u.0) * scale, u.1 + (v.1 - u.1) * scale);
+            let mut nearby = BTreeMap::new();
+            let mut check = |net: &Option<String>, x: P, y: P, radius: f64| {
+                let Some(n) = net.as_deref().filter(|n| movable.contains(*n)) else {
+                    return;
+                };
+                let gap = segment_segment_distance(u, tip, x, y) - radius;
+                if gap > p.design_rules.min_clearance + 1.5 {
+                    return;
+                }
+                let score = ((segment_segment_distance(u, u, x, y) - radius) * 100.).round() as i64;
+                nearby
+                    .entry(n.to_owned())
+                    .and_modify(|v: &mut i64| *v = (*v).min(score))
+                    .or_insert(score);
+            };
+            for t in &p.board.traces[nt..] {
+                if !on_face(&t.layer) {
+                    continue;
+                }
+                check(&t.net_name, (t.x1, t.y1), (t.x2, t.y2), t.width / 2.);
+            }
+            for v in &p.board.vias[nv..] {
+                if !["front_copper", "back_copper"]
+                    .iter()
+                    .any(|layer| on_face(layer) && v.connects_layer(layer))
+                {
+                    continue;
+                }
+                check(&v.net_name, (v.x, v.y), (v.x, v.y), v.max_diameter() / 2.);
+            }
+            if let Some((n, score)) = nearby.into_iter().min_by_key(|(_, s)| *s) {
+                blockers
+                    .entry((score, n))
+                    .or_insert_with(BTreeSet::new)
+                    .insert(c.net_name.clone());
+            }
+        }
+    }
+    for ((_, n), affected) in blockers {
+        if ripped.len() >= 12 && !ripped.contains(&n) {
+            continue;
+        }
+        ripped.insert(n);
+        names.extend(affected);
+    }
+    (ripped, names, movable)
+}
+
 // Re-run point-to-point blockers together with the open connections. Try
 // the complete exchange first, then smaller batches when old copper conflicts.
 pub(super) fn retry(
@@ -90,30 +189,19 @@ pub(super) fn retry(
     progress: &ProgressReporter,
 ) {
     let before = board_connectivity(p, lib);
-    let open: BTreeSet<_> = before
-        .open_connections
-        .iter()
-        .map(|c| c.net_name.as_str())
-        .collect();
-    let mut ripped = BTreeSet::new();
-    let mut names = BTreeSet::new();
-    for r in routes {
-        if !bridge::unconstrained(p, &r.name, fixed) {
-            continue;
-        }
-        if open.contains(r.name.as_str()) {
-            names.insert(r.name.clone());
-        } else if r.anchors.len() == 2 {
-            let q = quality(p, &r.name);
-            if q.vias >= 2 || q.jogs > 0 {
-                ripped.insert(r.name.clone());
-                names.insert(r.name.clone());
-            }
+    let (local, mut names, movable) = neighborhood(p, routes, fixed, nt, nv, &before);
+    let mut ripped = local.clone();
+    // Keep independent quality optimizations in the same occupancy map.
+    for n in movable {
+        let q = quality(p, &n);
+        if q.vias >= 2 || q.jogs > 0 {
+            ripped.insert(n);
         }
     }
     if ripped.is_empty() || progress.is_cancelled() {
         return;
     }
+    names.extend(ripped.iter().cloned());
     let mut alt = p.clone();
     remove(&mut alt, nt, nv, &ripped);
     let (mut batch, _, _) = collect_net_routes(&alt, lib, Some(&names));
@@ -180,6 +268,8 @@ pub(super) fn retry(
     }
     let after = board_connectivity(&alt, lib);
     let mut selected = vec![];
+    let mut companions = vec![];
+    let mut unlocked = false;
     for n in names {
         let count = |state: &crate::common::connectivity::BoardConnectivity| {
             state
@@ -189,18 +279,37 @@ pub(super) fn retry(
                 .count()
         };
         let gain = count(&before).cmp(&count(&after));
+        unlocked |= gain.is_gt();
         if gain.is_gt()
             || (gain.is_eq() && ripped.contains(&n) && quality(&alt, &n).improves(&quality(p, &n)))
         {
             selected.push(n);
+        } else if gain.is_eq() && local.contains(&n) {
+            let (a, b) = (quality(&alt, &n), quality(p, &n));
+            if a.vias <= b.vias
+                && a.jogs <= b.jogs
+                && a.sharp <= b.sharp
+                && a.length <= b.length + 15000
+            {
+                companions.push(n);
+            }
         }
+    }
+    if selected.is_empty() {
+        return;
     }
     let baseline = board_copper_drc_uncapped(p, lib)
         .into_iter()
         .map(|x| (x.code, x.message))
         .collect::<BTreeSet<_>>();
     let mut best = p.clone();
-    let mut groups = vec![selected.as_slice()];
+    // Permit a bounded detour only in an atomic exchange that actually
+    // closes an open connection. Fallback subsets use strict scoring.
+    let mut joint = selected.clone();
+    if unlocked {
+        joint.extend(companions);
+    }
+    let mut groups = vec![joint.as_slice()];
     while let Some(part) = groups.pop() {
         if progress.is_cancelled() {
             return;
@@ -228,7 +337,9 @@ pub(super) fn retry(
             .into_iter()
             .any(|x| !baseline.contains(&(x.code, x.message)))
         {
-            if part.len() > 1 {
+            if part.len() > selected.len() {
+                groups.push(selected.as_slice());
+            } else if part.len() > 1 {
                 let (a, b) = part.split_at(part.len() / 2);
                 groups.extend([b, a]);
             }
@@ -238,7 +349,7 @@ pub(super) fn retry(
     }
     let old = resolved_copper_regions(p, lib);
     let new = resolved_copper_regions(&best, lib);
-    for n in &selected {
+    for n in &joint {
         if !bridge::preserves_groups(
             &pour_pad_components(p, lib, &old, n).pads,
             &pour_pad_components(&best, lib, &new, n).pads,

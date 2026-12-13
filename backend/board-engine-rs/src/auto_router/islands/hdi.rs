@@ -966,6 +966,50 @@ mod tests {
         blocked.board.keepouts.push(serde_json::from_value(json!({
             "id":"surface-barrier","outline":[[70.,0.],[90.,0.],[90.,90.],[70.,90.]],"layers":["front_copper"],"forbid_traces":true
         })).unwrap());
+        for edge in [true, false] {
+            let mut q = blocked.clone();
+            let mut parts = lib.clone();
+            let mut fp = lib["bga"].clone();
+            fp.id = "target".into();
+            fp.footprint_ref = Some("TARGET".into());
+            q.board.parts[1].footprint_ref = "TARGET".into();
+            q.schematic.components[1].footprint_ref = Some("TARGET".into());
+            q.schematic.synchronize_top_module_from_legacy_view();
+            q.board.diff_pair_constraints[0].spacing = 1.2;
+            for pad in &mut fp.footprint_model.as_mut().unwrap().pads {
+                if edge {
+                    pad.x = 0.;
+                    pad.y -= 0.5;
+                    pad.width = 29.;
+                    pad.height = 3.5;
+                    pad.shape = Some("rect".into());
+                    pad.round = Some(false);
+                } else {
+                    pad.x = if pad.pin == "7" { 18. } else { 10. };
+                    pad.y = 24.;
+                    pad.height = 3.25;
+                    pad.width = 3.25;
+                }
+            }
+            q.board.parts[1].y = if edge { 30. } else { 51. };
+            parts.insert("target".into(), fp);
+            let outcome = route(&mut q, &parts, None, None, &progress, 1);
+            assert_eq!(outcome.nets_routed, 2, "edge {edge}");
+            assert_eq!(q.board.vias.len(), 8);
+            assert!(board_copper_drc_uncapped(&q, &parts).is_empty());
+            assert!(crate::common::reference_plane::reference_plane_issues(&q, &parts).is_empty());
+            if edge {
+                assert_eq!(
+                    q.board
+                        .traces
+                        .iter()
+                        .filter(|t| t.layer == "front_copper")
+                        .count(),
+                    2
+                );
+                assert!(q.board.vias.iter().all(|v| v.x < 110.));
+            }
+        }
         let mut impossible = blocked.clone();
         impossible.board.keepouts[0].forbid_vias = true;
         impossible.board.keepouts[0].outline = vec![[0., 0.], [160., 0.], [160., 90.], [0., 90.]];
@@ -1133,6 +1177,49 @@ mod tests {
         assert!(p.board.vias[0].stack.is_none());
         assert!(board_connectivity(&p, &lib).open_connections.is_empty());
         assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
+    }
+    #[test]
+    fn local_search_only_targets_blockers_on_the_escape_face() {
+        let (mut p, mut lib) = fixture(5.);
+        lib.get_mut("bga")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads
+            .retain(|a| ["7", "12"].contains(&a.pin.as_str()));
+        let (routes, _, _) = collect_net_routes(&p, &lib, None);
+        let r = routes.iter().find(|r| r.name == "SIG7").unwrap();
+        let (a, b) = (&r.anchors[0], &r.anchors[1]);
+        let path = [
+            (a.x, a.y),
+            (a.x + 2.25, a.y + 2.25),
+            (b.x - 2.25, b.y + 2.25),
+            (b.x, b.y),
+        ];
+        for (i, w) in path.windows(2).enumerate() {
+            p.board.traces.push(BoardTrace {
+                id: format!("ar-local-{i}"),
+                net_name: Some(r.name.clone()),
+                layer: "front_copper".into(),
+                width: 0.9,
+                x1: w[0].0,
+                y1: w[0].1,
+                x2: w[1].0,
+                y2: w[1].1,
+            });
+        }
+        let before = board_connectivity(&p, &lib);
+        let pick =
+            |p: &Project, nt| cluster::neighborhood(p, &routes, &BTreeSet::new(), nt, 0, &before);
+        let (blockers, targets, _) = pick(&p, 0);
+        assert_eq!(blockers, BTreeSet::from(["SIG7".to_string()]));
+        assert_eq!(targets, BTreeSet::from(["SIG12".to_string()]));
+        assert!(pick(&p, 3).0.is_empty());
+        for t in &mut p.board.traces {
+            t.layer = "back_copper".into();
+        }
+        assert!(pick(&p, 0).0.is_empty());
     }
     #[test]
     fn joint_search_reroutes_two_nets_and_keeps_a_locked_third() {

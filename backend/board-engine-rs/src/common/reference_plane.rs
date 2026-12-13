@@ -155,10 +155,49 @@ fn cutout(
         if v.net_name == t.net_name && [a, b].iter().any(|p| (p.0 - v.x).hypot(p.1 - v.y) < 1e-6) {
             continue;
         }
-        observe(
-            format!("via {}", v.id),
-            point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1) - v.diameter_on(&zone.layer) / 2.0 - radius,
-        );
+        // At fine pitch the mate's antipad can overlap the signal's own
+        // terminal cutout. Only ignore overlap proven to be wholly inside
+        // that cutout. No allowance for unrelated vias or remote segments.
+        let gap = point_segment_distance(v.x, v.y, a.0, a.1, b.0, b.1)
+            - v.diameter_on(&zone.layer) / 2.
+            - radius;
+        if gap >= -1e-9 {
+            continue;
+        }
+        let mates = project.board.diff_pair_constraints.iter().any(|q| {
+            [
+                (q.plus_net.as_str(), q.minus_net.as_str()),
+                (q.minus_net.as_str(), q.plus_net.as_str()),
+            ]
+            .contains(&(
+                t.net_name.as_deref().unwrap_or(""),
+                v.net_name.as_deref().unwrap_or(""),
+            ))
+        });
+        if mates
+            && project.board.vias.iter().any(|own| {
+                if own.net_name != t.net_name
+                    || own.layer_span() != v.layer_span()
+                    || !own.connects_layer(&zone.layer)
+                {
+                    return false;
+                }
+                [(a, b), (b, a)].into_iter().any(|(start, end)| {
+                    (start.0 - own.x).hypot(start.1 - own.y) < 1e-6
+                        && inside_terminal(
+                            start,
+                            end,
+                            (v.x, v.y),
+                            t.width / 2.,
+                            own.diameter_on(&zone.layer) / 2. + zone.clearance,
+                            v.diameter_on(&zone.layer) / 2. + zone.clearance,
+                        )
+                })
+            })
+        {
+            continue;
+        }
+        observe(format!("via {}", v.id), gap);
     }
     for p in pads {
         if ground(p.net.as_deref()) || !(p.plated || format!("{}_copper", p.side) == zone.layer) {
@@ -193,4 +232,46 @@ fn cutout(
         observe(format!("zone {}", other.id), distance - radius);
     }
     nearest
+}
+
+// Bound the intersection of the adjacent antipad and the trace strip
+// (including its round caps) by its furthest possible axial coordinate.
+fn inside_terminal(
+    start: (f64, f64),
+    end: (f64, f64),
+    mate: (f64, f64),
+    half: f64,
+    own: f64,
+    other: f64,
+) -> bool {
+    let (x, y) = (end.0 - start.0, end.1 - start.1);
+    let len = x.hypot(y);
+    if len <= own + half || own <= half {
+        return false;
+    }
+    let (u, v) = (mate.0 - start.0, mate.1 - start.1);
+    let along = (u * x + v * y) / len;
+    let across = (((u * y - v * x) / len).abs() - half).max(0.);
+    let far = along + (other * other - across * across).max(0.).sqrt();
+    far.max(0.).hypot(half) < own - 1e-6
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn adjacent_antipad_must_stay_inside_the_terminal_void() {
+        let inside = |mate| inside_terminal((0., 0.), (5., 0.), mate, 0.45, 3.75, 3.75);
+        assert!(inside((0., 4.)));
+        assert!(!inside((3., 4.)));
+        assert!(!inside((4., 0.)));
+        assert!(!inside_terminal(
+            (0., 0.),
+            (2., 0.),
+            (0., 4.),
+            0.45,
+            3.75,
+            3.75
+        ));
+    }
 }

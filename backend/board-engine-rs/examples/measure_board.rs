@@ -1,6 +1,7 @@
 //! Measure physical connectivity on a fresh in-memory copy of a self-contained
 //! project. Arguments: project.json [routing time limit in seconds] [trials].
 //! Use project.json --keep [trials] for additive HDI routing with the existing copper.
+//! Use project.json --pairs to route just the declared HDI pairs with existing copper.
 //! Use project.json --inspect to independently remeasure existing copper.
 //! Use project.json --resume fixed.json to refine the generated suffix of an
 //! existing result. The fixed project must contain the exact copper prefix.
@@ -121,7 +122,8 @@ fn main() {
     let mode = args.next();
     let inspect = mode.as_deref() == Some("--inspect");
     let resume = mode.as_deref() == Some("--resume");
-    let keep = mode.as_deref() == Some("--keep");
+    let pairs = mode.as_deref() == Some("--pairs");
+    let keep = pairs || mode.as_deref() == Some("--keep");
     let seconds: u64 = if inspect || resume || keep {
         0
     } else {
@@ -258,10 +260,17 @@ fn main() {
         let rounds = refine_generated_routes(&mut p, &lib, nt, nv, &reporter);
         (rounds, Value::Null, Value::Null, Value::Null)
     } else {
+        let only = pairs.then(|| {
+            p.board
+                .diff_pair_constraints
+                .iter()
+                .flat_map(|q| [q.plus_net.clone(), q.minus_net.clone()])
+                .collect()
+        });
         let r = autoroute_project(
             &mut p,
             &lib,
-            None,
+            only.as_ref(),
             "front_copper",
             RouteMode::Astar,
             true,

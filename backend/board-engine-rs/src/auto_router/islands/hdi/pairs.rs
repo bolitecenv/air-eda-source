@@ -1,4 +1,5 @@
 //! Route the pair envelope as a unit. Only accept both members together.
+mod breakout;
 use super::*;
 use crate::common::{footprint::BoardPad, reference_plane::reference_layer};
 
@@ -41,7 +42,8 @@ fn escape(
     ends: [[&BoardPad; 2]; 2],
     layer: usize,
     pair: &core_rs::BoardDiffPairConstraint,
-) -> Option<()> {
+) -> Option<[[P; 2]; 2]> {
+    let mut lands = [[(0., 0.); 2]; 2];
     let layers = copper_layers(p.board.layer_count);
     let n = layers.len();
     let (lo, hi) = p.design_rules.hdi_core(n)?;
@@ -67,8 +69,26 @@ fn escape(
                 return None;
             }
             for (leg, pad) in landings.iter().enumerate() {
-                if pad.w.max(pad.h) > 8. || pad.land().point_sdf(pad.cx, pad.cy) > -1.25 + 1e-6 {
-                    return None;
+                if z == 0 || z == n - 1 {
+                    let mut pos = breakout::landing(pad, &outline)?;
+                    if pos != (pad.cx, pad.cy) {
+                        let dx = (pos.0 - pad.cx).signum();
+                        let dy = (pos.1 - pad.cy).signum();
+                        let axis = if pad.cx == pos.0 { (0., dy) } else { (dx, 0.) };
+                        pos = (0..=30)
+                            .map(|i| (pos.0 + axis.0 * i as f64, pos.1 + axis.1 * i as f64))
+                            .find(|&(x, y)| {
+                                point_in_polygon(x, y, &outline)
+                                    && !p.board.keepouts.iter().any(|k| {
+                                        k.forbid_vias
+                                            && (point_in_polygon(x, y, &k.outline)
+                                                || point_polygon_boundary_distance(
+                                                    x, y, &k.outline,
+                                                ) <= 1.75)
+                                    })
+                            })?;
+                    }
+                    lands[end][leg] = pos;
                 }
                 let net = pad.net.as_deref()?;
                 let id = format!("arv-pair-{}-{end}-{leg}-{a}-{b}", pair.id);
@@ -80,7 +100,7 @@ fn escape(
                 let v = via(
                     id,
                     net,
-                    (pad.cx, pad.cy),
+                    lands[end][leg],
                     &layers,
                     a,
                     b,
@@ -104,7 +124,7 @@ fn escape(
             z = next;
         }
     }
-    Some(())
+    Some(lands)
 }
 
 // Connect a drill centre to the offset lane with a symmetric straight
@@ -122,9 +142,45 @@ fn taper(line: &mut Vec<P>, land: P) -> Option<()> {
         }
         line[0] = land;
     } else {
+        // Let a nearby 45-degree turn do the convergence. Intersect the
+        // outgoing segment with a straight ray from the actual land.
+        if line.len() >= 3 && d <= 38. {
+            let (sx, sy) = (line[2].0 - line[1].0, line[2].1 - line[1].1);
+            let det = u * sy - v * sx;
+            if det.abs() > 1e-6 {
+                let t = ((line[1].0 - land.0) * sy - (line[1].1 - land.1) * sx) / det;
+                let k = ((land.1 - line[1].1) * u - (land.0 - line[1].0) * v) / det;
+                if t >= 5. && (1. - k) * sx.hypot(sy) >= 3. {
+                    line[0] = land;
+                    line[1] = (land.0 + t * u, land.1 + t * v);
+                    return Some(());
+                }
+            }
+        }
+        // A tiny diagonal would violate the 0.3 mm minimum segment.
+        // Open both legs symmetrically before converging to nominal pitch.
+        if lateral * 2f64.sqrt() < 3. {
+            let n = ((a - along * u) / lateral, (b - along * v) / lateral);
+            let at = |s: f64, h: f64| (land.0 + s * u + h * n.0, land.1 + s * v + h * n.1);
+            let join = 13. + lateral;
+            if along + join + 3. > d {
+                return None;
+            }
+            line.splice(
+                ..1,
+                [
+                    land,
+                    at(5., 0.),
+                    at(7.25, 2.25),
+                    at(10.75, 2.25),
+                    at(join, -lateral),
+                ],
+            );
+            return Some(());
+        }
         let reach = 5.;
         let t = along + reach + lateral;
-        if t >= d - 1e-6 {
+        if t + 3. > d + 1e-6 {
             return None;
         }
         let join = (line[0].0 + t * u, line[0].1 + t * v);
@@ -221,92 +277,195 @@ fn propose(
     if !inner
         && ends
             .iter()
+            .flatten()
+            .any(|p| p.w.max(p.h) > 8. && p.w.max(p.h) >= 3. * p.w.min(p.h))
+    {
+        return None;
+    }
+    if !inner
+        && ends
+            .iter()
             .any(|[x, y]| distance(x, y) > pitch + (x.w.hypot(x.h) + y.w.hypot(y.h)) / 2.)
     {
         return None;
     }
-    let vias = if inner {
+    let (vias, lands) = if inner {
         let mut trial = p.clone();
-        escape(&mut trial, pads, ends, layer, pair)?;
-        trial.board.vias.split_off(p.board.vias.len())
+        let lands = escape(&mut trial, pads, ends, layer, pair)?;
+        (trial.board.vias.split_off(p.board.vias.len()), lands)
     } else {
-        vec![]
+        (vec![], ends.map(|e| e.map(|pad| (pad.cx, pad.cy))))
     };
-    let mut m = build_map(
-        p,
-        lib,
-        routes,
-        pitch + width,
-        0.5,
-        &p.design_rules,
-        Some(names),
-    )?;
-    // No unpaired layer changes or arbitrary through vias.
-    m.partial = None;
-    m.barrel.fill(BLOCK);
-    m.prefer_smooth = true;
-    let [start, goal] = ends.map(|[x, y]| {
-        let (col, row) = m.g.cell_of((x.cx + y.cx) / 2., (x.cy + y.cy) / 2.);
-        layer * m.n + row * m.g.cols + col
-    });
-    if start == goal || !free(m.track[start], 1) || !free(m.track[goal], 1) {
-        return None;
-    }
-    let (_, mut path) = m.search(1, &[start], &[vec![goal]], 350_000)?;
-    path.reverse();
-    let mut line: Vec<_> = path
-        .iter()
-        .enumerate()
-        .filter(|&(i, _)| i == 0 || i + 1 == path.len() || path[i - 1] + path[i + 1] != 2 * path[i])
-        .map(|(_, u)| m.pos(*u))
-        .collect();
-    if inner {
-        let dx = (ends[0][0].cx + ends[0][1].cx) / 2. - line[0].0;
-        let dy = (ends[0][0].cy + ends[0][1].cy) / 2. - line[0].1;
-        for pt in &mut line {
-            pt.0 += dx;
-            pt.1 += dy;
-        }
-    }
-    let mut lines = [offset(&line, pitch / 2.)?, offset(&line, -pitch / 2.)?];
-    let fits = |t: &BoardPad, x: P| t.land().point_sdf(x.0, x.1) <= 1e-6;
-    if inner {
-        let distance = |pt: P| (pt.0 - a[0].cx).hypot(pt.1 - a[0].cy);
-        if distance(lines[0][0]) > distance(lines[1][0]) {
-            lines.swap(0, 1);
-        }
-        for (i, l) in lines.iter_mut().enumerate() {
-            for end in ends {
-                taper(l, (end[i].cx, end[i].cy))?;
-                l.reverse();
-            }
-        }
-    } else if !fits(a[0], lines[0][0]) {
-        lines.swap(0, 1);
-    }
-    for i in 0..2 {
-        if !fits(ends[0][i], lines[i][0]) || !fits(ends[1][i], *lines[i].last()?) {
+    let grid = || -> Option<Vec<P>> {
+        let mut m = build_map(
+            p,
+            lib,
+            routes,
+            pitch + width,
+            0.5,
+            &p.design_rules,
+            Some(names),
+        )?;
+        // No unpaired layer changes or arbitrary through vias.
+        m.partial = None;
+        m.barrel.fill(BLOCK);
+        m.prefer_smooth = true;
+        let [start, goal] = lands.map(|[x, y]| {
+            let (col, row) = m.g.cell_of((x.0 + y.0) / 2., (x.1 + y.1) / 2.);
+            layer * m.n + row * m.g.cols + col
+        });
+        if start == goal || !free(m.track[start], 1) || !free(m.track[goal], 1) {
             return None;
         }
-    }
-    if lines[0].windows(2).any(|u| {
-        lines[1]
-            .windows(2)
-            .any(|v| segment_segment_distance(u[0], u[1], v[0], v[1]) + 1e-6 < pitch)
-    }) {
-        return None;
-    }
-    let [x, y] = lines.each_ref().map(|l| {
-        l.windows(2)
-            .map(|w| (w[0].0 - w[1].0).hypot(w[0].1 - w[1].1))
-            .sum::<f64>()
-    });
-    if (x - y).abs() > pair.max_skew
-        || (pair.length_tolerance > 0. && (x - y).abs() > pair.length_tolerance)
-    {
-        return None;
-    }
+        let (_, mut path) = m.search(1, &[start], &[vec![goal]], 350_000)?;
+        path.reverse();
+        let mut line: Vec<_> = path
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| {
+                i == 0 || i + 1 == path.len() || path[i - 1] + path[i + 1] != 2 * path[i]
+            })
+            .map(|(_, u)| m.pos(*u))
+            .collect();
+        if inner {
+            let dx = (lands[0][0].0 + lands[0][1].0) / 2. - line[0].0;
+            let dy = (lands[0][0].1 + lands[0][1].1) / 2. - line[0].1;
+            for pt in &mut line {
+                pt.0 += dx;
+                pt.1 += dy;
+            }
+        }
+        Some(line)
+    };
+    let plated: Vec<_> = pads.iter().filter(|pad| pad.plated).collect();
+    let lanes = |line: Vec<P>| -> Option<[Vec<P>; 2]> {
+        let mut lines = [offset(&line, pitch / 2.)?, offset(&line, -pitch / 2.)?];
+        let fits = |t: &BoardPad, x: P| t.land().point_sdf(x.0, x.1) <= 1e-6;
+        let mut swapped = false;
+        if inner {
+            let distance = |pt: P| (pt.0 - lands[0][0].0).hypot(pt.1 - lands[0][0].1);
+            if distance(lines[0][0]) > distance(lines[1][0]) {
+                swapped = true;
+                lines.swap(0, 1);
+            }
+            for (i, l) in lines.iter_mut().enumerate() {
+                for end in lands {
+                    taper(l, end[i])?;
+                    l.reverse();
+                }
+            }
+        } else if !fits(a[0], lines[0][0]) {
+            lines.swap(0, 1);
+        }
+        if inner {
+            let limit = if pair.length_tolerance > 0. {
+                pair.max_skew.min(pair.length_tolerance)
+            } else {
+                pair.max_skew
+            };
+            breakout::balance(&mut lines, limit, swapped)?;
+        } else {
+            for i in 0..2 {
+                if !fits(ends[0][i], lines[i][0]) || !fits(ends[1][i], *lines[i].last()?) {
+                    return None;
+                }
+            }
+        }
+        if lines[0].windows(2).any(|u| {
+            lines[1]
+                .windows(2)
+                .any(|v| segment_segment_distance(u[0], u[1], v[0], v[1]) + 1e-6 < pitch)
+        }) {
+            return None;
+        }
+        let [x, y] = lines.each_ref().map(|l| {
+            l.windows(2)
+                .map(|w| (w[0].0 - w[1].0).hypot(w[0].1 - w[1].1))
+                .sum::<f64>()
+        });
+        if (x - y).abs() > pair.max_skew
+            || (pair.length_tolerance > 0. && (x - y).abs() > pair.length_tolerance)
+        {
+            return None;
+        }
+        if inner
+            && lines
+                .iter()
+                .flatten()
+                .any(|pt| !pt.0.is_finite() || !pt.1.is_finite())
+        {
+            return None;
+        }
+        for l in &lines {
+            for w in l.windows(2) {
+                if inner
+                    && ((w[1].0 - w[0].0).hypot(w[1].1 - w[0].1) < 3. - 1e-6
+                        || plated.iter().any(|pad| {
+                            segment_copper_pad_distance(
+                                w[0],
+                                w[1],
+                                pad.cx,
+                                pad.cy,
+                                pad.w / 2.,
+                                pad.h / 2.,
+                                pad.round,
+                            ) < width / 2. + p.design_rules.pad_track_clearance(true) - 1e-6
+                        }))
+                {
+                    return None;
+                }
+                if p.board.traces.iter().any(|t| {
+                    t.layer == layers[layer]
+                        && segment_segment_distance(w[0], w[1], (t.x1, t.y1), (t.x2, t.y2))
+                            < (width + t.width) / 2. + p.design_rules.min_clearance - 1e-6
+                }) || p.board.vias.iter().any(|v| {
+                    v.connects_layer(&layers[layer])
+                        && point_segment_distance(v.x, v.y, w[0].0, w[0].1, w[1].0, w[1].1)
+                            < (v.diameter_on(&layers[layer]) + width) / 2.
+                                + p.design_rules.via_trace_gap(v.diameter, v.drill)
+                                - 1e-6
+                }) {
+                    return None;
+                }
+            }
+        }
+        Some(lines)
+    };
+    let direct = if inner {
+        breakout::spines(lands).into_iter().find_map(&lanes)
+    } else {
+        None
+    };
+    let lines = direct.or_else(|| grid().and_then(lanes))?;
     let mut result = vec![];
+    for (i, end) in ends.iter().enumerate() {
+        for (j, pad) in end.iter().enumerate() {
+            let (x2, y2) = lands[i][j];
+            if (x2, y2) == (pad.cx, pad.cy) {
+                continue;
+            }
+            let id = format!("ar-pair-{}-lead-{i}-{j}", pair.id);
+            if p.board.traces.iter().any(|t| t.id == id) || p.board.vias.iter().any(|v| v.id == id)
+            {
+                return None;
+            }
+            result.push(BoardTrace {
+                id,
+                net_name: pad.net.clone(),
+                layer: layers[if pad.side == "back" {
+                    layers.len() - 1
+                } else {
+                    0
+                }]
+                .clone(),
+                width,
+                x1: pad.cx,
+                y1: pad.cy,
+                x2,
+                y2,
+            });
+        }
+    }
     for (name, line) in names.into_iter().zip(lines) {
         for w in line.windows(2) {
             let id = format!("ar-pair-{}-{}", pair.id, result.len());
@@ -325,6 +484,18 @@ fn propose(
                 y2: w[1].1,
             });
         }
+    }
+    let [a, b] = names.map(|n| {
+        result
+            .iter()
+            .filter(|t| t.net_name.as_deref() == Some(n))
+            .map(|t| (t.x2 - t.x1).hypot(t.y2 - t.y1))
+            .sum::<f64>()
+    });
+    if (a - b).abs() > pair.max_skew
+        || (pair.length_tolerance > 0. && (a - b).abs() > pair.length_tolerance)
+    {
+        return None;
     }
     Some((result, vias))
 }
