@@ -3,6 +3,7 @@
 mod cluster;
 mod pairs;
 mod reduce;
+pub(super) mod reservation;
 use super::*;
 use crate::common::{
     drc::board_copper_drc_uncapped, via_clearance_scene::build_via_clearance_scene,
@@ -103,12 +104,14 @@ fn fanout(
     pins: &BTreeSet<&str>,
     pass: usize,
     progress: &ProgressReporter,
+    protected: &[reservation::Corridor],
 ) {
     let layers = copper_layers(p.board.layer_count);
     let n = layers.len();
     let Some((steps, _)) = p.design_rules.hdi_core(n) else {
         return;
     };
+
     let pads = resolve_board_pads(p, lib);
     let outline = board_outline_polygon(&p.board);
     let mut arrays = BTreeMap::<_, Vec<_>>::new();
@@ -182,6 +185,11 @@ fn fanout(
                     break;
                 }
                 let mut proposed = via(String::new(), net, (x, y), &layers, lo, hi, kind, spec);
+                if !net.eq_ignore_ascii_case("GND")
+                    && reservation::obstructs(protected, x, y, lo, hi, proposed.diameter)
+                {
+                    break;
+                }
                 let scene = build_via_clearance_scene(
                     p,
                     &pads,
@@ -337,6 +345,14 @@ fn preserves_planes(
     })
 }
 
+fn apply_widths(p: &Project, routes: &mut [NetRoute]) {
+    for r in routes {
+        if !nets::is_power_net(&r.name) {
+            r.width = nets::preferred_trace_width(p, &r.name, p.design_rules.default_track_width)
+        }
+    }
+}
+
 pub(in crate::auto_router) fn route(
     p: &mut Project,
     lib: &HashMap<String, ComponentFootprint>,
@@ -345,16 +361,173 @@ pub(in crate::auto_router) fn route(
     progress: &ProgressReporter,
     passes: usize,
 ) -> AutorouteOutcome {
+    let layers = copper_layers(p.board.layer_count);
+    let corridors = reservation::corridors(p, &layers);
+    let (nt, nv) = (p.board.traces.len(), p.board.vias.len());
+    let eligible = corridors.is_empty()
+        && passes >= 6
+        && !progress.is_cancelled()
+        && p.design_rules.hdi_core(layers.len()).is_some()
+        && p.board.imported_zone_fills.is_none()
+        && p.board.zone_fills.is_empty()
+        && p.board.diff_pair_constraints.iter().any(|q| {
+            let Some(ref_layer) = q
+                .reference_layer
+                .as_deref()
+                .map(crate::common::reference_plane::reference_layer)
+            else {
+                return false;
+            };
+            p.board
+                .zones
+                .iter()
+                .any(|z| z.layer == ref_layer && z.net_name.eq_ignore_ascii_case("GND"))
+                && [&q.plus_net, &q.minus_net].iter().all(|n| {
+                    filter.is_none_or(|f| f.contains(*n))
+                        && !p
+                            .board
+                            .traces
+                            .iter()
+                            .any(|t| t.net_name.as_ref() == Some(*n))
+                })
+        });
+    if !eligible {
+        return route_once(p, lib, filter, lengths, progress, passes, &corridors);
+    }
+    let (mut routes, unresolved, skipped) = collect_net_routes(p, lib, filter);
+    let fixed: BTreeSet<_> = lengths
+        .into_iter()
+        .flat_map(|m| m.keys().cloned())
+        .collect();
+    if !unresolved.is_empty()
+        || !skipped.is_empty()
+        || !routes
+            .iter()
+            .any(|r| bridge::unconstrained(p, &r.name, &fixed))
+    {
+        return route_once(p, lib, filter, lengths, progress, passes, &corridors);
+    }
+    apply_widths(p, &mut routes);
+    let initial = board_connectivity(p, lib);
+    let mut private = ProgressReporter::new(None, String::new());
+    if let Some(cancel) = progress.cancellation_flag() {
+        private = private.with_cancel(cancel);
+    }
+    let mut reserved = p.clone();
+    let attempt = || {
+        pairs::route(&mut reserved, lib, &routes, &fixed, &private);
+        reservation::prioritize(&mut reserved, nt, nv);
+        if reserved.board.traces.len() == nt || private.is_cancelled() {
+            return None;
+        }
+        let protected = reservation::corridors(&reserved, &layers);
+        let mut result = route_once(
+            &mut reserved,
+            lib,
+            filter,
+            lengths,
+            &private,
+            passes,
+            &protected,
+        );
+        if private.is_cancelled() {
+            return None;
+        }
+        result.traces_created = reserved.board.traces.len() - nt;
+        result.vias_created = reserved.board.vias.len() - nv;
+        result.wirelength = reserved.board.traces[nt..]
+            .iter()
+            .map(|t| (t.x2 - t.x1).hypot(t.y2 - t.y1))
+            .sum();
+        Some(result)
+    };
+    // Independent projects, fixed evaluation order and shared cancellation.
+    // Never publish a speculative layout to the editor.
+    let mut standard = || route_once(p, lib, filter, lengths, progress, passes, &corridors);
+    #[cfg(not(target_arch = "wasm32"))]
+    let (ordinary, alternative) = std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new()
+            .name("hdi-pair-trial".into())
+            .spawn_scoped(scope, attempt);
+        let ordinary = standard();
+        progress.report(|s| s.message = "差動ペアの予約経路を比較中…".into());
+        (
+            ordinary,
+            worker
+                .ok()
+                .and_then(|w| w.join().expect("reserved routing trial")),
+        )
+    });
+    #[cfg(target_arch = "wasm32")]
+    let (ordinary, alternative) = (standard(), {
+        let mut run = attempt;
+        run()
+    });
+    let Some(candidate) = alternative else {
+        return ordinary;
+    };
+    if progress.is_cancelled()
+        || candidate.unrouted_connections.len() > ordinary.unrouted_connections.len()
+        || candidate.nets_routed < ordinary.nets_routed
+        || candidate.remaining_shorts > ordinary.remaining_shorts
+    {
+        return ordinary;
+    }
+    // These trials start with identical fixed copper. Score generated
+    // connections globally, but never sacrifice previously authored copper.
+    let gain = ordinary.unrouted_connections.len() - candidate.unrouted_connections.len();
+    let completed = |r: &AutorouteOutcome| {
+        p.board
+            .diff_pair_constraints
+            .iter()
+            .filter(|pair| {
+                !r.unrouted_connections
+                    .iter()
+                    .any(|c| c.net == pair.plus_net || c.net == pair.minus_net)
+            })
+            .count()
+    };
+    let extra = completed(&candidate).saturating_sub(completed(&ordinary));
+    if extra == 0
+        || reservation::gaps(&reserved) > reservation::gaps(p)
+        || cluster::jogs(&reserved)
+            > cluster::jogs(p)
+                + 4 * extra
+                + gain
+                + ordinary.vias_created.saturating_sub(candidate.vias_created) / 2
+        || candidate.vias_created > ordinary.vias_created + 10 * extra + 2 * gain
+        || !reservation::supported(&reserved, lib, nt)
+        || progress.is_cancelled()
+    {
+        return ordinary;
+    }
+    *p = reserved;
+    let final_state = board_connectivity(p, lib);
+    progress.report(|s| {
+        s.routed = initial
+            .open_connections
+            .len()
+            .saturating_sub(final_state.open_connections.len());
+        s.partial_traces = p.board.traces[nt..].to_vec();
+        s.partial_vias = p.board.vias[nv..].to_vec();
+    });
+    candidate
+}
+fn route_once(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    filter: Option<&BTreeSet<String>>,
+    lengths: Option<&HashMap<String, f64>>,
+    progress: &ProgressReporter,
+    passes: usize,
+    corridors: &[reservation::Corridor],
+) -> AutorouteOutcome {
     let (mut routes, unresolved_pins, skipped_parts) = collect_net_routes(p, lib, filter);
     let fixed: BTreeSet<_> = lengths
         .into_iter()
         .flat_map(|m| m.keys().cloned())
         .collect();
-    for r in &mut routes {
-        if !nets::is_power_net(&r.name) {
-            r.width = nets::preferred_trace_width(p, &r.name, p.design_rules.default_track_width)
-        }
-    }
+    apply_widths(p, &mut routes);
     let (nt, nv) = (p.board.traces.len(), p.board.vias.len());
     let mut state = board_connectivity(p, lib);
     let initial = state.open_connections.len();
@@ -372,6 +545,13 @@ pub(in crate::auto_router) fn route(
             .collect::<BTreeSet<_>>()
     };
     let baseline = issues(p);
+    let layers = copper_layers(p.board.layer_count);
+    let respects = |trial: &Project| {
+        corridors.is_empty()
+            || trial.board.traces[nt..]
+                .iter()
+                .all(|t| reservation::clear(t, &layers, corridors))
+    };
     // On large, dense planes hundreds of speculative via-in-pad stacks
     // can obstruct the first signal escapes. Plan those escapes on a copy
     // before stitching. Refill the original zones and verify all prior
@@ -391,7 +571,15 @@ pub(in crate::auto_router) fn route(
     {
         let mut candidate = p.clone();
         candidate.board.zones.clear();
-        let result = route(&mut candidate, lib, filter, lengths, progress, passes);
+        let result = route_once(
+            &mut candidate,
+            lib,
+            filter,
+            lengths,
+            progress,
+            passes,
+            corridors,
+        );
         candidate.board.zones.clone_from(&p.board.zones);
         let next = board_connectivity(&candidate, lib);
         if !progress.is_cancelled()
@@ -439,7 +627,7 @@ pub(in crate::auto_router) fn route(
             .flat_map(|c| [c.from.as_str(), c.to.as_str()])
             .collect();
         let mut trial = p.clone();
-        fanout(&mut trial, lib, &planes, &pins, 3, progress);
+        fanout(&mut trial, lib, &planes, &pins, 3, progress, corridors);
         let end = trial.board.vias.len();
         let fill = resolved_copper_regions(&trial, lib);
         prune(&mut trial, p.board.vias.len(), end, &fill);
@@ -447,6 +635,7 @@ pub(in crate::auto_router) fn route(
         let next = board_connectivity(&trial, lib);
         if !progress.is_cancelled()
             && next.open_connections.len() < state.open_connections.len()
+            && respects(&trial)
             && issues(&trial).is_subset(&baseline)
             && preserves_planes(p, &trial, lib)
         {
@@ -485,9 +674,11 @@ pub(in crate::auto_router) fn route(
             .iter()
             .flat_map(|c| [c.from.as_str(), c.to.as_str()])
             .collect();
-        fanout(&mut trial, lib, &names, &pins, pass, progress);
+        fanout(&mut trial, lib, &names, &pins, pass, progress, corridors);
         let end = trial.board.vias.len();
-        connect(&mut trial, lib, &routes, &fixed, cell, true, progress);
+        connect_tuned(
+            &mut trial, lib, &routes, &fixed, cell, true, progress, None, corridors,
+        );
         let fill = resolved_copper_regions(&trial, lib);
         prune(&mut trial, start, end, &fill);
         protect(p, &mut trial, lib, progress);
@@ -502,6 +693,9 @@ pub(in crate::auto_router) fn route(
                 })
             })
         {
+            continue;
+        }
+        if !respects(&trial) {
             continue;
         }
         let found = issues(&trial);
@@ -528,7 +722,16 @@ pub(in crate::auto_router) fn route(
         && !progress.is_cancelled()
         && routes.len() < BLOCK as usize - 1
     {
-        reduce::reduce(p, lib, &routes, &fixed, start_traces, start_vias, progress);
+        reduce::reduce(
+            p,
+            lib,
+            &routes,
+            &fixed,
+            start_traces,
+            start_vias,
+            progress,
+            corridors,
+        );
         state = board_connectivity(p, lib);
     }
     if remaining > 1
@@ -544,6 +747,7 @@ pub(in crate::auto_router) fn route(
         let mut trial = p.clone();
         if bridge::repair_pass(&mut trial, lib, &routes, &fixed, Some(&owned)).is_some()
             && !progress.is_cancelled()
+            && respects(&trial)
             && issues(&trial).is_subset(&baseline)
             && preserves_planes(p, &trial, lib)
         {
@@ -561,8 +765,9 @@ pub(in crate::auto_router) fn route(
             start_traces,
             start_vias,
             progress,
+            corridors,
         );
-        if !progress.is_cancelled() && issues(&trial).is_subset(&baseline) {
+        if !progress.is_cancelled() && respects(&trial) && issues(&trial).is_subset(&baseline) {
             *p = trial;
             state = board_connectivity(p, lib);
         }
@@ -598,10 +803,16 @@ pub(in crate::auto_router) fn route(
             .collect();
         let mut restore = BTreeSet::new();
         for name in changed {
-            if !bridge::preserves_groups(
-                &pour_pad_components(p, lib, &old, name).pads,
-                &pour_pad_components(&trial, lib, &new, name).pads,
-            ) {
+            if (!corridors.is_empty()
+                && trial.board.traces[start_traces..].iter().any(|t| {
+                    t.net_name.as_deref() == Some(name)
+                        && !reservation::clear(t, &layers, corridors)
+                }))
+                || !bridge::preserves_groups(
+                    &pour_pad_components(p, lib, &old, name).pads,
+                    &pour_pad_components(&trial, lib, &new, name).pads,
+                )
+            {
                 restore.insert(name);
             }
         }
@@ -614,12 +825,28 @@ pub(in crate::auto_router) fn route(
             }
         }
         if !progress.is_cancelled()
+            && respects(&trial)
             && issues(&trial).is_subset(&baseline)
             && preserves_planes(p, &trial, lib)
         {
             *p = trial;
             state = board_connectivity(p, lib);
         }
+    }
+    if !corridors.is_empty() && !p.board.zones.is_empty() && !progress.is_cancelled() {
+        let current = p.clone();
+        reservation::join_stubs(p, nt, &fixed, |trial, n| {
+            !progress.is_cancelled()
+                && respects(trial)
+                && issues(trial).is_subset(&baseline)
+                && bridge::preserves_groups(
+                    &pour_pad_components(&current, lib, &resolved_copper_regions(&current, lib), n)
+                        .pads,
+                    &pour_pad_components(trial, lib, &resolved_copper_regions(trial, lib), n).pads,
+                )
+                && preserves_planes(&current, trial, lib)
+        });
+        state = board_connectivity(p, lib);
     }
     if !progress.is_cancelled()
         && skipped_parts.is_empty()
@@ -753,7 +980,7 @@ mod tests {
             .collect();
         let pins = tokens.iter().map(String::as_str).collect();
         let progress = ProgressReporter::new(None, String::new());
-        fanout(&mut p, &lib, &names, &pins, 5, &progress);
+        fanout(&mut p, &lib, &names, &pins, 5, &progress, &[]);
         assert!(!p.board.vias.is_empty());
         let target = resolved
             .iter()
@@ -915,6 +1142,120 @@ mod tests {
             .iter()
             .all(|v| v.layer_span() == (0, 1) && v.net_name.as_deref() == Some("SIG12")));
         assert_eq!(board_connectivity(&p, &lib).open_connections.len(), 4);
+    }
+
+    #[test]
+    fn reserved_reference_is_layer_scoped_and_survives_an_unfilled_pass() {
+        let (mut p, mut lib) = fixture(5.);
+        lib.get_mut("bga")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads
+            .retain(|a| ["7", "12", "17"].contains(&a.pin.as_str()));
+        p.schematic
+            .nets
+            .retain(|n| ["SIG7", "SIG12", "SIG17"].contains(&n.name.as_str()));
+        p.schematic.synchronize_top_module_from_legacy_view();
+        p.board
+            .diff_pair_constraints
+            .push(core_rs::BoardDiffPairConstraint {
+                id: "D".into(),
+                plus_net: "SIG7".into(),
+                minus_net: "SIG12".into(),
+                target_impedance_ohms: 90.,
+                spacing: 4.1,
+                max_skew: 0.01,
+                length_tolerance: 0.01,
+                reference_layer: Some("In1.Cu".into()),
+            });
+
+        p.board.zones.push(plane("GND"));
+        p.board.zones[0].clearance = 3.25;
+        let progress = ProgressReporter::new(None, String::new());
+        // An ordinary vertical connection would cut through the two
+        // horizontal lanes. Restrict pair drilling at the left package.
+        let mut crossing = p.clone();
+        let mut parts = lib.clone();
+        let mut second = parts["bga"].clone();
+        second.id = "other".into();
+        second.footprint_ref = Some("OTHER".into());
+        crossing.board.parts[1].footprint_ref = "OTHER".into();
+        crossing.schematic.components[1].footprint_ref = Some("OTHER".into());
+        crossing.schematic.synchronize_top_module_from_legacy_view();
+        for (model, x, y) in [
+            (parts.get_mut("bga").unwrap(), 53.75, -12.),
+            (&mut second, -26.25, 39.),
+        ] {
+            let pad = model
+                .footprint_model
+                .as_mut()
+                .unwrap()
+                .pads
+                .iter_mut()
+                .find(|a| a.pin == "17")
+                .unwrap();
+            pad.x = x;
+            pad.y = y;
+        }
+        parts.insert("other".into(), second);
+        crossing.board.keepouts.push(serde_json::from_value(json!({
+            "id":"no-laser","outline":[[30.,35.],[39.,35.],[39.,48.],[30.,48.]],"layers":["front_copper"],"forbid_vias":true
+        })).unwrap());
+        let mut ordinary = crossing.clone();
+        let base = route_once(&mut ordinary, &parts, None, None, &progress, 8, &[]);
+        let joint = route(&mut crossing, &parts, None, None, &progress, 8);
+        assert_eq!((base.nets_routed, joint.nets_routed), (1, 3));
+        assert_eq!(joint.traces_created, crossing.board.traces.len());
+        assert_eq!(joint.vias_created, crossing.board.vias.len());
+        assert!(reservation::supported(&crossing, &parts, 0));
+        assert_eq!(
+            board_copper_drc_uncapped(&crossing, &parts).len(),
+            0,
+            "{:?}",
+            board_copper_drc_uncapped(&crossing, &parts)
+        );
+        let mut filtered = p.clone();
+        let only = BTreeSet::from(["SIG17".to_string()]);
+        route(&mut filtered, &lib, Some(&only), None, &progress, 8);
+        assert!(filtered
+            .board
+            .traces
+            .iter()
+            .all(|t| t.net_name.as_deref() == Some("SIG17")));
+        let outcome = route(&mut p, &lib, None, None, &progress, 8);
+        assert_eq!(outcome.nets_routed, 3);
+        assert_eq!(outcome.traces_created, p.board.traces.len());
+        assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
+        assert!(reservation::supported(&p, &lib, 0));
+        let layers = copper_layers(10);
+        let paths = reservation::corridors(&p, &layers);
+        assert!(!paths.is_empty());
+        p.board.zones.clear();
+        let mut m = build(&p, &lib, &[], 0.9, 0.5, &p.design_rules).unwrap();
+        reservation::paint_map(&mut m, &paths);
+        let t = p
+            .board
+            .traces
+            .iter()
+            .find(|t| t.net_name.as_deref() == Some("SIG7"))
+            .unwrap();
+        let (x, y) = ((t.x1 + t.x2) / 2., t.y1);
+        let (col, row) = m.g.cell_of(x, y);
+        let i = row * m.g.cols + col;
+        assert_eq!(m.track[i + m.n], BLOCK);
+        assert_eq!(m.barrel[i], BLOCK);
+        assert_eq!(m.partial.as_ref().unwrap()[i + m.n], BLOCK);
+        assert_ne!(m.track[i + 2 * m.n], BLOCK);
+        assert!(reservation::obstructs(&paths, x, y - 4.7, 0, 1, 2.5));
+        assert!(!reservation::obstructs(&paths, x, y, 2, 7, 3.5));
+        let mut crossing = t.clone();
+        crossing.net_name = Some("other".to_owned());
+        crossing.layer = layers[1].clone();
+        assert!(!reservation::clear(&crossing, &layers, &paths));
+        crossing.layer = layers[3].clone();
+        assert!(reservation::clear(&crossing, &layers, &paths));
     }
 
     #[test]
@@ -1103,9 +1444,9 @@ mod tests {
         });
         let progress = ProgressReporter::new(None, String::new());
         let fixed = BTreeSet::new();
-        reduce::reduce(&mut p, &lib, &routes, &fixed, 0, 1, &progress);
+        reduce::reduce(&mut p, &lib, &routes, &fixed, 0, 1, &progress, &[]);
         assert_eq!(p.board.vias.len(), 2);
-        reduce::reduce(&mut p, &lib, &routes, &fixed, 0, 0, &progress);
+        reduce::reduce(&mut p, &lib, &routes, &fixed, 0, 0, &progress, &[]);
         assert!(p.board.vias.is_empty());
         assert_eq!(p.board.traces[0].layer, "front_copper");
         assert!(board_connectivity(&p, &lib).open_connections.is_empty());
@@ -1172,6 +1513,7 @@ mod tests {
             0,
             0,
             &ProgressReporter::new(None, String::new()),
+            &[],
         );
         assert_eq!(p.board.vias.len(), 1);
         assert!(p.board.vias[0].stack.is_none());
@@ -1270,6 +1612,7 @@ mod tests {
             0,
             0,
             &ProgressReporter::new(None, String::new()),
+            &[],
         );
         assert_eq!(p.board.vias.len(), 2);
         assert!(p

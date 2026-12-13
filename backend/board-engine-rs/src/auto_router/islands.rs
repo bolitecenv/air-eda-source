@@ -755,7 +755,17 @@ fn connect(
     prefer_smooth: bool,
     progress: &ProgressReporter,
 ) -> usize {
-    connect_tuned(p, lib, routes, lengths, cell, prefer_smooth, progress, None)
+    connect_tuned(
+        p,
+        lib,
+        routes,
+        lengths,
+        cell,
+        prefer_smooth,
+        progress,
+        None,
+        &[],
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -768,6 +778,7 @@ fn connect_tuned(
     prefer_smooth: bool,
     progress: &ProgressReporter,
     tuning: Option<exchange::Tuning>,
+    corridors: &[hdi::reservation::Corridor],
 ) -> usize {
     let before = board_connectivity(p, lib);
     if before.open_connections.is_empty() || routes.len() >= BLOCK as usize - 1 {
@@ -820,6 +831,9 @@ fn connect_tuned(
         if map.as_ref().is_none_or(|m| m.width != r.width) {
             drop(map.take());
             map = build(&trial, lib, routes, r.width, cell, &p.design_rules);
+            if let Some(m) = &mut map {
+                hdi::reservation::paint_map(m, corridors);
+            }
         }
         let Some(m) = map.as_mut() else { continue };
         m.prefer_smooth = prefer_smooth;

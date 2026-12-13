@@ -191,7 +191,7 @@ fn taper(line: &mut Vec<P>, land: P) -> Option<()> {
 
 // The only missing reference copper allowed is the clearance disc at
 // the terminal itself. Require one filled region along the entire run.
-fn supported(
+pub(super) fn supported(
     p: &Project,
     t: &BoardTrace,
     reference: &str,

@@ -11,6 +11,7 @@ pub(super) fn reduce(
     nt: usize,
     nv: usize,
     progress: &ProgressReporter,
+    corridors: &[reservation::Corridor],
 ) {
     let mut candidates: Vec<_> = routes
         .iter()
@@ -52,6 +53,7 @@ pub(super) fn reduce(
             drop(map.take());
             map = build(&trial, lib, routes, r.width, 0.5, &p.design_rules);
             if let Some(m) = &mut map {
+                reservation::paint_map(m, corridors);
                 m.partial = None;
                 // A single through drill can replace a whole build-up stack
                 // only where its mechanical clearance fits on every layer.

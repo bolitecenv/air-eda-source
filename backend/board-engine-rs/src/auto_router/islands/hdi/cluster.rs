@@ -10,6 +10,16 @@ struct Quality {
     sharp: usize,
     length: u64,
 }
+pub(super) fn jogs(p: &Project) -> usize {
+    let nets: BTreeSet<_> = p
+        .board
+        .traces
+        .iter()
+        .filter_map(|t| t.net_name.as_deref())
+        .collect();
+    nets.into_iter().map(|n| quality(p, n).jogs).sum()
+}
+
 fn quality(p: &Project, net: &str) -> Quality {
     let mut q = Quality {
         vias: p
@@ -187,6 +197,7 @@ pub(super) fn retry(
     nt: usize,
     nv: usize,
     progress: &ProgressReporter,
+    corridors: &[reservation::Corridor],
 ) {
     let before = board_connectivity(p, lib);
     let (local, mut names, movable) = neighborhood(p, routes, fixed, nt, nv, &before);
@@ -219,7 +230,7 @@ pub(super) fn retry(
     let start = alt.board.vias.len();
     let tr = alt.board.traces.len();
     let terminals = names.difference(&ripped).cloned().collect();
-    fanout(&mut alt, lib, &terminals, &pins, 3, progress);
+    fanout(&mut alt, lib, &terminals, &pins, 3, progress, corridors);
     let end = alt.board.vias.len();
     progress.report(|s| {
         s.total_steps += batch.len();
@@ -234,6 +245,7 @@ pub(super) fn retry(
         true,
         progress,
         Some(exchange::Tuning::economical()),
+        corridors,
     );
     if progress.is_cancelled() {
         return;
