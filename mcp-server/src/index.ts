@@ -94,6 +94,9 @@ stopped/stale activity errors: re-read the project and begin fresh work, never b
 header to force a write. Keep required preview/validation gates; safe previews may be applied
 automatically. Restoration rewinds all later edits, including manual changes: preview the range.
 Start with ensure_project and get_design_rules; the latter is the canonical house-style reference.
+Before PCB routing, choose the layer count and preset, then use update_design_rules_config to record
+via_in_pad_plan and enable assembly checks. Use physical_stackup only with documented layer data.
+Planning never authorizes acceptance or supplier qualification. Review get_via_in_pad_processes after DRC.
 Inspect library pin maps and footprints before editing. Before adding parts, inspect get_hierarchy
 and plan functional pages: keep a simple circuit on one sheet; use child modules for independent
 power, control and interface blocks in larger designs, with a top-level overview and explicit typed
@@ -544,6 +547,38 @@ server.registerTool(
 );
 
 server.registerTool(
+  "get_via_in_pad_processes",
+  {
+    description: "Review via-in-pad operations by board process. Each scope key is specific to this project, stackup and via specification. Partial overlaps and ineligible sites require individual review. This tool grants no approval.",
+    inputSchema: z.object({ project_id: z.string() }),
+  },
+  tool(async ({ project_id }) => {
+    type Requirement = { field: string; actual_value?: string; required_value: string };
+    type Finding = { code: string; severity: string; location?: {via_id?: string}; detail?: { requirements?: Requirement[] } };
+    const { report } = await get<{report:{issues:Finding[]}}>(`/api/v1/projects/${encodeURIComponent(project_id)}/board/design-check`);
+    const groups = new Map<string, { specification: unknown; scope_key?: string; status:string; sites:number; example_via?:string }>();
+    const individual = [];
+    for (const issue of report.issues) {
+      if (issue.code !== "DFM_VIA_IN_PAD_PROCESS") continue;
+      const find = (field: string) => issue.detail?.requirements?.find(r => r.field === field);
+      const spec = find("via_in_pad_process");
+      if (spec?.actual_value !== "contained") {
+        individual.push({via_id:issue.location?.via_id, reason:spec?.actual_value ?? "site_review", severity:issue.severity});
+        continue;
+      }
+      const scope_key = find("dfm_process_scope")?.required_value;
+      const status = find("dfm_process_approval")?.actual_value ? "manufacturer_qualified"
+        : find("dfm_owner_process_acceptance")?.actual_value ? "owner_accepted" : "unconfirmed";
+      const key = JSON.stringify([spec.required_value, scope_key, status]);
+      const group = groups.get(key) ?? { specification:JSON.parse(spec.required_value), scope_key, status, sites:0, example_via:issue.location?.via_id };
+      group.sites++;
+      groups.set(key,group);
+    }
+    return ok({processes:[...groups.values()], individual});
+  }),
+);
+
+server.registerTool(
   "update_design_rules_config",
   {
     description:
@@ -556,18 +591,32 @@ server.registerTool(
         .object({
           preset: z.string().optional(),
           jlcdfm_assembly_checks: z.boolean().optional().describe("Enable manufacturing DFM using saved copper clearances. Assembly recommendations are information; actual manufacturing violations and unconfirmed via-in-pad processes block fabrication. Preview export remains available."),
+          via_in_pad_plan: z.enum(["unspecified","copper_filled_planarized","epoxy_filled_capped","both"]).optional()
+            .describe("Planned manufacturing operations only. Use copper filling for laser microvias. Never grants approval."),
+          physical_stackup: z.object({
+            layers: z.array(z.object({
+              name: z.string(), kind: z.enum(["copper","core","prepreg","solder_mask","solder_paste","silkscreen"]),
+              copper_layer: z.string().optional(), thickness_mm: z.number().positive().optional(),
+              material: z.string().optional(), epsilon_r: z.number().positive().optional(),
+              loss_tangent: z.number().nonnegative().optional(), color: z.string().optional(),
+            }).strict()).min(3),
+            copper_finish: z.string().optional(), board_thickness_mm: z.number().positive().optional(),
+            impedance_controlled: z.boolean().optional(), edge_connector: z.boolean().optional(),
+            edge_connector_bevelled: z.boolean().optional(), castellated_pads: z.boolean().optional(),
+            edge_plating: z.boolean().optional(),
+          }).strict().optional().describe("Replace the physical board stackup using documented supplier data only. Include all layers in order, thicknesses in mm, and actual surface finish. Never guess missing data."),
           dfm_process_approvals: z.array(z.object({
-            geometry_key: z.string().startsWith("via-in-pad-v1:"),
+            geometry_key: z.string().regex(/^via-in-pad-(?:v1:.+|process-v1:[a-f0-9]{64})$/),
             process: z.enum(["epoxy_filled_capped", "copper_filled_planarized"]),
             evidence: z.string().trim().min(1),
             reviewed_by: z.string().trim().min(1),
-          }).strict()).optional().describe("Recorded manufacturer process qualifications only. Copy the current DFM_VIA_IN_PAD_PROCESS detail requirement key exactly; provide real evidence and reviewer, never invent them to clear a gate. Geometry changes invalidate the qualification. Does not waive spacing, shorts, annular rings or topology."),
+          }).strict()).optional().describe("Recorded manufacturer process qualifications only. Use an exact site key or a get_via_in_pad_processes scope key only if evidence explicitly covers that process across this board; provide real evidence and reviewer, never invent them to clear a gate. Geometry changes invalidate the qualification. Does not waive spacing, shorts, annular rings or topology."),
           dfm_owner_process_acceptances: z.array(z.object({
-            geometry_key: z.string().startsWith("via-in-pad-v1:"),
+            geometry_key: z.string().regex(/^via-in-pad-(?:v1:.+|process-v1:[a-f0-9]{64})$/),
             process: z.enum(["epoxy_filled_capped", "copper_filled_planarized"]),
             reason: z.string().trim().min(1),
             accepted_by: z.string().trim().min(1),
-          }).strict()).optional().describe("Explicit designer/project-owner acceptance, only when authorized by the user. Copy the exact current DFM_VIA_IN_PAD_PROCESS requirement key. Removes only that geometry's process blocker; the specified epoxy or laser copper-fill process remains mandatory. Keeps manufacturer confirmation unverified and does not waive any geometry/electrical rule. Omit to preserve; use [] to revoke all owner acceptances."),
+          }).strict()).optional().describe("Explicit designer/project-owner acceptance, only when authorized by the user. Use an exact site key or an explicitly authorized board process scope key from get_via_in_pad_processes. Removes only the matching process blocker; the specified epoxy or laser copper-fill process remains mandatory. Keeps manufacturer confirmation unverified and does not waive any geometry/electrical rule. Omit to preserve; use [] to revoke all owner acceptances."),
           min_clearance: z.number().optional(),
           min_edge_clearance: z.number().optional(),
           min_via_clearance: z.number().optional(),
@@ -588,14 +637,15 @@ server.registerTool(
     }),
   },
   tool(async ({ project_id, config }) => {
-    // Get current, merge changes
-    const current = (await get(
-      `/api/v1/projects/${encodeURIComponent(project_id)}/design-rules-config`,
-    )) as Record<string, unknown>;
-    const merged = { ...current, ...config };
+    // The server merges partial updates atomically. Never overwrite another
+    // reviewer's evidence with a stale read of unrelated fields.
+    if (config.via_in_pad_plan !== undefined || config.physical_stackup !== undefined) {
+      const current = await get<Record<string,unknown>>(`/api/v1/projects/${encodeURIComponent(project_id)}/design-rules-config`);
+      if (!("via_in_pad_plan" in current)) throw new Error("Update the AIR-EDA API before setting the manufacturing plan.");
+    }
     const result = await put(
       `/api/v1/projects/${encodeURIComponent(project_id)}/design-rules-config`,
-      merged,
+      config,
     );
     return ok(result);
   }),

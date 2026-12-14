@@ -291,6 +291,10 @@ export type PcbNetSettings = Record<string, PcbNetSetting>;
 /// One board design-check finding, as the backend reports it. The rules and
 /// the locating are its job; the editor only lists and selects.
 export type DrcIssue = {
+  detail?: {
+    collision?: { other?: { pad?: string; net_name?: string }; subject?: { net_name?: string } };
+    requirements?: Array<{field: string; actual_value?: string | null; required_value: string}>;
+  } | null;
   code: string;
   severity: 'error' | 'warning' | 'info';
   message: string;

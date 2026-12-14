@@ -120,6 +120,30 @@ fn process_geometry_key(
     format!("via-in-pad-v1:{}", geometry)
 }
 
+/// Group only the manufacturing operation. Land geometry, location, net
+/// identity and all independent electrical and spacing checks stay per site.
+fn process_scope(project: &Project, via: &core_rs::BoardVia, side: &str, process: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let rules = &project.design_rules;
+    let input = serde_json::json!([
+        project.id,
+        project.board.layer_count,
+        project.board.stackup,
+        rules.preset,
+        rules.hdi_steps,
+        rules.min_via_pad_clearance,
+        process,
+        side,
+        via.drill,
+        via.diameter,
+        via.stack
+    ]);
+    format!(
+        "via-in-pad-process-v1:{:x}",
+        Sha256::digest(input.to_string().as_bytes())
+    )
+}
+
 pub use geometry::PourEntry;
 
 /// Trace ends whose only same-net contact is a pour, by the exact rule
@@ -133,15 +157,11 @@ pub fn pour_entries(
     geometry::pour_entries(project, &pads, pours)
 }
 
-pub fn assembly_dfm_issues(
+fn check_land_processes(
     project: &Project,
-    library: &HashMap<String, ComponentFootprint>,
-) -> Vec<ValidationIssue> {
-    if !project.design_rules.jlcdfm_assembly_checks {
-        return vec![];
-    }
-    let pads = collect_part_pad_flashes(project, library);
-    let mut issues = geometry::geometry_issues(project, library, &pads);
+    pads: &[(GerberFlash, bool)],
+    issues: &mut Vec<ValidationIssue>,
+) {
     for (p, back) in pads
         .iter()
         .filter(|(p, _)| !p.npth && !p.plated && !p.mechanical)
@@ -208,8 +228,20 @@ pub fn assembly_dfm_issues(
                     issue.hint=Some("Confirm copper filling, planarization, ENIG and adjacent land clearance for this laser via and stackup.".into());
                 }
                 let key = process_geometry_key(project, via, p, side);
+                let same_net = via
+                    .net_name
+                    .as_ref()
+                    .is_some_and(|n| !n.trim().is_empty() && p.net.as_ref() == Some(n));
+                let filled = via
+                    .stack
+                    .as_ref()
+                    .is_some_and(|s| s.filling == Some(true) && s.capping == Some(true));
+                let eligible = enclosed && same_net && filled;
+                let planned = project.design_rules.via_in_pad_plan.covers(laser);
+                let scope = process_scope(project, via, side, process);
+                let matches_key = |k: &str| k == key || (eligible && planned && k == scope);
                 let approved = project.design_rules.dfm_process_approvals.iter().find(|a| {
-                    a.geometry_key == key
+                    matches_key(&a.geometry_key)
                         && matches!(a.process, core_rs::DfmViaProcess::CopperFilledPlanarized)
                             == laser
                         && !a.evidence.trim().is_empty()
@@ -220,19 +252,48 @@ pub fn assembly_dfm_issues(
                     .dfm_owner_process_acceptances
                     .iter()
                     .find(|a| {
-                        a.geometry_key == key
+                        matches_key(&a.geometry_key)
                             && matches!(a.process, core_rs::DfmViaProcess::CopperFilledPlanarized)
                                 == laser
                             && !a.reason.trim().is_empty()
                             && !a.accepted_by.trim().is_empty()
                     });
                 let detail = issue.detail.as_mut().unwrap();
+                // The first requirement remains the legacy exact-site key.
+
                 detail.requirements.push(core_rs::IssueRequirement {
                     field: "dfm_process_approval".into(),
                     actual_value: approved
                         .map(|a| format!("{process}; {}; {}", a.reviewed_by, a.evidence)),
                     required_value: key.clone(),
                 });
+                let relation = if !enclosed {
+                    "partial"
+                } else if !same_net {
+                    "net"
+                } else if !filled {
+                    "treatment"
+                } else {
+                    "contained"
+                };
+                detail.requirements.push(core_rs::IssueRequirement {
+                    field: "via_in_pad_process".into(),
+                    actual_value: Some(relation.into()),
+                    required_value: serde_json::json!({
+                        "process":process, "drill_mm": via.drill/10.0, "land_mm":via.diameter/10.0,
+                        "stack": via.stack, "side": side, "planned": planned,
+                    })
+                    .to_string(),
+                });
+                if eligible && planned {
+                    detail.requirements.push(core_rs::IssueRequirement {
+                        field: "dfm_process_scope".into(),
+                        actual_value: (approved.is_some_and(|a| a.geometry_key == scope)
+                            || accepted.is_some_and(|a| a.geometry_key == scope))
+                        .then(|| scope.clone()),
+                        required_value: scope,
+                    });
+                }
                 if let Some(acceptance) = accepted {
                     detail.requirements.push(core_rs::IssueRequirement {
                         field: "dfm_owner_process_acceptance".into(),
@@ -245,10 +306,10 @@ pub fn assembly_dfm_issues(
                 }
                 if approved.is_some() {
                     issue.severity = ValidationSeverity::Info;
-                    issue.message = "Via-in-pad filled/capped process qualification recorded for this exact geometry".into();
+                    issue.message = "Via-in-pad manufacturing qualification recorded for this site or matching process".into();
                 } else if accepted.is_some() {
                     issue.severity = ValidationSeverity::Info;
-                    issue.message = "Via-in-pad POFV accepted by designer for this exact geometry; manufacturer confirmation is not recorded".into();
+                    issue.message = "Via-in-pad process accepted by designer; manufacturer confirmation is not recorded".into();
                     if !laser {
                         issue.hint = Some("Designer acceptance permits fabrication export for this process finding only. Epoxy filling, planarization and copper capping remain required. Manufacturer qualification remains unverified; copper/drill clearances, annular rings, connectivity and other manufacturing checks remain enforced.".into());
                     }
@@ -272,6 +333,18 @@ pub fn assembly_dfm_issues(
             }
         }
     }
+}
+
+pub fn assembly_dfm_issues(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+) -> Vec<ValidationIssue> {
+    if !project.design_rules.jlcdfm_assembly_checks {
+        return vec![];
+    }
+    let pads = collect_part_pad_flashes(project, library);
+    let mut issues = geometry::geometry_issues(project, library, &pads);
+    check_land_processes(project, &pads, &mut issues);
     // Evaluate final emitted silk, not library strokes that the effective board
     // policy already clips. Include THT holes and both physical board sides.
     let resolved = resolve_board_pads(project, library);
@@ -289,7 +362,13 @@ pub fn assembly_dfm_issues(
             Option<String>,
             Option<String>,
         ),
-        (f64, &'static str, IssueObject, IssueObject, Option<IssueLocation>),
+        (
+            f64,
+            &'static str,
+            IssueObject,
+            IssueObject,
+            Option<IssueLocation>,
+        ),
     > = std::collections::BTreeMap::new();
     for s in crate::board::build_board_silk(project, library, &resolved) {
         let obj = IssueObject {
@@ -462,6 +541,77 @@ mod tests {
         }
     }
     #[test]
+    fn process_scope_is_opt_in_and_never_covers_partial_or_wrong_net_sites() {
+        use core_rs::model::ViaInPadPlan;
+        let mut p = Project::new("via-test");
+        p.board.layer_count = 8;
+        p.board.vias.push(
+            serde_json::from_value(serde_json::json!({
+                "id":"v1", "x":0.0, "y":0.0, "net_name":"GND", "diameter":2.25, "drill":0.75,
+                "stack":{"kind":"micro", "start_layer":"front_copper", "end_layer":"in1_copper",
+                    "filling":true, "capping":true}
+            }))
+            .unwrap(),
+        );
+        let check = |project: &Project| {
+            let mut issues = Vec::new();
+            check_land_processes(project, &[(pad("rect"), false)], &mut issues);
+            issues.remove(0)
+        };
+        let scope = |i: ValidationIssue| {
+            i.detail
+                .unwrap()
+                .requirements
+                .into_iter()
+                .find(|r| r.field == "dfm_process_scope")
+                .map(|r| r.required_value)
+        };
+        assert!(scope(check(&p)).is_none());
+        p.design_rules.via_in_pad_plan = ViaInPadPlan::CopperFilledPlanarized;
+        assert!(matches!(check(&p).severity, ValidationSeverity::Warning));
+        let key = scope(check(&p)).unwrap();
+        p.design_rules
+            .dfm_owner_process_acceptances
+            .push(core_rs::DfmOwnerProcessAcceptance {
+                geometry_key: key.clone(),
+                process: core_rs::DfmViaProcess::CopperFilledPlanarized,
+                accepted_by: "test".into(),
+                reason: "synthetic test".into(),
+            });
+        assert!(p.design_rules.validate().is_ok());
+        p.board.vias[0].id = "v2".into();
+        p.board.vias[0].x = 1.0;
+        assert!(matches!(check(&p).severity, ValidationSeverity::Info));
+        for variation in 0..8 {
+            let mut q = p.clone();
+            match variation {
+                0 => q.board.vias[0].x = 5.0,
+                1 => q.board.vias[0].net_name = Some("other".into()),
+                2 => q.board.vias[0].drill = 1.0,
+                3 => q.board.vias[0].stack.as_mut().unwrap().capping = None,
+                4 => q.board.stackup = Some(Default::default()),
+                5 => q.design_rules.via_in_pad_plan = ViaInPadPlan::EpoxyFilledCapped,
+                6 => q.id.push('x'),
+                _ => q.board.vias[0].stack.as_mut().unwrap().end_layer = "in2_copper".into(),
+            }
+            assert!(
+                matches!(check(&q).severity, ValidationSeverity::Warning),
+                "variation {variation}"
+            );
+        }
+        p.design_rules.dfm_owner_process_acceptances.clear();
+        p.design_rules
+            .dfm_process_approvals
+            .push(core_rs::DfmProcessApproval {
+                geometry_key: key,
+                process: core_rs::DfmViaProcess::CopperFilledPlanarized,
+                reviewed_by: "test".into(),
+                evidence: "synthetic test".into(),
+            });
+        assert!(matches!(check(&p).severity, ValidationSeverity::Info));
+    }
+
+    #[test]
     fn rounded_corner_uses_drill_not_annulus_or_bounding_box() {
         let p = Land::from_pad(&pad("roundrect"));
         let gap = p.point_sdf(6.0, 4.0) - 1.25;
@@ -482,10 +632,6 @@ mod tests {
             30.5
         );
     }
-
-
-
-
 
     #[test]
     fn legacy_opt_out_and_serialization() {

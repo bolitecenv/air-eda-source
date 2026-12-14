@@ -22,8 +22,8 @@ const blockerGuidance: Record<string, { title: string; titleEn: string; action: 
   DFM_VIA_IN_PAD_PROCESS: {
     title: 'パッド内ビアの製造工程が未確認',
     titleEn: 'Via-in-Pad Process Unconfirmed',
-    action: '対象ビアの樹脂充填・平坦化・銅キャップ工程について、この基板の確認記録が必要です。レジストで穴を覆うだけでは代用できません。',
-    actionEn: 'A board confirmation record is required for resin fill, planarization, and copper capping on the affected via. Tenting with solder mask alone is insufficient.',
+    action: 'レーザービアは銅充填・平坦化、その他のビアは樹脂充填・銅キャップの確認記録が必要です。レジストで穴を覆うだけでは代用できません。',
+    actionEn: 'Record copper fill and planarization for laser vias or epoxy fill and copper capping for other vias. Tenting with solder mask alone is insufficient.',
   },
   DFM_CHECKS_DISABLED: {
     title: '製造チェックが無効',

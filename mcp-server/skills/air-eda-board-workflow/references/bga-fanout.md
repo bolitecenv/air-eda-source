@@ -60,17 +60,25 @@ before calling it.
 
 ## Via in pad
 
-A via inside an SMD pad wicks solder away from the joint unless the via is filled with
-epoxy, planarised and copper-capped. AIR-eda reports each such via as
-`DFM_VIA_IN_PAD_PROCESS` and blocks export until one of these is recorded:
+Before routing, choose the layer count and preset. Use `update_design_rules_config`
+to set `jlcdfm_assembly_checks` and `via_in_pad_plan`. Choose `copper_filled_planarized`
+for laser microvias, `epoxy_filled_capped` for other filled/capped vias, or `both`
+when both operations are planned. Supply `physical_stackup` only from documented
+fabricator data. Leave unknown thicknesses and finish unconfirmed.
 
-- the user's explicit acceptance, through `update_design_rules_config` with
-  `dfm_owner_process_acceptances` (exact current geometry key, process
-  `epoxy_filled_capped`, the person accepting, the reason) — only when the user has said
-  so in this conversation;
-- the fabricator's qualification, in `dfm_process_approvals`.
+Use `get_via_in_pad_processes` to review the resulting sites. A plan alone
+leaves export blocked. Only fully contained, same-net, filled and capped sites
+can share a process scope. Check partial overlaps and unknown nets individually.
 
-Either one covers only that exact geometry. Moving the vias needs a fresh acceptance.
+- Record an explicit user decision in `dfm_owner_process_acceptances` with the
+  accepting person, reason and process. Never infer acceptance from a preset.
+- Record real manufacturer qualification in `dfm_process_approvals` with evidence
+  and reviewer. Keep existing records when replacing either array.
+
+Use the exact-site key by default. Use a returned `scope_key` as `geometry_key`
+only when authorization or evidence explicitly covers every matching site,
+including future sites on this board. Changing the stackup, span or via dimensions
+invalidates that scope. Re-run DRC after changes.
 Blind, buried and microvias additionally report `MFG_HDI_VIA_PROCESS`: confirm the
 fabricator quotes that stackup.
 

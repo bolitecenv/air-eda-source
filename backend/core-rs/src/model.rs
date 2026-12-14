@@ -1946,7 +1946,33 @@ pub struct ConstraintSet {
     pub rules: Vec<String>,
 }
 
-/// A recorded manufacturer process qualification for one exact via/land geometry. Never a
+/// Order intent only. This does not establish manufacturing capability.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViaInPadPlan {
+    #[default]
+    Unspecified,
+    CopperFilledPlanarized,
+    EpoxyFilledCapped,
+    Both,
+}
+
+impl ViaInPadPlan {
+    fn unspecified(&self) -> bool {
+        *self == Self::Unspecified
+    }
+
+    pub fn covers(self, laser: bool) -> bool {
+        matches!((self, laser), (Self::Both, _) | (Self::CopperFilledPlanarized, true) | (Self::EpoxyFilledCapped, false))
+    }
+}
+
+fn via_approval_key(key: &str) -> bool {
+    key.starts_with("via-in-pad-v1:") || key.strip_prefix("via-in-pad-process-v1:")
+        .is_some_and(|digest| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// A recorded manufacturer process qualification for an exact site or process scope. Never a
 /// waiver for clearance, topology, or annular-ring violations.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1958,7 +1984,7 @@ pub struct DfmProcessApproval {
 }
 
 /// Explicit project-owner acceptance, independent of manufacturer qualification.
-/// Applies only to the exact via/land geometry and required filled/capped process.
+/// Limited to the recorded site or process scope and required hole treatment.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DfmOwnerProcessAcceptance {
@@ -1985,6 +2011,9 @@ pub struct DesignRulesConfig {
     /// Independent of electrical clearance and of the ordered via-fill process.
     #[serde(default)]
     pub jlcdfm_assembly_checks: bool,
+    // Keep canonical legacy archives and project revisions byte-identical.
+    #[serde(default, skip_serializing_if = "ViaInPadPlan::unspecified")]
+    pub via_in_pad_plan: ViaInPadPlan,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dfm_process_approvals: Vec<DfmProcessApproval>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2172,6 +2201,7 @@ impl DesignRulesConfig {
     pub fn jlcpcb_default() -> Self {
         Self {
             jlcdfm_assembly_checks: false,
+            via_in_pad_plan: ViaInPadPlan::Unspecified,
             dfm_process_approvals: Vec::new(),
             dfm_owner_process_acceptances: Vec::new(),
             preset: "JLCPCB 2-layer".to_string(),
@@ -2213,7 +2243,7 @@ impl DesignRulesConfig {
 
         let mut keys = std::collections::HashSet::new();
         for approval in &self.dfm_process_approvals {
-            if !approval.geometry_key.starts_with("via-in-pad-v1:")
+            if !via_approval_key(&approval.geometry_key)
                 || approval.evidence.trim().is_empty() || approval.reviewed_by.trim().is_empty()
                 || !keys.insert(&approval.geometry_key)
             {
@@ -2225,7 +2255,7 @@ impl DesignRulesConfig {
         }
         let mut owner_keys = std::collections::HashSet::new();
         for acceptance in &self.dfm_owner_process_acceptances {
-            if !acceptance.geometry_key.starts_with("via-in-pad-v1:")
+            if !via_approval_key(&acceptance.geometry_key)
                 || acceptance.reason.trim().is_empty()
                 || acceptance.accepted_by.trim().is_empty()
                 || !owner_keys.insert(&acceptance.geometry_key)

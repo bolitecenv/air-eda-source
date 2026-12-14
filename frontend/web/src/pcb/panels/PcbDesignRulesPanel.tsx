@@ -1,4 +1,5 @@
-import type { DesignRulesConfig, PcbDesignRules } from '../usePcbDesignRules';
+import { useText } from '../../common/language';
+import type { DesignRulesConfig, PcbDesignRules, ViaInPadPlan } from '../usePcbDesignRules';
 import { PcbMmInput } from './PcbMmInput';
 
 export function PcbDesignRulesPanel({
@@ -10,6 +11,7 @@ export function PcbDesignRulesPanel({
   soldermaskExpansion?: number;
   onSoldermaskExpansionChange?: (units: number) => void;
 }) {
+  const uiText = useText();
   const { config, loading, error, applyPreset, updateField } = rules;
 
   if (loading && !config) return <p className="pcb-drc-clean">Loading design rules…</p>;
@@ -37,10 +39,22 @@ export function PcbDesignRulesPanel({
         <span className="pcb-dr-preset-badge">{config.preset}</span>
       </div>
       {config.hdi_steps && <p className="pcb-drc-clean">
-        HDI {config.hdi_steps}+N+{config.hdi_steps} · Laser Ø0.10 mm / land Ø0.25 mm.
-        Via fields below apply to through vias. Confirm ENIG, filled and capped stacks,
-        dielectric thickness and 0.15 mm land-to-pad spacing with the fabricator.
+        HDI {config.hdi_steps}+N+{config.hdi_steps} · {uiText('製造先の積層表で絶縁層厚とENIG仕上げを確認してください。', 'Verify dielectric depths and ENIG against the supplier stackup.')}
       </p>}
+      <label className="pcb-dr-field">
+        <span className="pcb-dr-field-label">{uiText('パッド内ビア工程', 'Via-in-pad plan')}</span>
+        <select className="pcb-dr-preset-select" value={config.via_in_pad_plan ?? 'unspecified'}
+          disabled={loading || config.via_in_pad_plan === undefined}
+          onChange={e => updateField('via_in_pad_plan', e.target.value as ViaInPadPlan)}>
+          <option value="unspecified">{uiText('未指定', 'Unspecified')}</option>
+          <option value="copper_filled_planarized">{uiText('銅充填・平坦化（レーザー）', 'Copper fill and planarization (laser)')}</option>
+          <option value="epoxy_filled_capped">{uiText('樹脂充填・銅キャップ', 'Epoxy fill and copper cap')}</option>
+          <option value="both">{uiText('両工程', 'Both processes')}</option>
+        </select>
+      </label>
+      <p className="pcb-drc-clean">{config.via_in_pad_plan === undefined
+        ? uiText('工程設定にはAPIの更新が必要です。', 'Update the API to configure via processes.')
+        : uiText('設計時の工程指定です。製造確認と設計者承認は別途記録してください。変更後はDRCを再実行してください。', 'This records intent only. Record supplier evidence or owner acceptance separately and rerun DRC.')}</p>
       <label className="pcb-dr-toggle" title="Uses saved manufacturing clearances, including same-net slits. Assembly recommendations appear as information. Actual clearance violations and unconfirmed via-in-pad processes block fabrication; preview export remains available.">
         <input type="checkbox" checked={config.jlcdfm_assembly_checks ?? false}
           onChange={(e) => updateField('jlcdfm_assembly_checks', e.target.checked)} />

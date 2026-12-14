@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drcCodeMeta, formatDrcIssueRow, groupDrcIssues } from './drcCheckModel';
+import { drcCodeMeta, formatDrcIssueRow, groupDrcIssues, drcReviewCounts } from './drcCheckModel';
 
 describe('drcCheckModel', () => {
   it('maps backend DRC/DFM codes to concise Japanese labels', () => {
@@ -115,4 +115,46 @@ describe('drcCheckModel', () => {
       metric: 'unrouted',
     });
   });
+});
+
+describe('via-in-pad process review', () => {
+  const stack = { kind:'micro', filling:true, capping:true, start_layer:'front_copper', end_layer:'in1_copper' };
+  const site = (id:string, relation='contained', drill=0.075) => ({
+    code:'DFM_VIA_IN_PAD_PROCESS', severity:'warning' as const, message:'Via in pad', location:{via_id:id},
+    detail:{collision:{other:{pad:'U1.1',net_name:'VDD'}},requirements:[{
+      field:'via_in_pad_process', actual_value:relation,
+      required_value:JSON.stringify({drill_mm:drill,land_mm:0.225,stack}),
+    }]},
+  });
+
+  it('counts equivalent sites once and retains all location objects for navigation', () => {
+    const cases = Array.from({length:1337},(_,i) => site('v'+i));
+    const groups = groupDrcIssues([...cases,site('edge','partial')]);
+    expect(groups).toHaveLength(2);
+    expect(groups[0].issues[1336]).toBe(cases[1336]);
+    expect(groups[0].label).toContain('銅充填');
+    expect(groups[1].label).toContain('部分重複');
+    expect(drcReviewCounts(groups).warnings).toBe(2);
+  });
+
+  it('separates drill sizes, unqualified sites and recorded qualifications', () => {
+    const approved = { ...site('d'),severity:'info' as const };
+    approved.detail.requirements.push({field:'dfm_process_approval',actual_value:'test',required_value:'site'});
+    const groups = groupDrcIssues([site('a'),site('b','contained',0.1),site('c','net'),site('e','net'),approved],'en');
+    expect(drcReviewCounts(groups)).toEqual({warnings:4,info:1,errors:0});
+    expect(groups.some(g=>g.label.includes('Qualified'))).toBe(true);
+  });
+});
+
+it('shows the neck probe limit as a threshold, never as measured copper width', () => {
+  const issue = {
+    code: 'DFM_POUR_NECK', severity: 'warning' as const, message: 'Probe 0.0800 mm',
+    location: {net_name: 'GND'}, detail: {requirements: [
+      {field: 'layer', required_value: 'in1_copper'},
+      {field: 'copper_neck_minimum_mm', required_value: '0.08'},
+      {field: 'separated_anchor_groups', required_value: 'connected', actual_value: '[["v1"],["v2"]]'},
+    ]},
+  };
+  expect(formatDrcIssueRow(issue)).toEqual({target:'GND', sub:'In1.Cu', metric:'0.08 mm未満 · 2群'});
+  expect(formatDrcIssueRow(issue, 'en').metric).toBe('< 0.08 mm · 2 groups');
 });

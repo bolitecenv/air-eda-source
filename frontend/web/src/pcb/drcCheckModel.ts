@@ -9,6 +9,8 @@ export type CompactDrcRow = {
 
 export type DrcIssueGroup = {
   code: string;
+  key: string;
+  processGroup?: boolean;
   label: string;
   hint?: string;
   highestSeverity: 'error' | 'warning' | 'info';
@@ -47,11 +49,53 @@ export const DRC_CODE_META: Record<string, LocalizedDrcMeta> = {
     enLabel: 'Overlapping trace segment',
     enDescription: 'Same-net traces overlap collinearly. Merging or removing redundant overlaps keeps layout geometry clean.',
   },
+  DFM_POUR_ONLY_STUB: {
+    label: 'ベタ内の配線終端',
+    description: '配線端がベタだけに接続されています。意図した補強配線か確認してください。',
+    enLabel: 'Trace ending in a pour',
+    enDescription: 'Check that the trace ending in copper is intentional reinforcement.',
+  },
+  DFM_POUR_NECK: {
+    label: '銅箔のくびれ',
+    description: '指定幅の銅箔を通せない部分で接続先が分かれます。ピンは接続先の一例です。周辺のベタと配線を確認してください。',
+    enLabel: 'Narrow copper neck',
+    enDescription: 'The minimum-width probe separates groups of pads or vias. The marker identifies an affected anchor. Check nearby pours and traces.',
+  },
+  DFM_SINGLE_LAYER_VIA: {
+    label: '接続層が不足したビア',
+    description: 'ビアの両端に同じネットの導体があるか確認してください。積層ビアは各区間を確認します。',
+    enLabel: 'Via with fewer than two connected layers',
+    enDescription: 'Check same-net copper on both ends of each via span.',
+  },
+  DFM_DANGLING_TRACE: {
+    label: '接続先のない配線端',
+    description: '同じネットの接続先まで延ばすか、余分な引き出しを取り除いてください。',
+    enLabel: 'Dangling trace end',
+    enDescription: 'Connect the open end to its destination or trim the unused stub.',
+  },
+  BOARD_REDUNDANT_TRACE: {
+    label: '他の配線に含まれる配線',
+    description: '同一ネットで重なる区間を確認し、分岐と端点の接続を保ちながら整理してください。',
+    enLabel: 'Redundant trace',
+    enDescription: 'Check overlapping segments and preserve branch and endpoint connections when trimming.',
+  },
+  MFG_HDI_STACKUP_REQUIRED: {
+    label: 'HDI 積層表が必要です',
+    description: '製造元の積層表に基づいて各層の厚みと材料を登録してください。',
+    enLabel: 'HDI stackup required',
+    enDescription: 'Enter layer thicknesses and materials from the fabricator’s stackup.',
+  },
+  MFG_HDI_VIA_PROCESS: {
+    label: 'HDI ビア工程の確認',
+    description: '製造元にビアの層間構成、穴径、充填条件の対応可否を確認してください。',
+    enLabel: 'HDI via process review',
+    enDescription: 'Verify via spans, drills and filling with the fabricator.',
+  },
   DFM_VIA_IN_PAD_PROCESS: {
     label: 'パッド内ビア工程未確認',
-    description: 'SMDパッド上のビアに対する樹脂充填・銅キャップ（POFV）工程の確認が必要です。',
+    description: 'レーザービアは銅充填・平坦化、その他のビアは樹脂充填・銅キャップの工程記録を確認してください。',
     enLabel: 'Via-in-pad process unconfirmed',
-    enDescription: 'Via inside an SMD pad requires confirmation of resin-filled and copper-capped (POFV) fabrication.',
+    enDescription: 'Check copper filling and planarization for laser vias or epoxy filling and copper capping for other vias.',
   },
   DFM_VIA_TO_PAD: {
     label: 'ビア〜パッド間隔',
@@ -317,6 +361,25 @@ export function formatDrcIssueRow(issue: DrcIssue, language: Language = 'ja'): C
   const msg = issue.message;
   const loc = issue.location;
 
+  if (issue.code === 'DFM_POUR_NECK') {
+    const req = issue.detail?.requirements;
+    const layer = req?.find(r => r.field === 'layer')?.required_value;
+    const width = Number(req?.find(r => r.field === 'copper_neck_minimum_mm')?.required_value);
+    const raw = req?.find(r => r.field === 'separated_anchor_groups')?.actual_value;
+    if (layer && raw && Number.isFinite(width) && width > 0) {
+      try {
+        const groups = JSON.parse(raw);
+        if (Array.isArray(groups) && groups.length > 1) {
+          return {
+            target: loc?.net_name || drcCodeMeta(issue.code, language).label,
+            sub: shortLayer(layer),
+            metric: language === 'en' ? `< ${width} mm · ${groups.length} groups` : `${width} mm未満 · ${groups.length}群`,
+          };
+        }
+      } catch { /* Older reports may only have the original message. */ }
+    }
+  }
+
   if (issue.code === 'DFM_NON_45_SEGMENT') {
     const m = msg.match(/^Trace (\S+) on (\S+) is ([0-9.]+) degrees off/);
     if (m) {
@@ -364,6 +427,10 @@ export function formatDrcIssueRow(issue: DrcIssue, language: Language = 'ja'): C
     };
   }
 
+  if (issue.code === 'DFM_VIA_IN_PAD_PROCESS' && issue.detail?.collision?.other?.pad) {
+    const pad = issue.detail.collision.other;
+    return { target: pad.pad!, sub: loc?.via_id, metric: pad.net_name ?? msg };
+  }
   const mmMatch = msg.match(/([0-9.]+)\s*mm\b/);
   const layerMatch = msg.match(/\b(front_copper|back_copper|in\d+_copper|front_silkscreen|back_silkscreen)\b/);
   const target =
@@ -388,34 +455,66 @@ export function formatDrcIssueRow(issue: DrcIssue, language: Language = 'ja'): C
   };
 }
 
+// Keep the raw issues for markers, navigation and export. Only a matching
+// manufacturing operation counts once in the editor's review queue.
+function viaReview(issue: DrcIssue, language: Language) {
+  if (issue.code !== 'DFM_VIA_IN_PAD_PROCESS') return;
+  const req = issue.detail?.requirements ?? [];
+  const descriptor = req.find(r => r.field === 'via_in_pad_process');
+  const ja = language === 'ja';
+  const partial = descriptor?.actual_value === 'partial' || issue.message.includes('partially overlaps');
+  if (partial) return { key:'partial', label:ja ? 'パッド端にビア穴が部分重複' : 'Partial via overlap at pad edge',
+    hint:ja ? 'ビア位置とパッド形状を個別に確認してください。工程の一括承認は適用されません。' : 'Review placement individually. Process-wide approval does not cover this overlap.' };
+  try {
+    // Older local servers expose the via through the exact-site key only.
+    const exact = req.find(r => r.field === 'dfm_process_approval')?.required_value;
+    const via = !descriptor && exact?.startsWith('via-in-pad-v1:') ? JSON.parse(exact.slice('via-in-pad-v1:'.length))[2] : null;
+    const spec = descriptor ? JSON.parse(descriptor.required_value) : null;
+    const stack = spec?.stack ?? via?.stack;
+    const collision = issue.detail?.collision;
+    const eligible = descriptor ? descriptor.actual_value === 'contained' :
+      issue.message.includes('fully inside') && stack?.filling && stack?.capping &&
+      collision?.subject?.net_name && collision.subject.net_name === collision.other?.net_name;
+    if (!eligible || !stack) return {key:'individual', label:ja ? 'パッド内ビアの個別確認' : 'Individual via review'};
+    const drill = spec?.drill_mm ?? via.drill / 10;
+    const land = spec?.land_mm ?? via.diameter / 10;
+    const laser = stack.kind === 'micro';
+    const process = laser ? (ja ? '銅充填・平坦化' : 'Copper fill and planarization')
+      : (ja ? '樹脂充填・銅キャップ' : 'Epoxy fill and copper cap');
+    const has = (field: string) => req.some(r => r.field === field && r.actual_value);
+    const status = has('dfm_process_approval') ? (ja ? '製造確認済み' : 'Qualified')
+      : has('dfm_owner_process_acceptance') ? (ja ? '設計者承認・製造未確認' : 'Owner accepted, supplier unverified')
+      : (ja ? '工程未確認' : 'Unconfirmed');
+    const span = shortLayer(stack.start_layer) + '–' + shortLayer(stack.end_layer);
+    const scope = req.find(r => r.field === 'dfm_process_scope')?.required_value;
+    const key = JSON.stringify([status, drill, land, stack, spec?.side, scope, issue.severity]);
+    const label = `${process} · ${span} · ${status}`;
+    const hint = ja ? `穴径 ${drill} mm、ランド径 ${land} mm。同じ工程をまとめています。展開して各位置を確認できます。`
+      : `Drill ${drill} mm, land ${land} mm. Expand to inspect every site.`;
+    return { key, label, hint, processGroup:true };
+  } catch { return; }
+}
+
 export function groupDrcIssues(issues: DrcIssue[], language: Language = 'ja'): DrcIssueGroup[] {
-  const byCode = new Map<string, DrcIssue[]>();
+  const byCode = new Map<string, DrcIssueGroup>();
   for (const issue of issues) {
-    const bucket = byCode.get(issue.code);
-    if (bucket) {
-      bucket.push(issue);
-    } else {
-      byCode.set(issue.code, [issue]);
+    const review = viaReview(issue, language);
+    const code = issue.code;
+    const key = review ? code + '/' + review.key : code;
+    let group = byCode.get(key);
+    if (!group) {
+      const meta = drcCodeMeta(code, language);
+      group = { code, key, label: review?.label ?? meta.label, hint: review?.hint ?? meta.description,
+        highestSeverity: issue.severity, issues: [], processGroup: review?.processGroup };
+      byCode.set(key, group);
     }
+    group.issues.push(issue);
+    if (SEVERITY_RANK[issue.severity] < SEVERITY_RANK[group.highestSeverity]) group.highestSeverity = issue.severity;
   }
-  const groups: DrcIssueGroup[] = [];
-  for (const [code, list] of byCode) {
-    let highest: 'error' | 'warning' | 'info' = 'info';
-    for (const item of list) {
-      if (SEVERITY_RANK[item.severity] < SEVERITY_RANK[highest]) {
-        highest = item.severity;
-      }
-    }
-    const sorted = [...list].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
-    const meta = drcCodeMeta(code, language);
-    const backendHint = sorted.find((i) => i.hint?.trim())?.hint?.trim();
-    groups.push({
-      code,
-      label: meta.label,
-      hint: meta.description ?? backendHint,
-      highestSeverity: highest,
-      issues: sorted,
-    });
+  const groups = Array.from(byCode.values());
+  for (const group of groups) {
+    group.issues.sort((a,b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+    group.hint ??= group.issues.find(i => i.hint?.trim())?.hint?.trim();
   }
   groups.sort((a, b) => {
     const sevDiff = SEVERITY_RANK[a.highestSeverity] - SEVERITY_RANK[b.highestSeverity];
@@ -424,4 +523,17 @@ export function groupDrcIssues(issues: DrcIssue[], language: Language = 'ja'): D
     return a.code.localeCompare(b.code);
   });
   return groups;
+}
+
+export function drcReviewCounts(groups: DrcIssueGroup[]) {
+  const counts = { errors: 0, warnings: 0, info: 0 };
+  for (const group of groups) {
+    for (const issue of group.issues) {
+      if (issue.severity === 'error') counts.errors++;
+      else if (issue.severity === 'warning') counts.warnings++;
+      else counts.info++;
+      if (group.processGroup) break;
+    }
+  }
+  return counts;
 }

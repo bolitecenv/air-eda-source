@@ -979,20 +979,28 @@ pub fn geometry_issues(
             out.push(finding);
         }
     }
-    for v in &project.board.vias {
-        let mut layers = BTreeSet::new();
-        // Two plated barrels in consecutive dielectric spans carry
-        // current through their shared landing, even without a trace.
+    // A shared annulus is a link, not a terminal. Peel unused spans
+    // from both ends of a stack before counting functional layers.
+    let vias = &project.board.vias;
+    let mut terminals = Vec::with_capacity(vias.len());
+    let mut links = vec![Vec::new(); vias.len()];
+    for (i, v) in vias.iter().enumerate() {
         if !v.is_through() {
-            for other in &project.board.vias {
+            for (j, other) in vias[..i].iter().enumerate() {
                 if same(&v.net_name, &other.net_name)
                     && !v.drill_overlaps(other)
                     && crate::common::connectivity::vias_touch(v, other)
                 {
-                    layers.extend(v.shared_layers(other, &via_copper_layers));
+                    for layer in v.shared_layers(other, &via_copper_layers) {
+                        links[i].push((j, layer));
+                        links[j].push((i, layer));
+                    }
                 }
             }
         }
+    }
+    for (i, v) in vias.iter().enumerate() {
+        let mut layers = BTreeSet::new();
         // A real SMD terminal is functional even when its copper is exactly
         // the same size as the VIP annulus. Otherwise an equal-diameter BGA
         // land is erased from the layer count by extends_beyond_via below.
@@ -1015,11 +1023,33 @@ pub fn geometry_issues(
             if Some(&r.net_name) == v.net_name.as_ref()
                 && r.contacts_via(v)
                 && r.extends_beyond_via(v)
+                // A larger concentric landing can extend past the smaller
+                // one without any actual trace or plane on this layer.
+                && links[i].iter().all(|&(j, layer)| {
+                    let other = &vias[j];
+                    layer != r.layer || other.x != v.x || other.y != v.y
+                        || other.diameter_on(layer) <= v.diameter_on(layer)
+                        || r.extends_beyond_via(other)
+                })
             {
                 layers.insert(r.layer.as_str());
             }
         }
+        terminals.push(layers);
+    }
+
+    // Queue neighbours after pruning a span. Count distinct layers, so two
+    // barrels meeting the same face cannot supply both ends of a via.
+    let mut active = vec![true; vias.len()];
+    let mut pending: std::collections::VecDeque<_> = (0..vias.len()).collect();
+    while let Some(i) = pending.pop_front() {
+        if !active[i] { continue; }
+        let v = &vias[i];
+        let mut layers = terminals[i].clone();
+        layers.extend(links[i].iter().filter_map(|&(j, layer)| active[j].then_some(layer)));
         if layers.len() < 2 {
+            active[i] = false;
+            pending.extend(links[i].iter().map(|&(j, _)| j));
             let mut finding=issue(DfmCheck { code: "DFM_SINGLE_LAYER_VIA", label: "Via connects fewer than two copper layers", hint: "Count real same-net SMD terminals containing the drill and copper extending beyond the via's own annulus. Bare annuli alone do not count. Remove redundant holes and recheck their incident stubs; preserve intentional functional transitions. Filled/capped process verification is separate." }, via_object(v), IssueObject{kind:"copper_layers".into(),..Default::default()}, "all_copper", 0.0, IssueLocation::default().with_via(&v.id).with_point(v.x,v.y));
             finding.message = format!(
                 "Via {} connects {} layer(s): {}",
@@ -1124,6 +1154,36 @@ mod tests {
         p.board.traces[1].x1 = 146.;
         assert!(!issues(&p).iter().any(|i| i.code == "DFM_ACUTE_CORNER"));
     }
+    #[test]
+    fn stacked_via_dead_ends_are_reported_in_one_pass() {
+        let mut p = Project::new("stack");
+        p.board.layer_count = 4;
+        let layers = core_rs::copper_layer_names(4);
+        for (i, span) in layers.windows(2).enumerate() {
+            p.board.vias.push(BoardVia {
+                id: format!("v{i}"), x: 10., y: 0.,
+                diameter: if i == 1 { 3. } else { 2.25 },
+                drill: 0.75, net_name: Some("N".into()),
+                stack: Some(core_rs::ViaStack {
+                    kind: core_rs::ViaKind::Micro,
+                    start_layer: span[0].clone(), end_layer: span[1].clone(),
+                    layer_diameters: Default::default(), filling: Some(true), capping: Some(true),
+                }),
+            });
+        }
+        let unused = |p: &Project| issues(p).into_iter()
+            .filter(|i| i.code == "DFM_SINGLE_LAYER_VIA")
+            .map(|i| i.location.unwrap().via_id.unwrap()).collect::<BTreeSet<_>>();
+        p.board.traces.push(trace("a", "front_copper", [0., 0.], [10., 0.]));
+        assert_eq!(unused(&p).len(), 3);
+        p.board.traces.push(trace("b", "in1_copper", [10., 0.], [20., 0.]));
+        assert_eq!(unused(&p), BTreeSet::from(["v1".into(), "v2".into()]));
+        p.board.traces.push(trace("c", "back_copper", [10., 0.], [20., 0.]));
+        assert!(unused(&p).is_empty());
+        p.board.vias.reverse();
+        assert!(unused(&p).is_empty());
+    }
+
     #[test]
     fn via_needs_two_functional_layers_and_removal_exposes_stub() {
         let mut p = Project::new("via");

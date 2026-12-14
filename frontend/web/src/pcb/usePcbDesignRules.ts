@@ -6,7 +6,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * changeset validator enforce; the `default_*` values are the geometry the
  * editor reaches for when it creates a new trace, via, or pour.
  */
+export type ViaInPadPlan = 'unspecified' | 'copper_filled_planarized' | 'epoxy_filled_capped' | 'both';
+
 export type DesignRulesConfig = {
+  via_in_pad_plan?: ViaInPadPlan;
   jlcdfm_assembly_checks?: boolean;
   dfm_process_approvals?: Array<{
     geometry_key: string;
@@ -72,7 +75,7 @@ export type PcbDesignRules = {
   loading: boolean;
   error: string | null;
   applyPreset: (preset: string) => void;
-  updateField: (field: keyof DesignRulesConfig, value: number | boolean) => void;
+  updateField: (field: keyof DesignRulesConfig, value: number | boolean | ViaInPadPlan) => void;
 };
 
 type DesignRulesViolation = { field: string; code: string; message: string };
@@ -137,7 +140,7 @@ export function usePcbDesignRules(projectId: string): PcbDesignRules {
       .finally(() => setLoading(false));
   }, [projectId, setConfig]);
 
-  const updateField = useCallback((field: keyof DesignRulesConfig, value: number | boolean) => {
+  const updateField = useCallback((field: keyof DesignRulesConfig, value: number | boolean | ViaInPadPlan) => {
     const current = configRef.current;
     if (!current) return;
     const sequence = ++patchSequenceRef.current;
@@ -147,7 +150,7 @@ export function usePcbDesignRules(projectId: string): PcbDesignRules {
       headers: { 'Content-Type': 'application/json' },
       // PATCH-like PUT: the server merges this intent into the last persisted
       // configuration and validates that full result atomically.
-      body: JSON.stringify(field === 'jlcdfm_assembly_checks' ? { [field]: value } : { preset: 'Custom', [field]: value }),
+      body: JSON.stringify(field === 'jlcdfm_assembly_checks' || field === 'via_in_pad_plan' ? { [field]: value } : { preset: 'Custom', [field]: value }),
     })
       .then(async (r) => (r.ok ? r.json() : Promise.reject(await designRulesError(r))))
       .then((d: DesignRulesConfig) => {

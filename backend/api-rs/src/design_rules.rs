@@ -329,6 +329,14 @@ pub(crate) async fn get_design_rule_presets() -> impl IntoResponse {
     Json(PRESETS)
 }
 
+// Expose the plan even when unset so clients can detect support without
+// inserting a default field into older signed project archives.
+fn config_response(rules: &DesignRulesConfig) -> axum::response::Response {
+    let mut config = serde_json::json!(rules);
+    config["via_in_pad_plan"] = serde_json::json!(rules.via_in_pad_plan);
+    Json(config).into_response()
+}
+
 /// Get the current design-rule configuration for a project.
 pub(crate) async fn get_project_design_rules_config(
     Path(id): Path<String>,
@@ -344,7 +352,7 @@ pub(crate) async fn get_project_design_rules_config(
         )
             .into_response();
     };
-    Json(project.design_rules.clone()).into_response()
+    config_response(&project.design_rules)
 }
 
 /// A partial design-rules update.  Omitted fields retain the project's current
@@ -353,6 +361,9 @@ pub(crate) async fn get_project_design_rules_config(
 #[serde(default)]
 pub(crate) struct DesignRulesConfigPatch {
     pub jlcdfm_assembly_checks: Option<bool>,
+    pub via_in_pad_plan: Option<core_rs::model::ViaInPadPlan>,
+    /// Optional physical construction from the supplier, stored on the board.
+    pub physical_stackup: Option<core_rs::BoardStackup>,
     pub dfm_process_approvals: Option<Vec<core_rs::DfmProcessApproval>>,
     pub dfm_owner_process_acceptances: Option<Vec<core_rs::DfmOwnerProcessAcceptance>>,
     pub preset: Option<String>,
@@ -375,6 +386,9 @@ pub(crate) struct DesignRulesConfigPatch {
 
 impl DesignRulesConfigPatch {
     fn apply_to(self, rules: &mut DesignRulesConfig) {
+        if let Some(value) = self.via_in_pad_plan {
+            rules.via_in_pad_plan = value;
+        }
         if let Some(value) = self.dfm_owner_process_acceptances {
             rules.dfm_owner_process_acceptances = value;
         }
@@ -460,7 +474,7 @@ fn invalid_design_rules_response(
 pub(crate) async fn update_project_design_rules_config(
     Path(id): Path<String>,
     State(state): State<AppState>,
-    Json(body): Json<DesignRulesConfigPatch>,
+    Json(mut body): Json<DesignRulesConfigPatch>,
 ) -> impl IntoResponse {
     let mut projects = state.projects.write().await;
     let Some(project) = projects.get_mut(&id) else {
@@ -472,15 +486,27 @@ pub(crate) async fn update_project_design_rules_config(
         )
             .into_response();
     };
+    let stackup = body.physical_stackup.take();
+    if let Some(stack) = &stackup {
+        let problems = stack.problems(project.board.layer_count);
+        if !problems.is_empty() {
+            return invalid_design_rules_response(vec![DesignRulesViolation {
+                field: "physical_stackup", code: "invalid_stackup", message: problems.join("; "),
+            }]);
+        }
+    }
     let mut candidate = project.design_rules.clone();
     body.apply_to(&mut candidate);
     if let Err(error) = candidate.validate() {
         return invalid_design_rules_response(error.violations);
     }
 
+    if let Some(stack) = stackup {
+        project.board.stackup = Some(stack);
+    }
     project.design_rules = candidate;
     state.persist_project(project);
-    Json(project.design_rules.clone()).into_response()
+    config_response(&project.design_rules)
 }
 
 /// Apply a named preset to a project's design rules.
@@ -542,6 +568,7 @@ pub(crate) async fn apply_design_rules_preset(
         )
             .into_response();
     }
+    new_rules.via_in_pad_plan = project.design_rules.via_in_pad_plan;
     new_rules.jlcdfm_assembly_checks |= project.design_rules.jlcdfm_assembly_checks;
     new_rules.dfm_process_approvals = project.design_rules.dfm_process_approvals.clone();
     new_rules.dfm_owner_process_acceptances =
@@ -559,7 +586,7 @@ pub(crate) async fn apply_design_rules_preset(
 
     project.design_rules = new_rules;
     state.persist_project(project);
-    Json(project.design_rules.clone()).into_response()
+    config_response(&project.design_rules)
 }
 
 #[cfg(test)]
@@ -820,13 +847,18 @@ mod tests {
         let response = app
             .clone()
             .oneshot(request(serde_json::json!({
-            "jlcdfm_assembly_checks":true, "dfm_process_approvals":[approval.clone()]})))
+            "jlcdfm_assembly_checks":true, "via_in_pad_plan":"copper_filled_planarized", "dfm_process_approvals":[approval.clone()]})))
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let stored = state.project_db.get("process-rules").unwrap().unwrap();
         assert!(stored.design_rules.jlcdfm_assembly_checks);
+        assert_eq!(stored.design_rules.via_in_pad_plan, core_rs::model::ViaInPadPlan::CopperFilledPlanarized);
         assert_eq!(stored.design_rules.dfm_process_approvals.len(), 1);
+        let invalid_stack = app.clone().oneshot(request(serde_json::json!({
+            "via_in_pad_plan": "unspecified", "physical_stackup": {"layers": []}
+        }))).await.unwrap();
+        assert_eq!(invalid_stack.status(), StatusCode::UNPROCESSABLE_ENTITY);
         let mut invalid = approval.clone();
         invalid["evidence"] = serde_json::json!(" ");
         for approvals in [vec![invalid], vec![approval.clone(), approval.clone()]] {
@@ -862,6 +894,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let stored = state.project_db.get("process-rules").unwrap().unwrap();
         assert!(stored.design_rules.jlcdfm_assembly_checks);
+        assert_eq!(stored.design_rules.via_in_pad_plan, core_rs::model::ViaInPadPlan::CopperFilledPlanarized);
         assert_eq!(
             stored.design_rules.dfm_process_approvals[0].geometry_key,
             approval["geometry_key"]

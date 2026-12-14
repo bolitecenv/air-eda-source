@@ -20,13 +20,14 @@ Warnings still need a written disposition.
 
 ## Designer acceptance of via-in-pad processing
 
-When explicitly authorized by the user, record `dfm_owner_process_acceptances`
-with the exact current `DFM_VIA_IN_PAD_PROCESS` geometry key, required
-`epoxy_filled_capped` process, accepting person and reason. This changes only
-the accepted process findings to visible information and permits their export;
-geometry changes require fresh acceptance. Keep `dfm_process_approvals` for
-actual manufacturer qualification. Designer acceptance never asserts factory
-confirmation and never waives electrical or manufacturing geometry checks.
+Use `get_via_in_pad_processes` to distinguish laser copper fill and planarization
+from epoxy fill and copper capping. A design plan is intent only. Record
+`dfm_owner_process_acceptances` only with explicit user authorization, the
+accepting person, reason and required process. Use the exact site key unless
+the decision explicitly covers all current and future eligible sites under the
+returned board process scope. Use `dfm_process_approvals` only for documented
+manufacturer qualifications covering that same scope. Neither record waives
+geometry or electrical rules. Review partial overlaps individually.
 
 ## Blockers that are not routing problems
 
