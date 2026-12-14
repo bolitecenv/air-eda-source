@@ -79,5 +79,8 @@ void main() {
   float edge = clamp(0.5-(abs(d)-stroke*0.5)/pixel,0.0,1.0);
   float a = stroke>0.0 ? min(stroke/pixel,edge) : 0.0;
   float b = clamp(0.5-d/pixel,0.0,1.0)*ink.w*(1.0-a);
-  result = vec4((rgb(ink.x)*b + rgb(ink.y)*a)/max(a+b,0.000001),a+b);
+  // Negative ink.z scales the entire pad, including its stroke. Positive
+  // values select the dashed back-side outline.
+  float opacity = ink.z < 0.0 ? -ink.z : 1.0;
+  result = vec4((rgb(ink.x)*b + rgb(ink.y)*a)/max(a+b,0.000001),(a+b)*opacity);
 }`;

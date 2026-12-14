@@ -1,3 +1,4 @@
+import { intersectsTrace } from './rendering/paintWindow';
 import { traceChords, traceDistance } from './traceArc';
 import { useState } from 'react';
 import type { BoardTextDto } from './boardSync';
@@ -144,14 +145,17 @@ export function usePcbSelectionInteraction({
 
     if (selectionFilter.vias && copperVisible) {
       for (const via of vias) {
+        const radius = Math.max(1.5, (via.diameter || 12) / 2);
+        if (Math.abs(x - via.x) > slack + radius || Math.abs(y - via.y) > slack + radius) continue;
         const centre = Math.hypot(x - via.x, y - via.y);
-        const gap = centre - Math.max(1.5, (via.diameter || 12) / 2);
+        const gap = centre - radius;
         if (gap <= slack) candidates.push({ item: { kind: 'via', id: via.id }, gap, centre, rank: 0 });
       }
     }
     if (selectionFilter.tracks) {
+      const pickBox = { left: x - slack, right: x + slack, top: y - slack, bottom: y + slack };
       for (const trace of traces) {
-        if (!visibleLayers.has(trace.layer)) continue;
+        if (!intersectsTrace(pickBox, trace) || !visibleLayers.has(trace.layer)) continue;
         const centre = traceDistance(x, y, trace);
         const gap = centre - trace.width / 2;
         if (gap <= slack) {

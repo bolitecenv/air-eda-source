@@ -11,7 +11,7 @@ const [output] = await build({
     resolveId: id => id.endsWith('/test-entry') ? '\0test-entry' : null,
     load: id => id === '\0test-entry' ? `
       export { createCopperRenderer } from '/src/pcb/rendering/copperGL';
-      export { pourInstances, padInstances } from '/src/pcb/rendering/surfaceInstances';
+      export { pourInstances, preparePads } from '/src/pcb/rendering/surfaceInstances';
       export { traceInstances } from '/src/pcb/rendering/copperInstances';
       export { traceDistance } from '/src/pcb/traceArc';` : null,
   }],
@@ -75,8 +75,11 @@ try {
       { x:10, y:10, w:40, h:40, shape:'right_triangle', pin:'1' },
       { x:70, y:70, w:40, h:40, platedThrough:true, holeWidth:20, holeHeight:8, angle:90, pin:'2' },
     ] };
-    const pads = copper.padInstances([{x:0,y:0,flipped:true}], () => shape, true,true,true);
+    const prepare = copper.preparePads([{id:'U', componentId:'U', x:0,y:0,flipped:true}], () => shape, true,true,true);
+    const pads = prepare(null);
+    const focused = prepare(new Set(['U:1']));
     return {
+      focused: sample('pads', focused, [[110,15],[45,90],[38,97]]),
       planes: sample('pours', pours, [[15,15],[6,10],[56,25],[51,25],[62,25],[30,75],[50,75],[40,105],[70,105]]),
       pads: sample('pads', pads, [[110,15],[85,45],[38,97],[45,90]]),
     };
@@ -86,6 +89,9 @@ try {
   assert.notDeepEqual(fill, bg);
   assert.deepEqual(samples.planes, [fill,bg,bg,fill,fill,clear,fill,clear,fill]);
   assert.deepEqual(samples.pads, [[77,127,196,255],clear,bg,[200,148,47,255]]);
+  assert.deepEqual(samples.focused[0], samples.pads[0]);
+  assert.ok(Math.abs(samples.focused[1][3] - 255*0.16) <= 1, 'Unrelated pad must dim');
+  assert.deepEqual(samples.focused[2], bg, 'Drill must stay visible');
   console.log('WebGL pour clipping, holes, spokes and reflected pads passed.');
   console.log('WebGL copper coverage matches CPU picking for all', results.length, 'cases.');
 } finally {

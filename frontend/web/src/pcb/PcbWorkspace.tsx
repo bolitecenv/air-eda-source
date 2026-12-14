@@ -1067,11 +1067,11 @@ export function PcbWorkspace(props: Props) {
               {glTracks && <svg className="pcb-gpu-artwork" viewBox={boardViewBox} aria-hidden="true">{backArtwork}</svg>}
               {gpu && controller.pourRender.length > 0 && <CopperPlane kind="pours" data={glPours} />}
               {glPours && <svg className="pcb-gpu-artwork" viewBox={boardViewBox} aria-hidden="true">{pours}</svg>}
-              {gpu && <CopperPlane kind="traces" data={glTracks} />}
+              {gpu && <CopperPlane kind="traces" data={glTracks} dim={!!controller.selectionFocus} />}
               {glVias && <svg className="pcb-gpu-artwork" viewBox={boardViewBox} aria-hidden="true">{partArtwork}</svg>}
               {gpu && <CopperPlane kind="pads" data={glPads} />}
               {glPads && <svg className="pcb-gpu-artwork" viewBox={boardViewBox} aria-hidden="true">{components}</svg>}
-              {gpu && <CopperPlane kind="vias" data={glVias} />}
+              {gpu && <CopperPlane kind="vias" data={glVias} dim={!!controller.selectionFocus} />}
               <svg
                 ref={attachCanvas}
                 className={`pcb-editor-canvas${seeThrough.enabled ? ' pcb-see-through' : ''}`}

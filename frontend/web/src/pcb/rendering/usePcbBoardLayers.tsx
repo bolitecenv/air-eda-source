@@ -1,9 +1,9 @@
-import { padInstances, pourInstances, requiresSvgPour } from './surfaceInstances';
+import { preparePads, pourInstances, requiresSvgPour } from './surfaceInstances';
 import { traceInstances, viaInstances } from './copperInstances';
 import { intersectsTrace, intersectsCutout, pourCoverage, type PaintWindow } from './paintWindow';
 import { readableViaLabels, topViaTargets } from './viaLabels';
 import { traceCommand } from '../traceArc';
-import { memo, useMemo } from 'react';
+import { cloneElement, memo, useMemo } from 'react';
 import { tracePaths } from './tracePaths';
 import { isFootprintUnassigned,isNonPlatedHole,transformedFootprintAabb,transformFootprintPoint } from '../footprints';
 import { footprintPadArtwork } from './footprintPadArtwork';
@@ -119,6 +119,10 @@ type Options = {
   transparent: boolean;
 };
 
+// Moving between traces with no touched pads must not rebuild all
+// footprint buffers and labels. Null still means no dimming at all.
+const emptyIds: ReadonlySet<string> = new Set();
+
 /** Memoized board artwork. Pointer previews and edit handles remain in the workspace. */
 export function usePcbBoardLayers({ controller, project, partText, activeSide, hoveredPinNumber, cursorScale, minLabelSize, box, gpu, transparent }: Options) {
   const paintedTraces = useMemo(() => box ? controller.traces.filter(t => intersectsTrace(box, t)) : controller.traces,
@@ -149,7 +153,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
   const routingPadKeys = useMemo(
     () => (routingHighlightActive
       ? new Set(controller.routingAnchors.map((anchor) => anchor.key))
-      : connectedHighlight?.padKeys ?? null),
+      : !connectedHighlight ? null : connectedHighlight.padKeys.size ? connectedHighlight.padKeys : emptyIds),
     [routingHighlightActive, controller.routingAnchors, connectedHighlight],
   );
   const traceOpacity = (trace: { id: string; netName?: string }) => {
@@ -179,11 +183,10 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
   // USB-hub board, so routing previews and the rubber band lagged the mouse.
   // Each block lists exactly what it reads; the selected track's endpoint
   // handles sit between the two blocks in paint order and stay live.
-  // Preserve SVG group opacity, highlight filters and editable handles
-  // during interactions that need them. Keep the GL contexts alive.
-  const accelerate = gpu && !transparent && !routingHighlightActive && !connectedHighlight &&
-    !controller.autoRouteRunning && !controller.routeDragRemovedIds.length &&
-    !controller.selected && controller.selectedItems.length === 0;
+  // Keep static copper resident during selection. Composite the dimmed
+  // planes once and draw only the highlighted items and handles in SVG.
+  const accelerate = gpu && !transparent && !routingHighlightActive &&
+    !controller.autoRouteRunning && !controller.routeDragRemovedIds.length;
   // Keep GPU buffers independent of the SVG label window. Pan and zoom
   // only change projection uniforms until copper or layer visibility changes.
   const traceLayers = useMemo(() => [...new Set(controller.traces.map(t => t.layer))]
@@ -360,20 +363,26 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
   ), [planes, glPours, controller.pourRender, controller.visibleLayers, controller.activeLayer, controller.solidActivePours,
     controller.zones, controller.unfilledZones, routingHighlightActive, routingNetName, cursorScale, box, project?.board?.keepouts]);
 
+  const trackLabels = useMemo(() => partText.netNames ? paintedTraces
+    .filter(item => item.netName && controller.visibleLayers.has(item.layer) && !controller.routeDragRemovedIds.includes(item.id))
+    .flatMap(item => trackNameLabels(item.x1, item.y1, item.x2, item.y2, item.width, shortNetName(item.netName!))
+      .filter(label => label.size >= minLabelSize)
+      .map((label, index) => ({ item, label, index }))) : [],
+  [partText.netNames, paintedTraces, controller.visibleLayers, controller.routeDragRemovedIds, minLabelSize]);
   const boardBelowHandles = useMemo(() => (
     <>
                 {/* One group per copper layer, the active layer last so it reads
                     on top. The see-through view fades each group as a whole,
                     so a layer's own overlapping segments do not darken where
                     they join, and the layers below show through it. */}
-                {!glTracks && traceLayers
+                {(!glTracks || !!connectedHighlight?.traceIds.size) && traceLayers
                   .map((layer) => (
                     <g key={`traces-${layer}`} className="pcb-trace-layer" data-inactive={layer !== controller.activeLayer || undefined}>
-                      {controller.traces.length > 2000 && tracePaths(paintedTraces.filter(item => item.layer === layer && !controller.routeDragRemovedIds.includes(item.id) && !isItemSelected('trace', item.id)), traceOpacity).map(path => (
+                      {!glTracks && controller.traces.length > 2000 && tracePaths(paintedTraces.filter(item => item.layer === layer && !controller.routeDragRemovedIds.includes(item.id) && !isItemSelected('trace', item.id)), traceOpacity).map(path => (
                         <path key={path.key} d={path.d} fill="none" stroke={layerColor(layer)} strokeWidth={path.width} opacity={path.opacity} strokeLinecap="round" />
                       ))}
                       {paintedTraces
-                        .filter((item) => item.layer === layer && !controller.routeDragRemovedIds.includes(item.id) && (controller.traces.length <= 2000 || isItemSelected('trace', item.id)))
+                        .filter((item) => item.layer === layer && !controller.routeDragRemovedIds.includes(item.id) && ((!glTracks && controller.traces.length <= 2000) || isItemSelected('trace', item.id)))
                         .map((item) => (
                           <path
                             key={item.id}
@@ -401,23 +410,19 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                 {/* Net names along the tracks, inside the copper, as KiCad draws them. */}
                 {partText.netNames ? (
                   <g className="pcb-track-net-labels" pointerEvents="none">
-                    {paintedTraces
-                      .filter((item) => item.netName && controller.visibleLayers.has(item.layer) && !controller.routeDragRemovedIds.includes(item.id))
-                      .flatMap((item) => trackNameLabels(item.x1, item.y1, item.x2, item.y2, item.width, shortNetName(item.netName!))
-                        .filter(label => label.size >= minLabelSize)
-                        .map((label, index) => (
-                          <text
-                            key={`${item.id}-net-${index}`}
-                            transform={`translate(${label.x} ${label.y}) rotate(${label.angle})`}
-                            textAnchor="middle"
-                            dominantBaseline="central"
-                            className="pcb-track-net-label"
-                            style={{ fontSize: `${label.size.toFixed(2)}px` }}
-                            opacity={traceOpacity(item)}
-                          >
-                            {shortNetName(item.netName!)}
-                          </text>
-                        )))}
+                    {trackLabels.map(({ item, label, index }) => (
+                      <text
+                        key={`${item.id}-net-${index}`}
+                        transform={`translate(${label.x} ${label.y}) rotate(${label.angle})`}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        className="pcb-track-net-label"
+                        style={{ fontSize: `${label.size.toFixed(2)}px` }}
+                        opacity={traceOpacity(item)}
+                      >
+                        {shortNetName(item.netName!)}
+                      </text>
+                    ))}
                   </g>
                 ) : null}
 
@@ -463,7 +468,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [
     controller.activeLayer, controller.autoRouteActiveNets, controller.autoRoutePartial, controller.autoRouteRunning, controller.drawings,
-    glTracks, traceLayers, paintedTraces, controller.traces.length, controller.routeDragRemovedIds, controller.copperGraphicsLive, controller.visibleLayers,
+    glTracks, traceLayers, trackLabels, paintedTraces, controller.traces.length, controller.routeDragRemovedIds, controller.copperGraphicsLive, controller.visibleLayers,
     geometrySelection, cursorScale, minLabelSize, routingNetName, authoredSilkIds, connectedHighlight, partText.netNames,
   ]);
 
@@ -524,9 +529,9 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
 
   // At overview scale, composite each stack once, with the working layer
   // on top. Picking still uses every original via in the controller.
-  const compactVias = controller.shownVias.length > 1000 && minLabelSize > 1.5
-    && !connectedHighlight && controller.selected?.kind !== 'via'
-    && !controller.selectedItems.some(item => item.kind === 'via');
+  const viaOverview = controller.shownVias.length > 1000 && minLabelSize > 1.5;
+  const compactVias = viaOverview && (accelerate || (!connectedHighlight && controller.selected?.kind !== 'via'
+    && !controller.selectedItems.some(item => item.kind === 'via')));
   const stacks = useMemo(() => {
     if (!compactVias) return null;
     const byPosition = new Map<string, BoardView['shownVias'][number]>();
@@ -580,8 +585,22 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
     .map(via => ({ via, onLayer: viaReachesLayer(via, controller.activeLayer) }))
     .sort((a, b) => Number(a.onLayer) - Number(b.onLayer)),
   [stacks, controller.shownVias, controller.activeLayer]);
+  // Changing the selected trace preserves via geometry and label visibility.
+  // Only the first copper selection (or clearing it) changes the fade.
+  const viaSelection = JSON.stringify([
+    controller.selected?.kind === 'via' ? controller.selected.id : null,
+    controller.selectedItems.filter(item => item.kind === 'via').map(item => item.id),
+  ]);
+  const viaFocus = connectedHighlight?.viaIds.size ? connectedHighlight.viaIds : null;
+  const dimVias = !!connectedHighlight;
   const detailVias = useMemo(() => {
-    if (!box || compactVias) return orderedVias;
+    if (compactVias) {
+      // A selected via may be buried below another member of the stack.
+      return viaFocus ? controller.shownVias
+        .filter(via => viaFocus.has(via.id))
+        .map(via => ({ via, onLayer: viaReachesLayer(via, controller.activeLayer) })) : [];
+    }
+    if (!box) return orderedVias;
     return orderedVias.filter(({ via: v }) => {
       const margin = Math.max(8, (v.diameter ?? 12) / 2);
       const textWidth = partText.netNames && (viaLabels === null || viaLabels.has(v.id) || isItemSelected('via', v.id))
@@ -590,7 +609,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
         v.y >= box.top - margin && v.y <= box.bottom + margin;
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderedVias, compactVias, box, partText.netNames, viaLabels, geometrySelection]);
+  }, [orderedVias, compactVias, box, partText.netNames, viaLabels, viaSelection, viaFocus, controller.shownVias, controller.activeLayer]);
 
   const glVias = useMemo(() => accelerate
     ? viaInstances(orderedVias, controller.viaDisplay.dimOffLayer ? OFF_LAYER_VIA_OPACITY : 1) : null,
@@ -603,17 +622,85 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
     .sort((a, b) => Number(isBackSidePart(b)) - Number(isBackSidePart(a))),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [controller.parts, controller.visibleLayers, controller.partSides]);
-  const glPads = useMemo(() => accelerate && visibleParts.length
-    ? padInstances(visibleParts, controller.getPartFootprintGeometry, controller.visibleLayers.has('front_copper'),
-      controller.visibleLayers.has('back_copper'), activeSide === 'back') : null,
-  [accelerate, visibleParts, controller.getPartFootprintGeometry, controller.visibleLayers, activeSide]);
+  const selectedParts = useMemo(() => {
+    const ids = new Set(controller.selectedPartIds);
+    for (const item of controller.selectedItems) if (item.kind === 'part') ids.add(item.id);
+    if (controller.selected?.kind === 'part') ids.add(controller.selected.id);
+    return ids.size ? ids : emptyIds;
+  }, [controller.selectedPartIds, controller.selectedItems, controller.selected]);
+  const padBuffer = useMemo(() => accelerate && visibleParts.length
+    ? preparePads(visibleParts, controller.getPartFootprintGeometry, controller.visibleLayers.has('front_copper'),
+      controller.visibleLayers.has('back_copper'), activeSide === 'back',
+      { selectedParts, hoveredPinNumber }) : null,
+  [accelerate, visibleParts, controller.getPartFootprintGeometry, controller.visibleLayers, activeSide, selectedParts, hoveredPinNumber]);
+  const glPads = useMemo(() => padBuffer?.(routingPadKeys) ?? null, [padBuffer, routingPadKeys]);
+  // A new copper selection changes label opacity, never the pin layout.
+  // Reuse SVG elements so React can skip unchanged labels on dense BGAs.
+  const partLayouts = useMemo(() => visibleParts.map(item => {
+      const shape = controller.getPartFootprintGeometry(item.footprint);
+      if (!shape) return { item, layout: null };
+      const rotation = item.rotation ?? 0;
+      // Labels stay upright: transform their anchor in maths instead of SVG.
+      const labelPoint = (lx: number, ly: number) =>
+        transformFootprintPoint(shape, item, lx, ly);
+      const bounds = transformedFootprintAabb(shape, item);
+      const nearPad = (pad: (typeof shape.pads)[number]) => {
+        if (!box) return true;
+        const center = labelPoint(pad.x + pad.w / 2, pad.y + pad.h / 2);
+        const x = item.x + center.x;
+        const y = item.y + center.y;
+        const radius = Math.hypot(pad.w, pad.h) / 2;
+        return x >= box.left - radius && x <= box.right + radius &&
+          y >= box.top - radius && y <= box.bottom + radius;
+      };
+      const artwork = footprintPadArtwork(shape.pads, isBackSidePart(item),
+        controller.visibleLayers.has('front_copper'), controller.visibleLayers.has('back_copper'), activeSide === 'back');
+      const labels = !partText.padNumbers && !partText.netNames ? [] : artwork.labels.map((pad, index) => {
+        if (!nearPad(pad)) return null;
+        const pin = String(pad.pin).trim();
+        const padKey = `${item.componentPath ?? item.componentId}:${pin}`;
+        const net = partText.netNames ? controller.padNets.get(padKey) : undefined;
+        const free = artwork.thermalLabels.get(pad);
+        const layout = padTextLayout(
+          partText.padNumbers ? pin : null,
+          net ? shortNetName(net) : null,
+          ...(free ? [free.size, free.size] as const :
+            ((rotation + (pad.angle ?? 0)) % 180 + 180) % 180 === 90 ? [pad.h, pad.w] as const : [pad.w, pad.h] as const),
+        );
+        const pinLabel = layout.pin && layout.pin.size >= minLabelSize ? layout.pin : null;
+        const netLabel = layout.net && layout.net.size >= minLabelSize ? layout.net : null;
+        if (!pinLabel && !netLabel) return null;
+        const center = labelPoint(free?.x ?? pad.x + pad.w / 2, free?.y ?? pad.y + pad.h / 2);
+        const transform = `translate(${center.x} ${center.y})${layout.rotate ? ` rotate(${layout.rotate})` : ''}`;
+        const key = `${item.id}-label-${pad.pin}-${index}`;
+        // Most dense lands have a single readable line. Apply
+        // its transform directly without a grouping node.
+        const single = !pinLabel || !netLabel;
+        const attrs = single ? { transform } : {};
+        const number = pinLabel && (
+          <text key={key} {...attrs} y={pinLabel.offset} textAnchor="middle"
+            dominantBaseline="middle" className="pcb-pad-pin-label"
+            style={{ fontSize: `${pinLabel.size.toFixed(2)}px` }}>{pin}</text>
+        );
+        const name = netLabel && net && (
+          <text key={key + '-net'} {...attrs} y={netLabel.offset} textAnchor="middle"
+            dominantBaseline="middle" className="pcb-pad-net-label"
+            style={{ fontSize: `${netLabel.size.toFixed(2)}px` }}>{shortNetName(net)}</text>
+        );
+        const normal = single ? number || name : <g key={key} transform={transform}>
+          {number}{name}
+        </g>;
+        if (!normal) return null;
+        return { padKey, normal, dim: cloneElement(normal, { opacity: 0.16 }) };
+      });
+      return { item, layout: { shape, bounds, nearPad, artwork, labels } };
+    }), [visibleParts, controller.getPartFootprintGeometry, controller.visibleLayers, activeSide,
+      box, partText.padNumbers, partText.netNames, controller.padNets, minLabelSize]);
   const components = useMemo(() => (
     <>
-                {visibleParts
-                  .map((item) => {
-                    const shape = controller.getPartFootprintGeometry(item.footprint);
-                    const isSelected = controller.selectedPartIds.includes(item.id) || selectedKeySet.has(`part:${item.id}`) || (controller.selected?.kind === 'part' && controller.selected.id === item.id);
-                    if (!shape) {
+                {partLayouts.map(({ item, layout }) => {
+                    const isSelected = selectedParts.has(item.id);
+                    if (!layout) {
                       // Real geometry not loaded yet (or backend unreachable):
                       // draw a placeholder instead of an invented footprint.
                       const failed = controller.geometryErrors.includes(item.footprint);
@@ -633,6 +720,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                         </g>
                       );
                     }
+                    const { shape, bounds, nearPad, artwork, labels } = layout;
                     const centerX = shape.width / 2;
                     const centerY = shape.height / 2;
                     const rotation = item.rotation ?? 0;
@@ -645,21 +733,6 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                     ]
                       .filter(Boolean)
                       .join(' ');
-                    // Labels stay upright: transform their anchor in maths instead of SVG.
-                    const labelPoint = (lx: number, ly: number) =>
-                      transformFootprintPoint(shape, item, lx, ly);
-                    const bounds = transformedFootprintAabb(shape, item);
-                    const nearPad = (pad: (typeof shape.pads)[number]) => {
-                      if (!box) return true;
-                      const center = labelPoint(pad.x + pad.w / 2, pad.y + pad.h / 2);
-                      const x = item.x + center.x;
-                      const y = item.y + center.y;
-                      const radius = Math.hypot(pad.w, pad.h) / 2;
-                      return x >= box.left - radius && x <= box.right + radius &&
-                        y >= box.top - radius && y <= box.bottom + radius;
-                    };
-                    const artwork = footprintPadArtwork(shape.pads, isBackSidePart(item),
-                      controller.visibleLayers.has('front_copper'), controller.visibleLayers.has('back_copper'), activeSide === 'back');
                     return (
                       <g
                         key={item.id}
@@ -782,44 +855,8 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                         </g>
                       </g>}
                       <g transform={`translate(${item.x}, ${item.y})`}>
-                        {(partText.padNumbers || partText.netNames) && artwork.labels.map((pad, index) => {
-                          if (!nearPad(pad)) return null;
-                          const pin = String(pad.pin).trim();
-                          const padKey = `${item.componentPath ?? item.componentId}:${pin}`;
-                          const net = partText.netNames ? controller.padNets.get(padKey) : undefined;
-                          const free = artwork.thermalLabels.get(pad);
-                          const layout = padTextLayout(
-                            partText.padNumbers ? pin : null,
-                            net ? shortNetName(net) : null,
-                            ...(free ? [free.size, free.size] as const :
-                              ((rotation + (pad.angle ?? 0)) % 180 + 180) % 180 === 90 ? [pad.h, pad.w] as const : [pad.w, pad.h] as const),
-                          );
-                          const pinLabel = layout.pin && layout.pin.size >= minLabelSize ? layout.pin : null;
-                          const netLabel = layout.net && layout.net.size >= minLabelSize ? layout.net : null;
-                          if (!pinLabel && !netLabel) return null;
-                          const center = labelPoint(free?.x ?? pad.x + pad.w / 2, free?.y ?? pad.y + pad.h / 2);
-                          const dimmed = routingPadKeys !== null && !routingPadKeys.has(padKey);
-                          const transform = `translate(${center.x} ${center.y})${layout.rotate ? ` rotate(${layout.rotate})` : ''}`;
-                          const key = `${item.id}-label-${pad.pin}-${index}`;
-                          // Most dense lands have a single readable line. Apply
-                          // its transform directly without a grouping node.
-                          const single = !pinLabel || !netLabel;
-                          const attrs = single ? { transform, opacity: dimmed ? 0.16 : undefined } : {};
-                          const number = pinLabel && (
-                            <text key={key} {...attrs} y={pinLabel.offset} textAnchor="middle"
-                              dominantBaseline="middle" className="pcb-pad-pin-label"
-                              style={{ fontSize: `${pinLabel.size.toFixed(2)}px` }}>{pin}</text>
-                          );
-                          const name = netLabel && net && (
-                            <text key={key + '-net'} {...attrs} y={netLabel.offset} textAnchor="middle"
-                              dominantBaseline="middle" className="pcb-pad-net-label"
-                              style={{ fontSize: `${netLabel.size.toFixed(2)}px` }}>{shortNetName(net)}</text>
-                          );
-                          if (single) return number || name;
-                          return <g key={key} transform={transform} opacity={dimmed ? 0.16 : undefined}>
-                            {number}{name}
-                          </g>;
-                        })}
+                        {labels.map(label => label && (routingPadKeys && !routingPadKeys.has(label.padKey)
+                          ? label.dim : label.normal))}
                         {partText.refdes && !project?.board?.texts?.some((text) => text.owner_part_id === item.id && text.role === 'reference') ? (
                           <text x={bounds.minX} y={bounds.minY - 3} className="pcb-layer-text">
                             {item.refdes}
@@ -838,9 +875,8 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
 
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [box, glPads, visibleParts, controller.geometryErrors, controller.getPartFootprintGeometry, controller.layers,
-    controller.parts, geometrySelection, controller.partSides, controller.visibleLayers, hoveredPinNumber,
-    partText, minLabelSize, routingPadKeys, connectedHighlight, controller.padNets, activeSide, partLabels, routingNetName]);
+  ), [partLayouts, glPads, selectedParts, controller.geometryErrors, hoveredPinNumber,
+    partText, routingPadKeys, activeSide, partLabels]);
 
   const viaTargets = useMemo(() => glVias && !compactVias ? topViaTargets(detailVias) : null,
     [glVias, compactVias, detailVias]);
@@ -849,17 +885,17 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                 {/* Only vias whose kind is shown and that reach a visible
                     layer; those reaching the working layer are drawn last so
                     a stack of microvias shows the one being worked on. */}
-                {overview ?? (!compactVias && detailVias
+                {overview ?? (detailVias
                   .map(({ via, onLayer }) => {
                     const viaSelected = isItemSelected('via', via.id);
                     // Selection fade, then KiCad's high-contrast dim for a via
                     // that does not reach the working layer.
-                    const focusOpacity = connectedHighlight && !connectedHighlight.viaIds.has(via.id) ? 0.16 : 1;
+                    const focusOpacity = dimVias && !viaFocus?.has(via.id) ? 0.16 : 1;
                     const opacity = focusOpacity * (controller.viaDisplay.dimOffLayer && !onLayer && !viaSelected ? OFF_LAYER_VIA_OPACITY : 1);
                     const showLabel = partText.netNames && (viaSelected || (3.5 >= minLabelSize && (!viaLabels || viaLabels.has(via.id))));
-                    const target = !viaTargets || viaTargets.has(via.id);
+                    const target = viaSelected || !viaTargets || viaTargets.has(via.id);
                     if (!target && !(showLabel && via.netName)) return null;
-                    return <ViaArtwork gpu={!!glVias} target={target} key={via.id} via={via}
+                    return <ViaArtwork gpu={!!glVias && !viaSelected} target={target} key={via.id} via={via}
                       viaSelected={viaSelected} opacity={opacity} showLabel={showLabel} />;
                   }))}
 
@@ -881,8 +917,8 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [
-    viaTargets, glVias, compactVias, detailVias, overview, viaLabels, controller.autoRoutePartial, geometrySelection,
-    controller.viaDisplay.dimOffLayer, partText.netNames, minLabelSize, connectedHighlight,
+    viaTargets, glVias, compactVias, detailVias, overview, viaLabels, controller.autoRoutePartial, viaSelection,
+    controller.viaDisplay.dimOffLayer, partText.netNames, minLabelSize, dimVias, viaFocus,
   ]);
 
   const boardAboveHandles = useMemo(() => (

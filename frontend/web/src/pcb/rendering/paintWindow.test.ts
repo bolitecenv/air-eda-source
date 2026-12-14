@@ -58,3 +58,14 @@ describe('copper pour overscan', () => {
     expect(pourCoverage(box, [[2,2],[7,3],[2,8]])).toBe('edge');
   });
 });
+
+it('keeps click candidates at curved midpoints and within stroke plus pointer slack', () => {
+  const segment = { x1: -10, y1: 0, x2: 10, y2: 0, width: 2 };
+  for (const bulge of [-2, -1, -0.1, 0, 0.1, 1, 2]) {
+    const y = -10 * bulge;
+    const trace = { ...segment, bulge };
+    expect(intersectsTrace({ left:-1, right:1, top:y-1, bottom:y+1 }, trace)).toBe(true);
+    expect(intersectsTrace({ left:11, right:13, top:-1, bottom:1 }, trace)).toBe(true);
+    expect(intersectsTrace({ left:40, right:42, top:0, bottom:2 }, trace)).toBe(false);
+  }
+});

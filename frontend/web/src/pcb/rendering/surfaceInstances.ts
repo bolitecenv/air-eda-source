@@ -91,13 +91,16 @@ export function pourInstances(planes: readonly RenderPour[], solidLayer: string 
   return { data: new Float32Array(out), pours };
 }
 
-export function padInstances(parts: readonly PcbPart[], geometry: (name: string) => FootprintGeometry | null | undefined,
-  front: boolean, back: boolean, backOnTop: boolean) {
+export function preparePads(parts: readonly PcbPart[], geometry: (name: string) => FootprintGeometry | null | undefined,
+  front: boolean, back: boolean, backOnTop: boolean,
+  focus?: { selectedParts: ReadonlySet<string>; hoveredPinNumber: string | null }) {
+  const offsets = new Map<string, number[]>();
   const out: number[] = [];
   for (const part of parts) {
     const shape = geometry(part.footprint);
     if (!shape) continue;
     const rear = isBackSidePart(part);
+    const selected = focus?.selectedParts.has(part.id);
     const artwork = footprintPadArtwork(shape.pads, rear, front, back, backOnTop);
     const flip = part.flipped ? -1 : 1;
     const place = (x: number, y: number, w: number, h: number, angle: number, radius: number,
@@ -109,18 +112,31 @@ export function padInstances(parts: readonly PcbPart[], geometry: (name: string)
     };
     if (part.locked) place(shape.width/2, shape.height/2, shape.width-2, shape.height-2, 0, 8, RECT, -1.2, 0, 0xf59e0b, 0);
     place(shape.bodyX+shape.bodyW/2, shape.bodyY+shape.bodyH/2, shape.bodyW, shape.bodyH,
-      0, shape.bodyRound, RECT, -1, rear ? 0x2563eb : 0x0f172a, rear ? 0x4d7fc4 : 0xa3b8d9,
-      rear ? 0.18 : 0.55, rear ? 1 : 0);
+      0, shape.bodyRound, RECT, selected ? -1.4 : -1, selected ? 0xd6e5f0 : rear ? 0x2563eb : 0x0f172a,
+      selected ? 0xe7edf3 : rear ? 0x4d7fc4 : 0xa3b8d9,
+      selected ? 0.12 : rear ? 0.18 : 0.55, rear ? 1 : 0);
     for (const pad of artwork.copper) {
       const kind = resolvePadShape(pad);
-      const rearPad = rear !== !!pad.oppositeSide;
+      const rearPad = !pad.platedThrough && rear !== !!pad.oppositeSide;
+      const hovered = selected && String(pad.pin) === focus?.hoveredPinNumber;
+      if (pad.w <= 0 || pad.h <= 0) continue;
+      // Multiple copper primitives can share a pin. Index the opacity
+      // field of each primitive, leaving bodies and holes untouched.
+      const key = `${part.componentPath ?? part.componentId}:${String(pad.pin).trim()}`;
+      const slot = out.length + 10;
+      const group = offsets.get(key);
+      if (group) group.push(slot);
+      else offsets.set(key, [slot]);
+      const fill = hovered ? 0xfef08a : selected ? (rearPad ? 0x8db5f5 : 0xf4d578)
+        : pad.platedThrough ? 0xc8942f : rearPad ? 0x4d7fc4 : 0xd4a13a;
+      const border = hovered ? 0xf59e0b : selected ? (rearPad ? 0xc4dbff : 0xffe7a3)
+        : pad.platedThrough ? 0x7b5515 : rearPad ? 0x2b5491 : 0x8b6218;
       const size = Math.min(pad.w, pad.h);
       const radius = kind === 'roundrect' ? size*Math.max(0, Math.min(0.5, pad.roundrectRatio ?? 0.25))
         : kind === 'circle' || kind === 'oval' ? size/2 : 0;
       place(pad.x+pad.w/2, pad.y+pad.h/2, kind === 'circle' ? size : pad.w, kind === 'circle' ? size : pad.h,
-        pad.angle ?? 0, radius, kind === 'right_triangle' ? TRIANGLE : RECT, artwork.compound.has(pad) ? 0 : -1,
-        pad.platedThrough ? 0xc8942f : rearPad ? 0x4d7fc4 : 0xd4a13a,
-        pad.platedThrough ? 0x7b5515 : rearPad ? 0x2b5491 : 0x8b6218);
+        pad.angle ?? 0, radius, kind === 'right_triangle' ? TRIANGLE : RECT, artwork.compound.has(pad) ? 0 : hovered ? -1.4 : -1,
+        fill, border);
     }
     for (const pad of shape.pads) {
       if (!pad.platedThrough && !isNonPlatedHole(pad)) continue;
@@ -131,5 +147,14 @@ export function padInstances(parts: readonly PcbPart[], geometry: (name: string)
         pad.angle ?? 0, 0, ELLIPSE, 0.45, BG, 0x0f172a);
     }
   }
-  return new Float32Array(out);
+  const normal = new Float32Array(out);
+  const dimmed = normal.slice();
+  for (const group of offsets.values()) for (const slot of group) dimmed[slot] = -0.16;
+  return (keys: ReadonlySet<string> | null) => {
+    if (!keys) return normal;
+    if (!keys.size) return dimmed;
+    const data = dimmed.slice();
+    for (const key of keys) for (const slot of offsets.get(key) ?? []) data[slot] = 0;
+    return data;
+  };
 }

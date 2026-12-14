@@ -33,8 +33,9 @@ export function collectSelectedSegmentEndpoints(
   if (items.length === 0) {
     return [];
   }
-  const traceMap = new Map(traces.map((t) => [t.id, t]));
-  const drawingMap = new Map(drawings.map((d) => [d.id, d]));
+  // A click needs only one segment. Build indexes only for groups.
+  const traceMap = items.length > 1 ? new Map(traces.map((t) => [t.id, t])) : null;
+  const drawingMap = items.length > 1 ? new Map(drawings.map((d) => [d.id, d])) : null;
   const collected: Array<SegmentEndpointHandle & { layer: string; netName?: string; width: number }> = [];
   const seenSegmentIds = new Set<string>();
 
@@ -43,7 +44,9 @@ export function collectSelectedSegmentEndpoints(
     const key = `${item.kind}:${item.id}`;
     if (seenSegmentIds.has(key)) continue;
     seenSegmentIds.add(key);
-    const segment = item.kind === 'trace' ? traceMap.get(item.id) : drawingMap.get(item.id);
+    const index = item.kind === 'trace' ? traceMap : drawingMap;
+    const segments = item.kind === 'trace' ? traces : drawings;
+    const segment = index ? index.get(item.id) : segments.find(s => s.id === item.id);
     if (!segment) continue;
 
     for (const [endpoint, x, y] of [
@@ -96,6 +99,7 @@ export function usePcbSelectionDetails({
       ...selectedItems.filter((item) => item.kind === 'part').map((item) => item.id),
       ...(selected?.kind === 'part' ? [selected.id] : []),
     ]);
+    if (!ids.size) return new Set<string>();
     const owners = new Set(parts.filter((part) => ids.has(part.id)).map((part) => part.componentPath ?? part.componentId));
     return new Set(livePads.flatMap((pad) => pad.net && owners.has(pad.component_path ?? pad.component_id) ? [pad.net] : []));
   }, [selectedPartIds, selectedItems, selected, parts, livePads]);

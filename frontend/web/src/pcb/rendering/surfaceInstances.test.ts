@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { RenderPour } from '../types';
 import { STRIDE } from './copperInstances';
-import { ELLIPSE, padInstances, pourInstances, requiresSvgPour, TRIANGLE } from './surfaceInstances';
+import { ELLIPSE, preparePads, pourInstances, requiresSvgPour, TRIANGLE } from './surfaceInstances';
 
 const plane: RenderPour = {
   id: 'p', layer: 'front_copper', net: 'GND', edgeClearance: 1,
@@ -36,12 +36,49 @@ it('mirrors before rotating and keeps drills visible with hidden copper', () => 
   const pad = { pin:'1', x:1, y:2, w:4, h:2, round:false, shape:'right_triangle', angle:30 };
   const shape = { width:20, height:10, bodyX:0, bodyY:0, bodyW:0, bodyH:0, bodyRound:0,
     pads:[pad, { ...pad, pin:'', x:9, holeWidth:4, holeHeight:2 }] };
-  const data = padInstances([part], () => shape, false,true,true);
+  const data = preparePads([part], () => shape, false,true,true)(null);
   expect(data.length).toBe(2 * STRIDE);
   expect([...data.slice(0,4)]).toEqual([112,22,-2,1]);
   expect(data[5]).toBeCloseTo(Math.PI/3);
   expect(data[6]).toBe(TRIANGLE);
-  const hidden = padInstances([part], () => shape, true,false,false);
+  const hidden = preparePads([part], () => shape, true,false,false)(null);
   expect(hidden.length).toBe(STRIDE);
   expect(hidden[6]).toBe(ELLIPSE);
+});
+
+it('highlights selected parts and hovered pins, using hierarchical paths for pad focus', () => {
+  const part = { id:'p', componentId:'u', componentPath:'/A/u', refdes:'U1', sourceKey:'k',
+    footprint:'test', layer:'front' as const, x:0, y:0 };
+  const pad = { pin:'1', x:1, y:2, w:4, h:2, round:false };
+  const geometry = { width:20, height:10, bodyX:0, bodyY:0, bodyW:20, bodyH:10, bodyRound:0,
+    pads:[pad, { ...pad, pin:'2', x:9 }] };
+  const focus = { selectedParts:new Set(['p']), hoveredPinNumber:'2' };
+  const data = preparePads([part], () => geometry, true, true, false, focus)(null);
+  expect(data[8]).toBe(0xd6e5f0);
+  expect(data[STRIDE + 8]).toBe(0xf4d578);
+  expect(data[2*STRIDE + 8]).toBe(0xfef08a);
+  const prepare = preparePads([part], () => geometry, true, true, false);
+  const dim = prepare(new Set(['/A/u:1', '/B/u:2']));
+  expect(prepare(null)[2*STRIDE + 10]).toBe(0);
+  expect(prepare(new Set())[STRIDE + 10]).toBeCloseTo(-0.16);
+  expect(dim[STRIDE + 10]).toBe(0);
+  expect(dim[2*STRIDE + 10]).toBeCloseTo(-0.16);
+});
+
+it('switches focus across compound lands without mutating previous GPU buffers', () => {
+  const part = { id:'p', componentId:'u', refdes:'U1', sourceKey:'k', footprint:'test',
+    layer:'front' as const, x:0, y:0 };
+  const land = { pin:'1', x:0, y:0, w:4, h:4, round:false };
+  const geometry = { width:12, height:6, bodyX:0, bodyY:0, bodyW:0, bodyH:0, bodyRound:0,
+    pads:[land, { ...land, x:1, w:2 }, { ...land, pin:'2', x:7 }] };
+  const prepare = preparePads([part], () => geometry, true, true, false);
+  const first = prepare(new Set(['u:1']));
+  const second = prepare(new Set(['u:2']));
+  for (const slot of [10, STRIDE + 10]) {
+    expect(first[slot]).toBe(0);
+    expect(second[slot]).toBeCloseTo(-0.16);
+  }
+  expect(first[2*STRIDE + 10]).toBeCloseTo(-0.16);
+  expect(second[2*STRIDE + 10]).toBe(0);
+  expect(prepare(null)[10]).toBe(0);
 });

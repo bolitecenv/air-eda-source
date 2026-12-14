@@ -14,7 +14,7 @@ export const CopperView = createContext<{
 // Insert transparent GPU planes at their original SVG paint positions.
 // The compositor moves cached pixels with the SVG until the next
 // viewport needs more coverage or a different zoom level.
-export function CopperPlane({ data, kind }: { data: Float32Array | SurfaceBatch | null; kind: PlaneKind }) {
+export function CopperPlane({ data, kind, dim }: { dim?: boolean; data: Float32Array | SurfaceBatch | null; kind: PlaneKind }) {
   const { viewport, screenWidth, previews, fallback } = useContext(CopperView)!;
   const canvas = useRef<HTMLCanvasElement>(null);
   const renderer = useRef<ReturnType<typeof createCopperRenderer> | null>(null);
@@ -67,5 +67,5 @@ export function CopperPlane({ data, kind }: { data: Float32Array | SurfaceBatch 
   }, [data, previews, viewport, screenWidth, fallback]);
 
   return <canvas ref={canvas} className="pcb-gpu-canvas" data-copper-plane={kind}
-    aria-hidden="true" hidden={!data} />;
+    style={dim ? { opacity: 0.16 } : undefined} aria-hidden="true" hidden={!data} />;
 }
