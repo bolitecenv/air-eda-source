@@ -121,6 +121,51 @@ pub fn reference_plane_issues_with_pads(project: &Project, pads: &[BoardPad]) ->
     issues
 }
 
+// Distance already travelled inside a filled terminal land. Only accept a
+// radial exit with its entire round cap inside the signal-layer land. For
+// stacked microvias require a co-located connection across the same plane.
+pub(crate) fn launch_inset(
+    vias: &[core_rs::BoardVia],
+    v: &core_rs::BoardVia,
+    t: &BoardTrace,
+    reference: &str,
+    start: (f64, f64),
+    end: (f64, f64),
+) -> Option<f64> {
+    if v.net_name != t.net_name || !v.connects_layer(reference) {
+        return None;
+    }
+    let (x, y) = (start.0 - v.x, start.1 - v.y);
+    let d = x.hypot(y);
+    if d < 1e-6 {
+        return Some(0.);
+    }
+    let (u, w) = (end.0 - start.0, end.1 - start.1);
+    if t.net_name.is_none()
+        || x * u + y * w <= 0.
+        || (x * w - y * u).abs() > 1e-7 * u.hypot(w)
+        || !v
+            .stack
+            .as_ref()
+            .is_some_and(|s| s.filling == Some(true) && s.capping == Some(true))
+    {
+        return None;
+    }
+    vias.iter()
+        .any(|land| {
+            land.net_name == v.net_name
+                && (land.x - v.x).hypot(land.y - v.y) < 1e-6
+                && land.connects_layer(reference)
+                && land.connects_layer(&t.layer)
+                && land
+                    .stack
+                    .as_ref()
+                    .is_some_and(|s| s.filling == Some(true) && s.capping == Some(true))
+                && d + t.width / 2. <= land.diameter_on(&t.layer) / 2. + 1e-9
+        })
+        .then_some(d)
+}
+
 fn cutout(
     project: &Project,
     pads: &[BoardPad],
@@ -152,7 +197,9 @@ fn cutout(
         }
         // A functional same-net terminal necessarily perforates its reference.
         // Exempt only its endpoint; a same-net via under a remote run is checked.
-        if v.net_name == t.net_name && [a, b].iter().any(|p| (p.0 - v.x).hypot(p.1 - v.y) < 1e-6) {
+        if [(a, b), (b, a)].into_iter().any(|(start, end)| {
+            launch_inset(&project.board.vias, v, t, &zone.layer, start, end).is_some()
+        }) {
             continue;
         }
         // At fine pitch the mate's antipad can overlap the signal's own
@@ -183,9 +230,9 @@ fn cutout(
                     return false;
                 }
                 [(a, b), (b, a)].into_iter().any(|(start, end)| {
-                    (start.0 - own.x).hypot(start.1 - own.y) < 1e-6
+                    launch_inset(&project.board.vias, own, t, &zone.layer, start, end).is_some()
                         && inside_terminal(
-                            start,
+                            (own.x, own.y),
                             end,
                             (v.x, v.y),
                             t.width / 2.,
@@ -236,7 +283,7 @@ fn cutout(
 
 // Bound the intersection of the adjacent antipad and the trace strip
 // (including its round caps) by its furthest possible axial coordinate.
-fn inside_terminal(
+pub(crate) fn inside_terminal(
     start: (f64, f64),
     end: (f64, f64),
     mate: (f64, f64),

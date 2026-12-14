@@ -57,6 +57,35 @@ pub(in crate::auto_router) fn align_joints(
     {
         return;
     }
+    align_by_id(p, lib, fixed, progress);
+}
+
+// HDI passes can target a validated set of unconstrained generated traces.
+// The caller additionally rechecks the complete design after the edit.
+pub(in crate::auto_router) fn align_selected(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    fixed_net: impl Fn(usize, &str) -> bool,
+    progress: &ProgressReporter,
+) {
+    // HDI locks nets. The ordinary cleanup callback receives trace IDs.
+    // Compute the mask once before mutating the project.
+    let locked: Vec<_> = p
+        .board
+        .traces
+        .iter()
+        .enumerate()
+        .map(|(i, t)| t.net_name.as_deref().is_none_or(|name| fixed_net(i, name)))
+        .collect();
+    align_by_id(p, lib, |i, _| locked[i], progress);
+}
+
+fn align_by_id(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    fixed: impl Fn(usize, &str) -> bool,
+    progress: &ProgressReporter,
+) {
     let proposals = joint_proposals(&p.board.traces, fixed, progress);
     if proposals.is_empty() || progress.is_cancelled() {
         return;

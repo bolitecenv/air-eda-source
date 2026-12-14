@@ -72,6 +72,9 @@ struct Map<'a> {
     barrel: Vec<u16>,
     // Only HDI builds pay for per-layer partial-depth drill keepouts.
     partial: Option<Vec<u16>>,
+    // Optional local raster for 0.25 mm laser lands. The 0.35 mm core
+    // mask remains mandatory for buried spans even during fine search.
+    laser: Option<Vec<u16>>,
     cost: Vec<u32>,
     parent: Vec<u32>,
     goal: Vec<u16>,
@@ -117,6 +120,11 @@ impl Map<'_> {
             }
             if let Some(mask) = &mut self.partial {
                 if d < (3.5 + t.width) / 2. + self.rules.via_trace_gap(3.5, 1.5) {
+                    paint(&mut mask[l * self.n + i], id);
+                }
+            }
+            if let Some(mask) = &mut self.laser {
+                if d < (2.5 + t.width) / 2. + self.rules.via_trace_gap(2.5, 1.) {
                     paint(&mut mask[l * self.n + i], id);
                 }
             }
@@ -167,6 +175,16 @@ impl Map<'_> {
                             )
                         {
                             mask[l * self.n + i] = BLOCK;
+                            if let Some(laser) = &mut self.laser {
+                                if d < ripup::via_spacing(
+                                    self.rules,
+                                    (2.5, 1.),
+                                    (v.diameter_on(layer), v.drill),
+                                ) - 1e-8
+                                {
+                                    laser[l * self.n + i] = BLOCK;
+                                }
+                            }
                         }
                     }
                 }
@@ -429,7 +447,12 @@ impl Map<'_> {
                                 if !clear {
                                     continue;
                                 }
-                            } else if self.partial.as_ref().is_none_or(|mask| {
+                            } else if (if kind == core_rs::ViaKind::Micro {
+                                self.laser.as_ref().or(self.partial.as_ref())
+                            } else {
+                                self.partial.as_ref()
+                            })
+                            .is_none_or(|mask| {
                                 (lo..=hi).any(|z| !free(mask[z * self.n + u % self.n], id))
                             }) {
                                 continue;
@@ -481,6 +504,20 @@ fn build_map<'a>(
     pair: Option<[&str; 2]>,
     window: Option<(P, P)>,
 ) -> Option<Map<'a>> {
+    raster(p, lib, routes, width, cell, rules, pair, window, false)
+}
+#[allow(clippy::too_many_arguments)]
+fn raster<'a>(
+    p: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    routes: &[NetRoute],
+    width: f64,
+    cell: f64,
+    rules: &'a DesignRulesConfig,
+    pair: Option<[&str; 2]>,
+    window: Option<(P, P)>,
+    precise: bool,
+) -> Option<Map<'a>> {
     raster_with_via(
         p,
         lib,
@@ -490,9 +527,11 @@ fn build_map<'a>(
         rules,
         pair,
         window,
+        precise,
         ripup::via_spec_for_routes(p, routes),
     )
 }
+
 #[allow(clippy::too_many_arguments)]
 fn raster_with_via<'a>(
     p: &Project,
@@ -503,6 +542,7 @@ fn raster_with_via<'a>(
     rules: &'a DesignRulesConfig,
     pair: Option<[&str; 2]>,
     window: Option<(P, P)>,
+    precise: bool,
     via: ViaSpec,
 ) -> Option<Map<'a>> {
     let outline = board_outline_polygon(&p.board)?;
@@ -529,6 +569,7 @@ fn raster_with_via<'a>(
         n,
         track: vec![0; size],
         barrel: vec![0; n],
+        laser: None,
         partial: rules.hdi_steps.map(|_| vec![0; size]),
         cost: vec![EMPTY; size],
         parent: vec![EMPTY; size],
@@ -575,6 +616,9 @@ fn raster_with_via<'a>(
                 m.track[i + l * n] = BLOCK;
             }
         }
+    }
+    if precise {
+        m.laser = m.partial.clone();
     }
     for (flash, back) in collect_part_pad_flashes(p, lib) {
         let drill = nonplated_drill(&flash);
@@ -632,6 +676,25 @@ fn raster_with_via<'a>(
                         }
                     }
                 }
+                if let Some(mask) = &mut m.laser {
+                    if drill.is_some() || flash.plated {
+                        if d < vr {
+                            for z in 0..m.layers.len() {
+                                mask[z * n + i] = BLOCK;
+                            }
+                        }
+                    } else if d < 1.25 + rules.min_via_pad_clearance - 1e-8 {
+                        let z = if back { m.layers.len() - 1 } else { 0 };
+                        paint(
+                            &mut mask[z * n + i],
+                            if d <= -1.25 + 1e-8 && w.max(h) <= 4. {
+                                id
+                            } else {
+                                BLOCK
+                            },
+                        );
+                    }
+                }
                 if d < tr {
                     for l in 0..m.layers.len() {
                         if drill.is_some()
@@ -668,6 +731,9 @@ fn raster_with_via<'a>(
                 if let Some(mask) = &mut m.partial {
                     for l in 0..m.layers.len() {
                         mask[l * n + i] = BLOCK;
+                        if let Some(v) = &mut m.laser {
+                            v[l * n + i] = BLOCK;
+                        }
                     }
                 }
             }
@@ -836,6 +902,35 @@ fn connect_tuned(
     corridors: &[hdi::reservation::Corridor],
     local_priority: Option<&BTreeSet<String>>,
 ) -> usize {
+    connect_guided(
+        p,
+        lib,
+        routes,
+        lengths,
+        cell,
+        prefer_smooth,
+        progress,
+        tuning,
+        corridors,
+        local_priority,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn connect_guided(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    routes: &[NetRoute],
+    lengths: &BTreeSet<String>,
+    cell: f64,
+    prefer_smooth: bool,
+    progress: &ProgressReporter,
+    tuning: Option<exchange::Tuning>,
+    corridors: &[hdi::reservation::Corridor],
+    local_priority: Option<&BTreeSet<String>>,
+    plan: Option<&hdi::escape::Plan>,
+) -> usize {
     let before = board_connectivity(p, lib);
     if before.open_connections.is_empty() || routes.len() >= BLOCK as usize - 1 {
         return 0;
@@ -852,10 +947,14 @@ fn connect_tuned(
         local_priority
             .is_some_and(|set| set.contains(&b.name))
             .cmp(&local_priority.is_some_and(|set| set.contains(&a.name)))
+            .then_with(|| {
+                plan.map(|q| q.rank(&a.name).cmp(&q.rank(&b.name)))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
             .then(a.width.total_cmp(&b.width))
             .then(a.anchors.len().cmp(&b.anchors.len()))
     });
-    let staged = dense::enabled(p);
+    let staged = dense::enabled(p) && plan.is_none();
     let lanes = if staged {
         dense::lanes(routes)
     } else {
@@ -936,6 +1035,7 @@ fn connect_tuned(
                 &p.design_rules,
                 None,
                 window,
+                false,
                 spec,
             );
             if let Some(m) = &mut map {
@@ -956,6 +1056,9 @@ fn connect_tuned(
                 dense::guide(m, *byte);
                 dense::launches(m, r, routes);
             }
+        }
+        if let Some(plan) = plan {
+            plan.guide(m, net);
         }
         let id = idx as u16 + 1;
         let roots = pour_pad_components(&trial, lib, &regions, net);
@@ -1280,6 +1383,7 @@ mod tests {
             track: vec![0; 2 * n],
             barrel: vec![BLOCK; n],
             partial: None,
+            laser: None,
             cost: vec![EMPTY; 2 * n],
             parent: vec![EMPTY; 2 * n],
             goal: vec![0; 2 * n],

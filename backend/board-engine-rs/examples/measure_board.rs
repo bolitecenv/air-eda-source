@@ -188,10 +188,15 @@ fn main() {
     };
     if inspect {
         let pads = resolve_board_pads(&p, &lib);
+        let hdi = p
+            .design_rules
+            .hdi_steps
+            .is_some()
+            .then(|| diagnostics::hdi::audit(&p, &lib));
         println!(
             "{}",
             json!({"id":p.id,"parts":p.board.parts.len(),"layers":p.board.layer_count,
-            "end":measure(&p),"shape":shape(&p,&pads),"vias":p.board.vias.len(),"traces":p.board.traces.len()})
+            "end":measure(&p),"hdi":hdi,"shape":shape(&p,&pads),"vias":p.board.vias.len(),"traces":p.board.traces.len()})
         );
         return;
     }

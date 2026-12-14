@@ -1,5 +1,7 @@
 //! Route the pair envelope as a unit. Only accept both members together.
-mod breakout;
+pub(super) mod array;
+pub(super) mod breakout;
+mod split;
 use super::*;
 use crate::common::{footprint::BoardPad, reference_plane::reference_layer};
 
@@ -42,6 +44,7 @@ fn escape(
     ends: [[&BoardPad; 2]; 2],
     layer: usize,
     pair: &core_rs::BoardDiffPairConstraint,
+    launch: split::Launch,
 ) -> Option<[[P; 2]; 2]> {
     let mut lands = [[(0., 0.); 2]; 2];
     let layers = copper_layers(p.board.layer_count);
@@ -87,6 +90,17 @@ fn escape(
                                                 ) <= 1.75)
                                     })
                             })?;
+                    }
+                    if let Some((i, j, (dx, dy))) = launch.shift {
+                        if (end, leg) == (i, j) {
+                            if pos != (pad.cx, pad.cy) {
+                                let (u, v) = (pos.0 - pad.cx, pos.1 - pad.cy);
+                                if u * dx + v * dy <= 0. || (u * dy - v * dx).abs() > 1e-6 {
+                                    return None;
+                                }
+                            }
+                            pos = (pos.0 + dx, pos.1 + dy);
+                        }
                     }
                     lands[end][leg] = pos;
                 }
@@ -203,15 +217,11 @@ pub(super) fn supported(
     if d < 1e-6 {
         return false;
     }
-    let trim = |x: f64, y: f64| {
+    let trim = |start,end| {
         vias.iter()
-            .filter(|v| {
-                v.net_name == t.net_name
-                    && v.connects_layer(reference)
-                    && (v.x - x).hypot(v.y - y) < 1e-6
-            })
-            .map(|v| {
-                (v.diameter_on(reference) + t.width) / 2.
+            .filter_map(|v| crate::common::reference_plane::launch_inset(vias,v,t,reference,start,end).map(|d|(v,d)))
+            .map(|(v,inset)| {
+                (v.diameter_on(reference) + t.width) / 2. - inset
                     + p.board
                         .zones
                         .iter()
@@ -222,7 +232,8 @@ pub(super) fn supported(
             })
             .fold(0., f64::max)
     };
-    let (a, b) = (trim(t.x1, t.y1), trim(t.x2, t.y2));
+    let (start,end)=((t.x1,t.y1),(t.x2,t.y2));
+    let (a,b)=(trim(start,end),trim(end,start));
     if a + b >= d {
         return false;
     }
@@ -233,6 +244,31 @@ pub(super) fn supported(
     region.covers_trace(&segment)
 }
 
+#[derive(Clone, Copy)]
+enum Strategy {
+    Direct,
+    Bypass,
+    Perimeter,
+    Split(split::Launch),
+}
+
+// Use the same minimum-distance pairing for launch normals and lane ends.
+fn terminals<'a>(pads: &'a [BoardPad], names: [&str; 2]) -> Option<[[&'a BoardPad; 2]; 2]> {
+    let [a, b] = names.map(|n| {
+        pads.iter()
+            .filter(|a| a.net.as_deref() == Some(n))
+            .collect::<Vec<_>>()
+    });
+    if a.len() != 2 || b.len() != 2 {
+        return None;
+    }
+    let distance = |x: &BoardPad, y: &BoardPad| (x.cx - y.cx).hypot(x.cy - y.cy);
+    let j = usize::from(
+        distance(a[0], b[0]) + distance(a[1], b[1]) > distance(a[0], b[1]) + distance(a[1], b[0]),
+    );
+    Some([[a[0], b[j]], [a[1], b[1 - j]]])
+}
+
 fn propose(
     p: &Project,
     lib: &HashMap<String, ComponentFootprint>,
@@ -240,22 +276,22 @@ fn propose(
     pair: &core_rs::BoardDiffPairConstraint,
     pads: &[BoardPad],
     layer: usize,
-    bypass: bool,
+    strategy: Strategy,
 ) -> Option<(Vec<BoardTrace>, Vec<BoardVia>)> {
+    let launch = match strategy {
+        Strategy::Split(l) => l,
+        _ => split::Launch::default(),
+    };
+    let bypass = matches!(strategy, Strategy::Bypass);
     let names = [pair.plus_net.as_str(), pair.minus_net.as_str()];
     let layers = copper_layers(p.board.layer_count);
     let inner = layer > 0 && layer + 1 < layers.len();
-    let terminals = names.map(|n| {
-        pads.iter()
-            .filter(|a| a.net.as_deref() == Some(n))
-            .collect::<Vec<_>>()
-    });
-    let [a, b] = terminals;
-    if a.len() != 2
-        || b.len() != 2
-        || a.iter()
-            .chain(&b)
-            .any(|t| t.plated || (!inner && t.side != a[0].side))
+    let ends = terminals(pads, names)?;
+    let a = [ends[0][0], ends[1][0]];
+    if ends
+        .iter()
+        .flatten()
+        .any(|t| t.plated || (!inner && t.side != a[0].side))
     {
         return None;
     }
@@ -269,10 +305,6 @@ fn propose(
         return None;
     }
     let distance = |x: &BoardPad, y: &BoardPad| (x.cx - y.cx).hypot(x.cy - y.cy);
-    let j = usize::from(
-        distance(a[0], b[0]) + distance(a[1], b[1]) > distance(a[0], b[1]) + distance(a[1], b[0]),
-    );
-    let ends = [[a[0], b[j]], [a[1], b[1 - j]]];
     let pitch = width + pair.spacing;
     // Far-apart terminals need a breakout, not a constant-pitch lane.
     if !inner
@@ -292,11 +324,21 @@ fn propose(
     }
     let (vias, lands) = if inner {
         let mut trial = p.clone();
-        let lands = escape(&mut trial, pads, ends, layer, pair)?;
+        let lands = escape(&mut trial, pads, ends, layer, pair, launch)?;
         (trial.board.vias.split_off(p.board.vias.len()), lands)
     } else {
         (vec![], ends.map(|e| e.map(|pad| (pad.cx, pad.cy))))
     };
+    let mut axis = lands;
+    if let Some((i, j, (dx, dy))) = launch.shift {
+        axis[i][j].0 -= dx;
+        axis[i][j].1 -= dy;
+    }
+    let leads = [0, 1].map(|i| {
+        (0..2)
+            .map(|e| (lands[e][i].0 - ends[e][i].cx).hypot(lands[e][i].1 - ends[e][i].cy))
+            .sum::<f64>()
+    });
     let grid = || -> Option<Vec<P>> {
         let mut m = build_map(
             p,
@@ -351,8 +393,12 @@ fn propose(
                 lines.swap(0, 1);
             }
             for (i, l) in lines.iter_mut().enumerate() {
-                for end in lands {
-                    taper(l, end[i])?;
+                for (e, end) in lands.iter().enumerate() {
+                    if launch.ends & (1 << e) != 0 {
+                        split::join(l, end[i], launch.transverse)?;
+                    } else {
+                        taper(l, end[i])?;
+                    }
                     l.reverse();
                 }
             }
@@ -365,7 +411,7 @@ fn propose(
             } else {
                 pair.max_skew
             };
-            breakout::balance(&mut lines, limit, swapped)?;
+            breakout::balance(&mut lines, limit, swapped, leads)?;
         } else {
             for i in 0..2 {
                 if !fits(ends[0][i], lines[i][0]) || !fits(ends[1][i], *lines[i].last()?) {
@@ -385,6 +431,7 @@ fn propose(
                 .map(|w| (w[0].0 - w[1].0).hypot(w[0].1 - w[1].1))
                 .sum::<f64>()
         });
+        let (x, y) = (x + leads[0], y + leads[1]);
         if (x - y).abs() > pair.max_skew
             || (pair.length_tolerance > 0. && (x - y).abs() > pair.length_tolerance)
         {
@@ -433,14 +480,18 @@ fn propose(
         }
         Some(lines)
     };
-    let direct = if bypass {
+    let direct = if matches!(strategy, Strategy::Perimeter) {
+        breakout::perimeter(axis, ends, pads)
+            .into_iter()
+            .find_map(&lanes)
+    } else if bypass {
         breakout::detours(lands).into_iter().find_map(&lanes)
     } else if inner {
-        breakout::spines(lands).into_iter().find_map(&lanes)
+        breakout::spines(axis).into_iter().find_map(&lanes)
     } else {
         None
     };
-    let lines = if bypass {
+    let lines = if !matches!(strategy, Strategy::Direct) {
         direct?
     } else {
         direct.or_else(|| grid().and_then(lanes))?
@@ -526,8 +577,60 @@ pub(super) fn search(
     progress: &ProgressReporter,
     bypass: bool,
 ) {
+    scan(
+        p,
+        lib,
+        routes,
+        fixed,
+        progress,
+        if bypass {
+            Strategy::Bypass
+        } else {
+            Strategy::Direct
+        },
+        None,
+    );
+}
+
+pub(super) fn independent(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    routes: &[NetRoute],
+    fixed: &BTreeSet<String>,
+    progress: &ProgressReporter,
+) {
+    scan(
+        p,
+        lib,
+        routes,
+        fixed,
+        progress,
+        Strategy::Split(split::Launch::default()),
+        None,
+    );
+}
+fn scan(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    routes: &[NetRoute],
+    fixed: &BTreeSet<String>,
+    progress: &ProgressReporter,
+    strategy: Strategy,
+    only: Option<usize>,
+) {
+    let independent = matches!(strategy, Strategy::Split(_));
+    let strict = independent || matches!(strategy, Strategy::Perimeter);
     let pads = resolve_board_pads(p, lib);
-    for pair in p.board.diff_pair_constraints.clone() {
+    for (index, pair) in p
+        .board
+        .diff_pair_constraints
+        .clone()
+        .into_iter()
+        .enumerate()
+    {
+        if only.is_some_and(|i| i != index) {
+            continue;
+        }
         if progress.is_cancelled() {
             break;
         }
@@ -535,6 +638,7 @@ pub(super) fn search(
         if names[0] == names[1]
             || names.iter().any(|&n| {
                 fixed.contains(n)
+                    || !routes.iter().any(|r| r.name == n)
                     || p.board
                         .power_paths
                         .iter()
@@ -569,53 +673,91 @@ pub(super) fn search(
         // Prefer the near surface, then try every adjacent inner signal layer.
         let mut choices: Vec<_> = (0..layers.len()).filter(|&l| l.abs_diff(z) == 1).collect();
         choices.sort_by_key(|&l| l.min(layers.len() - 1 - l));
-        for layer in choices {
-            if bypass && (layer == 0 || layer + 1 == layers.len()) {
+        let launches = if independent {
+            split::choices(&pads, names)
+                .into_iter()
+                .map(Strategy::Split)
+                .collect()
+        } else {
+            vec![strategy]
+        };
+        'layers: for layer in choices {
+            if !matches!(strategy, Strategy::Direct) && (layer == 0 || layer + 1 == layers.len()) {
                 continue;
             }
             if progress.is_cancelled() {
                 return;
             }
 
-            let Some((traces, vias)) = propose(p, lib, routes, &pair, &pads, layer, bypass) else {
-                continue;
-            };
-            let mut trial = p.clone();
-            trial.board.traces.extend(traces);
-            trial.board.vias.extend(vias);
-            let before = board_connectivity(p, lib);
-            let after = board_connectivity(&trial, lib);
-            if !names.iter().all(|&n| {
-                before.open_connections.iter().any(|c| c.net_name == n)
-                    && !after.open_connections.iter().any(|c| c.net_name == n)
-            }) {
-                continue;
-            }
-            let new = resolved_copper_regions(&trial, lib);
-            // A nominal ground zone is insufficient: require the entire pair
-            // projection to lie on a single continuous piece of actual fill.
-
-            if !new.iter().any(|r| {
-                r.layer == reference
-                    && r.net_name.eq_ignore_ascii_case("GND")
-                    && trial.board.traces[p.board.traces.len()..].iter().all(|t| {
-                        supported(
-                            &trial,
-                            t,
-                            &reference,
-                            r,
-                            &trial.board.vias[p.board.vias.len()..],
-                        )
+            for &launch in &launches {
+                if progress.is_cancelled() {
+                    return;
+                }
+                let Some((traces, vias)) = propose(p, lib, routes, &pair, &pads, layer, launch)
+                else {
+                    continue;
+                };
+                if strict
+                    && traces.iter().any(|t| {
+                        p.board.keepouts.iter().any(|k| {
+                            k.forbid_traces
+                                && k.layers.contains(&t.layer)
+                                && (point_in_polygon(t.x1, t.y1, &k.outline)
+                                    || point_in_polygon(t.x2, t.y2, &k.outline)
+                                    || segment_polygon_boundary_distance(
+                                        (t.x1, t.y1),
+                                        (t.x2, t.y2),
+                                        &k.outline,
+                                    ) <= t.width / 2.)
+                        })
                     })
-            }) {
-                continue;
-            }
-            if preserves_planes(p, &trial, lib)
-                && preserves_pair_rules(p, &trial, lib)
-                && !progress.is_cancelled()
-            {
-                *p = trial;
-                break;
+                {
+                    continue;
+                }
+                let mut trial = p.clone();
+                trial.board.traces.extend(traces);
+                trial.board.vias.extend(vias);
+                let before = board_connectivity(p, lib);
+                let after = board_connectivity(&trial, lib);
+                if !names.iter().all(|&n| {
+                    before.open_connections.iter().any(|c| c.net_name == n)
+                        && !after.open_connections.iter().any(|c| c.net_name == n)
+                }) {
+                    continue;
+                }
+                let new = resolved_copper_regions(&trial, lib);
+                // A nominal ground zone is insufficient: require the entire pair
+                // projection to lie on a single continuous piece of actual fill.
+
+                if !new.iter().any(|r| {
+                    r.layer == reference
+                        && r.net_name.eq_ignore_ascii_case("GND")
+                        && trial.board.traces[p.board.traces.len()..].iter().all(|t| {
+                            supported(
+                                &trial,
+                                t,
+                                &reference,
+                                r,
+                                &trial.board.vias[p.board.vias.len()..],
+                            )
+                        })
+                }) {
+                    continue;
+                }
+                if preserves_planes(p, &trial, lib)
+                    && preserves_pair_rules(p, &trial, lib)
+                    && !progress.is_cancelled()
+                {
+                    if strict
+                        && (reservation::gaps(&trial) > reservation::gaps(p)
+                            || !routing_issues(&trial, lib).is_subset(&routing_issues(p, lib)))
+                    {
+                        continue;
+                    }
+
+                    *p = trial;
+                    break 'layers;
+                }
             }
         }
     }

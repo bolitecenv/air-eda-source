@@ -1,5 +1,6 @@
 //! Re-probe the final copper, not the transient MST queue. Each row
 //! corresponds to a physical ratsnest edge between two pad-bearing islands.
+pub mod hdi;
 use super::*;
 use crate::common::{
     connectivity::{board_connectivity, pour_pad_components},

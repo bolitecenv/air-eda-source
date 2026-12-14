@@ -9,7 +9,7 @@ pub(in crate::auto_router::islands::hdi) fn run(
     nv: usize,
     progress: &ProgressReporter,
 ) {
-    reach(p, lib, routes, fixed, nt, progress);
+    reach(p, lib, routes, fixed, nt, progress, None, false);
 
     let corridors = reservation::corridors(p, &copper_layers(p.board.layer_count));
     // Give blocked arrays first choice of escape vias before rebuilding
@@ -82,6 +82,17 @@ pub(in crate::auto_router::islands::hdi) fn run(
     {
         *p = retry;
     }
+    polish(p, lib, routes, fixed, nt, nv, progress);
+}
+pub(in crate::auto_router::islands::hdi) fn polish(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    routes: &[NetRoute],
+    fixed: &BTreeSet<String>,
+    nt: usize,
+    nv: usize,
+    progress: &ProgressReporter,
+) {
     // A shortcut on a power rail must retain all branches, including
     // those attached in the middle of an existing segment. Refill and
     // check all nets again in transplant before publishing a batch.
@@ -129,13 +140,15 @@ pub(in crate::auto_router::islands::hdi) fn run(
 
 // Use actual poured copper as an A* goal. Each sample belongs to its
 // electrical component, not to every disconnected island of that net.
-fn reach(
+pub(super) fn reach(
     p: &mut Project,
     lib: &HashMap<String, ComponentFootprint>,
     routes: &[NetRoute],
     fixed: &BTreeSet<String>,
     nt: usize,
     progress: &ProgressReporter,
+    area: Option<((P, P), f64)>,
+    fine: bool,
 ) {
     if routes.len() >= BLOCK as usize - 1 {
         return;
@@ -144,6 +157,9 @@ fn reach(
     let protected = reservation::corridors(p, &layers);
     for (idx, r) in routes.iter().enumerate() {
         let net = &r.name;
+        if fine && !net.eq_ignore_ascii_case("GND") {
+            continue;
+        }
         if progress.is_cancelled() {
             return;
         }
@@ -167,10 +183,23 @@ fn reach(
         let mut trial = p.clone();
         let (tr, nv) = (p.board.traces.len(), p.board.vias.len());
         let id = idx as u16 + 1;
-        let Some(mut m) = build(p, lib, routes, width, 0.5, &p.design_rules) else {
+        let (window, cell) = area.map_or((None, 0.5), |(w, c)| (Some(w), c));
+        let Some(mut m) = raster(
+            p,
+            lib,
+            routes,
+            width,
+            cell,
+            &p.design_rules,
+            None,
+            window,
+            fine,
+        ) else {
             continue;
         };
-        reservation::paint_map(&mut m, &protected);
+        if !fine {
+            reservation::paint_map(&mut m, &protected);
+        }
         let mut extra = BTreeMap::<usize, Vec<usize>>::new();
         for (region, root) in regions
             .iter()
@@ -187,11 +216,19 @@ fn reach(
                 if progress.is_cancelled() {
                     return;
                 }
-                if root == source {
+                if window.is_some_and(|(lo, hi)| {
+                    pad.x < lo.0 || pad.x > hi.0 || pad.y < lo.1 || pad.y > hi.1
+                }) {
                     continue;
                 }
-                for i in -10..=10 {
-                    for j in -10..=10 {
+                if root == source
+                    || (fine && roots.pads.iter().filter(|i| *i == source).count() > 8)
+                {
+                    continue;
+                }
+                let range = if fine { 30 } else { 10 };
+                for i in -range..=range {
+                    for j in -range..=range {
                         let (col, row) = m.g.cell_of(pad.x + i as f64 * 2., pad.y + j as f64 * 2.);
                         let k = z * m.n + row * m.g.cols + col;
                         if !free(m.track[k], id) {
@@ -215,12 +252,35 @@ fn reach(
             let Some((j, path)) = m.search(id, &start, &groups, 220000) else {
                 continue;
             };
-            let Some((ts, vs)) = emit(&m, &path, net, width, &mut |s| s.to_owned()) else {
+            let Some((mut ts, vs)) = emit(&m, &path, net, width, &mut |s| s.to_owned()) else {
                 continue;
             };
+            if fine && width < r.width {
+                let pads = resolve_board_pads(p, lib);
+                let graphics = crate::common::copper_graphics::resolved(p, lib);
+                let outline = board_outline_polygon(&p.board);
+                for t in &mut ts {
+                    if cleanup::segment_clears_board(
+                        p,
+                        &pads,
+                        &p.board.traces,
+                        &graphics,
+                        outline.as_ref(),
+                        &t.layer,
+                        Some(net),
+                        r.width,
+                        (t.x1, t.y1),
+                        (t.x2, t.y2),
+                        &|_| false,
+                    ) {
+                        t.width = r.width;
+                    }
+                }
+            }
             if width < r.width
                 && ts
                     .iter()
+                    .filter(|t| t.width < r.width)
                     .map(|t| (t.x2 - t.x1).hypot(t.y2 - t.y1))
                     .sum::<f64>()
                     > 30.
@@ -245,5 +305,38 @@ fn reach(
         cluster::fresh_ids(p, &mut trial, tr, nv, "plane");
         finish(&mut trial, lib, tr, progress);
         transplant(p, &trial, lib, routes, fixed, tr, nv, nt, progress);
+    }
+}
+
+pub(in crate::auto_router::islands::hdi) fn ground(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    routes: &[NetRoute],
+    fixed: &BTreeSet<String>,
+    nt: usize,
+    progress: &ProgressReporter,
+) {
+    // A GND tie can cross a reserved corridor if the actual fill still supports every pair.
+    let cell = 0.25;
+    for r in routes {
+        if !r.name.eq_ignore_ascii_case("GND")
+            || !p.board.zones.iter().any(|z| z.net_name == r.name)
+        {
+            continue;
+        }
+        let regions = resolved_copper_regions(p, lib);
+        let roots = pour_pad_components(p, lib, &regions, &r.name);
+        let mut seen = BTreeSet::new();
+        for (a, &root) in r.anchors.iter().zip(&roots.pads) {
+            if progress.is_cancelled() {
+                return;
+            }
+            if !seen.insert(root) || roots.pads.iter().filter(|&&i| i == root).count() > 8 {
+                continue;
+            }
+            let (x, y) = (a.x, a.y);
+            let area = Some((((x - 60., y - 70.), (x + 60., y + 70.)), cell));
+            reach(p, lib, routes, fixed, nt, progress, area, true);
+        }
     }
 }

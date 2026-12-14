@@ -1,11 +1,17 @@
 //! Additive HDI routing. A laser drill joins exactly one build-up pair.
 //! Core transfers use the whole buried barrel, never an arbitrary skip via.
+mod chains;
 mod cluster;
 pub(super) use cluster::jogs;
+mod complete;
+pub(super) mod escape;
 mod merge;
 mod pairs;
 mod reduce;
-pub(super) mod reservation;
+mod relief;
+pub(in crate::auto_router) mod reservation;
+mod spans;
+mod taps;
 use super::*;
 use crate::common::{
     drc::board_copper_drc_uncapped, via_clearance_scene::build_via_clearance_scene,
@@ -83,6 +89,9 @@ pub(super) fn keepouts(m: &mut Map, p: &Project) {
                 if let Some(mask) = &mut m.partial {
                     for l in 0..m.layers.len() {
                         mask[l * m.n + i] = BLOCK;
+                        if let Some(v) = &mut m.laser {
+                            v[l * m.n + i] = BLOCK;
+                        }
                     }
                 }
             }
@@ -107,6 +116,19 @@ fn fanout(
     pass: usize,
     progress: &ProgressReporter,
     protected: &[reservation::Corridor],
+) {
+    fanout_depth(p, lib, names, pins, pass, progress, protected, None)
+}
+#[allow(clippy::too_many_arguments)]
+fn fanout_depth(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    names: &BTreeSet<String>,
+    pins: &BTreeSet<&str>,
+    pass: usize,
+    progress: &ProgressReporter,
+    protected: &[reservation::Corridor],
+    limit: Option<usize>,
 ) {
     let layers = copper_layers(p.board.layer_count);
     let n = layers.len();
@@ -165,7 +187,8 @@ fn fanout(
             // Later attempts can continue a fully stacked escape through
             // the core if spacing permits the wider buried landing.
             let core = pass >= 3;
-            for depth in 0..steps.min(pass + 1) + usize::from(core) {
+            let count = limit.unwrap_or(steps.min(pass + 1) + usize::from(core));
+            for depth in 0..count.min(steps + 1) {
                 let (lo, hi, kind) = if depth == steps {
                     (steps, n - 1 - steps, ViaKind::Buried)
                 } else {
@@ -363,29 +386,247 @@ pub(in crate::auto_router) fn route(
     progress: &ProgressReporter,
     passes: usize,
 ) -> AutorouteOutcome {
-    let (nt, nv) = (p.board.traces.len(), p.board.vias.len());
-    let mut result = select(p, lib, filter, lengths, progress, passes);
-    if passes < 6
-        || progress.is_cancelled()
-        || p.board.zones.is_empty()
-        || p.board.imported_zone_fills.is_some()
-        || !p.board.zone_fills.is_empty()
-        || p.design_rules.hdi_core(p.board.layer_count).is_none()
-        || !result.unresolved_pins.is_empty()
-        || !result.skipped_parts.is_empty()
-        || result.unrouted_connections.is_empty()
+    // A clearance check against individual cutouts cannot detect an island
+    // severed by their union. Check the original, already-routed pairs too.
+    if reservation::corridors(p, &copper_layers(p.board.layer_count)).is_empty()
+        || !reservation::supported(p, lib, 0)
     {
+        return route_candidates(p, lib, filter, lengths, progress, passes);
+    }
+    let (nt, nv) = (p.board.traces.len(), p.board.vias.len());
+    let mut candidate = p.clone();
+    let mut result = route_candidates(&mut candidate, lib, filter, lengths, progress, passes);
+    if reservation::supported(&candidate, lib, 0)
+        && reservation::gaps(&candidate) <= reservation::gaps(p)
+    {
+        *p = candidate;
         return result;
     }
+    progress.report(|s| s.message = "既存の差動ペアの参照面を維持できる配線を選択中…".into());
+    let initial = board_connectivity(p, lib).open_connections.len();
     let (mut routes, _, _) = collect_net_routes(p, lib, filter);
     apply_widths(p, &mut routes);
     let fixed = lengths
         .into_iter()
         .flat_map(|m| m.keys().cloned())
         .collect();
-    progress.report(|s| s.message = "プレーン接続・BGA引き出し・差動ペアを再探索中…".into());
-    let mut trial = p.clone();
-    merge::refine(&mut trial, lib, &routes, &fixed, nt, nv, progress);
+    merge::transplant(p, &candidate, lib, &routes, &fixed, nt, nv, 0, progress);
+    let state = board_connectivity(p, lib);
+    update_outcome(&mut result, p, &state, &routes, filter, nt, nv);
+    progress.report(|s| {
+        s.routed = initial.saturating_sub(state.open_connections.len());
+        s.partial_traces = p.board.traces[nt..].to_vec();
+        s.partial_vias = p.board.vias[nv..].to_vec();
+    });
+    result
+}
+
+fn route_candidates(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    filter: Option<&BTreeSet<String>>,
+    lengths: Option<&HashMap<String, f64>>,
+    progress: &ProgressReporter,
+    passes: usize,
+) -> AutorouteOutcome {
+    let (nt, nv) = (p.board.traces.len(), p.board.vias.len());
+    if passes < 6
+        || progress.is_cancelled()
+        || p.board.zones.is_empty()
+        || p.board.imported_zone_fills.is_some()
+        || !p.board.zone_fills.is_empty()
+        || p.design_rules.hdi_core(p.board.layer_count).is_none()
+    {
+        return select(p, lib, filter, lengths, progress, passes);
+    }
+    let (mut routes, unresolved, skipped) = collect_net_routes(p, lib, filter);
+    if !unresolved.is_empty() || !skipped.is_empty() {
+        return select(p, lib, filter, lengths, progress, passes);
+    }
+    apply_widths(p, &mut routes);
+    let fixed = lengths
+        .into_iter()
+        .flat_map(|m| m.keys().cloned())
+        .collect();
+    // Reserve the usual pairs first. Only pay for another routing run
+    // when separate launches actually complete an additional pair.
+    let mut seed = p.clone();
+    let mut private = ProgressReporter::new(None, String::new());
+    if let Some(cancel) = progress.cancellation_flag() {
+        private = private.with_cancel(cancel);
+    }
+    let board = p.clone();
+    let optimize = || {
+        let mut private = ProgressReporter::new(None, String::new());
+        if let Some(cancel) = progress.cancellation_flag() {
+            private = private.with_cancel(cancel);
+        }
+        let mut q = pairs::array::seed(&board, lib, &routes, &fixed, &private)?;
+        let protected = reservation::corridors(&q, &copper_layers(q.board.layer_count));
+        let start = q.board.traces.len();
+        let via = q.board.vias.len();
+        route_once(&mut q, lib, filter, lengths, &private, passes, &protected);
+        if private.is_cancelled() {
+            return None;
+        }
+        merge::refine(&mut q, lib, &routes, &fixed, start, via, &private);
+        Some(q)
+    };
+    let alternative = || {
+        let layers = copper_layers(seed.board.layer_count);
+        if seed.board.diff_pair_constraints.is_empty()
+            || !reservation::corridors(&seed, &layers).is_empty()
+            || private.is_cancelled()
+        {
+            return None;
+        }
+        pairs::route(&mut seed, lib, &routes, &fixed, &private);
+        reservation::prioritize(&mut seed, nt, nv);
+        let tr = seed.board.traces.len();
+        pairs::independent(&mut seed, lib, &routes, &fixed, &private);
+        if seed.board.traces.len() == tr
+            || private.is_cancelled()
+            || !reservation::supported(&seed, lib, nt)
+        {
+            return None;
+        }
+        let via = seed.board.vias.len();
+        let protected = reservation::corridors(&seed, &layers);
+        let start = seed.board.traces.len();
+        route_once(
+            &mut seed, lib, filter, lengths, &private, passes, &protected,
+        );
+        if private.is_cancelled() {
+            return None;
+        }
+        merge::refine(&mut seed, lib, &routes, &fixed, start, via, &private);
+        Some(seed)
+    };
+    let mut standard = || {
+        // Build a separate candidate from the original copper. Never publish
+        // speculative vias or let them become fixed in the ordinary trials.
+        let plan = escape::Plan::build(p, lib, &routes, &fixed, progress);
+        let first = if !plan.is_empty() && !progress.is_cancelled() {
+            progress.report(|s| s.message = "BGAの混雑を予測して引き出し方向と層を選択中…".into());
+            let mut private = ProgressReporter::new(None, String::new());
+            if let Some(cancel) = progress.cancellation_flag() {
+                private = private.with_cancel(cancel);
+            }
+            merge::initial(p, lib, &routes, &fixed, &private, &plan)
+        } else {
+            None
+        };
+        let joint = if !plan.is_empty() && filter.is_none() && !progress.is_cancelled() {
+            progress.report(|s| s.message = "BGA全体の電源・信号の引き出しを同時に探索中…".into());
+            escape::Plan::joint(p, lib, &routes, &fixed, &private)
+                .and_then(|q| merge::initial(p, lib, &routes, &fixed, &private, &q))
+        } else {
+            None
+        };
+        let result = select(p, lib, filter, lengths, progress, passes);
+        if result.unrouted_connections.is_empty() || progress.is_cancelled() {
+            return (result, None);
+        }
+        progress.report(|s| s.message = "プレーン接続・BGA引き出し・差動ペアを再探索中…".into());
+        let mut trial = p.clone();
+        merge::refine(&mut trial, lib, &routes, &fixed, nt, nv, progress);
+        if let Some(first) = first {
+            progress.report(|s| s.message = "BGAの初期配線候補を比較中…".into());
+            merge::integrate(
+                &mut trial, &first, lib, &routes, &fixed, nt, nv, progress, &plan,
+            );
+        }
+
+        if let Some(other) = joint {
+            merge::transplant(
+                &mut trial, &other, lib, &routes, &fixed, nt, nv, nt, progress,
+            );
+        }
+        (result, Some(trial))
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let ((mut result, trial), donor, optimized) = std::thread::scope(|scope| {
+        let joint = std::thread::Builder::new()
+            .name("hdi-array".into())
+            .spawn_scoped(scope, optimize);
+        let worker = std::thread::Builder::new()
+            .name("hdi-split-pairs".into())
+            .spawn_scoped(scope, alternative);
+        let current = standard();
+        (
+            current,
+            worker
+                .ok()
+                .and_then(|w| w.join().expect("split pair routing trial")),
+            joint
+                .ok()
+                .and_then(|w| w.join().expect("BGA routing trial")),
+        )
+    });
+    #[cfg(target_arch = "wasm32")]
+    let ((mut result, trial), donor, optimized) = (standard(), alternative(), optimize());
+    let Some(mut trial) = trial else {
+        return result;
+    };
+    if let Some(other) = donor.filter(|_| !progress.is_cancelled()) {
+        progress.report(|s| s.message = "差動ペアの分岐と千鳥ビアの候補を比較中…".into());
+        let old = resolved_copper_regions(&trial, lib);
+        let new = resolved_copper_regions(&other, lib);
+        let opens = |b: &Project| board_connectivity(b, lib).open_connections.len();
+        let gain = opens(&trial).saturating_sub(opens(&other));
+        if gain > 0
+            && reservation::gaps(&other) <= reservation::gaps(&trial)
+            && cluster::jogs(&other) <= cluster::jogs(&trial) + gain + 4
+            && other.board.vias.len() <= trial.board.vias.len() + 6 * gain + 10
+            && reservation::supported(&other, lib, nt)
+            && routing_issues(&other, lib).is_subset(&routing_issues(&trial, lib))
+            && routes.iter().all(|r| {
+                bridge::preserves_groups(
+                    &pour_pad_components(&trial, lib, &old, &r.name).pads,
+                    &pour_pad_components(&other, lib, &new, &r.name).pads,
+                )
+            })
+        {
+            trial = other;
+        } else {
+            merge::combine(&mut trial, &other, lib, &routes, &fixed, nt, nv, progress);
+        }
+    }
+    if !progress.is_cancelled() {
+        merge::ground(&mut trial, lib, &routes, &fixed, nt, progress);
+        let mut extra = trial.clone();
+        pairs::independent(&mut extra, lib, &routes, &fixed, progress);
+        if extra.board.traces.len() > trial.board.traces.len()
+            && reservation::gaps(&extra) <= reservation::gaps(&trial)
+            && reservation::supported(&extra, lib, nt)
+        {
+            trial = extra;
+        }
+    }
+    if let Some(other) = optimized.filter(|_| !progress.is_cancelled()) {
+        progress.report(|s| s.message = "BGA全体のビア配置と参照面を比較中…".into());
+        merge::transfer(
+            &mut trial, &other, lib, &routes, &fixed, nt, nv, nt, progress, true,
+        );
+    }
+    if !progress.is_cancelled() && !board_connectivity(&trial, lib).open_connections.is_empty() {
+        progress.report(|s| {
+            s.message = "BGAの引き出しとプレーン接続に必要なビア深さを再評価中…".into()
+        });
+        merge::reclaim(&mut trial, lib, &routes, &fixed, nt, nv, progress);
+        if !progress.is_cancelled() {
+            relief::run(&mut trial, lib, &routes, &fixed, nt, progress);
+            chains::run(&mut trial, lib, &routes, &fixed, nt, nv, progress);
+            if passes >= 8 && !progress.is_cancelled() {
+                progress
+                    .report(|s| s.message = "BGAの内層ビアを塞ぐネットをまとめて再配線中…".into());
+                merge::exchange_local_routes(&mut trial, lib, &routes, &fixed, nt, nv, progress);
+                if filter.is_none() && !trial.board.diff_pair_constraints.is_empty() {
+                    complete::run(&mut trial, lib, &routes, &fixed, nt, nv, progress);
+                }
+            }
+        }
+    }
     if progress.is_cancelled() {
         return result;
     }
@@ -971,6 +1212,19 @@ fn update_outcome(
         .collect();
 }
 
+pub(in crate::auto_router) fn resume_complete(
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    nt: usize,
+    nv: usize,
+    progress: &ProgressReporter,
+    start: crate::auto_router::diagnostics::hdi::RecoveryStage,
+) {
+    let (mut routes, _, _) = collect_net_routes(p, lib, None);
+    apply_widths(p, &mut routes);
+    complete::execute(p, lib, &routes, &BTreeSet::new(), nt, nv, progress, start);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1025,6 +1279,172 @@ mod tests {
         }
         p.schematic.synchronize_top_module_from_legacy_view();
         (p, HashMap::from([("bga".into(), fp)]))
+    }
+
+    #[test]
+    fn escape_plan_shares_channels_and_never_opens_blocked_cells() {
+        let (p, lib) = fixture(4.);
+        let (mut routes, _, _) = collect_net_routes(&p, &lib, None);
+        apply_widths(&p, &mut routes);
+        let fixed = BTreeSet::from(["SIG17".to_string()]);
+        let progress = ProgressReporter::new(None, String::new());
+        let plan = escape::Plan::build(&p, &lib, &routes, &fixed, &progress);
+        assert_eq!(plan.windows.len(), 2);
+        assert_eq!(plan.names().len(), 4);
+        assert!(!plan.names().contains("SIG17"));
+        let mut m = build(&p, &lib, &routes, 0.9, 0.5, &p.design_rules).unwrap();
+        let original = m.track.clone();
+        let mut changed = 0;
+        for r in &routes {
+            let only = BTreeSet::from([r.name.clone()]);
+            let (single, _, _) = collect_net_routes(&p, &lib, Some(&only));
+            let solo = escape::Plan::build(&p, &lib, &single, &fixed, &progress);
+            solo.guide(&mut m, &r.name);
+            let alone = m.escape_cost.clone();
+            plan.guide(&mut m, &r.name);
+            if m.escape_cost != alone {
+                changed += 1;
+            }
+        }
+        assert!(
+            changed > 0,
+            "neighboring launches should change the routing costs"
+        );
+        assert_eq!(m.track, original);
+        plan.guide(&mut m, "SIG17");
+        assert!(m.escape_cost.is_empty());
+        let rank = plan.rank("SIG12");
+        routes.reverse();
+        let reversed = escape::Plan::build(&p, &lib, &routes, &fixed, &progress);
+        assert_eq!(rank, reversed.rank("SIG12"));
+        plan.guide(&mut m, "SIG12");
+        let expected = m.escape_cost.clone();
+        reversed.guide(&mut m, "SIG12");
+        assert_eq!(m.escape_cost, expected);
+    }
+
+    #[test]
+    fn final_pass_respects_locked_copper_and_reconnects_both_nets() {
+        let (mut p, lib) = fixture(5.);
+        p.board.zones.push(plane("GND"));
+        let names = BTreeSet::from(["SIG11".to_string(), "SIG12".to_string()]);
+        let (mut routes, _, _) = collect_net_routes(&p, &lib, Some(&names));
+        apply_widths(&p, &mut routes);
+        let progress = ProgressReporter::new(None, String::new());
+        let r = routes.iter().find(|r| r.name == "SIG11").unwrap();
+        let (a, b) = (&r.anchors[0], &r.anchors[1]);
+        let layers = copper_layers(10);
+        for (i, u) in [a, b].into_iter().enumerate() {
+            p.board.vias.push(via(
+                format!("arv-{i}"),
+                &r.name,
+                (u.x, u.y),
+                &layers,
+                0,
+                1,
+                ViaKind::Micro,
+                ViaSpec::default(),
+            ));
+        }
+        p.board.traces.push(BoardTrace {
+            id: "ar-crossing".into(),
+            layer: layers[1].clone(),
+            net_name: Some(r.name.clone()),
+            width: r.width,
+            x1: a.x,
+            y1: a.y,
+            x2: b.x,
+            y2: b.y,
+        });
+        let before = json!(p);
+        let locked = BTreeSet::from(["SIG11".to_string()]);
+        complete::run(&mut p, &lib, &routes, &locked, 0, 0, &progress);
+        assert_eq!(before, json!(p));
+        complete::run(&mut p, &lib, &routes, &BTreeSet::new(), 1, 2, &progress);
+        assert_eq!(before, json!(p));
+        complete::run(&mut p, &lib, &routes, &BTreeSet::new(), 0, 0, &progress);
+        assert!(board_connectivity(&p, &lib)
+            .open_connections
+            .iter()
+            .all(|c| !names.contains(&c.net_name)));
+        assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
+        assert_eq!(reservation::gaps(&p), 0);
+    }
+
+    #[test]
+    fn stack_exchange_preserves_the_crossing_net_and_locked_suffix() {
+        let (mut p, lib) = fixture(5.);
+        let names = BTreeSet::from(["SIG11".to_string(), "SIG12".to_string()]);
+        let (mut routes, _, _) = collect_net_routes(&p, &lib, Some(&names));
+        apply_widths(&p, &mut routes);
+        let progress = ProgressReporter::new(None, String::new());
+        let r = routes.iter().find(|r| r.name == "SIG11").unwrap();
+        let (a, b) = (&r.anchors[0], &r.anchors[1]);
+        let layers = copper_layers(10);
+        for (i, u) in [a, b].into_iter().enumerate() {
+            p.board.vias.push(via(
+                format!("arv-{i}"),
+                &r.name,
+                (u.x, u.y),
+                &layers,
+                0,
+                1,
+                ViaKind::Micro,
+                ViaSpec::default(),
+            ));
+        }
+        p.board.traces.push(BoardTrace {
+            id: "ar-crossing".into(),
+            layer: layers[1].clone(),
+            net_name: Some(r.name.clone()),
+            width: r.width,
+            x1: a.x,
+            y1: a.y,
+            x2: b.x,
+            y2: b.y,
+        });
+        let before = json!(p);
+        let locked = BTreeSet::from(["SIG11".to_string()]);
+        merge::exchange_local_routes(&mut p, &lib, &routes, &locked, 0, 0, &progress);
+        assert_eq!(before, json!(p));
+        merge::exchange_local_routes(&mut p, &lib, &routes, &BTreeSet::new(), 1, 2, &progress);
+        assert_eq!(before, json!(p));
+        merge::exchange_local_routes(&mut p, &lib, &routes, &BTreeSet::new(), 0, 0, &progress);
+        assert!(board_connectivity(&p, &lib)
+            .open_connections
+            .iter()
+            .all(|c| !names.contains(&c.net_name)));
+        assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
+        assert_eq!(reservation::gaps(&p), 0);
+    }
+
+    #[test]
+    fn planned_first_pass_respects_filter_and_leaves_input_untouched() {
+        let (p, lib) = fixture(4.);
+        let only = BTreeSet::from(["SIG12".to_string()]);
+        let (mut routes, _, _) = collect_net_routes(&p, &lib, Some(&only));
+        apply_widths(&p, &mut routes);
+        let fixed = BTreeSet::new();
+        let progress = ProgressReporter::new(None, String::new());
+        let plan = escape::Plan::build(&p, &lib, &routes, &fixed, &progress);
+        let candidate = merge::initial(&p, &lib, &routes, &fixed, &progress, &plan).unwrap();
+        assert!(p.board.traces.is_empty() && p.board.vias.is_empty());
+        assert!(!candidate.board.vias.is_empty());
+        assert!(candidate
+            .board
+            .traces
+            .iter()
+            .all(|t| t.net_name.as_deref() == Some("SIG12")));
+        assert!(candidate
+            .board
+            .vias
+            .iter()
+            .all(|v| v.net_name.as_deref() == Some("SIG12")));
+        assert!(!board_connectivity(&candidate, &lib)
+            .open_connections
+            .iter()
+            .any(|c| c.net_name == "SIG12"));
+        assert!(board_copper_drc_uncapped(&candidate, &lib).is_empty());
     }
 
     #[test]
@@ -1113,6 +1533,78 @@ mod tests {
     }
 
     #[test]
+    fn laser_map_distinguishes_land_owner_drill_depth_and_spacing() {
+        let (p, lib) = fixture(4.);
+        let (routes, _, _) = collect_net_routes(&p, &lib, None);
+        let i = routes.iter().position(|r| r.name == "SIG12").unwrap();
+        let id = i as u16 + 1;
+        let a = &routes[i].anchors[0];
+        let x = a.x;
+        let y = a.y;
+        let mut m = raster(
+            &p,
+            &lib,
+            &routes,
+            0.9,
+            0.25,
+            &p.design_rules,
+            None,
+            Some(((x - 10., y - 10.), (x + 10., y + 10.))),
+            true,
+        )
+        .unwrap();
+        let k = 40 * m.g.cols + 40;
+        assert_eq!(m.pos(k), (x, y));
+        assert_eq!(m.laser.as_ref().unwrap()[k], id);
+        assert_eq!(m.laser.as_ref().unwrap()[k + 1], BLOCK);
+        assert_eq!(m.partial.as_ref().unwrap()[k], BLOCK);
+        assert_eq!(m.barrel[k], BLOCK);
+        let mut other = via(
+            "other".into(),
+            "SIG13",
+            (x + 4., y),
+            &m.layers,
+            1,
+            2,
+            ViaKind::Micro,
+            ViaSpec::default(),
+        );
+        m.hole(&other, BLOCK);
+        assert!(free(m.laser.as_ref().unwrap()[m.n + k], id));
+        assert_eq!(m.partial.as_ref().unwrap()[m.n + k], BLOCK);
+        other.x -= 0.01;
+        m.hole(&other, BLOCK);
+        assert_eq!(m.laser.as_ref().unwrap()[m.n + k], BLOCK);
+    }
+
+    #[test]
+    fn focused_stacks_stop_at_the_core_on_one_step_hdi() {
+        let (mut p, lib) = fixture(4.);
+        p.design_rules = DesignRulesConfig::jlcpcb_hdi(1);
+        let (routes, _, _) = collect_net_routes(&p, &lib, None);
+        let r = routes.iter().find(|r| r.name == "SIG12").unwrap();
+        let pins = BTreeSet::from([r.anchors[0].label.as_str()]);
+        fanout_depth(
+            &mut p,
+            &lib,
+            &BTreeSet::from([r.name.clone()]),
+            &pins,
+            3,
+            &ProgressReporter::new(None, String::new()),
+            &[],
+            Some(3),
+        );
+        assert_eq!(
+            p.board
+                .vias
+                .iter()
+                .map(|v| v.layer_span())
+                .collect::<Vec<_>>(),
+            vec![(0, 1), (1, 8)]
+        );
+    }
+
+    #[test]
     fn hdi_pad_boundary_and_mechanical_clearance_are_distinct() {
         let (mut p, lib) = fixture(4.);
         let pads = resolve_board_pads(&p, &lib);
@@ -1195,6 +1687,521 @@ mod tests {
             thermal_relief: false,
             spoke_width: 2.5,
         }
+    }
+
+    #[test]
+    fn unrelated_laser_at_four_tenths_blocks_every_centred_pair_launch() {
+        let (mut p, lib) = fixture(4.);
+        let mut zone = plane("GND");
+        zone.clearance = 2.5;
+        p.board.zones.push(zone);
+        p.board.diff_pair_constraints.push(
+            serde_json::from_value(json!({
+                "id":"pair","plus_net":"SIG11","minus_net":"SIG7","spacing":1.2,
+                "reference_layer":"In1.Cu"
+            }))
+            .unwrap(),
+        );
+        let layers = copper_layers(10);
+        let pads = resolve_board_pads(&p, &lib);
+        let a = pads
+            .iter()
+            .find(|a| a.net.as_deref() == Some("SIG11"))
+            .unwrap();
+        let b = pads
+            .iter()
+            .find(|b| b.component_id == a.component_id && b.net.as_deref() == Some("SIG12"))
+            .unwrap();
+        assert!(((a.cx - b.cx).hypot(a.cy - b.cy) - 4.).abs() < 1e-6);
+        for pad in [a, b] {
+            for i in 0..2 {
+                p.board.vias.push(via(
+                    format!("{}-{i}", pad.pin),
+                    pad.net.as_ref().unwrap(),
+                    (pad.cx, pad.cy),
+                    &layers,
+                    i,
+                    i + 1,
+                    ViaKind::Micro,
+                    ViaSpec::default(),
+                ));
+            }
+        }
+        let mut exits = 0;
+        for k in 0..8 {
+            let (dy, dx) = (k as f64 * std::f64::consts::FRAC_PI_4).sin_cos();
+            p.board.traces.push(BoardTrace {
+                id: "exit".into(),
+                layer: layers[2].clone(),
+                net_name: a.net.clone(),
+                width: 0.9,
+                x1: a.cx,
+                y1: a.cy,
+                x2: a.cx + 5. * dx,
+                y2: a.cy + 5. * dy,
+            });
+            let issues = crate::common::reference_plane::reference_plane_issues(&p, &lib);
+            assert!(issues
+                .iter()
+                .any(|i| i.code == "SIGPAIR_REFERENCE_GND_INTERRUPTED"));
+            let t = p.board.traces.last_mut().unwrap();
+            t.x1 += 0.79 * dx;
+            t.y1 += 0.79 * dy;
+            let check = |q: &Project| {
+                crate::common::reference_plane::reference_plane_issues(q, &lib).is_empty()
+            };
+            if check(&p) {
+                exits += 1;
+                let mut broken = p.clone();
+                for mut v in p.board.vias[2..].iter().cloned() {
+                    v.x = 2. * a.cx - b.cx;
+                    v.y = 2. * a.cy - b.cy;
+                    v.net_name = Some("SIG10".to_owned());
+                    v.id.push_str("-opposite");
+                    broken.board.vias.push(v);
+                }
+                assert!(!check(&broken));
+                let mut broken = p.clone();
+                broken.board.vias.remove(1);
+                assert!(!check(&broken));
+                let t = p.board.traces.last_mut().unwrap();
+                t.x1 += 0.02 * dx;
+                t.y1 += 0.02 * dy;
+                assert!(!check(&p));
+            }
+            p.board.traces.pop();
+        }
+        assert_eq!(exits, 3);
+    }
+
+    #[test]
+    fn refill_cannot_separate_the_reference_under_a_fixed_pair() {
+        let (mut p, lib) = fixture(5.);
+        let layers = copper_layers(10);
+        p.board.zones.push(plane("GND"));
+        p.board
+            .diff_pair_constraints
+            .push(core_rs::BoardDiffPairConstraint {
+                id: "D".into(),
+                plus_net: "SIG7".into(),
+                minus_net: "SIG12".into(),
+                target_impedance_ohms: 90.,
+                spacing: 15.1,
+                max_skew: 0.1,
+                length_tolerance: 0.1,
+                reference_layer: Some("In1.Cu".into()),
+            });
+        let (routes, _, _) = collect_net_routes(&p, &lib, None);
+        let signal = routes.iter().find(|r| r.name == "SIG17").unwrap();
+        let y = signal.anchors[0].y;
+        let track = |net: &str, z: usize, y: f64, x: f64| BoardTrace {
+            id: net.into(),
+            net_name: Some(net.into()),
+            layer: layers[z].clone(),
+            width: 0.9,
+            x1: x,
+            y1: y,
+            x2: 160. - x,
+            y2: y,
+        };
+        p.board.traces.extend([
+            track("SIG7", 2, y - 8., 25.),
+            track("SIG12", 2, y + 8., 25.),
+        ]);
+        let mut donor = p.clone();
+        donor.board.traces.push(track("SIG17", 1, y, 3.));
+        for a in &signal.anchors {
+            donor.board.vias.push(via(
+                a.label.clone(),
+                "SIG17",
+                (a.x, a.y),
+                &layers,
+                0,
+                1,
+                ViaKind::Micro,
+                ViaSpec::from_rules(&p.design_rules),
+            ));
+        }
+        assert!(reservation::supported(&p, &lib, 0));
+        assert!(reservation::supported(&donor, &lib, 2));
+        assert!(crate::common::reference_plane::reference_plane_issues(&donor, &lib).is_empty());
+        assert!(!reservation::supported(&donor, &lib, 0));
+        assert!(
+            board_connectivity(&donor, &lib).open_connections.len()
+                < board_connectivity(&p, &lib).open_connections.len()
+        );
+        merge::transplant(
+            &mut p,
+            &donor,
+            &lib,
+            &routes,
+            &BTreeSet::new(),
+            2,
+            0,
+            0,
+            &ProgressReporter::new(None, String::new()),
+        );
+        assert_eq!(p.board.traces.len(), 2);
+        assert!(p.board.vias.is_empty());
+    }
+
+    #[test]
+    fn array_selection_keeps_both_polarities_and_fixed_nets() {
+        let (mut p, lib) = fixture(5.);
+        p.board.zones.push(plane("GND"));
+        p.schematic.nets.clear();
+        for i in [2, 7, 17, 22] {
+            p.schematic.nets.push(Net {
+                name: format!("SIG{i}"),
+                pins: vec![format!("U1:{i}"), format!("U2:{i}")],
+            });
+        }
+        p.schematic.synchronize_top_module_from_legacy_view();
+        for (a, b) in [(2, 7), (17, 22)] {
+            p.board
+                .diff_pair_constraints
+                .push(core_rs::BoardDiffPairConstraint {
+                    id: format!("D{a}"),
+                    plus_net: format!("SIG{a}"),
+                    minus_net: format!("SIG{b}"),
+                    target_impedance_ohms: 90.,
+                    spacing: 1.2,
+                    max_skew: 0.1,
+                    length_tolerance: 0.1,
+                    reference_layer: Some("In1.Cu".into()),
+                });
+        }
+        let (mut routes, _, _) = collect_net_routes(&p, &lib, None);
+        apply_widths(&p, &mut routes);
+        let progress = ProgressReporter::new(None, String::new());
+        let donor = pairs::array::seed(&p, &lib, &routes, &BTreeSet::new(), &progress).unwrap();
+        assert!(board_connectivity(&donor, &lib).open_connections.is_empty());
+        assert!(reservation::supported(&donor, &lib, 0));
+        assert_eq!(reservation::gaps(&donor), 0);
+        assert!(routing_issues(&donor, &lib).is_empty());
+        let fixed = BTreeSet::from(["SIG2".to_owned()]);
+        merge::transfer(
+            &mut p, &donor, &lib, &routes, &fixed, 0, 0, 0, &progress, true,
+        );
+        assert_eq!(board_connectivity(&p, &lib).open_connections.len(), 2);
+        assert!(p
+            .board
+            .traces
+            .iter()
+            .all(|t| matches!(t.net_name.as_deref(), Some("SIG17" | "SIG22"))));
+        assert!(reservation::supported(&p, &lib, 0));
+        assert!(routing_issues(&p, &lib).is_empty());
+    }
+
+    #[test]
+    fn reclaim_uses_only_the_required_laser_spans_and_never_changes_fixed_holes() {
+        let (mut p, lib) = fixture(5.);
+        let (routes, _, _) = collect_net_routes(&p, &lib, None);
+        let layers = copper_layers(10);
+        for (i, x) in [60., 90.].into_iter().enumerate() {
+            p.board.vias.push(via(
+                format!("hole-{i}"),
+                "SIG12",
+                (x, 45.),
+                &layers,
+                0,
+                9,
+                ViaKind::Through,
+                ViaSpec::from_rules(&p.design_rules),
+            ));
+            for z in [0, 2] {
+                p.board.traces.push(BoardTrace {
+                    id: format!("trace-{i}-{z}"),
+                    net_name: Some("SIG12".into()),
+                    layer: layers[z].clone(),
+                    x1: x,
+                    y1: 45.,
+                    x2: x + 10.,
+                    y2: 45.,
+                    width: 0.9,
+                });
+            }
+        }
+        let progress = ProgressReporter::new(None, String::new());
+        assert_eq!(
+            spans::shorten(
+                &mut p,
+                &routes,
+                &BTreeSet::from(["SIG12".into()]),
+                1,
+                &progress
+            ),
+            0
+        );
+        assert_eq!(
+            spans::shorten(&mut p, &routes, &BTreeSet::new(), 1, &progress),
+            1
+        );
+        assert_eq!(p.board.vias[0].id, "hole-0");
+        assert!(p.board.vias[0].is_through());
+        assert_eq!(p.board.vias.len(), 3);
+        for (i, v) in p.board.vias[1..].iter().enumerate() {
+            assert_eq!(v.layer_span(), (i, i + 1));
+            assert_eq!(v.stack.as_ref().unwrap().kind, ViaKind::Micro);
+        }
+    }
+
+    #[test]
+    fn elongated_ground_contact_escapes_beyond_keepout() {
+        let (mut p, mut lib) = fixture(5.);
+        let fp = lib
+            .get_mut("bga")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap();
+        fp.pads.retain(|a| a.pin == "12");
+        let pad = &mut fp.pads[0];
+        pad.x = 0.;
+        pad.width = 29.;
+        pad.height = 3.5;
+        pad.shape = Some("rect".into());
+        pad.round = Some(false);
+        p.schematic.nets.retain(|n| n.name == "SIG12");
+        p.schematic.nets[0].name = "GND".into();
+        p.schematic.synchronize_top_module_from_legacy_view();
+        p.board.zones.push(plane("GND"));
+        let (routes, _, _) = collect_net_routes(&p, &lib, None);
+        let y = routes[0].anchors[0].y;
+        let layers = copper_layers(10);
+        p.board.vias.push(via(
+            "tie".into(),
+            "GND",
+            (56., y),
+            &layers,
+            0,
+            1,
+            ViaKind::Micro,
+            ViaSpec::from_rules(&p.design_rules),
+        ));
+        p.board.traces.push(BoardTrace {
+            id: "existing".into(),
+            net_name: Some("GND".into()),
+            layer: layers[0].clone(),
+            x1: 48.,
+            y1: y,
+            x2: 56.,
+            y2: y,
+            width: 2.4,
+        });
+        p.board.keepouts.push(
+            serde_json::from_value(json!({
+                "id":"fingers","outline":[[100.,0.],[160.,0.],[160.,90.],[100.,90.]],
+                "layers":["front_copper"],"forbid_traces":false,"forbid_vias":true
+            }))
+            .unwrap(),
+        );
+        assert_eq!(board_connectivity(&p, &lib).open_connections.len(), 1);
+        taps::run(
+            &mut p,
+            &lib,
+            &routes,
+            &BTreeSet::new(),
+            1,
+            &ProgressReporter::new(None, String::new()),
+        );
+        assert!(board_connectivity(&p, &lib).open_connections.is_empty());
+        assert_eq!(p.board.vias.len(), 2);
+        assert!(p.board.vias[1].x + 1.25 < 100.);
+        assert_eq!(reservation::gaps(&p), 0);
+        assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
+    }
+
+    #[test]
+    fn neighbouring_detours_share_a_clear_tangent_without_moving_locked_copper() {
+        let (mut p, lib) = fixture(5.);
+        let (routes, _, _) = collect_net_routes(&p, &lib, None);
+        let pts = [
+            (55., 45.),
+            (62., 45.),
+            (64., 47.),
+            (72., 47.),
+            (74., 45.),
+            (82., 45.),
+        ];
+        let layer = copper_layers(10)[2].clone();
+        for (i, w) in pts.windows(2).enumerate() {
+            p.board.traces.push(BoardTrace {
+                id: format!("ar-path-{i}"),
+                net_name: Some("SIG12".into()),
+                layer: layer.clone(),
+                width: 0.9,
+                x1: w[0].0,
+                y1: w[0].1,
+                x2: w[1].0,
+                y2: w[1].1,
+            });
+        }
+        let progress = ProgressReporter::new(None, String::new());
+        let before = cluster::jogs(&p);
+        assert!(before > 0);
+        chains::run(
+            &mut p,
+            &lib,
+            &routes,
+            &BTreeSet::from(["SIG12".to_owned()]),
+            0,
+            0,
+            &progress,
+        );
+        assert_eq!(p.board.traces.len(), 5);
+        chains::run(&mut p, &lib, &routes, &BTreeSet::new(), 0, 0, &progress);
+        assert_eq!(cluster::jogs(&p), 0);
+        assert_eq!(p.board.traces.len(), 1);
+        let t = &p.board.traces[0];
+        assert_eq!((t.x1, t.y1, t.x2, t.y2), (55., 45., 82., 45.));
+    }
+
+    #[test]
+    fn preflight_pairs_are_atomic_across_packages_and_never_edit_input() {
+        let (mut p, mut lib) = fixture(4.);
+        let fp = lib
+            .get_mut("bga")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap();
+        for i in 0..7 {
+            let mut a = fp.pads[0].clone();
+            a.x = 1. + 4. * i as f64;
+            a.y = 26.;
+            a.pin = (25 + i).to_string();
+            fp.pads.push(a);
+        }
+        p.board.zones.push(plane("GND"));
+        p.board.diff_pair_constraints.push(
+            serde_json::from_value(json!({
+                "id":"PAIR","plus_net":"SIG11","minus_net":"SIG12","spacing":1.2,
+                "reference_layer":"In1.Cu"
+            }))
+            .unwrap(),
+        );
+        let original = json!(p);
+        let (routes, _, _) = collect_net_routes(&p, &lib, None);
+        let fixed = BTreeSet::from(["SIG7".to_string()]);
+        let plan = escape::Plan::joint(
+            &p,
+            &lib,
+            &routes,
+            &fixed,
+            &ProgressReporter::new(None, String::new()),
+        )
+        .unwrap();
+        assert!(plan.names().contains("SIG13"));
+        assert_eq!(json!(p), original);
+        for small in [false, true] {
+            let (probe, report) =
+                crate::auto_router::diagnostics::hdi::evaluate(&p, &lib, small).unwrap();
+            assert_eq!(json!(p), original);
+            if !small {
+                let expected = report["sites"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|v| v["pair"].is_null() && !v["depth"].is_null())
+                    .map(|v| v["net"].as_str().unwrap().to_owned())
+                    .filter(|n| !fixed.contains(n))
+                    .collect::<BTreeSet<_>>();
+                assert_eq!(plan.names(), expected);
+            }
+            let audit = crate::auto_router::diagnostics::hdi::audit(&probe, &lib);
+            assert_eq!(audit["complete_pairs"], json!([]));
+            assert_eq!(audit["endpoint_gaps"], 0);
+            assert_eq!(report["required"], 10);
+            assert_eq!(report["verified"], true, "{report}");
+            assert_eq!(report["pairs"], json!(["PAIR"]));
+            for name in ["SIG11", "SIG12"] {
+                assert_eq!(
+                    probe
+                        .board
+                        .traces
+                        .iter()
+                        .filter(|t| t.net_name.as_deref() == Some(name))
+                        .count(),
+                    2
+                );
+            }
+            assert!(probe.board.vias.iter().all(|v| v.diameter >= 2.5 || small));
+        }
+    }
+
+    #[test]
+    fn ground_relief_moves_only_generated_unconstrained_copper() {
+        let (mut p, mut lib) = fixture(5.);
+        lib.get_mut("bga")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads
+            .retain(|a| a.pin == "12" || a.pin == "7");
+        p.schematic
+            .nets
+            .retain(|n| n.name == "SIG12" || n.name == "SIG7");
+        p.schematic
+            .nets
+            .iter_mut()
+            .find(|n| n.name == "SIG12")
+            .unwrap()
+            .name = "GND".into();
+        p.schematic.synchronize_top_module_from_legacy_view();
+        p.board.zones.push(plane("GND"));
+        let (mut routes, _, _) = collect_net_routes(&p, &lib, None);
+        apply_widths(&p, &mut routes);
+        let r = routes.iter().find(|r| r.name == "GND").unwrap();
+        let (a, b) = (&r.anchors[0], &r.anchors[1]);
+        let layers = copper_layers(10);
+        p.board.vias.push(via(
+            "original".into(),
+            "GND",
+            (a.x, a.y),
+            &layers,
+            0,
+            1,
+            ViaKind::Micro,
+            ViaSpec::from_rules(&p.design_rules),
+        ));
+        p.board.traces.push(BoardTrace {
+            id: "blocker".into(),
+            net_name: Some("SIG7".into()),
+            layer: layers[1].clone(),
+            width: 0.9,
+            x1: b.x - 18.,
+            x2: b.x + 18.,
+            y1: b.y,
+            y2: b.y,
+        });
+        let progress = ProgressReporter::new(None, String::new());
+        let initial = p.board.traces.clone();
+        let count = board_connectivity(&p, &lib).open_connections.len();
+        for (nt, fixed) in [(1, BTreeSet::new()), (0, BTreeSet::from(["SIG7".into()]))] {
+            relief::run(&mut p, &lib, &routes, &fixed, nt, &progress);
+            assert_eq!(json!(p.board.traces), json!(initial));
+            assert_eq!(p.board.vias.len(), 1);
+        }
+        relief::run(&mut p, &lib, &routes, &BTreeSet::new(), 0, &progress);
+        assert_eq!(
+            board_connectivity(&p, &lib).open_connections.len(),
+            count - 1
+        );
+        assert_eq!(p.board.vias[0].id, "original");
+        assert_eq!(reservation::gaps(&p), 0);
+        assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
+        assert!(p
+            .board
+            .traces
+            .iter()
+            .any(|t| t.x2 == b.x + 18. && t.y2 == b.y));
+        assert!(p
+            .board
+            .traces
+            .iter()
+            .any(|t| t.x1 == b.x - 18. && t.y1 == b.y));
     }
 
     #[test]
@@ -1380,6 +2387,97 @@ mod tests {
         assert!(!reservation::clear(&crossing, &layers, &paths));
         crossing.layer = layers[3].clone();
         assert!(reservation::clear(&crossing, &layers, &paths));
+    }
+
+    #[test]
+    fn separated_launch_rejoins_and_staggers_around_a_via_keepout() {
+        let (mut p, mut lib) = fixture(5.);
+        lib.get_mut("bga")
+            .unwrap()
+            .footprint_model
+            .as_mut()
+            .unwrap()
+            .pads
+            .retain(|a| a.pin == "7" || a.pin == "12");
+        p.schematic
+            .nets
+            .retain(|n| n.name == "SIG7" || n.name == "SIG12");
+        p.schematic.synchronize_top_module_from_legacy_view();
+        p.board
+            .diff_pair_constraints
+            .push(core_rs::BoardDiffPairConstraint {
+                id: "D".into(),
+                plus_net: "SIG7".into(),
+                minus_net: "SIG12".into(),
+                target_impedance_ohms: 90.,
+                spacing: 1.2,
+                max_skew: 0.01,
+                length_tolerance: 0.01,
+                reference_layer: Some("In1.Cu".into()),
+            });
+        let progress = ProgressReporter::new(None, String::new());
+        p.board.zones.push(plane("GND"));
+        let (mut routes, _, _) = collect_net_routes(&p, &lib, None);
+        apply_widths(&p, &mut routes);
+        let a = &routes.iter().find(|r| r.name == "SIG7").unwrap().anchors[0];
+        let (x, y) = (a.x, a.y);
+        for stagger in [false, true] {
+            let mut q = p.clone();
+            if stagger {
+                q.board.keepouts.push(
+                    serde_json::from_value(json!({
+                        "id":"via-only",
+                        "outline":[[x-0.5,y-0.5],[x+0.5,y-0.5],[x+0.5,y+0.5],[x-0.5,y+0.5]],
+                        "layers":["front_copper"],
+                        "forbid_traces":false,
+                        "forbid_vias":true
+                    }))
+                    .unwrap(),
+                );
+            }
+            pairs::independent(
+                &mut q,
+                &lib,
+                &routes,
+                &BTreeSet::from(["SIG7".into()]),
+                &progress,
+            );
+            assert!(q.board.traces.is_empty() && q.board.vias.is_empty());
+            pairs::independent(&mut q, &lib, &routes, &BTreeSet::new(), &progress);
+            assert!(
+                board_connectivity(&q, &lib).open_connections.is_empty(),
+                "stagger={stagger}"
+            );
+            assert_eq!(reservation::gaps(&q), 0);
+            assert!(reservation::supported(&q, &lib, 0));
+            assert!(routing_issues(&q, &lib).is_empty());
+            assert_eq!(q.board.vias.len(), 8);
+            if stagger {
+                assert!(q.board.vias.iter().all(|v| (v.x - x).hypot(v.y - y) > 1.75));
+                assert!(q
+                    .board
+                    .traces
+                    .iter()
+                    .any(|t| t.layer == "front_copper" && t.net_name.as_deref() == Some("SIG7")));
+            } else {
+                let inner: Vec<_> = q
+                    .board
+                    .traces
+                    .iter()
+                    .filter(|t| t.layer == "in2_copper")
+                    .collect();
+                let up = inner
+                    .iter()
+                    .find(|t| t.net_name.as_deref() == Some("SIG7"))
+                    .unwrap();
+                let down = inner
+                    .iter()
+                    .find(|t| t.net_name.as_deref() == Some("SIG12"))
+                    .unwrap();
+                assert!((up.y2 - up.y1) * (down.y2 - down.y1) < 0.);
+                assert!(inner.iter().any(|t| t.x2 - t.x1 > 30.));
+            }
+        }
     }
 
     #[test]

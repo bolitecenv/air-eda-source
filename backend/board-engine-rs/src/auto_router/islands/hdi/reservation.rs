@@ -73,6 +73,9 @@ pub(in crate::auto_router::islands) fn paint_map(m: &mut Map, paths: &[Corridor]
             if d < inner {
                 if let Some(mask) = &mut m.partial {
                     mask[k] = BLOCK;
+                    if let Some(v) = &mut m.laser {
+                        v[k] = BLOCK;
+                    }
                 }
             }
         });
@@ -94,7 +97,11 @@ pub(super) fn clear(t: &BoardTrace, layers: &[String], paths: &[Corridor]) -> bo
 
 // A nominal GND zone is insufficient after the final refill. Check both
 // legs against the same connected copper region, including escape leads.
-pub(super) fn supported(p: &Project, lib: &HashMap<String, ComponentFootprint>, nt: usize) -> bool {
+pub(in crate::auto_router) fn supported(
+    p: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    nt: usize,
+) -> bool {
     let regions = resolved_copper_regions(p, lib);
     p.board.diff_pair_constraints.iter().all(|pair| {
         let tracks: Vec<_> = p.board.traces[nt..]

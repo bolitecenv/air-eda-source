@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 mod contour;
 mod joints;
 mod polish;
-pub(super) use joints::align_joints;
+pub(super) use joints::{align_joints, align_selected};
 pub(super) use polish::{polish_completed, select_hdi_shortcuts, settle_hdi, smooth_hdi};
 
 type Point = (f64, f64);
@@ -2347,6 +2347,18 @@ mod tests {
         p.board.traces[0].width = 1.52;
         p.board.traces[1].width = 1.6;
         p
+    }
+
+    #[test]
+    fn hdi_joint_filter_uses_net_names_and_respects_locked_segments() {
+        let reporter = super::super::ProgressReporter::new(None, String::new());
+        let mut p = offset_joint();
+        let lib = HashMap::new();
+        align_selected(&mut p, &lib, |i, net| i == 0 || net != "N", &reporter);
+        assert_eq!(ends(&p.board.traces[0])[1], (40., 50.));
+        assert_eq!(ends(&p.board.traces[1])[0], (40.65, 50.25));
+        align_selected(&mut p, &lib, |_, net| net != "N", &reporter);
+        assert_eq!(ends(&p.board.traces[0])[1], ends(&p.board.traces[1])[0]);
     }
 
     #[test]
