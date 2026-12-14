@@ -419,7 +419,7 @@ mod group_cache {
                 }
             }
         }
-        let regions = group_regions(net_name, layer, pours);
+        let regions = group_regions(net_name, layer, pours, true);
         let size = bytes.len()
             + regions
                 .iter()
@@ -458,8 +458,26 @@ mod group_cache {
     }
 }
 
+/// Trial connectivity only needs the copper union. In particular, don't
+/// intersect every island again to attribute it to its source zone(s).
+/// Never use this variant for reporting or exporting zone identities.
+pub(crate) fn trial_regions(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+) -> Vec<CopperRegion> {
+    grouped_pours(crate::board::build_board_pours(project, library))
+        .into_iter()
+        .flat_map(|((net, layer), pours)| group_regions(net, layer, &pours, false))
+        .collect()
+}
+
 /// The regions of one (net, layer) group of pours.
-fn group_regions(net_name: String, layer: String, pours: &[RenderPour]) -> Vec<CopperRegion> {
+fn group_regions(
+    net_name: String,
+    layer: String,
+    pours: &[RenderPour],
+    attribute: bool,
+) -> Vec<CopperRegion> {
     // One integer unit is 0.0001 mm, exactly the Gerber output grid.
     let sources: Vec<(String, IntShapes<i64>)> = pours
         .iter()
@@ -483,9 +501,12 @@ fn group_regions(net_name: String, layer: String, pours: &[RenderPour]) -> Vec<C
     // the answer without an overlay, otherwise the first candidate it
     // shares area with (smallest bounds first). A piece without area, or
     // one no candidate takes, is tested against every region.
-    let mut sources_of: Vec<Vec<usize>> = vec![Vec::new(); shapes.len()];
+    // Every connected component of a single pour belongs to that pour.
+    // Avoid intersecting each island with a board-sized polygon with holes.
+    let single = attribute && sources.len() == 1;
+    let mut sources_of = vec![if single { vec![0usize] } else { vec![] }; shapes.len()];
     let bounds_area = |b: [i64; 4]| (b[2] - b[0]) as i128 * (b[3] - b[1]) as i128;
-    for (source, (_, parts)) in sources.iter().enumerate() {
+    for (source, (_, parts)) in sources.iter().enumerate().filter(|_| attribute && !single) {
         for part in parts {
             let part_bounds = bounds(part);
             let mut containing: Vec<usize> = (0..shapes.len())
@@ -1586,5 +1607,39 @@ mod neck_tests {
             !eroded.iter().any(|r| r.contains_anchor(30., 10.)),
             "hole must not fill"
         );
+    }
+}
+
+#[cfg(test)]
+mod trial_tests {
+    use super::*;
+    #[test]
+    fn trial_union_matches_attributed_regions() {
+        let pour = |id: &str, x: f64| RenderPour {
+            net: "A".into(),
+            layer: "front_copper".into(),
+            id: id.into(),
+            outline: vec![[x, 0.], [x + 10., 0.], [x + 10., 10.], [x, 10.]],
+            edge_clearance: 0.,
+            knockouts: vec![],
+            spokes: vec![],
+            fill_stale: false,
+            regions: None,
+        };
+        let pours = [pour("a", 0.), pour("b", 5.), pour("c", 30.)];
+        for n in 1..=3 {
+            let regions = |attribute| {
+                group_regions("A".into(), "front_copper".into(), &pours[..n], attribute)
+            };
+            let full = regions(true);
+            let trial = regions(false);
+            assert_eq!(full.len(), if n == 3 { 2 } else { 1 });
+            for (a, b) in full.iter().zip(&trial) {
+                assert_eq!(a.shape, b.shape);
+                assert_eq!(a.bounds, b.bounds);
+                assert!(!a.zone_ids.is_empty());
+                assert!(b.zone_ids.is_empty());
+            }
+        }
     }
 }

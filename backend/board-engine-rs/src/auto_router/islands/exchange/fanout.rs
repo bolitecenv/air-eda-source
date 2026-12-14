@@ -163,7 +163,7 @@ pub(super) fn refine(
                 fixed.clone_from(base);
             }
             progress.report(|s| s.step += 1);
-            exchange(&fixed, p, lib, cell, tune, progress);
+            exchange(&fixed, p, lib, cell, tune, progress, None);
             let c = board_connectivity(p, lib);
             let left = c.open_connections.len();
             tracing::debug!(round, cell, left, "fanout repair");

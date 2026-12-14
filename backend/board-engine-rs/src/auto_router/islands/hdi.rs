@@ -1,6 +1,7 @@
 //! Additive HDI routing. A laser drill joins exactly one build-up pair.
 //! Core transfers use the whole buried barrel, never an arbitrary skip via.
 mod cluster;
+pub(super) use cluster::jogs;
 mod merge;
 mod pairs;
 mod reduce;

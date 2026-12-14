@@ -5,9 +5,12 @@
 //! Use project.json --inspect to independently remeasure existing copper.
 //! Use project.json --resume fixed.json to refine the generated suffix of an
 //! existing result. The fixed project must contain the exact copper prefix.
-//! A zero limit runs to completion. A nonzero limit requests cancellation
+//! An omitted or zero limit runs to completion. A nonzero limit requests cancellation
 //! and measures the partial copper after cleanup. Use the same thread count
 //! and time limit for comparisons. The input file is never modified.
+//! Set AIR_MEASURE_PROGRESS=1 for five-second progress reports on stderr.
+//! Committed counts exclude initial plane connections and stitching. Use the
+//! physical start and end counts in stdout for completion percentages.
 //! Set AIR_MEASURE_BOARD_OUT to a new file path to save the final project
 //! for the diagnose_open example. Existing files are never overwritten.
 use board_engine_rs::{
@@ -256,6 +259,23 @@ fn main() {
         });
     }
     let t = Instant::now();
+    if std::env::var_os("AIR_MEASURE_PROGRESS").is_some() {
+        let view = state.clone();
+        let key = p.id.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(5));
+            let guard = view.lock().unwrap();
+            let slot = &guard[&key];
+            eprintln!(
+                "{}s step={} committed={} {} {}",
+                t.elapsed().as_secs(),
+                slot.step,
+                slot.routed,
+                slot.message,
+                slot.current_net
+            );
+        });
+    }
     let (iterations, unresolved, skipped, shorts) = if let Some((nt, nv)) = fixed {
         let rounds = refine_generated_routes(&mut p, &lib, nt, nv, &reporter);
         (rounds, Value::Null, Value::Null, Value::Null)

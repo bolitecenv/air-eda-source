@@ -14,7 +14,7 @@ pub(super) fn jog_count(p: &Project, n: &str) -> usize {
     quality(p, n).jogs
 }
 
-pub(super) fn jogs(p: &Project) -> usize {
+pub(in crate::auto_router::islands) fn jogs(p: &Project) -> usize {
     let nets: BTreeSet<_> = p
         .board
         .traces

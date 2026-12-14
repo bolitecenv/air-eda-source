@@ -630,6 +630,27 @@ pub fn cleanup_routes(
     eligible: &BTreeSet<String>,
     length_nets: &BTreeSet<String>,
 ) -> Vec<BoardTrace> {
+    cleanup_impl(project, library, eligible, length_nets, false)
+}
+
+/// Generate edits together. The caller rechecks all pad partitions, refilled
+/// planes and physical issues before committing any change.
+pub(super) fn propose_dense_cleanup(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    eligible: &BTreeSet<String>,
+    length_nets: &BTreeSet<String>,
+) -> Vec<BoardTrace> {
+    cleanup_impl(project, library, eligible, length_nets, true)
+}
+
+fn cleanup_impl(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    eligible: &BTreeSet<String>,
+    length_nets: &BTreeSet<String>,
+    batch: bool,
+) -> Vec<BoardTrace> {
     if project
         .board
         .parts
@@ -981,6 +1002,9 @@ pub fn cleanup_routes(
             if loses_pad || loses_via || changes_branch || loses_plane {
                 return None;
             }
+            if batch {
+                return Some(replacement);
+            }
             // Refill-aware connectivity is authoritative. Even shortening a foreign
             // track can alter a thermal spoke/island when pours are regenerated;
             // cached contact witnesses cannot prove those resulting connections.
@@ -1171,6 +1195,10 @@ pub fn cleanup_routes(
         }
         traces.extend(replacement.clone());
         chain_edits.push((old_ids, replacement));
+    }
+    if batch {
+        traces.retain(|t| !removed.contains(&t.id));
+        return traces;
     }
     if !removed.is_empty() {
         traces.retain(|t| !removed.contains(&t.id));

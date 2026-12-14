@@ -1,5 +1,6 @@
 //! Additive, fine-pitch A* over physical copper components. A pad, a barrel
 //! or any point along a connected track can be the beginning or end of a path.
+pub(super) mod dense;
 pub(super) mod hdi;
 use super::*;
 use crate::{
@@ -81,6 +82,8 @@ struct Map<'a> {
     prefer_smooth: bool,
     tuning: Option<exchange::Tuning>,
     history: HashMap<usize, u32>,
+    escape_cost: Vec<u8>,
+    launch: Vec<P>,
 }
 
 fn visit(g: &RouteGrid, a: P, b: P, r: f64, mut f: impl FnMut(usize, P)) {
@@ -361,8 +364,14 @@ impl Map<'_> {
             }
             let (x, y) = (u % cols, u % self.n / cols);
             let turn = self.turn_context(u, self.prefer_smooth);
+            let bias = if self.launch.is_empty() {
+                0
+            } else {
+                dense::via_bias(&self.launch, self.pos(u))
+            };
             let mut offer = |v: usize, nc: u32| {
                 let nc = nc
+                    + u32::from(self.escape_cost.get(v).copied().unwrap_or(0))
                     + soft.map_or(0, |(tr, via)| {
                         let foreign = !free(tr[v], id);
                         let hit = u / self.n != v / self.n && !free(via[v % self.n], id);
@@ -433,7 +442,7 @@ impl Map<'_> {
                         } else {
                             0
                         };
-                        offer(l * self.n + u % self.n, cost + via_cost + extra);
+                        offer(l * self.n + u % self.n, cost + via_cost + extra + bias);
                     }
                 }
             }
@@ -472,6 +481,30 @@ fn build_map<'a>(
     pair: Option<[&str; 2]>,
     window: Option<(P, P)>,
 ) -> Option<Map<'a>> {
+    raster_with_via(
+        p,
+        lib,
+        routes,
+        width,
+        cell,
+        rules,
+        pair,
+        window,
+        ripup::via_spec_for_routes(p, routes),
+    )
+}
+#[allow(clippy::too_many_arguments)]
+fn raster_with_via<'a>(
+    p: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    routes: &[NetRoute],
+    width: f64,
+    cell: f64,
+    rules: &'a DesignRulesConfig,
+    pair: Option<[&str; 2]>,
+    window: Option<(P, P)>,
+    via: ViaSpec,
+) -> Option<Map<'a>> {
     let outline = board_outline_polygon(&p.board)?;
     let bounds = |k: usize| {
         outline
@@ -490,7 +523,6 @@ fn build_map<'a>(
     let g = RouteGrid::new(x0, y0, x1, y1, cell);
     let n = g.cols * g.rows;
     let size = n * layers.len();
-    let via = ripup::via_spec_for_routes(p, routes);
     let mut m = Map {
         g,
         layers,
@@ -506,6 +538,8 @@ fn build_map<'a>(
         via,
         tuning: None,
         history: HashMap::new(),
+        escape_cost: Vec::new(),
+        launch: Vec::new(),
         penalize_jogs: p.board.zones.is_empty(),
         prefer_smooth: false,
     };
@@ -611,7 +645,7 @@ fn build_map<'a>(
             },
         );
     }
-    if rules.hdi_steps.is_some() {
+    if rules.hdi_steps.is_some() || dense::enabled(p) {
         hdi::keepouts(&mut m, p);
     }
     for t in p
@@ -821,6 +855,15 @@ fn connect_tuned(
             .then(a.width.total_cmp(&b.width))
             .then(a.anchors.len().cmp(&b.anchors.len()))
     });
+    let staged = dense::enabled(p);
+    let lanes = if staged {
+        dense::lanes(routes)
+    } else {
+        BTreeMap::new()
+    };
+    if !lanes.is_empty() {
+        order.sort_by_key(|(_, r)| lanes.get(&r.name).copied().unwrap_or(usize::MAX));
+    }
     let mut trial = p.clone();
     let regions = resolved_copper_regions(p, lib);
     let mut used: BTreeSet<_> = p
@@ -843,6 +886,7 @@ fn connect_tuned(
     };
     // Local grids are centred on each net's terminals with 2 mm of
     // detour space. Whole-board passes reuse a map across equal widths.
+    let default_via = ripup::via_spec_for_routes(p, routes);
     let mut map: Option<Map> = None;
     let mut added = 0;
     for (idx, r) in order {
@@ -853,7 +897,16 @@ fn connect_tuned(
             slot.step += 1;
             slot.current_net.clone_from(&r.name);
         });
-        if local_priority.is_some() || map.as_ref().is_none_or(|m| m.width != r.width) {
+        let spec = if lanes.contains_key(&r.name) {
+            dense::launch_spec(p, r, routes)
+        } else {
+            default_via
+        };
+        if local_priority.is_some()
+            || map.as_ref().is_none_or(|m| {
+                m.width != r.width || spec.diameter != m.via.diameter || spec.drill != m.via.drill
+            })
+        {
             drop(map.take());
             let window = local_priority.map(|_| {
                 let mut lo = (f64::INFINITY, f64::INFINITY);
@@ -864,7 +917,17 @@ fn connect_tuned(
                 }
                 (lo, hi)
             });
-            map = build_map(
+            let aligned = if staged
+                && local_priority.is_none()
+                && (cell == dense::FINE_CHANNEL || cell == dense::COARSE_CHANNEL)
+                && !lanes.is_empty()
+            {
+                dense::aligned_window(&trial, routes, cell)
+            } else {
+                None
+            };
+            let (window, cell) = aligned.map(|(w, c)| (Some(w), c)).unwrap_or((window, cell));
+            map = raster_with_via(
                 &trial,
                 lib,
                 routes,
@@ -873,6 +936,7 @@ fn connect_tuned(
                 &p.design_rules,
                 None,
                 window,
+                spec,
             );
             if let Some(m) = &mut map {
                 hdi::reservation::paint_map(m, corridors);
@@ -882,6 +946,17 @@ fn connect_tuned(
         m.prefer_smooth = prefer_smooth;
         m.tuning = tuning;
         let net = &r.name;
+        let lane = lanes.get(net);
+        if staged {
+            m.penalize_jogs = true;
+            m.tuning = lane.map(|_| exchange::Tuning::economical());
+            m.escape_cost.clear();
+            m.launch.clear();
+            if let Some(byte) = lane {
+                dense::guide(m, *byte);
+                dense::launches(m, r, routes);
+            }
+        }
         let id = idx as u16 + 1;
         let roots = pour_pad_components(&trial, lib, &regions, net);
         let mut groups = endpoints(m, &trial, lib, net, id, &roots);
@@ -891,7 +966,9 @@ fn connect_tuned(
             }
             groups.sort_by_key(|a| Reverse(a.len()));
             let start = groups.pop().unwrap();
-            let budget = if p.design_rules.hdi_steps.is_some() && cell < 0.7 {
+            let budget = if staged && cell <= 0.41 {
+                850_000
+            } else if p.design_rules.hdi_steps.is_some() && cell < 0.7 {
                 800_000
             } else {
                 350_000
@@ -902,6 +979,18 @@ fn connect_tuned(
             let Some((traces, vias)) = emit(m, &path, net, r.width, &mut next) else {
                 continue;
             };
+            if staged
+                && hdi::reservation::trace_gaps(
+                    trial
+                        .board
+                        .traces
+                        .iter()
+                        .filter(|t| t.net_name.as_ref() == Some(net))
+                        .chain(&traces),
+                ) > 0
+            {
+                continue;
+            }
             for t in &traces {
                 m.trace(t, id);
             }
@@ -952,7 +1041,7 @@ fn protect(
         .map(|net| (*net, pour_pad_components(base, lib, &regions, net).pads))
         .collect();
     let ok = |p: &Project| {
-        let fill = resolved_copper_regions(p, lib);
+        let fill = crate::common::pour_geometry::trial_regions(p, lib);
         old.iter().all(|(net, pads)| {
             bridge::preserves_groups(pads, &pour_pad_components(p, lib, &fill, net).pads)
         })
@@ -980,9 +1069,14 @@ fn protect(
     let mut groups: Vec<_> = groups.into_iter().collect();
     groups.sort_by_key(|(net, (ts, vs))| (!zones.contains(net), ts.len() + vs.len()));
     let mut result = base.clone();
-    let mut stack = vec![groups.as_slice()];
+    // The whole batch already failed. Split it before the first retry.
+    let (left, right) = groups.split_at(groups.len() / 2);
+    let mut stack = vec![right, left];
     let mut rejected = 0;
     while let Some(batch) = stack.pop() {
+        if batch.is_empty() {
+            continue;
+        }
         if progress.is_cancelled() {
             return;
         }
@@ -1021,6 +1115,14 @@ pub(super) fn candidate(
     // repairs. Keep the existing topology on ties between incomplete routes.
     if progress.is_cancelled() {
         return None;
+    }
+    if dense::enabled(base) {
+        if let Some(result) = dense::route(base, lib, progress) {
+            return Some(result);
+        }
+        if progress.is_cancelled() {
+            return None;
+        }
     }
     let smooth = initial_candidate(base, lib, progress, true);
     if progress.is_cancelled() {
@@ -1111,30 +1213,45 @@ fn initial_candidate(
     if !cleanup::physical_issue_fingerprints(&trial, lib).is_subset(&baseline) {
         return None;
     }
+    pack(
+        base,
+        trial,
+        after
+            .open_connections
+            .into_iter()
+            .map(|c| UnroutedConnection {
+                net: c.net_name,
+                from: c.from,
+                to: c.to,
+            })
+            .collect(),
+        routes.len(),
+        progress,
+    )
+}
+
+fn pack(
+    base: &Project,
+    mut trial: Project,
+    unrouted_connections: Vec<UnroutedConnection>,
+    nets_routed: usize,
+    progress: &ProgressReporter,
+) -> Option<RouteCandidate> {
     let traces = trial.board.traces.split_off(base.board.traces.len());
     let vias = trial.board.vias.split_off(base.board.vias.len());
     let wirelength = traces
         .iter()
         .map(|t| (t.x1 - t.x2).hypot(t.y1 - t.y2))
         .sum();
-    let unrouted_connections: Vec<_> = after
-        .open_connections
-        .into_iter()
-        .map(|c| UnroutedConnection {
-            net: c.net_name,
-            from: c.from,
-            to: c.to,
-        })
-        .collect();
     progress
-        .report(|slot| slot.routed = before.open_connections.len() - unrouted_connections.len());
+        .report(|slot| slot.routed = slot.total_conns.saturating_sub(unrouted_connections.len()));
     Some(RouteCandidate {
         traces,
         vias,
         fallbacks: unrouted_connections.len(),
         unrouted_connections,
         wirelength,
-        nets_routed: routes.len(),
+        nets_routed,
     })
 }
 
@@ -1173,6 +1290,8 @@ mod tests {
             prefer_smooth: true,
             tuning: None,
             history: HashMap::new(),
+            escape_cost: Vec::new(),
+            launch: Vec::new(),
         }
     }
 

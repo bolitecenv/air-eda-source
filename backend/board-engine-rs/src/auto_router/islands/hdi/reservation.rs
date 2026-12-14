@@ -122,9 +122,15 @@ pub(super) fn supported(p: &Project, lib: &HashMap<String, ComponentFootprint>, 
 
 // Count overlapping but non-coincident 45-degree tips. Branch points
 // and aligned endpoints are not loose tips.
-pub(super) fn gaps(p: &Project) -> usize {
+pub(in crate::auto_router) fn gaps(p: &Project) -> usize {
+    trace_gaps(&p.board.traces)
+}
+
+pub(in crate::auto_router) fn trace_gaps<'a>(
+    traces: impl IntoIterator<Item = &'a BoardTrace>,
+) -> usize {
     let mut groups = BTreeMap::new();
-    for t in &p.board.traces {
+    for t in traces {
         let Some(n) = t.net_name.as_deref() else {
             continue;
         };

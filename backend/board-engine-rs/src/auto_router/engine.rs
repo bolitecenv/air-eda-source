@@ -90,6 +90,9 @@ pub fn refine_generated_routes(
         .open_connections
         .len();
     progress.mark_started(1, gaps, 7);
+    if islands::dense::enabled(project) {
+        return islands::dense::resume(project, library, fixed_traces, fixed_vias, progress);
+    }
     let rounds = islands::finish(
         project,
         library,
@@ -215,7 +218,8 @@ pub fn autoroute_project(
             });
             direct_route_pass(&routes, layer)
         };
-        if use_grid {
+        let guarded = used_fine && islands::dense::enabled(project);
+        if use_grid && !(guarded && progress.is_cancelled()) {
             progress.report(|p| {
                 p.message = "配線を仕上げ中…".to_string();
                 p.partial_traces = cand.traces.clone();
@@ -229,27 +233,12 @@ pub fn autoroute_project(
             let mut scratch = project.clone();
             scratch.board.traces = kept_traces.iter().chain(&cand.traces).cloned().collect();
             scratch.board.vias = kept_vias.iter().chain(&cand.vias).cloned().collect();
-            let cleaned =
-                super::cleanup::cleanup_routes(&scratch, library, &eligible, &length_nets);
-            scratch.board.traces = cleaned;
+            let checkpoint = guarded.then(|| scratch.clone());
             let kept_ids: BTreeSet<_> = kept_traces.iter().map(|t| t.id.as_str()).collect();
-            let mut eligible: BTreeSet<String> = scratch
-                .board
-                .traces
-                .iter()
-                .filter(|t| !kept_ids.contains(t.id.as_str()))
-                .map(|t| t.id.clone())
-                .collect();
-            let eligible_vias: BTreeSet<String> = cand.vias.iter().map(|v| v.id.clone()).collect();
-            if super::cleanup::collapse_redundant_vias(
-                &mut scratch,
-                library,
-                &mut eligible,
-                &eligible_vias,
-                &length_nets,
-            ) {
+            let mut eligible: BTreeSet<String> = eligible;
+            if guarded {
                 scratch.board.traces =
-                    super::cleanup::cleanup_routes(&scratch, library, &eligible, &length_nets);
+                    cleanup::propose_dense_cleanup(&scratch, library, &eligible, &length_nets);
                 eligible = scratch
                     .board
                     .traces
@@ -257,14 +246,45 @@ pub fn autoroute_project(
                     .filter(|t| !kept_ids.contains(t.id.as_str()))
                     .map(|t| t.id.clone())
                     .collect();
+            } else {
+                let cleaned =
+                    super::cleanup::cleanup_routes(&scratch, library, &eligible, &length_nets);
+                scratch.board.traces = cleaned;
+
+                eligible = scratch
+                    .board
+                    .traces
+                    .iter()
+                    .filter(|t| !kept_ids.contains(t.id.as_str()))
+                    .map(|t| t.id.clone())
+                    .collect();
+                let eligible_vias: BTreeSet<String> =
+                    cand.vias.iter().map(|v| v.id.clone()).collect();
+                if super::cleanup::collapse_redundant_vias(
+                    &mut scratch,
+                    library,
+                    &mut eligible,
+                    &eligible_vias,
+                    &length_nets,
+                ) {
+                    scratch.board.traces =
+                        super::cleanup::cleanup_routes(&scratch, library, &eligible, &length_nets);
+                    eligible = scratch
+                        .board
+                        .traces
+                        .iter()
+                        .filter(|t| !kept_ids.contains(t.id.as_str()))
+                        .map(|t| t.id.clone())
+                        .collect();
+                }
+                super::terminal_opt::optimize_terminals(
+                    &mut scratch,
+                    library,
+                    &eligible,
+                    &eligible_vias,
+                    &length_nets,
+                );
             }
-            super::terminal_opt::optimize_terminals(
-                &mut scratch,
-                library,
-                &eligible,
-                &eligible_vias,
-                &length_nets,
-            );
             let direct = bridge::close_gaps(&mut scratch, library, &routes, &length_nets);
             let local = bridge::repair_pass(
                 &mut scratch,
@@ -343,6 +363,28 @@ pub fn autoroute_project(
                     |_, id| kept_ids.contains(id),
                     progress,
                 );
+            }
+            if let Some(checkpoint) = checkpoint {
+                islands::dense::finalize(
+                    &checkpoint,
+                    &mut scratch,
+                    library,
+                    &routes,
+                    kept_traces.len(),
+                    kept_vias.len(),
+                    progress,
+                );
+                cand.unrouted_connections =
+                    crate::common::connectivity::board_connectivity(&scratch, library)
+                        .open_connections
+                        .into_iter()
+                        .map(|c| UnroutedConnection {
+                            net: c.net_name,
+                            from: c.from,
+                            to: c.to,
+                        })
+                        .collect();
+                cand.fallbacks = cand.unrouted_connections.len();
             }
             let kept_via_ids: BTreeSet<_> = kept_vias.iter().map(|v| v.id.as_str()).collect();
             cand.vias = scratch

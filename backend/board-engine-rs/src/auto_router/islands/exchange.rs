@@ -156,6 +156,28 @@ fn displace(
     Some(victims)
 }
 
+pub(super) fn dense_pass(
+    base: &Project,
+    p: &mut Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    pass: dense::Pass,
+    progress: &ProgressReporter,
+) -> Vec<BTreeSet<String>> {
+    let mut changes = Vec::new();
+    let (cell, reverse, protect_vias) = match pass {
+        dense::Pass::Forward(cell) => (cell, false, true),
+        dense::Pass::Reverse(cell) => (cell, true, true),
+        dense::Pass::MoveVias(cell) => (cell, true, false),
+    };
+    let tune = Tuning {
+        reverse,
+        protect_vias,
+        ..Tuning::quick()
+    };
+    exchange(base, p, lib, cell, tune, progress, Some(&mut changes));
+    changes
+}
+
 fn exchange(
     base: &Project,
     p: &mut Project,
@@ -163,9 +185,11 @@ fn exchange(
     cell: f64,
     tune: Tuning,
     progress: &ProgressReporter,
+    mut changes: Option<&mut Vec<BTreeSet<String>>>,
 ) {
     let before = board_connectivity(p, lib);
     let alt = tune.reverse;
+    let dense_board = changes.is_some();
 
     let names = before.nets.iter().map(|n| n.net_name.clone()).collect();
     let (mut routes, _, _) = collect_net_routes(p, lib, Some(&names));
@@ -252,7 +276,15 @@ fn exchange(
     let mut wins = 0;
     let mut probed = 0;
     let mut count = 0;
-    for r in &routes {
+    let mut order: Vec<_> = routes.iter().collect();
+    if dense_board {
+        let lanes = dense::lanes(&routes);
+        order.sort_by_key(|r| lanes.get(&r.name).copied().unwrap_or(usize::MAX));
+    }
+    for r in order {
+        if dense_board && nets::is_power_net(&r.name) {
+            continue;
+        }
         if progress.is_cancelled() {
             return;
         }
@@ -328,6 +360,9 @@ fn exchange(
             let Some(victims) = displace(&mut trial, nt, nv, ts, vs, tune) else {
                 continue;
             };
+            if dense_board && victims.iter().any(|n| nets::is_power_net(n)) {
+                continue;
+            }
             probed += 1;
             let mut todo: std::collections::VecDeque<_> = victims.into_iter().collect();
             let mut locked = BTreeSet::from([net.clone()]);
@@ -452,7 +487,10 @@ fn exchange(
                     let Some(displaced) = displace(&mut trial, nt, nv, ts, vs, tune) else {
                         break;
                     };
-                    if displaced.iter().any(|v| locked.contains(v)) {
+                    if displaced
+                        .iter()
+                        .any(|v| locked.contains(v) || (dense_board && nets::is_power_net(v)))
+                    {
                         break;
                     }
                     todo.extend(displaced);
@@ -471,8 +509,24 @@ fn exchange(
                     ok = true;
                 }
             }
+            if ok && dense_board && hdi::reservation::gaps(&trial) > 0 {
+                ok = false;
+            }
             if ok {
                 *p = trial;
+                if let Some(sets) = changes.as_deref_mut() {
+                    // Each displaced net belongs to the same transaction as its
+                    // blocker. Merge earlier transactions sharing any member.
+                    sets.retain(|set| {
+                        if set.is_disjoint(&locked) {
+                            true
+                        } else {
+                            locked.extend(set.iter().cloned());
+                            false
+                        }
+                    });
+                    sets.push(locked);
+                }
                 wins += 1;
             } else if fails
                 < if tune.compact {
@@ -633,7 +687,7 @@ pub(in crate::auto_router) fn finish(
             if tune.protect_vias {
                 trial.clone_from(p);
             }
-            exchange(&base, &mut trial, lib, pitch, tune, progress);
+            exchange(&base, &mut trial, lib, pitch, tune, progress, None);
             if progress.is_cancelled() {
                 break 'passes;
             }
