@@ -272,6 +272,7 @@ mod tests {
             symbol_ref: None,
         });
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "tr-1".to_string(),
             net_name: Some("VCC".to_string()),
             layer: "front_copper".to_string(),

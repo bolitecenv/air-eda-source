@@ -54,6 +54,7 @@ fn copper_drc_flags_crossing_nets_as_short() {
         flipped: false,
     });
     let mk = |id: &str, net: &str, x1, y1, x2, y2| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "front_copper".into(),
         width: 2.4,
@@ -102,6 +103,7 @@ fn copper_drc_ignores_same_net_and_wide_spacing() {
         flipped: false,
     });
     let mk = |id: &str, net: &str, y| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "front_copper".into(),
         width: 2.4,
@@ -153,6 +155,7 @@ fn copper_drc_flags_track_outside_outline() {
     });
     // Board outline square 0..100.
     let edge = |id: &str, x1, y1, x2, y2| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "board_outline".into(),
         width: 1.0,
@@ -174,6 +177,7 @@ fn copper_drc_flags_track_outside_outline() {
     project.board.traces.push(edge("e4", 0.0, 100.0, 0.0, 0.0));
     // A track that runs outside the top edge (y = -20).
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "t-out".into(),
         layer: "front_copper".into(),
         width: 2.4,

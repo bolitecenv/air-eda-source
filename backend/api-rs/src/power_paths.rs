@@ -318,6 +318,7 @@ mod tests {
     fn project(width_mm: f64) -> Project {
         let mut project = Project::default();
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "sw".into(),
             layer: "front_copper".into(),
             width: width_mm * 10.0,

@@ -212,6 +212,9 @@ pub(super) fn supported(
     region: &crate::common::pour_geometry::CopperRegion,
     vias: &[BoardVia],
 ) -> bool {
+    if t.bulge != 0. {
+        return t.chords().iter().all(|part| supported(p, part, reference, region, vias));
+    }
     let mut segment = t.clone();
     let d = (t.x2 - t.x1).hypot(t.y2 - t.y1);
     if d < 1e-6 {
@@ -509,6 +512,7 @@ fn propose(
                 return None;
             }
             result.push(BoardTrace {
+                bulge: 0.0,
                 id,
                 net_name: pad.net.clone(),
                 layer: layers[if pad.side == "back" {
@@ -533,6 +537,7 @@ fn propose(
                 return None;
             }
             result.push(BoardTrace {
+                bulge: 0.0,
                 id,
                 net_name: Some(name.into()),
                 width,

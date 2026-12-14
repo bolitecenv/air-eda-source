@@ -770,6 +770,7 @@ pub(super) fn endpoint_drag(
     let mut working = project.clone();
     working.board.traces.retain(|t| !removed.contains(&t.id));
     let mut preserved_prefix = interior_split.map(|split_pt| BoardTrace {
+        bulge: 0.0,
         id: "__preserved-prefix__".into(),
         layer: trace.layer.clone(),
         width: trace.width,
@@ -946,6 +947,7 @@ pub(super) fn endpoint_drag(
                         {
                             for s in &segs {
                                 seq_board.board.traces.push(BoardTrace {
+                                    bulge: 0.0,
                                     id: next_board_id(&seq_board.board, "drag-trace"),
                                     layer: trace.layer.clone(),
                                     width,
@@ -1083,6 +1085,7 @@ pub(super) fn endpoint_drag(
     }
     for (width, segment) in emitted {
         trace_segs.push(BoardTrace {
+            bulge: 0.0,
             id: String::new(),
             layer: trace.layer.clone(),
             width,

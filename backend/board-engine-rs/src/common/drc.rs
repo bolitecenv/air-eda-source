@@ -49,6 +49,8 @@ fn board_copper_drc_with_limit(
     library: &HashMap<String, ComponentFootprint>,
     cap: usize,
 ) -> Vec<ValidationIssue> {
+    let linear = project.linear_copper();
+    let project = linear.as_ref();
     let dr = &project.design_rules;
     let clearance = dr.min_clearance;
     let edge_clearance = dr.min_edge_clearance;
@@ -1075,6 +1077,7 @@ mod zone_tests {
         let mut project = project_with_zones(vec![]);
         project.board.traces = (0..13)
             .map(|i| BoardTrace {
+                bulge: 0.0,
                 id: format!("trace-{i}"),
                 net_name: Some(format!("N{i}")),
                 layer: "front_copper".into(),
@@ -1377,7 +1380,7 @@ pub fn diff_pair_constraint_drc(project: &Project) -> Vec<ValidationIssue> {
                 .filter(|trace| {
                     trace.net_name.as_deref() == Some(name) && trace.layer.ends_with("_copper")
                 })
-                .map(|trace| (trace.x2 - trace.x1).hypot(trace.y2 - trace.y1))
+                .map(|trace| trace.length())
                 .sum::<f64>()
         };
         let plus = length(&pair.plus_net);
@@ -1903,6 +1906,7 @@ mod drill_spacing_tests {
         for i in 0..45 {
             let y = 10.0 + (i as f64) * 5.0;
             p.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: format!("thin-{i}"),
                 layer: "front_copper".into(),
                 width: 0.5,
@@ -1970,6 +1974,7 @@ mod diff_pair_tests {
         assert!(diff_pair_constraint_drc(&project).is_empty());
         project.board.traces = vec![
             BoardTrace {
+                bulge: 0.0,
                 id: "p".into(),
                 layer: "front_copper".into(),
                 width: 2.0,
@@ -1980,6 +1985,7 @@ mod diff_pair_tests {
                 y2: 0.0,
             },
             BoardTrace {
+                bulge: 0.0,
                 id: "n".into(),
                 layer: "front_copper".into(),
                 width: 2.0,
@@ -2152,6 +2158,7 @@ mod diff_pair_tests {
             flipped: false,
         });
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "near-pad".to_string(),
             layer: layer.to_string(),
             width: 2.0,
@@ -2297,6 +2304,7 @@ mod diff_pair_tests {
 
         // A via on an inner-layer trace: the report names the trace, not just its net.
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "inner-gh".to_string(),
             layer: "in1_copper".to_string(),
             width: 2.0,
@@ -2453,6 +2461,7 @@ mod diff_pair_tests {
         project.board.diff_pair_constraints.push(pair()); // 2 canvas units
         project.board.traces = vec![
             BoardTrace {
+                bulge: 0.0,
                 id: "p".into(),
                 layer: "front_copper".into(),
                 width: 1.0,
@@ -2464,6 +2473,7 @@ mod diff_pair_tests {
             },
             // centre spacing 3 => edge gap 2; below normal 2.5 clearance, but valid pair spacing
             BoardTrace {
+                bulge: 0.0,
                 id: "n".into(),
                 layer: "front_copper".into(),
                 width: 1.0,
@@ -2490,6 +2500,7 @@ mod diff_pair_tests {
         project.board.diff_pair_constraints.push(pair());
         project.board.traces = vec![
             BoardTrace {
+                bulge: 0.0,
                 id: "p".into(),
                 layer: "front_copper".into(),
                 width: 1.0,
@@ -2501,6 +2512,7 @@ mod diff_pair_tests {
             },
             // Route offsets can yield 1.9999999999 instead of the requested 2.0 canvas gap.
             BoardTrace {
+                bulge: 0.0,
                 id: "n".into(),
                 layer: "front_copper".into(),
                 width: 1.0,
@@ -2522,6 +2534,7 @@ mod diff_pair_tests {
         project.board.parts.push(board_part());
         project.board.diff_pair_constraints.push(pair());
         let trace = |id: &str, net: &str, y: f64| BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             layer: "front_copper".into(),
             width: 1.0,
@@ -2878,4 +2891,40 @@ fn component_height_issues(
         }
     }
     issues
+}
+
+#[cfg(test)]
+mod arc_tests {
+    use super::*;
+    #[test]
+    fn copper_check_follows_the_sweep_instead_of_its_chord() {
+        let mut p = Project::default();
+        let arc = BoardTrace {
+            id: "curve".into(),
+            layer: "front_copper".into(),
+            net_name: Some("A".into()),
+            x1: 100.,
+            y1: 100.,
+            x2: 140.,
+            y2: 100.,
+            bulge: 1.,
+            width: 1.,
+        };
+        let probe = BoardTrace {
+            id: "probe".into(),
+            net_name: Some("B".into()),
+            x1: 120.,
+            x2: 120.,
+            y1: 98.,
+            y2: 102.,
+            bulge: 0.,
+            ..arc.clone()
+        };
+        p.board.traces = vec![arc, probe];
+        let lib = HashMap::new();
+        assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
+        p.board.traces[1].y1 = 78.;
+        p.board.traces[1].y2 = 82.;
+        assert!(!board_copper_drc_uncapped(&p, &lib).is_empty());
+    }
 }

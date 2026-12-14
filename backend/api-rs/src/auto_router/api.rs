@@ -859,6 +859,7 @@ mod length_tune_api_tests {
             ..Project::default()
         };
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "stored-run".into(),
             layer: "front_copper".into(),
             width: 2.0,
@@ -869,6 +870,7 @@ mod length_tune_api_tests {
             y2: 0.0,
         });
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "silk-run".into(),
             layer: "silkscreen".into(),
             width: 2.0,
@@ -961,6 +963,7 @@ mod length_tune_api_tests {
         project.board.layer_count = 2;
         for (id, net, y) in [("p", "USB_P", 0.0), ("n", "USB_N", 20.0)] {
             project.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: id.into(),
                 layer: "front_copper".into(),
                 width: 2.0,

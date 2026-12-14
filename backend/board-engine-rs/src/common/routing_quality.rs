@@ -498,6 +498,7 @@ mod tests {
 
     fn trace(id: &str, a: Point, b: Point) -> BoardTrace {
         BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             net_name: Some("N".into()),
             layer: "front_copper".into(),

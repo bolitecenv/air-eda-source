@@ -135,6 +135,7 @@ pub fn authored_silk_drc(
                 let id = format!("{}-s{i}-{j}", text.id);
                 text_locations.insert(id.clone(), (text.id.clone(), text.owner_part_id.clone()));
                 authored.push(core_rs::BoardTrace {
+                    bulge: 0.0,
                     id,
                     layer: layer.clone(),
                     net_name: None,

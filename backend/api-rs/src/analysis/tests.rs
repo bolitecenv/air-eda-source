@@ -458,6 +458,7 @@ fn emc_snapshot() -> Snapshot {
         ("ground", "back_copper", "GND"),
     ] {
         s.project.board.traces.push(core_rs::BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             layer: layer.into(),
             net_name: Some(net.into()),

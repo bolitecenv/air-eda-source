@@ -1721,9 +1721,12 @@ pub struct BoardPartLock {
     pub anchor: Option<[f64; 2]>,
 }
 
-/// A straight segment: a copper track (`net_name` set) or a board drawing (graphics).
+/// A line or circular arc: a copper track (`net_name` set) or a board drawing (graphics).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BoardTrace {
+    /// tan(signed sweep / 4); positive is clockwise in canvas coordinates.
+    #[serde(default, skip_serializing_if = "BoardTrace::straight")]
+    pub bulge: f64,
     pub id: String,
     /// e.g. "front_copper" | "back_copper" | "board_outline" | "silkscreen".
     pub layer: String,

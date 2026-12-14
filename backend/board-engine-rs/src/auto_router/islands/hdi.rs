@@ -1347,6 +1347,7 @@ mod tests {
             ));
         }
         p.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "ar-crossing".into(),
             layer: layers[1].clone(),
             net_name: Some(r.name.clone()),
@@ -1394,6 +1395,7 @@ mod tests {
             ));
         }
         p.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "ar-crossing".into(),
             layer: layers[1].clone(),
             net_name: Some(r.name.clone()),
@@ -1731,6 +1733,7 @@ mod tests {
         for k in 0..8 {
             let (dy, dx) = (k as f64 * std::f64::consts::FRAC_PI_4).sin_cos();
             p.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: "exit".into(),
                 layer: layers[2].clone(),
                 net_name: a.net.clone(),
@@ -1795,6 +1798,7 @@ mod tests {
         let signal = routes.iter().find(|r| r.name == "SIG17").unwrap();
         let y = signal.anchors[0].y;
         let track = |net: &str, z: usize, y: f64, x: f64| BoardTrace {
+            bulge: 0.0,
             id: net.into(),
             net_name: Some(net.into()),
             layer: layers[z].clone(),
@@ -1911,6 +1915,7 @@ mod tests {
             ));
             for z in [0, 2] {
                 p.board.traces.push(BoardTrace {
+                    bulge: 0.0,
                     id: format!("trace-{i}-{z}"),
                     net_name: Some("SIG12".into()),
                     layer: layers[z].clone(),
@@ -1980,6 +1985,7 @@ mod tests {
             ViaSpec::from_rules(&p.design_rules),
         ));
         p.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "existing".into(),
             net_name: Some("GND".into()),
             layer: layers[0].clone(),
@@ -2027,6 +2033,7 @@ mod tests {
         let layer = copper_layers(10)[2].clone();
         for (i, w) in pts.windows(2).enumerate() {
             p.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: format!("ar-path-{i}"),
                 net_name: Some("SIG12".into()),
                 layer: layer.clone(),
@@ -2167,6 +2174,7 @@ mod tests {
             ViaSpec::from_rules(&p.design_rules),
         ));
         p.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "blocker".into(),
             net_name: Some("SIG7".into()),
             layer: layers[1].clone(),
@@ -2539,6 +2547,7 @@ mod tests {
             .flat_map(|r| r.anchors.iter())
             .fold((0., 0.), |(x, y), a| (x + a.x / 4., y + a.y / 4.));
         detour.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "fixed".into(),
             layer: "in2_copper".into(),
             net_name: Some("wall".into()),
@@ -2689,6 +2698,7 @@ mod tests {
             ));
         }
         p.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "ar-hop".into(),
             net_name: Some("SIG12".into()),
             layer: layers[1].clone(),
@@ -2751,6 +2761,7 @@ mod tests {
             ));
         }
         p.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "ar-hop".into(),
             net_name: Some("SIG12".into()),
             layer: layers[7].clone(),
@@ -2797,6 +2808,7 @@ mod tests {
         ];
         for (i, w) in path.windows(2).enumerate() {
             p.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: format!("ar-local-{i}"),
                 net_name: Some(r.name.clone()),
                 layer: "front_copper".into(),
@@ -2878,6 +2890,7 @@ mod tests {
             let r = routes.iter().find(|r| r.name == n).unwrap();
             let (a, b) = (&r.anchors[0], &r.anchors[1]);
             BoardTrace {
+                bulge: 0.0,
                 id: id.into(),
                 net_name: Some(n.into()),
                 layer: "front_copper".into(),
@@ -2953,6 +2966,7 @@ mod tests {
                 ));
             }
             p.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: format!("ar-{}", r.name),
                 net_name: Some(r.name.clone()),
                 layer: layers[1].clone(),

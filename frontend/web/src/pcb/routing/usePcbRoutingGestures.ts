@@ -452,6 +452,13 @@ export function usePcbRoutingGestures({
   }
 
   async function commitConnectedTraceDrag(drag: NonNullable<typeof routeDragRef.current>) {
+    // Connected drag rebuilds straight runs and cannot retain a circular sweep.
+    if (drag.group.some(t => t.bulge)) {
+      setRouteDragPreview([]);
+      setRouteDragRemovedIds([]);
+      setStatus(uiText('円弧を含む配線は接続を保つドラッグに未対応です。', 'Connected drag does not yet support arcs.'));
+      return;
+    }
     if (blocksDragForInteriorContacts(drag, traces, vias, livePads)) {
       setRouteDragPreview([]);
       setRouteDragRemovedIds([]);

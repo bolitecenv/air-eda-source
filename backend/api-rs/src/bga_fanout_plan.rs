@@ -814,6 +814,7 @@ fn plan_bga_fanout(
                 continue;
             }
             let trace = (!in_pad).then(|| BoardTrace {
+                bulge: 0.0,
                 id: format!("bga-{tag}-{pin}-trace"),
                 layer: layer.into(),
                 width,

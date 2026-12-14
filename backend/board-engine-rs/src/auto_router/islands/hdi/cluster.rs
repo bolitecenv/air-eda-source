@@ -392,6 +392,7 @@ mod tests {
         let points = [(0., 0.), (8., 0.), (12., 4.), (20., 4.)];
         for (i, w) in points.windows(2).enumerate() {
             p.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: i.to_string(),
                 net_name: Some("N".into()),
                 layer: "front_copper".into(),

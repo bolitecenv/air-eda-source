@@ -130,7 +130,7 @@ pub(in crate::auto_router) fn supported(
 // Count overlapping but non-coincident 45-degree tips. Branch points
 // and aligned endpoints are not loose tips.
 pub(in crate::auto_router) fn gaps(p: &Project) -> usize {
-    trace_gaps(&p.board.traces)
+    trace_gaps(&p.linear_copper().board.traces)
 }
 
 pub(in crate::auto_router) fn trace_gaps<'a>(
@@ -181,7 +181,7 @@ pub(super) fn prioritize(p: &mut Project, nt: usize, nv: usize) {
         let length: f64 = p.board.traces[nt..]
             .iter()
             .filter(|t| t.net_name.as_ref().is_some_and(|n| names.contains(&n)))
-            .map(|t| (t.x2 - t.x1).hypot(t.y2 - t.y1))
+            .map(BoardTrace::length)
             .sum();
         if length > 0. {
             runs.push((length, names));
@@ -324,6 +324,7 @@ mod tests {
     fn touching_tips_are_not_aligned_or_a_branch() {
         let mut p = Project::new("overlapping tips");
         let trace = |id: &str, a: P, b: P| BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             layer: "front_copper".into(),
             net_name: Some("N".into()),

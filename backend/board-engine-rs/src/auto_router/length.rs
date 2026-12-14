@@ -44,7 +44,7 @@ pub fn net_total_length(project: &Project, net: &str) -> f64 {
         .traces
         .iter()
         .filter(|trace| trace.net_name.as_deref() == Some(net))
-        .map(|trace| (trace.x2 - trace.x1).hypot(trace.y2 - trace.y1))
+        .map(|trace| trace.length())
         .sum()
 }
 
@@ -518,7 +518,7 @@ pub fn resolve_length_tune_run(
     };
     let normalise = |trace: &BoardTrace| -> Option<LengthTuneRun> {
         let net = trace.net_name.clone()?;
-        if net.is_empty() || !is_visible(trace) || !is_persisted_copper_layer(project, &trace.layer)
+        if trace.bulge != 0. || net.is_empty() || !is_visible(trace) || !is_persisted_copper_layer(project, &trace.layer)
         {
             return None;
         }
@@ -527,7 +527,7 @@ pub fn resolve_length_tune_run(
         }
         let horizontal = (trace.y1 - trace.y2).abs() < 0.01;
         let vertical = (trace.x1 - trace.x2).abs() < 0.01;
-        let run_len = (trace.x2 - trace.x1).hypot(trace.y2 - trace.y1);
+        let run_len = trace.length();
         if (!horizontal && !vertical) || run_len < LENGTH_TUNE_MIN_RUN_LENGTH {
             return None;
         }
@@ -652,6 +652,7 @@ pub fn commit_length_tune(
         .windows(2)
         .enumerate()
         .map(|(index, points)| BoardTrace {
+            bulge: 0.0,
             id: format!("lt-{}-{}-{}", run.net, sequence, index + 1),
             layer: run.layer.clone(),
             width: run.width,
@@ -862,6 +863,7 @@ fn add_serpentine_pass(
             (trace.layer.starts_with("front_copper")
                 || trace.layer.starts_with("back_copper")
                 || trace.layer.starts_with("in"))
+                && trace.bulge == 0.
                 && !used_run_ids.contains(&trace.id)
                 && !removed_ids.contains(&trace.id)
         })
@@ -1000,6 +1002,7 @@ fn add_serpentine_pass(
                     }
                 };
                 added.push(BoardTrace {
+                    bulge: 0.0,
                     id,
                     layer: run.layer.clone(),
                     width: trace_w,
@@ -1273,6 +1276,7 @@ mod tests {
             ..Project::default()
         };
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "a".into(),
             layer: "front_copper".into(),
             width: 2.0,
@@ -1283,6 +1287,7 @@ mod tests {
             y2: 0.0,
         });
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "b".into(),
             layer: "front_copper".into(),
             width: 2.0,
@@ -1293,6 +1298,7 @@ mod tests {
             y2: 0.0,
         });
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "c".into(),
             layer: "front_copper".into(),
             width: 2.0,
@@ -1344,6 +1350,7 @@ mod tests {
             ..Project::default()
         };
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "a".into(),
             layer: "front_copper".into(),
             width: 2.0,
@@ -1354,6 +1361,7 @@ mod tests {
             y2: 40.0, // 50 long
         });
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "b".into(),
             layer: "front_copper".into(),
             width: 2.0,
@@ -1364,6 +1372,7 @@ mod tests {
             y2: 60.0, // 20 long
         });
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "c".into(),
             layer: "front_copper".into(),
             width: 2.0,
@@ -1391,6 +1400,7 @@ mod tests {
             Default::default(),
         ));
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "short".into(),
             layer: "front_copper".into(),
             width: 1.6,
@@ -1422,6 +1432,7 @@ mod tests {
         for (x, y) in [(50., 150.), (150., 150.), (150., 50.)] {
             let mut board = Project::default();
             board.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: "run".into(),
                 layer: "front_copper".into(),
                 width: 0.8,
@@ -1462,6 +1473,7 @@ mod tests {
             ..Project::default()
         };
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "ar-N1-0".into(),
             layer: "front_copper".into(),
             width: 2.0,
@@ -1515,6 +1527,7 @@ mod tests {
             ..Project::default()
         };
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "stored-run".into(),
             layer: "front_copper".into(),
             width: 2.4,
@@ -1562,6 +1575,7 @@ mod tests {
             ..Project::default()
         };
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "stored-run".into(),
             layer: "front_copper".into(),
             width: 2.4,
@@ -1586,6 +1600,7 @@ mod tests {
         project.design_rules.min_track_width = 2.0;
         project.board.traces.extend([
             BoardTrace {
+                bulge: 0.0,
                 id: "silk".into(),
                 layer: "silkscreen".into(),
                 width: 2.0,
@@ -1596,6 +1611,7 @@ mod tests {
                 y2: 0.0,
             },
             BoardTrace {
+                bulge: 0.0,
                 id: "too-thin".into(),
                 layer: "front_copper".into(),
                 width: 1.5,

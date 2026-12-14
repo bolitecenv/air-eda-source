@@ -1798,7 +1798,14 @@ pub(crate) fn generate_gerber_files_with_process(
             let idx = layer_index(&trace.layer, layer_count);
             let builder = &mut copper[idx];
             builder.copper_metadata(Some("Conductor"), trace.net_name.as_deref(), None);
-            emit_line(builder, &line);
+            if let Some(center) = trace.arc_center() {
+                emit_arc(
+                    builder, [trace.x1, trace.y1], [trace.x2, trace.y2],
+                    center, trace.bulge > 0., trace.width,
+                );
+            } else {
+                emit_line(builder, &line);
+            }
         }
     }
 
@@ -3004,6 +3011,21 @@ mod tests {
             4
         );
         assert!(verify_gerber_outline(&project, &HashMap::new(), &files).is_empty());
+    }
+
+    #[test]
+    fn native_trace_interpolation_restores_linear_mode() {
+        let mut project = Project::new("copper-arcs");
+        for (i, bulge) in [1.0, -1.0].into_iter().enumerate() {
+            project.board.traces.push(core_rs::BoardTrace {
+                id: i.to_string(), layer: "front_copper".into(), net_name: Some("A".into()),
+                x1: 20., y1: 30., x2: 40., y2: 30., width: 1., bulge,
+            });
+        }
+        let files = generate_gerber_files(&project, &HashMap::new());
+        let copper = files.values().find(|s| s.contains("G02X") && s.contains("G03X")).unwrap();
+        assert!(copper.contains("I10000J0D01*"));
+        assert!(copper.matches("D01*\nG01*").count()>=2);
     }
 
     #[test]

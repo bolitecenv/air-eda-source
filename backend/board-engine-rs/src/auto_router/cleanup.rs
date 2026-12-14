@@ -1777,6 +1777,7 @@ pub fn collapse_redundant_vias(
                         }
                     };
                     replacement.push(BoardTrace {
+                        bulge: 0.0,
                         id,
                         net_name: Some(net.clone()),
                         layer: home_layer.clone(),
@@ -1932,6 +1933,7 @@ mod tests {
 
     fn trace(id: &str, a: Point, b: Point, net: &str) -> BoardTrace {
         BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             x1: a.0,
             y1: a.1,
@@ -2753,6 +2755,7 @@ mod tests {
         p.board.traces = vec![
             trace("ar-1", (0.0, 0.0), (20.0, 0.0), "SIG"),
             BoardTrace {
+                bulge: 0.0,
                 id: "ar-2".into(),
                 x1: 20.0,
                 y1: 0.0,
@@ -2912,6 +2915,7 @@ mod tests {
             .windows(2)
             .enumerate()
             .map(|(i, w)| BoardTrace {
+                bulge: 0.0,
                 id: format!("ar-LED2-{}", 266 + i),
                 x1: w[0].0,
                 y1: w[0].1,
@@ -2923,6 +2927,7 @@ mod tests {
             })
             .collect();
         p.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "ar-clean-85".into(),
             x1: 499.75,
             y1: 335.50,
@@ -2986,6 +2991,7 @@ mod tests {
             .windows(2)
             .enumerate()
             .map(|(i, w)| BoardTrace {
+                bulge: 0.0,
                 id: format!("ar-NRST-{}", 300 + i),
                 x1: w[0].0,
                 y1: w[0].1,
@@ -2997,6 +3003,7 @@ mod tests {
             })
             .collect();
         p.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "ar-clean-94".into(),
             x1: 415.75,
             y1: 219.50,
@@ -3007,6 +3014,7 @@ mod tests {
             net_name: Some("NRST".into()),
         });
         p.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "ar-NRST-319".into(),
             x1: 377.75,
             y1: 201.50,

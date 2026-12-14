@@ -434,6 +434,7 @@ pub(super) fn run(
                         spec,
                     ));
                     let trace = |a: P, b: P, z: usize, w| BoardTrace {
+                        bulge: 0.0,
                         id: String::new(),
                         net_name: Some(net.clone()),
                         layer: layers[z].clone(),
@@ -639,6 +640,7 @@ fn edge(
             continue;
         }
         q.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: String::new(),
             layer: layers[z].clone(),
             net_name: Some(r.name.clone()),
@@ -675,6 +677,7 @@ mod tests {
 
     fn line(id: &str, a: P, b: P) -> BoardTrace {
         BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             net_name: Some("signal".into()),
             layer: "in1_copper".into(),

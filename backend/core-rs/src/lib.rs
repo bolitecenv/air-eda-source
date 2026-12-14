@@ -1,3 +1,4 @@
+mod trace_arc;
 pub mod board_outline;
 pub use board_outline::{BoardOutline, OutlineVertex, OutlineCorner, OutlineEdge};
 pub mod ai;

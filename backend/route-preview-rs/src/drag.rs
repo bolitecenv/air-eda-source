@@ -997,6 +997,7 @@ fn compute_slide_drag(
                 continue;
             }
             let middle = BoardTrace {
+                bulge: 0.0,
                 id: next_board_id(&working.board, "drag-trace"),
                 layer: trace.layer.clone(),
                 width: trace.width,
@@ -1124,6 +1125,7 @@ fn compute_slide_drag(
                 }
                 for segment in segments {
                     let replacement = BoardTrace {
+                        bulge: 0.0,
                         id: next_board_id(&working.board, "drag-trace"),
                         layer: trace.layer.clone(),
                         width: leg_width,

@@ -1,5 +1,5 @@
-//! Tangent fillets on existing tuned chains. The board stores straight
-//! segments, so the solver matches the *sampled* centerline length.
+//! Tangent fillets on existing tuned chains. Sample only for clearance.
+//! Each tangent-to-tangent bend is stored as one signed circular arc.
 use super::*;
 const MIN_RADIUS: f64 = 0.38;
 const MAX_RADIUS: f64 = 4.0;
@@ -59,16 +59,46 @@ fn sample(path: &[P], radii: &[f64], depth: f64) -> (Vec<P>, Vec<usize>) {
     owner.push(path.len() - 1);
     (out, owner)
 }
+// Each run of points owned by one corner lies on its circle.
+pub(super) fn compact(points: &[P], owner: &[usize]) -> Vec<(P, P, f64)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 1 < points.len() {
+        let mut j = i + 1;
+        let mut bulge = 0.;
+        if owner[i] == owner[j] {
+            while j + 1 < points.len() && owner[j + 1] == owner[i] {
+                j += 1;
+            }
+            let u = sub(points[i + 1], points[i]);
+            let v = sub(points[j], points[i]);
+            bulge =
+                (0.5 * cross(u, v).atan2(dot(u, v)) * (j - i) as f64 / (j - i - 1) as f64).tan();
+        }
+        out.push((points[i], points[j], bulge));
+        i = j;
+    }
+    out
+}
+fn exact((pts, owner): &(Vec<P>, Vec<usize>)) -> f64 {
+    compact(pts, owner)
+        .into_iter()
+        .map(|(a, b, k)| {
+            let h = 2. * k.atan();
+            norm(sub(b, a)) * if k == 0. { 1. } else { h / h.sin() }
+        })
+        .sum()
+}
 fn fit(path: &[P], radii: &[f64]) -> Option<(Vec<P>, Vec<usize>)> {
     let length = polyline_len(path);
     let mut lo = 0.;
     let mut hi = 1.5;
-    if polyline_len(&sample(path, radii, hi).0) < length {
+    if exact(&sample(path, radii, hi)) < length {
         return None;
     }
     for _ in 0..38 {
         let mid = (hi + lo) * 0.5;
-        if polyline_len(&sample(path, radii, mid).0) < length {
+        if exact(&sample(path, radii, mid)) < length {
             lo = mid;
         } else {
             hi = mid;
@@ -76,9 +106,13 @@ fn fit(path: &[P], radii: &[f64]) -> Option<(Vec<P>, Vec<usize>)> {
     }
     Some(sample(path, radii, hi))
 }
-pub(super) fn fillet(path: &[P], spacing: f64, clear: impl Fn(P, P) -> bool) -> Vec<P> {
+pub(super) fn fillet(
+    path: &[P],
+    spacing: f64,
+    clear: impl Fn(P, P) -> bool,
+) -> (Vec<P>, Vec<usize>) {
     if path.windows(2).any(|w| norm(sub(w[1], w[0])) < 1e-5) {
-        return path.to_vec();
+        return (path.to_vec(), (0..path.len()).collect());
     }
     let mut radii = vec![0.; path.len()];
     for (i, w) in path.windows(3).enumerate() {
@@ -146,7 +180,7 @@ pub(super) fn fillet(path: &[P], spacing: f64, clear: impl Fn(P, P) -> bool) -> 
             }
         }
         if blocked.is_empty() {
-            return pts;
+            return (pts, owner);
         }
         let mut changed = false;
         for i in blocked {
@@ -163,7 +197,7 @@ pub(super) fn fillet(path: &[P], spacing: f64, clear: impl Fn(P, P) -> bool) -> 
             break;
         }
     }
-    path.to_vec()
+    (path.to_vec(), (0..path.len()).collect())
 }
 
 #[cfg(test)]
@@ -171,7 +205,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wave_retains_sampled_length_in_both_directions() {
+    fn wave_retains_native_length_in_both_directions() {
         let mut path = [
             (0., 0.),
             (10., 0.),
@@ -181,11 +215,12 @@ mod tests {
             (26., 0.),
         ];
         for _ in 0..2 {
-            let pts = fillet(&path, 1.6, |_, _| true);
+            let result = fillet(&path, 1.6, |_, _| true);
+            let pts = &result.0;
             assert!(pts.len() > 30);
             assert_eq!(pts.first(), path.first());
             assert_eq!(pts.last(), path.last());
-            assert!((polyline_len(&pts) - polyline_len(&path)).abs() < 1e-7);
+            assert!((exact(&result) - polyline_len(&path)).abs() < 1e-7);
             for w in pts.windows(3) {
                 assert!(
                     dot(unit(sub(w[1], w[0])), unit(sub(w[2], w[1])))
@@ -206,7 +241,8 @@ mod tests {
             (7.6, 0.),
             (13.6, 0.),
         ];
-        let pts = fillet(&path, 1.6, |_, _| true);
+        let result = fillet(&path, 1.6, |_, _| true);
+        let pts = &result.0;
         assert!((polyline_len(&path) - polyline_len(&pts)).abs() < 1e-6);
         for w in pts.windows(2) {
             for z in pts.windows(2) {
@@ -227,6 +263,6 @@ mod tests {
             (16., 0.),
             (26., 0.),
         ];
-        assert_eq!(fillet(&path, 1., |_, _| false), path);
+        assert_eq!(fillet(&path, 1., |_, _| false).0, path);
     }
 }

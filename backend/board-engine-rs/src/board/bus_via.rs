@@ -271,6 +271,7 @@ pub fn plan_bus_via(
             let mut tip_id = String::new();
             for segment in segments {
                 let trace = BoardTrace {
+                    bulge: 0.0,
                     id: next_board_id(&working.board, "bus-trace"),
                     layer: request.layer.clone(),
                     width: source.width,

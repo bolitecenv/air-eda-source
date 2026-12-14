@@ -133,6 +133,7 @@ pub fn optimize_terminals(
                 let traces: Vec<_> = path
                     .windows(2)
                     .map(|w| BoardTrace {
+                        bulge: 0.0,
                         id: String::new(),
                         net_name: Some(net.clone()),
                         layer: layer.clone(),

@@ -397,6 +397,7 @@ pub(super) fn stitch_regions(
                             });
                             for pair in path.windows(2).filter(|p| p[0] != p[1]) {
                                 traces.push(BoardTrace {
+                                    bulge: 0.0,
                                     id: next_id(&mut ids, "stitch-island-stub", traces.len()),
                                     net_name: Some(net.into()),
                                     layer: layer.into(),
@@ -409,6 +410,7 @@ pub(super) fn stitch_regions(
                             }
                             if let Some((tx, ty)) = landing {
                                 traces.push(BoardTrace {
+                                    bulge: 0.0,
                                     id: next_id(&mut ids, "stitch-island-stub", traces.len()),
                                     net_name: Some(net.into()),
                                     layer: region.layer.clone(),
@@ -451,6 +453,7 @@ pub(super) fn stitch_regions(
                             && stitch_trace_path_clear(obstacles, net, &region.layer, width, &path)
                         {
                             traces.push(BoardTrace {
+                                bulge: 0.0,
                                 id: next_id(&mut ids, "stitch-island-stub", traces.len()),
                                 net_name: Some(net.into()),
                                 layer: region.layer.clone(),

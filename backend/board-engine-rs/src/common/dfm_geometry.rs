@@ -387,6 +387,7 @@ fn exposed_acute_corner(
     let bisector = [a[0] + b[0], a[1] + b[1]];
     let scale = 0.01 / bisector[0].hypot(bisector[1]);
     let probe = BoardTrace {
+        bulge: 0.0,
         width: 0.002,
         ..probe(
             t,
@@ -544,6 +545,16 @@ pub fn geometry_issues(
     library: &HashMap<String, ComponentFootprint>,
     pads: &[(GerberFlash, bool)],
 ) -> Vec<ValidationIssue> {
+    let arc_chords: std::collections::HashSet<_> = project
+        .board
+        .traces
+        .iter()
+        .filter(|t| t.bulge != 0.)
+        .flat_map(BoardTrace::chords)
+        .map(|t| t.id)
+        .collect();
+    let linear = project.linear_copper();
+    let project = linear.as_ref();
     let mut out = Vec::new();
     let copper_layers = crate::auto_router::copper_layers(project.board.layer_count);
     let traces: Vec<_> = project
@@ -753,7 +764,8 @@ pub fn geometry_issues(
         }
         let len = length(t);
         let off_axis = off_axis_degrees(t).filter(|d| *d > ANGLE_TOLERANCE_DEG);
-        if (len < SHORT_SEGMENT - EPS || off_axis.is_some())
+        // Chords are temporary collision geometry, not authored straight runs.
+        if !arc_chords.contains(&t.id) && (len < SHORT_SEGMENT - EPS || off_axis.is_some())
             && !inside_terminal_copper(project, pads, t)
         {
             let mid = [(t.x1 + t.x2) / 2.0, (t.y1 + t.y2) / 2.0];
@@ -793,6 +805,7 @@ pub fn geometry_issues(
                             && r.covers_land(p)
                             && r.covers_land(q)
                             && r.covers_trace(&BoardTrace {
+                                bulge: 0.0,
                                 id: String::new(),
                                 net_name: p.net.clone(),
                                 layer: r.layer.clone(),
@@ -846,6 +859,7 @@ pub fn geometry_issues(
                             Some(&r.net_name) == p.net.as_ref()
                                 && r.layer == layer
                                 && r.covers_trace(&BoardTrace {
+                                    bulge: 0.0,
                                     id: String::new(),
                                     net_name: p.net.clone(),
                                     layer: r.layer.clone(),
@@ -1033,6 +1047,7 @@ mod tests {
 
     fn trace(id: &str, layer: &str, a: [f64; 2], b: [f64; 2]) -> BoardTrace {
         BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             net_name: Some("N".into()),
             layer: layer.into(),
@@ -1479,6 +1494,7 @@ mod tests {
             // Same place, different net: the pour is no destination for it,
             // and its clearance knock-out cuts the pour around it.
             BoardTrace {
+                bulge: 0.0,
                 net_name: Some("OTHER".into()),
                 ..trace("foreign", "front_copper", [-30., 8.], [15., 8.])
             },
@@ -1663,6 +1679,7 @@ mod tests {
                     _ => [a[0] + 30.0 * (next() - 0.5), a[1] + 30.0 * (next() - 0.5)],
                 };
                 p.board.traces.push(BoardTrace {
+                    bulge: 0.0,
                     id: format!("t{i}"),
                     net_name: nets[pick(4, next())].map(Into::into),
                     layer: layers[pick(3, next())].into(),

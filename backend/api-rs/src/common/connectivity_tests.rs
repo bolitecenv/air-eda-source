@@ -93,6 +93,7 @@ fn part(id: &str, component_id: &str, refdes: &str, x: f64, y: f64) -> BoardPart
 
 fn trace(id: &str, net: &str, x1: f64, y1: f64, x2: f64, y2: f64) -> BoardTrace {
     BoardTrace {
+        bulge: 0.0,
         id: id.to_string(),
         layer: "front_copper".to_string(),
         width: 2.0,

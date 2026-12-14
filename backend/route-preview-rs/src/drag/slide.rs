@@ -470,6 +470,7 @@ pub(super) fn try_collapse_short_middle(
     }
     for ((a, b), width) in [((left.1, corner), left.3), ((right.1, corner), right.3)] {
         let leg = BoardTrace {
+            bulge: 0.0,
             id: next_board_id(&working.board, "drag-trace"),
             layer: trace.layer.clone(),
             width,

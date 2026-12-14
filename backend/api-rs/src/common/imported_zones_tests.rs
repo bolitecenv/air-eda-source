@@ -107,6 +107,7 @@ fn source_fill_invalidates_on_copper_settings_rules_pads_and_keepouts_but_not_le
     let mut changed = p.clone();
     changed.name = "renamed".into();
     changed.board.traces.push(core_rs::BoardTrace {
+        bulge: 0.0,
         id: "legend".into(),
         layer: "front_silkscreen".into(),
         net_name: None,

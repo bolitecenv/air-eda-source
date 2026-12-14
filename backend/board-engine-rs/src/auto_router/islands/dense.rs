@@ -807,6 +807,7 @@ fn balance(p: &mut Project, lib: &HashMap<String, ComponentFootprint>, group: &[
                 }
                 let old = t.clone();
                 let ts = path.windows(2).enumerate().map(|(j, w)| BoardTrace {
+                    bulge: 0.0,
                     id: format!("{}-match-{j}", old.id),
                     x1: w[0].0,
                     y1: w[0].1,
@@ -885,6 +886,7 @@ mod tests {
         let mut p = Project::default();
         let saved = p.clone();
         p.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "ar-extra".into(),
             layer: "front_copper".into(),
             width: 1.27,
@@ -924,6 +926,7 @@ mod tests {
     fn restore_only_displaced_net() {
         let mut old = Project::default();
         let t = BoardTrace {
+            bulge: 0.0,
             id: "ar-1".into(),
             layer: "front_copper".into(),
             net_name: Some("A".into()),
@@ -947,6 +950,7 @@ mod tests {
         new.board.traces[1].x1 += 0.2;
         new.board.traces[1].y1 += 0.2;
         new.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "ar-3".into(),
             net_name: Some("B".into()),
             y1: 50.,
@@ -1016,6 +1020,7 @@ mod tests {
         });
         base.schematic.synchronize_top_module_from_legacy_view();
         let wire = |id: &str, n: &str, x: f64, y: f64| BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             net_name: Some(n.into()),
             layer: "front_copper".into(),
@@ -1105,6 +1110,7 @@ mod tests {
             Default::default(),
         ));
         let line = BoardTrace {
+            bulge: 0.0,
             id: "fixed".into(),
             net_name: Some("A".into()),
             layer: "front_copper".into(),
@@ -1118,6 +1124,7 @@ mod tests {
         let mut edits = fixed.clone();
         for (n, x) in [("B", 30.), ("C", 70.)] {
             edits.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: format!("ar-{n}"),
                 net_name: Some(n.into()),
                 x1: x,

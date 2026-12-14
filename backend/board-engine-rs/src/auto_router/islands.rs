@@ -1534,6 +1534,7 @@ fn emit(
             }
             let b = m.pos(path[i]);
             traces.push(BoardTrace {
+                bulge: 0.0,
                 id: next("ar-island"),
                 layer: m.layers[u / m.n].clone(),
                 width,

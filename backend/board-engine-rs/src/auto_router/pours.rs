@@ -660,6 +660,7 @@ pub fn build_pour_stitch_changeset(
                 trace_ids.push(trace_id.clone());
                 operations.push(ChangeSetOperation::AddTrace {
                     trace: BoardTrace {
+                        bulge: 0.0,
                         id: trace_id,
                         layer: if pad.side == "back" {
                             "back_copper"
@@ -755,6 +756,7 @@ pub fn build_pour_stitch_changeset(
                     trace_ids.push(trace_id.clone());
                     operations.push(ChangeSetOperation::AddTrace {
                         trace: BoardTrace {
+                            bulge: 0.0,
                             id: trace_id,
                             layer: layer.to_string(),
                             width,
@@ -824,6 +826,7 @@ pub fn build_pour_stitch_changeset(
                         trace_ids.push(trace_id.clone());
                         operations.push(ChangeSetOperation::AddTrace {
                             trace: BoardTrace {
+                                bulge: 0.0,
                                 id: trace_id,
                                 layer: layer.to_string(),
                                 width,
@@ -910,6 +913,7 @@ pub fn build_pour_stitch_changeset(
                 trace_ids.push(trace_id.clone());
                 operations.push(ChangeSetOperation::AddTrace {
                     trace: BoardTrace {
+                        bulge: 0.0,
                         id: trace_id,
                         layer: layer.to_string(),
                         width,
@@ -1112,6 +1116,7 @@ fn plan_plane_stitches(
         });
         for (id, segment) in stub_ids.into_iter().zip(path.windows(2)) {
             new_traces.push(BoardTrace {
+                bulge: 0.0,
                 id,
                 layer: pad_layer.to_string(),
                 width,
@@ -1241,6 +1246,7 @@ mod tests {
         let mut project =
             stitch_project(vec![[0.0, 0.0], [200.0, 0.0], [200.0, 100.0], [0.0, 100.0]]);
         let trace = |id: &str| BoardTrace {
+            bulge: 0.0,
             id: id.to_string(),
             layer: "front_copper".to_string(),
             width: 2.0,
@@ -1271,6 +1277,7 @@ mod tests {
     fn whole_board_reroute_preserves_an_island_bridge_and_its_stubs() {
         let mut project = Project::default();
         let stub = BoardTrace {
+            bulge: 0.0,
             id: "stitch-island-stub-0".into(),
             layer: "front_copper".into(),
             net_name: Some("GND".into()),
@@ -1463,6 +1470,7 @@ mod tests {
         assert!(!stitched(&project, &pad));
         for (id, x1, x2) in [("pad-stub", 20., 30.), ("to-zone", 30., 50.)] {
             project.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: id.into(), layer: zone.layer.clone(), net_name: Some("VCC".into()),
                 x1, x2, y1: 20., y2: 20., width: 2.,
             });
@@ -1476,6 +1484,7 @@ mod tests {
     fn bare_trace_into_zone_is_not_an_existing_pour_stitch() {
         let mut project = stitch_project(test_zone().outline);
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "stub".to_string(),
             layer: "front_copper".to_string(),
             width: 2.0,
@@ -1497,6 +1506,7 @@ mod tests {
     fn direct_pad_trace_and_via_is_an_existing_inner_stitch() {
         let mut project = stitch_project(test_zone().outline);
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "stub".to_string(),
             layer: "front_copper".to_string(),
             width: 2.0,
@@ -1531,6 +1541,7 @@ mod tests {
             ("stub-1", 30.0, 20.0, 30.0, 30.0),
         ] {
             project.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: id.to_string(),
                 layer: "front_copper".to_string(),
                 width: 2.0,
@@ -1595,6 +1606,7 @@ mod tests {
         // The zone outline still contains the via, but a foreign rail's
         // clearance void on the target layer separates it from the fill.
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "foreign-rail".into(),
             net_name: Some("GND".into()),
             layer: zone.layer.clone(),
@@ -1700,6 +1712,7 @@ mod tests {
     fn stitch_detour_can_clear_a_short_foreign_trace_wall() {
         let mut project = Project::default();
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "short-wall".into(),
             layer: "front_copper".into(),
             width: 2.0,
@@ -1732,6 +1745,7 @@ mod tests {
     fn stitch_preflight_uses_the_second_candidate_when_the_first_is_blocked() {
         let mut project = Project::default();
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "foreign".into(),
             layer: "front_copper".into(),
             width: 2.0,
@@ -1782,6 +1796,7 @@ mod tests {
             ("t", 10.0, 11.5, 30.0, 11.5),
         ] {
             project.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: id.into(),
                 layer: "front_copper".into(),
                 width: 2.0,
@@ -1815,6 +1830,7 @@ mod tests {
     fn stitch_preflight_checks_candidate_via_against_other_layers_and_pads() {
         let mut project = Project::default();
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "back-foreign".into(),
             layer: "back_copper".into(),
             width: 2.0,
@@ -1866,6 +1882,7 @@ mod tests {
         let project = Project::default();
         let pad = test_pad();
         let planned_trace = BoardTrace {
+            bulge: 0.0,
             id: "planned".into(),
             layer: "front_copper".into(),
             width: 2.0,
@@ -1906,6 +1923,7 @@ mod tests {
         let pad = test_pad();
         let path = [(pad.cx, pad.cy), (40.0, 20.0)];
         let same_net_target = BoardTrace {
+            bulge: 0.0,
             id: "target".into(),
             layer: "front_copper".into(),
             width: 2.0,
@@ -1928,6 +1946,7 @@ mod tests {
             &path
         ));
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "barrier".into(),
             layer: "front_copper".into(),
             width: 2.0,

@@ -496,6 +496,7 @@ mod tests {
         let project = Project {
             board: Board {
                 traces: vec![BoardTrace {
+                    bulge: 0.0,
                     id: "t-other".into(),
                     layer: "front_copper".into(),
                     width: 2.0,

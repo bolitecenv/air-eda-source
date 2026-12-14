@@ -561,6 +561,8 @@ pub fn with_board_copper(
     pads: &[(GerberFlash, bool)],
     pours: &[CopperRegion],
 ) -> Vec<CopperRegion> {
+    let linear = project.linear_copper();
+    let project = linear.as_ref();
     let mut groups = BTreeMap::<(String, String), IntShapes<i64>>::new();
     for r in pours {
         groups
@@ -1357,6 +1359,7 @@ mod contact_fast_path_tests {
                 (x1 + next() / 8.0, y1 + next() / 8.0)
             };
             let trace = BoardTrace {
+                bulge: 0.0,
                 id: format!("t{i}"),
                 net_name: Some("GND".into()),
                 layer: "front_copper".into(),
@@ -1388,6 +1391,7 @@ mod contact_fast_path_tests {
                 square(x - 1, y - 1, x + 1, y + 1)
             } else {
                 trace_contour(&BoardTrace {
+                    bulge: 0.0,
                     id: format!("c{i}"),
                     net_name: Some("GND".into()),
                     layer: "front_copper".into(),
@@ -1484,6 +1488,7 @@ mod edge_index_tests {
                 "{x} {y}"
             );
             let trace = BoardTrace {
+                bulge: 0.0,
                 id: format!("t{i}"),
                 net_name: Some("GND".into()),
                 layer: "front_copper".into(),
@@ -1566,6 +1571,7 @@ mod neck_tests {
         // Same-net trace restores sufficient *actual* width before erosion.
         let mut p = Project::default();
         p.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "reinforcement".into(),
             net_name: Some("GND".into()),
             layer: "front_copper".into(),

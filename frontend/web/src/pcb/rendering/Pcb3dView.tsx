@@ -1,3 +1,4 @@
+import { traceChords } from '../traceArc';
 import { repository, validStep, type OfficialStep } from './officialStep';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -517,7 +518,7 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
       if (trace.layer !== 'front_copper' && trace.layer !== 'back_copper') continue;
       const z = back ? -BOARD_THICKNESS - COPPER_Z : COPPER_Z;
       const widthMm = Math.max(trace.width * MM, 0.05);
-      addClippedSegmentMm(board, trace.x1 * MM, -trace.y1 * MM, trace.x2 * MM, -trace.y2 * MM, widthMm, z, copperMat, allHolePolys);
+      for (const t of traceChords(trace)) addClippedSegmentMm(board, t.x1 * MM, -t.y1 * MM, t.x2 * MM, -t.y2 * MM, widthMm, z, copperMat, allHolePolys);
     }
 
     // Solder mask: a sheet over the whole board with a window at every pad, so

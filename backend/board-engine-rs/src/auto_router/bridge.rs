@@ -409,6 +409,7 @@ pub(super) fn repair_pass(
             for w in path.windows(2) {
                 let id = next_id(&mut used, &mut serial);
                 trial.board.traces.push(BoardTrace {
+                    bulge: 0.0,
                     id,
                     net_name: Some(net.clone()),
                     layer: layer.clone(),

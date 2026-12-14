@@ -46,6 +46,7 @@ fn changeset(operations: Vec<ChangeSetOperation>) -> ChangeSet {
 
 fn trace(id: &str, net: &str, width: f64, x1: f64, y1: f64, x2: f64, y2: f64) -> BoardTrace {
     BoardTrace {
+        bulge: 0.0,
         id: id.to_string(),
         layer: "front_copper".to_string(),
         width,
@@ -883,6 +884,7 @@ fn board_zone_validates_full_board_containment_and_simple_outline() {
     let corners = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
     project.board.traces = (0..4)
         .map(|index| BoardTrace {
+            bulge: 0.0,
             id: format!("edge-{index}"),
             layer: "board_outline".into(),
             width: 0.0,
@@ -1814,6 +1816,7 @@ fn invert_board_operations_returns_to_original() {
         },
         ChangeSetOperation::AddTrace {
             trace: crate::BoardTrace {
+                bulge: 0.0,
                 id: "t1".to_string(),
                 layer: "front_copper".to_string(),
                 width: 2.0,

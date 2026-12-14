@@ -662,6 +662,7 @@ mod tests {
         ];
         project.board.traces = vec![
             BoardTrace {
+                bulge: 0.0,
                 id: "retained-own".into(),
                 layer: "front_copper".into(),
                 width: 2.0,
@@ -672,6 +673,7 @@ mod tests {
                 y2: 145.0,
             },
             BoardTrace {
+                bulge: 0.0,
                 id: "retained-foreign".into(),
                 layer: "front_copper".into(),
                 width: 2.0,

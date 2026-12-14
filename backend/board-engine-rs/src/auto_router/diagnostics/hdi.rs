@@ -684,6 +684,7 @@ fn place(project: &mut Project, layers: &[String], i: usize, s: &Site, exit: Exi
         });
     }
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: format!("probe-t-{i}"),
         net_name: Some(s.net.to_owned()),
         layer: layers[layer(exit.depth)].clone(),

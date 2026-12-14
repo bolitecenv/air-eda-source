@@ -95,6 +95,7 @@ async fn state() -> AppState {
     });
     project.schematic.synchronize_top_module_from_legacy_view();
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "a-1".into(),
         layer: "front_copper".into(),
         width: 2.0,

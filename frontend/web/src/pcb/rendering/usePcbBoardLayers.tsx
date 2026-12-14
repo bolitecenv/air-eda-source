@@ -1,3 +1,4 @@
+import { traceCommand } from '../traceArc';
 import { memo, useMemo } from 'react';
 import { tracePaths } from './tracePaths';
 import { isFootprintUnassigned,isNonPlatedHole,transformedFootprintAabb,transformFootprintPoint } from '../footprints';
@@ -323,12 +324,10 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                       {controller.traces
                         .filter((item) => item.layer === layer && !controller.routeDragRemovedIds.includes(item.id) && (controller.traces.length <= 2000 || isItemSelected('trace', item.id)))
                         .map((item) => (
-                          <line
+                          <path
                             key={item.id}
-                            x1={item.x1}
-                            y1={item.y1}
-                            x2={item.x2}
-                            y2={item.y2}
+                            fill="none"
+                            d={traceCommand(item)}
                             stroke={layerColor(item.layer)}
                             strokeWidth={item.width}
                             strokeLinecap="round"

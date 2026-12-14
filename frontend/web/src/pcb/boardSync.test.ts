@@ -291,3 +291,8 @@ describe('layer-span via round trip', () => {
     expect(pcbStateToBoard(state).vias?.[0]?.stack).toEqual(micro.stack);
   });
 });
+
+it('round-trips a signed copper arc without splitting it', () => {
+  const arc = { id:'arc', net_name:'A', layer:'front_copper', width:1, x1:0, y1:0, x2:10, y2:0, bulge:-1 };
+  expect(pcbStateToBoard(boardToPcbState(boardWith({traces:[arc]}))).traces).toEqual([arc]);
+});

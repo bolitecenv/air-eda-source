@@ -40,6 +40,7 @@ export type BoardTerritoryDto = {
 };
 
 export type BoardTraceDto = {
+  bulge?: number;
   id: string;
   layer: string; // "front_copper" | "back_copper" | "board_outline" | ...
   width: number;

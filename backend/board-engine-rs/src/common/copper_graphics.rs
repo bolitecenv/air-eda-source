@@ -39,6 +39,7 @@ pub fn resolved(
                 &g.layer
             };
             Some(BoardTrace {
+                bulge: 0.0,
                 id: g.id.clone(),
                 layer: layer.into(),
                 net_name: None,

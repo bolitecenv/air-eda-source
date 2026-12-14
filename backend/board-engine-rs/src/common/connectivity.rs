@@ -287,6 +287,8 @@ pub fn board_connectivity_with_fill_validity(
     library: &HashMap<String, ComponentFootprint>,
     known_fill_validity: Option<bool>,
 ) -> BoardConnectivity {
+    let linear = project.linear_copper();
+    let project = linear.as_ref();
     let regions = super::pour_geometry::resolved_copper_regions_with_fill_validity(
         project,
         library,

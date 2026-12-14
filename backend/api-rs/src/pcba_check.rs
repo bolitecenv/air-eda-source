@@ -1530,6 +1530,7 @@ mod tests {
             spoke_width: 2.0,
         });
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "t1".into(),
             layer: "front_copper".into(),
             x1: 113.5,

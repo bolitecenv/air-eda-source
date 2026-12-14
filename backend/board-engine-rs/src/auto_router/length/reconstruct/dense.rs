@@ -936,6 +936,7 @@ fn restore_planes(p: &mut Project, lib: &Lib) {
                     continue;
                 }
                 let t = BoardTrace {
+                    bulge: 0.0,
                     id: String::new(),
                     layer,
                     net_name: Some(n.clone()),
@@ -1030,6 +1031,7 @@ mod tests {
         for (i, (name, len)) in [("A", 50.), ("R", 20.), ("B", 90.)].into_iter().enumerate() {
             let y = 100. + 100. * i as f64;
             p.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: name.into(),
                 layer: "front_copper".into(),
                 net_name: Some(name.into()),

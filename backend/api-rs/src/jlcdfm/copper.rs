@@ -161,6 +161,7 @@ pub(crate) fn evaluate_pads(
             let length = (to[0] - from[0]).hypot(to[1] - from[1]);
             let trim = 0.004_f64.min(length / 4.);
             let link = core_rs::BoardTrace {
+                bulge: 0.0,
                 id: String::new(),
                 x1: from[0] + (to[0] - from[0]) * trim / length,
                 y1: from[1] + (to[1] - from[1]) * trim / length,

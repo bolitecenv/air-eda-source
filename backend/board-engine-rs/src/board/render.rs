@@ -769,6 +769,8 @@ pub fn build_board_pours_with_fill_validity(
     library: &HashMap<String, ComponentFootprint>,
     known_fill_validity: Option<bool>,
 ) -> Vec<RenderPour> {
+    let linear = project.linear_copper();
+    let project = linear.as_ref();
     let physical = crate::common::copper_graphics::physical_board(project, library);
     let board = physical.as_ref();
     let pads = resolve_board_pads(project, library);
@@ -1278,6 +1280,14 @@ pub fn render_board_svg_with_options(
             layer if layer.starts_with("in") && layer.ends_with("_copper") => "#b07dd8",
             _ => continue,
         };
+        if let Some([x, y]) = t.arc_center() {
+            let radius = (t.x1 - x).hypot(t.y1 - y);
+            svg.push_str(&format!(
+                r#"<path d="M{} {} A{radius} {radius} 0 {} {} {} {}" stroke="{color}" stroke-width="{}" fill="none" stroke-linecap="round" opacity="0.85"/>"#,
+                t.x1, t.y1, u8::from(t.bulge.abs() > 1.), u8::from(t.bulge > 0.), t.x2, t.y2, t.width.max(1.)
+            ));
+            continue;
+        }
         svg.push_str(&format!(
             "<line x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"{}\" stroke-width=\"{:.2}\" stroke-linecap=\"round\" opacity=\"0.85\"/>\n",
             t.x1, t.y1, t.x2, t.y2, color, t.width.max(1.0)

@@ -38,8 +38,15 @@ use std::{
 fn shape(p: &Project, pads: &[BoardPad]) -> Value {
     let mut junctions = HashMap::new();
     let mut legs = Vec::new();
-    let mut length = 0.;
-    for t in &p.board.traces {
+    let length: f64 = p
+        .board
+        .traces
+        .iter()
+        .filter(|t| t.net_name.is_some())
+        .map(core_rs::BoardTrace::length)
+        .sum();
+    let linear = p.linear_copper();
+    for t in &linear.board.traces {
         let Some(net) = &t.net_name else { continue };
         let key = |x: f64, y: f64| {
             (
@@ -56,7 +63,6 @@ fn shape(p: &Project, pads: &[BoardPad]) -> Value {
         if len < 1e-6 {
             continue;
         }
-        length += len;
         junctions
             .entry(a)
             .or_insert_with(Vec::new)
@@ -369,6 +375,7 @@ fn main() {
 fn counts_short_reverse_turns_only_at_unbranched_joints() {
     let mut p = Project::default();
     let add = |id: &str, x1, y1, x2, y2| core_rs::model::BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         x1,
         y1,

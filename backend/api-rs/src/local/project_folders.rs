@@ -701,6 +701,7 @@ mod tests {
             let mut projects = state.projects.write().await;
             let project = projects.get_mut(&id).unwrap();
             project.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: "tr-sync".into(),
                 net_name: Some("VBUS_5V".into()),
                 layer: "front_copper".into(),

@@ -78,6 +78,7 @@ fn trace_differs(current: &BoardTrace, incoming: &BoardTrace) -> bool {
     current.layer != incoming.layer
         || current.width != incoming.width
         || current.net_name != incoming.net_name
+        || current.bulge != incoming.bulge
         || current.x1 != incoming.x1
         || current.y1 != incoming.y1
         || current.x2 != incoming.x2
@@ -331,6 +332,7 @@ mod tests {
 
     fn trace(id: &str, width: f64) -> BoardTrace {
         BoardTrace {
+            bulge: 0.0,
             id: id.to_string(),
             layer: "front_copper".to_string(),
             width,

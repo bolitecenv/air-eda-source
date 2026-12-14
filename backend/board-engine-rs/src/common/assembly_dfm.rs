@@ -602,6 +602,7 @@ mod tests {
 
         // Authored silkscreen traces crossing a pad still trigger DRC checks.
         p.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "silk-1".into(),
             layer: "silkscreen".into(),
             width: 1.5,

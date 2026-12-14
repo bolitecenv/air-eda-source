@@ -183,6 +183,7 @@ mod tests {
         .enumerate()
         {
             project.board.traces.push(core_rs::BoardTrace {
+                bulge: 0.0,
                 id: format!("legacy-{i}"),
                 layer: "board_outline".into(),
                 width: 1.,
@@ -323,6 +324,7 @@ mod tests {
             .board
             .traces
             .push(core_rs::BoardTrace {
+                bulge: 0.0,
                 id: "corner-copper".into(),
                 layer: "front_copper".into(),
                 net_name: Some("SIG".into()),

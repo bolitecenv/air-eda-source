@@ -355,6 +355,7 @@ pub(crate) fn build_diff_pair_route_changeset(
             ids.push(trace_id.clone());
             operations.push(ChangeSetOperation::AddTrace {
                 trace: BoardTrace {
+                    bulge: 0.0,
                     id: trace_id,
                     layer: request.layer.clone(),
                     width: request.width,
@@ -403,6 +404,7 @@ pub(crate) fn build_diff_pair_route_changeset(
                 ids.push(trace_id.clone());
                 operations.push(ChangeSetOperation::AddTrace {
                     trace: BoardTrace {
+                        bulge: 0.0,
                         id: trace_id,
                         layer: request.layer.clone(),
                         width: request.width,
@@ -431,6 +433,7 @@ pub(crate) fn build_diff_pair_route_changeset(
                 ids.push(trace_id.clone());
                 operations.push(ChangeSetOperation::AddTrace {
                     trace: BoardTrace {
+                        bulge: 0.0,
                         id: trace_id,
                         layer: branch.layer.clone(),
                         width: request.width,

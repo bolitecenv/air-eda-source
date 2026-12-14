@@ -1,3 +1,4 @@
+import { traceChords, traceDistance } from './traceArc';
 import { useState } from 'react';
 import type { BoardTextDto } from './boardSync';
 import { isEditableText, textBounds, textLayerId } from './rendering/pcbText';
@@ -151,7 +152,7 @@ export function usePcbSelectionInteraction({
     if (selectionFilter.tracks) {
       for (const trace of traces) {
         if (!visibleLayers.has(trace.layer)) continue;
-        const centre = distancePointToSegment(x, y, trace.x1, trace.y1, trace.x2, trace.y2);
+        const centre = traceDistance(x, y, trace);
         const gap = centre - trace.width / 2;
         if (gap <= slack) {
           candidates.push({ item: { kind: 'trace', id: trace.id }, gap, centre, rank: trace.layer === activeLayer ? 1 : 2 });
@@ -305,7 +306,7 @@ export function usePcbSelectionInteraction({
           }).map((part) => part.id)
         : [];
       const traceIds = selectionFilter.tracks
-        ? traces.filter((trace) => visibleLayers.has(trace.layer) && segmentIntersectsBox(trace.x1, trace.y1, trace.x2, trace.y2, x1, y1, x2, y2)).map((trace) => trace.id)
+        ? traces.filter((trace) => visibleLayers.has(trace.layer) && traceChords(trace).some(t => segmentIntersectsBox(t.x1, t.y1, t.x2, t.y2, x1, y1, x2, y2))).map((trace) => trace.id)
         : [];
       const drawingIds = selectionFilter.graphics
         ? drawings.filter((drawing) => visibleLayers.has(drawing.layer) && segmentIntersectsBox(drawing.x1, drawing.y1, drawing.x2, drawing.y2, x1, y1, x2, y2)).map((drawing) => drawing.id)

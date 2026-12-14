@@ -1768,6 +1768,7 @@ pub(crate) async fn commit_interactive_route(
     }
     for segment in segments {
         let trace = BoardTrace {
+            bulge: 0.0,
             id: next_board_id(&projected, "trace"),
             layer: resolved.layer.clone(),
             width: resolved.width,

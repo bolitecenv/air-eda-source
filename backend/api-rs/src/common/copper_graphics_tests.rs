@@ -75,6 +75,7 @@ fn unassigned_copper_is_a_real_drc_obstacle_but_never_a_named_net_connection() {
     let before = serde_json::to_value(super::connectivity::board_connectivity(&p, &lib)).unwrap();
     let id = p.board.copper_graphics[0].id.clone();
     p.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "crossing".into(),
         layer: "front_copper".into(),
         net_name: Some("foreign".into()),

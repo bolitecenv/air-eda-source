@@ -323,6 +323,7 @@ pub(super) fn bundles(
                                 continue;
                             }
                             ts.push(BoardTrace {
+                                bulge: 0.0,
                                 id: String::new(),
                                 layer: format!("{}_copper", pad.side),
                                 net_name: net_name.clone(),

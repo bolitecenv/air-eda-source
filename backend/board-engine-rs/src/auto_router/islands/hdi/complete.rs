@@ -888,6 +888,7 @@ mod tests {
             Default::default(),
         ));
         let track = |id: &str, x: f64| BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             net_name: Some(id.into()),
             layer: "front_copper".into(),

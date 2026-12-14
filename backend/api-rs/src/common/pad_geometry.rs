@@ -84,6 +84,7 @@ mod pipeline_tests {
         assert!(pad.land().point_sdf(7., -7.) < 0.);
         assert!(pad.land().point_sdf(8., 0.) > 2.);
         p.board.traces.push(core_rs::BoardTrace {
+            bulge: 0.0,
             id: "probe".into(),
             layer: "front_copper".into(),
             net_name: Some("X".into()),

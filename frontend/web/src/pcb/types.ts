@@ -236,6 +236,7 @@ export type PcbPart = {
 };
 
 export type PcbSegment = {
+  bulge?: number;
   id: string;
   layer: PcbLayerId;
   width: number;

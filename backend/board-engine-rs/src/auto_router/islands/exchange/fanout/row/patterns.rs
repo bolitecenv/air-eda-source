@@ -69,6 +69,7 @@ fn propose(
                 let (x2, y2) = f.world(pair[1]);
                 if (x1 - x2).hypot(y1 - y2) > 1e-8 {
                     bundle.0.push(BoardTrace {
+                        bulge: 0.0,
                         id: String::new(),
                         net_name: pad.net.clone(),
                         layer: format!("{}_copper", pad.side),

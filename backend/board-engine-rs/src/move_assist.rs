@@ -551,6 +551,7 @@ mod tests {
         project.board.parts.push(part("c1", "C1", 30.0, "back"));
         project.board.parts.push(part("far", "R9", 500.0, "front"));
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "gh-a".into(),
             layer: "in1_copper".into(),
             width: 2.0,
@@ -606,6 +607,7 @@ mod tests {
             ("away", "SW", "front_copper", 60.0),
         ] {
             project.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: id.into(),
                 layer: layer.into(),
                 width: 2.0,

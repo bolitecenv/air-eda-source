@@ -211,6 +211,7 @@ fn review_physical_short_blocks_net_isolated_dc_estimate() {
     let (mut p, library, case) = super::tests::fixture();
     p.board.traces = vec![
         core_rs::BoardTrace {
+            bulge: 0.0,
             id: "supply".into(),
             net_name: Some("VCC".into()),
             layer: "front_copper".into(),
@@ -221,6 +222,7 @@ fn review_physical_short_blocks_net_isolated_dc_estimate() {
             y2: 50.,
         },
         core_rs::BoardTrace {
+            bulge: 0.0,
             id: "foreign".into(),
             net_name: Some("OTHER".into()),
             layer: "front_copper".into(),
@@ -340,6 +342,7 @@ fn review_two_physical_loads_share_a_plane_and_preserve_each_boundary_current() 
 fn review_imported_nonpositive_conductor_dimensions_do_not_become_copper() {
     let (mut p, mut library, case) = super::tests::fixture();
     p.board.traces.push(core_rs::BoardTrace {
+        bulge: 0.0,
         id: "invalid".into(),
         net_name: Some("VCC".into()),
         layer: "front_copper".into(),

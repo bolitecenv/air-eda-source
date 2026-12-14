@@ -418,28 +418,34 @@ fn propose_mode(project: &Project, lib: &Lib, nets: &[String], round: bool) -> V
         let mut keep = || out.extend(ids.iter().map(|&k| ts[k].clone()));
         if ids.len() < 3
             || path.first() == path.last()
-            || ids.iter().any(|&k| ts[k].id.starts_with("lm-arc-"))
+            || ids
+                .iter()
+                .any(|&k| ts[k].bulge != 0. || ts[k].id.starts_with("lm-arc-"))
         {
             keep();
             continue;
         }
         let clear = clearance(project, t, &path, &extra, &pads, false);
-        let next = if round {
+        let (next, owners) = if round {
             round::fillet(&path, t.width + project.design_rules.min_clearance, clear)
         } else {
-            optimize(path.clone(), t.width, |a, b| {
+            let q = optimize(path.clone(), t.width, |a, b| {
                 clear(a, b)
                     && [a, b].iter().all(|&pt| {
                         path.windows(2)
                             .any(|w| norm(sub(pt, closest_point_on_segment(pt, w[0], w[1]))) <= 22.)
                     })
-            })
+            });
+            let owners = (0..q.len()).collect();
+            (q, owners)
         };
-        if path == next || (polyline_len(&next) - polyline_len(&path)).abs() > 1e-6 {
+        if path == next {
             keep();
             continue;
         }
-        for (index, w) in next.windows(2).enumerate() {
+        let mut replacement = Vec::new();
+        for (index, (a, b, bulge)) in round::compact(&next, &owners).into_iter().enumerate() {
+            let w = [a, b];
             let k = ids[index.min(ids.len() - 1)];
             let id = if round {
                 loop {
@@ -452,6 +458,7 @@ fn propose_mode(project: &Project, lib: &Lib, nets: &[String], round: bool) -> V
                 ts[k].id.clone()
             };
             let u = BoardTrace {
+                bulge,
                 id,
                 x1: w[0].0,
                 y1: w[0].1,
@@ -459,9 +466,16 @@ fn propose_mode(project: &Project, lib: &Lib, nets: &[String], round: bool) -> V
                 y2: w[1].1,
                 ..ts[k].clone()
             };
-            extra.push(u.clone());
-            out.push(u);
+            replacement.push(u);
         }
+        if (replacement.iter().map(BoardTrace::length).sum::<f64>() - polyline_len(&path)).abs()
+            > 1e-6
+        {
+            keep();
+            continue;
+        }
+        extra.extend(replacement.iter().flat_map(BoardTrace::chords));
+        out.extend(replacement);
     }
     out
 }
@@ -496,7 +510,7 @@ fn protect_pairs(project: &Project, candidate: &[BoardTrace], names: &[String]) 
             candidate
                 .iter()
                 .filter(|t| t.net_name.as_ref() == Some(n))
-                .map(|t| norm(sub((t.x1, t.y1), (t.x2, t.y2))))
+                .map(BoardTrace::length)
                 .sum()
         };
         if (length(plus) - length(minus)).abs() > pair.max_skew.max(previous) + 1e-7 {
@@ -600,6 +614,7 @@ mod tests {
             .windows(2)
             .enumerate()
             .map(|(i, w)| BoardTrace {
+                bulge: 0.0,
                 id: i.to_string(),
                 net_name: Some("A".into()),
                 width: 1.,
@@ -631,7 +646,7 @@ mod tests {
         let nets = ["A".into()];
         let lib = Lib::new();
         assert_eq!(round_lengths(&mut p, &lib, &nets), 1);
-        assert!(p.board.traces.len() > 30);
+        assert_eq!(p.board.traces.iter().filter(|t| t.bulge != 0.).count(), 4);
         let ids: BTreeSet<_> = p.board.traces.iter().map(|t| &t.id).collect();
         assert_eq!(ids.len(), p.board.traces.len());
         let before = serde_json::to_value(&p.board.traces).unwrap();
@@ -752,6 +767,7 @@ mod integration {
         p.design_rules.min_track_width = 0.8;
         p.design_rules.min_clearance = 0.8;
         let run = BoardTrace {
+            bulge: 0.0,
             id: "start".into(),
             layer: "front_copper".into(),
             net_name: Some("A".into()),

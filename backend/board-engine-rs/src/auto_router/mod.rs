@@ -95,6 +95,7 @@ mod tests {
         }
         let candidate = RouteCandidate {
             traces: vec![BoardTrace {
+                bulge: 0.0,
                 id: "uart".into(),
                 net_name: Some("UART".into()),
                 layer: "in2_copper".into(),

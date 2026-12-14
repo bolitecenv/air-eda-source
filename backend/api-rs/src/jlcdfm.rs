@@ -1120,6 +1120,7 @@ pub(crate) fn compare_geometry(
                     // sharing a net or a distant island is not sufficient.
                     let (a, b) = h.land.line_pair((t.a[0], t.a[1]), (t.b[0], t.b[1]));
                     let bridge = core_rs::BoardTrace {
+                        bulge: 0.0,
                         id: String::new(),
                         x1: a.0,
                         y1: a.1,
@@ -1434,6 +1435,7 @@ mod tests {
     }
     fn track(id: &str, a: [f64; 2], b: [f64; 2]) -> BoardTrace {
         BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             x1: a[0],
             y1: a[1],

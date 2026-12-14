@@ -43,6 +43,8 @@ fn covered(t: &BoardTrace, polygon: &[[f64; 2]], margin: f64) -> bool {
 
 /// Evaluate pair coverage using the already resolved board pads.
 pub fn reference_plane_issues_with_pads(project: &Project, pads: &[BoardPad]) -> Vec<ValidationIssue> {
+    let linear = project.linear_copper();
+    let project = linear.as_ref();
     let board = &project.board;
     let outline = board_outline_polygon(board);
     let mut issues = Vec::new();

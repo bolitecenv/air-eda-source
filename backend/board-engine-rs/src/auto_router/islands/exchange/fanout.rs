@@ -367,6 +367,7 @@ fn singles(
                             stack: None,
                         };
                         let t = BoardTrace {
+                            bulge: 0.0,
                             id: format!("ar-{id}"),
                             layer: layer.clone(),
                             net_name: pad.net.clone(),

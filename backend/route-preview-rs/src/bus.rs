@@ -401,6 +401,7 @@ pub fn compute(
             let mut lane_ids = Vec::new();
             for segment in segments {
                 let trace = BoardTrace {
+                    bulge: 0.0,
                     id: crate::drag::next_copper_id(
                         &working.board.traces,
                         &working.board.vias,

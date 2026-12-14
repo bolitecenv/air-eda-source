@@ -251,6 +251,7 @@ mod tests {
             ViaSpec::default(),
         ));
         let t = BoardTrace {
+            bulge: 0.0,
             id: "segment".into(),
             net_name: Some("line".into()),
             layer: layer[1].clone(),

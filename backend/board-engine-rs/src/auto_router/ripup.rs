@@ -147,6 +147,7 @@ pub fn direct_route_pass(routes: &[NetRoute], layer: &str) -> RouteCandidate {
             trace_seq += 1;
             wirelength += (x1 - x2).hypot(y1 - y2);
             traces.push(BoardTrace {
+                bulge: 0.0,
                 id: format!("ar-{}-{}", route.name, trace_seq),
                 layer: layer.to_string(),
                 width: route.width,
@@ -1032,6 +1033,7 @@ fn assemble_filtered(
                 }
                 trace_seq += 1;
                 traces.push(BoardTrace {
+                    bulge: 0.0,
                     id: format!("ar-{}-{}", name, trace_seq),
                     layer: seg_layer.clone(),
                     width,
@@ -3870,6 +3872,7 @@ mod tests {
         assert!(!obstacles.clear(0, "front_copper", "SIG", 2.0, (0.0, 20.0), (40.0, 20.0)));
         assert!(obstacles.clear(0, "front_copper", "SIG", 2.0, (0.0, 20.0), (10.0, 20.0)));
         let fixed_trace = BoardTrace {
+            bulge: 0.0,
             id: "barrier".into(),
             layer: "front_copper".into(),
             net_name: Some("OTHER".into()),
@@ -4420,6 +4423,7 @@ mod tests {
     #[test]
     fn comparison_ids_follow_copper_instead_of_route_order() {
         let make = |id: &str, y| BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             layer: "front_copper".into(),
             net_name: Some("Net-(U39-BST1)".into()),

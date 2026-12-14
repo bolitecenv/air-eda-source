@@ -193,6 +193,7 @@ pub(super) fn run(
                 ));
                 for ((x1, y1), (x2, y2), width) in segments {
                     q.board.traces.push(BoardTrace {
+                        bulge: 0.0,
                         id: String::new(),
                         net_name: Some(net.clone()),
                         layer: layers[0].clone(),

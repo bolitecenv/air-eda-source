@@ -805,6 +805,7 @@ mod tests {
 
     fn track(id: &str, name: &str, layer: &str) -> BoardTrace {
         BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             net_name: Some(name.into()),
             layer: layer.into(),

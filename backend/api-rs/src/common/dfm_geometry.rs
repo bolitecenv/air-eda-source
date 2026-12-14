@@ -14,6 +14,7 @@ mod tests {
     use crate::common::fabrication_gate::blocks_fabrication;
     fn trace(id: &str, layer: &str, a: [f64; 2], b: [f64; 2]) -> BoardTrace {
         BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             net_name: Some("N".into()),
             layer: layer.into(),

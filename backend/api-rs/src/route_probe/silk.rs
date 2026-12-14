@@ -32,6 +32,7 @@ pub(super) fn resolve(
         for (i, stroke) in resolved.iter().enumerate() {
             for (j, points) in stroke.points.windows(2).enumerate() {
                 strokes.push(BoardTrace {
+                    bulge: 0.0,
                     id: format!("{}-s{i}-{j}", text.id),
                     layer: layer.clone(),
                     net_name: None,

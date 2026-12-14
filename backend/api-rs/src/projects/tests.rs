@@ -325,6 +325,7 @@ fn connect_reuse_fixture(project: &mut Project, library: &HashMap<String, Compon
         .collect();
     assert_eq!(pads.len(), 2);
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "reconnect".into(),
         net_name: Some("NET00".into()),
         layer: "front_copper".into(),
@@ -724,6 +725,7 @@ fn preview_connectivity_drop_is_unsafe_even_without_new_issue() {
 fn preview_allows_only_complete_removal_of_orphan_copper() {
     let mut before = Project::default();
     before.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "obsolete".into(),
         net_name: Some("OLD".into()),
         layer: "front_copper".into(),
@@ -862,6 +864,7 @@ fn zone_preview_project() -> Project {
     let corners = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
     project.board.traces = (0..corners.len())
         .map(|index| BoardTrace {
+            bulge: 0.0,
             id: format!("edge-{index}"),
             layer: "board_outline".into(),
             width: 0.0,
@@ -889,6 +892,7 @@ fn outline_replacement(project: &Project, points: &[[f64; 2]]) -> Vec<ChangeSetO
         let b = points[(i + 1) % points.len()];
         ChangeSetOperation::AddTrace {
             trace: BoardTrace {
+                bulge: 0.0,
                 id: format!("new-edge-{i}"),
                 layer: "board_outline".into(),
                 net_name: None,
@@ -936,6 +940,7 @@ fn atomic_outline_preview_uses_final_bounds_and_preserves_source() {
 
     let mut with_copper = project.clone();
     with_copper.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "retained".into(),
         layer: "front_copper".into(),
         net_name: Some("NET".into()),
@@ -1080,6 +1085,7 @@ fn diff_pair_preview_project() -> (Project, HashMap<String, ComponentFootprint>)
     )]);
     project.board.traces.extend([
         BoardTrace {
+            bulge: 0.0,
             id: "p-old".into(),
             layer: "front_copper".into(),
             width: 1.5,
@@ -1090,6 +1096,7 @@ fn diff_pair_preview_project() -> (Project, HashMap<String, ComponentFootprint>)
             y2: 10.0,
         },
         BoardTrace {
+            bulge: 0.0,
             id: "n-old".into(),
             layer: "front_copper".into(),
             width: 1.5,
@@ -1126,6 +1133,7 @@ fn board_preview_returns_metrics_for_clean_multi_net_pair_edit() {
         },
         ChangeSetOperation::AddTrace {
             trace: BoardTrace {
+                bulge: 0.0,
                 id: "p-new".into(),
                 layer: "front_copper".into(),
                 width: 1.5,
@@ -1138,6 +1146,7 @@ fn board_preview_returns_metrics_for_clean_multi_net_pair_edit() {
         },
         ChangeSetOperation::AddTrace {
             trace: BoardTrace {
+                bulge: 0.0,
                 id: "n-new".into(),
                 layer: "front_copper".into(),
                 width: 1.5,

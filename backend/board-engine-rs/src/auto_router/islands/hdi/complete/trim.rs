@@ -167,6 +167,7 @@ mod tests {
     fn stop_at_first_same_layer_branch_from_either_direction() {
         let mut p = Project::new("trim");
         let t = BoardTrace {
+            bulge: 0.0,
             id: "main".into(),
             layer: "front_copper".into(),
             width: 0.9,

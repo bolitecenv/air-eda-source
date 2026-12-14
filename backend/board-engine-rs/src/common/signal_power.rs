@@ -333,7 +333,7 @@ fn has_layer_transition_vias(project: &Project, traces: &[&BoardTrace], net: &st
         })
 }
 fn trace_length_canvas(trace: &BoardTrace) -> f64 {
-    (trace.x2 - trace.x1).hypot(trace.y2 - trace.y1)
+    trace.length()
 }
 fn trace_length_mm(traces: &[&BoardTrace]) -> f64 {
     traces.iter().map(|t| trace_length_canvas(t) / 10.0).sum()
@@ -635,6 +635,7 @@ mod tests {
         layer: &str,
     ) -> BoardTrace {
         BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             net_name: Some(net.into()),
             x1,

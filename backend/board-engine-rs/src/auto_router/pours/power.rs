@@ -40,6 +40,7 @@ fn append_segments(
         let b = &mut project.board;
         let id = next_copper_id(&b.traces, &b.vias, prefix);
         b.traces.push(BoardTrace {
+            bulge: 0.0,
             id,
             net_name: Some(net.into()),
             layer: layer.into(),

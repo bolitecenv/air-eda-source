@@ -1,3 +1,4 @@
+import { traceDistance } from './traceArc';
 import { isCopperLayer, padSupportsCopperLayer, type PcbLayerId, type PcbSegment, type PcbSelected, type PcbVia } from './types';
 import type { BoardPadDto } from './useBoardPads';
 import { distancePointToSegment, segmentIntersectsBox } from './pcbGeometry';
@@ -114,7 +115,7 @@ export function resolveMoveTraceDragGroup(
 /** Pick copper for a possible drag; a click is still resolved by the router. */
 export function pickRouteDragTrace(traces: readonly PcbSegment[], visible: ReadonlySet<string>, active: PcbLayerId, x:number, y:number, unitsPerPixel:number): PcbSegment | undefined {
   return traces.filter(t=>!!t.netName && visible.has(t.layer) && Math.hypot(t.x2-t.x1,t.y2-t.y1)>EPS)
-    .map(trace=>({trace, distance:distancePointToSegment(x,y,trace.x1,trace.y1,trace.x2,trace.y2)}))
+    .map(trace=>({trace, distance:traceDistance(x,y,trace)}))
     .filter(item=>item.distance <= item.trace.width/2 + 4*unitsPerPixel || pickDragEndpoint(item.trace,x,y,unitsPerPixel)!==undefined)
     .sort((a,b)=>a.distance-b.distance || Number(b.trace.layer===active)-Number(a.trace.layer===active))[0]?.trace;
 }
@@ -144,7 +145,7 @@ export function connectedTraceGroupDrag(trace: PcbSegment, selected: readonly Pc
     return {...t,id:crypto.randomUUID(),x1:t.x1+ox,y1:t.y1+oy,x2:t.x2+ox,y2:t.y2+oy};
   });
   for (const {point, trace:t, degree} of nodes.values()) {
-    const attached = degree === 1 || all.some(other => !selectedIds.has(other.id) && other.netName === t.netName && other.layer === t.layer && distancePointToSegment(point.x,point.y,other.x1,other.y1,other.x2,other.y2) <= (t.width+other.width)/2 + EPS)
+    const attached = degree === 1 || all.some(other => !selectedIds.has(other.id) && other.netName === t.netName && other.layer === t.layer && traceDistance(point.x,point.y,other) <= (t.width+other.width)/2 + EPS)
       || vias.some(v => v.netName === t.netName && Math.hypot(v.x-point.x,v.y-point.y) <= (v.diameter ?? 0)/2+t.width/2+EPS)
       || pads.some(p => p.net === t.netName && padSupportsCopperLayer(p, t.layer) && Math.abs(p.x-point.x) <= p.w/2+t.width/2 && Math.abs(p.y-point.y) <= p.h/2+t.width/2);
     if (attached) result.push({...t,id:crypto.randomUUID(),x1:point.x,y1:point.y,x2:point.x+ox,y2:point.y+oy});

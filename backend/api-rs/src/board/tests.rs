@@ -26,6 +26,7 @@ fn quick_drag_route_uses_clear_octilinear_path_and_rejects_obstacles() {
         (100.0, 100.0, 200.0, 100.0)
     );
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "blocker".into(),
         layer: "front_copper".into(),
         width: 2.0,
@@ -83,6 +84,7 @@ async fn bus_route_avoids_obstacles_and_keeps_all_members_connected() {
         });
     }
     let trace = |id: &str, net: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "front_copper".into(),
         width: 2.0,
@@ -222,6 +224,7 @@ async fn drag_endpoint_keeps_a_branch_connected_at_its_original_junction() {
     let state = via_command_test_state();
     let mut project = Project::new("endpoint-branch");
     let trace = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "front_copper".into(),
         width: 2.,
@@ -294,6 +297,7 @@ async fn drag_endpoint_recalculates_both_sides_of_a_corner() {
     let state = via_command_test_state();
     let mut project = Project::new("endpoint-corner");
     let trace = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64, width: f64| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "front_copper".into(),
         width,
@@ -376,6 +380,7 @@ async fn drag_endpoint_recalculates_both_sides_of_sub_width_offset_corner() {
     let state = via_command_test_state();
     let mut project = Project::new("endpoint-offset-corner");
     let selected = BoardTrace {
+        bulge: 0.0,
         id: "selected".into(),
         layer: "front_copper".into(),
         width: 1.6,
@@ -386,6 +391,7 @@ async fn drag_endpoint_recalculates_both_sides_of_sub_width_offset_corner() {
         y2: 181.6,
     };
     let adjacent = BoardTrace {
+        bulge: 0.0,
         id: "adjacent".into(),
         layer: "front_copper".into(),
         width: 1.6,
@@ -542,6 +548,7 @@ async fn drag_off_grid_pad_corner_across_all_directions_has_zero_dfm_regressions
         stack: None,
     });
     let seg673 = BoardTrace {
+        bulge: 0.0,
         id: "ar-USB_CC1-673".into(),
         layer: "front_copper".into(),
         width: 1.6,
@@ -552,6 +559,7 @@ async fn drag_off_grid_pad_corner_across_all_directions_has_zero_dfm_regressions
         y2: 181.6,
     };
     let seg675 = BoardTrace {
+        bulge: 0.0,
         id: "ar-USB_CC1-675".into(),
         layer: "front_copper".into(),
         width: 1.6,
@@ -562,6 +570,7 @@ async fn drag_off_grid_pad_corner_across_all_directions_has_zero_dfm_regressions
         y2: 175.5,
     };
     let back = BoardTrace {
+        bulge: 0.0,
         id: "ar-USB_CC1-back".into(),
         layer: "back_copper".into(),
         width: 1.6,
@@ -572,6 +581,7 @@ async fn drag_off_grid_pad_corner_across_all_directions_has_zero_dfm_regressions
         y2: 175.5,
     };
     let blocker = BoardTrace {
+        bulge: 0.0,
         id: "diff-usb_conn_dp_dm-n-branch-0-2".into(),
         layer: "front_copper".into(),
         width: 2.5,
@@ -723,6 +733,7 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
         stack: None,
     });
     let stub_via = BoardTrace {
+        bulge: 0.0,
         id: "drag-trace-1".into(),
         layer: "front_copper".into(),
         width: 1.6,
@@ -733,6 +744,7 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
         y2: 176.3868109775208,
     };
     let seg2 = BoardTrace {
+        bulge: 0.0,
         id: "drag-trace-2".into(),
         layer: "front_copper".into(),
         width: 1.6,
@@ -743,6 +755,7 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
         y2: 181.6770998915098,
     };
     let stub_pad = BoardTrace {
+        bulge: 0.0,
         id: "drag-trace-3".into(),
         layer: "front_copper".into(),
         width: 1.6,
@@ -753,6 +766,7 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
         y2: 181.6771,
     };
     let seg4 = BoardTrace {
+        bulge: 0.0,
         id: "drag-trace-4".into(),
         layer: "front_copper".into(),
         width: 1.6,
@@ -763,6 +777,7 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
         y2: 181.6770998915098,
     };
     let back = BoardTrace {
+        bulge: 0.0,
         id: "ar-clean-193".into(),
         layer: "back_copper".into(),
         width: 1.6,
@@ -773,6 +788,7 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
         y2: 175.5,
     };
     let blocker = BoardTrace {
+        bulge: 0.0,
         id: "diff-usb_conn_dp_dm-n-branch-0-2".into(),
         layer: "front_copper".into(),
         width: 2.5,
@@ -891,6 +907,7 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
     // merges cleanly without falsely treating the continuation at `far` as a T-junction.
     {
         let split_1 = BoardTrace {
+            bulge: 0.0,
             id: "drag-trace-1".into(),
             layer: "front_copper".into(),
             width: 1.6,
@@ -901,6 +918,7 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
             y2: 181.6,
         };
         let split_2 = BoardTrace {
+            bulge: 0.0,
             id: "drag-trace-2".into(),
             layer: "front_copper".into(),
             width: 1.6,
@@ -911,6 +929,7 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
             y2: 179.33174245351367,
         };
         let split_3 = BoardTrace {
+            bulge: 0.0,
             id: "drag-trace-3".into(),
             layer: "front_copper".into(),
             width: 1.6,
@@ -921,6 +940,7 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
             y2: 176.8285173138347,
         };
         let split_4 = BoardTrace {
+            bulge: 0.0,
             id: "drag-trace-4".into(),
             layer: "front_copper".into(),
             width: 1.6,
@@ -945,6 +965,7 @@ async fn drag_chained_terminal_stubs_retract_cleanly_toward_via_and_pad() {
     ] {
         let request = DragRouteRequest {
             traces: vec![BoardTrace {
+                bulge: 0.0,
                 id: "drag-trace-2".into(),
                 layer: "front_copper".into(),
                 width: 1.6,
@@ -1105,6 +1126,7 @@ async fn setup_usb_bump_project(id: &str) -> (AppState, Vec<BoardTrace>) {
             reference_layer: None,
         });
     let dm = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "front_copper".into(),
         width: 2.5,
@@ -1115,6 +1137,7 @@ async fn setup_usb_bump_project(id: &str) -> (AppState, Vec<BoardTrace>) {
         y2,
     };
     let dp = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "front_copper".into(),
         width: 2.5,
@@ -1282,6 +1305,7 @@ async fn drag_sliding_extension_respects_obstacle_when_collapsing_short_stub() {
     let (state, picked) = setup_usb_bump_project("usb-ext-obstacle").await;
     let branch_0_6 = &picked[0];
     let obstacle = BoardTrace {
+        bulge: 0.0,
         id: "blocker-vbus".into(),
         layer: "front_copper".into(),
         width: 2.0,
@@ -1347,6 +1371,7 @@ async fn drag_dangling_endpoint_detours_without_leaving_the_old_endpoint() {
     let state = via_command_test_state();
     let mut project = Project::new("endpoint-free");
     let selected = BoardTrace {
+        bulge: 0.0,
         id: "selected".into(),
         layer: "front_copper".into(),
         width: 2.,
@@ -1359,6 +1384,7 @@ async fn drag_dangling_endpoint_detours_without_leaving_the_old_endpoint() {
     project.board.traces = vec![
         selected.clone(),
         BoardTrace {
+            bulge: 0.0,
             id: "obstacle".into(),
             layer: "front_copper".into(),
             width: 2.,
@@ -1508,6 +1534,7 @@ async fn drag_dangling_endpoint_connects_to_fine_pitch_pad_between_neighbors() {
     });
     project.design_rules.min_clearance = 1.5;
     let dragged = BoardTrace {
+        bulge: 0.0,
         id: "ar-clean-via-4".into(),
         layer: "front_copper".into(),
         width: 1.6,
@@ -1519,6 +1546,7 @@ async fn drag_dangling_endpoint_connects_to_fine_pitch_pad_between_neighbors() {
     };
     project.board.traces = vec![
         BoardTrace {
+            bulge: 0.0,
             id: "ar-clean-123".into(),
             layer: "front_copper".into(),
             width: 1.6,
@@ -1530,6 +1558,7 @@ async fn drag_dangling_endpoint_connects_to_fine_pitch_pad_between_neighbors() {
         },
         dragged.clone(),
         BoardTrace {
+            bulge: 0.0,
             id: "ar-PIN_19-24".into(),
             layer: "front_copper".into(),
             width: 1.6,
@@ -1540,6 +1569,7 @@ async fn drag_dangling_endpoint_connects_to_fine_pitch_pad_between_neighbors() {
             y2: 158.375,
         },
         BoardTrace {
+            bulge: 0.0,
             id: "ar-PIN_21-40".into(),
             layer: "front_copper".into(),
             width: 1.6,
@@ -1550,6 +1580,7 @@ async fn drag_dangling_endpoint_connects_to_fine_pitch_pad_between_neighbors() {
             y2: 143.25,
         },
         BoardTrace {
+            bulge: 0.0,
             id: "ar-PIN_21-41".into(),
             layer: "front_copper".into(),
             width: 1.6,
@@ -1662,6 +1693,7 @@ async fn drag_dangling_endpoint_connects_to_fine_pitch_pad_between_neighbors() {
         .board
         .traces
         .push(BoardTrace {
+            bulge: 0.0,
             id: "mid-blocker".into(),
             layer: "front_copper".into(),
             width: 1.6,
@@ -1701,6 +1733,7 @@ async fn drag_retracts_fragment_chain_to_actual_diagonal_intersections() {
     let state = via_command_test_state();
     let mut project = Project::new("fragmented-corners");
     let trace = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "back_copper".into(),
         width: 2.,
@@ -1803,6 +1836,7 @@ async fn dragging_segment_slides_diagonal_corners_and_changes_length() {
     let state = via_command_test_state();
     let mut project = Project::new("slide-corners");
     let trace = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "front_copper".into(),
         width: 2.,
@@ -1966,6 +2000,7 @@ async fn dragging_diagonal_toward_parallel_neighbor_hugs_clearance() {
         pins: vec!["J_P27_A:1".into(), "J_P27_B:1".into()],
     });
     let trace = |id: &str, net: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "front_copper".into(),
         width: 1.6,
@@ -2122,6 +2157,7 @@ async fn dragging_vertical_pad_trace_toward_neighbor_keeps_pad_exit_and_hugs_bel
     project.board.vias.push(via.clone());
 
     let trace = |id: &str, layer: &str, net: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: layer.into(),
         width: 1.6,
@@ -2310,6 +2346,7 @@ async fn dragging_vertical_pad_trace_toward_neighbor_keeps_pad_exit_and_hugs_bel
 fn dragging_keeps_branched_or_pad_bound_corners_fixed() {
     let mut project = Project::new("fixed-corner");
     let trace = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "front_copper".into(),
         width: 2.,
@@ -2357,6 +2394,7 @@ async fn drag_route_replans_around_obstacles_on_a_clone() {
     let state = via_command_test_state();
     let mut project = Project::new("drag-route-test");
     let trace = BoardTrace {
+        bulge: 0.0,
         id: "selected".into(),
         layer: "front_copper".into(),
         width: 2.0,
@@ -2367,6 +2405,7 @@ async fn drag_route_replans_around_obstacles_on_a_clone() {
         y2: 100.0,
     };
     let obstacle = BoardTrace {
+        bulge: 0.0,
         id: "obstacle".into(),
         layer: "front_copper".into(),
         width: 2.0,
@@ -2635,6 +2674,7 @@ fn filled_zone_project() -> Project {
     let edge = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
     for i in 0..4 {
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: format!("edge-{i}"),
             layer: "board_outline".into(),
             width: 1.0,
@@ -2674,6 +2714,7 @@ fn a_saved_zone_fill_is_drawn_until_refilled_while_checks_flood_afresh() {
     assert_eq!(refill_native_zones(&mut project, &library, None), 2);
     // A route through the left zone after the fill.
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "sig".into(),
         layer: "front_copper".into(),
         width: 2.0,
@@ -2862,6 +2903,7 @@ fn a_zone_drawn_around_the_board_is_cut_to_the_board_edge() {
     for i in 0..chamfered.len() {
         let (a, b) = (chamfered[i], chamfered[(i + 1) % chamfered.len()]);
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: format!("edge-{i}"),
             layer: "board_outline".into(),
             width: 1.0,
@@ -2903,6 +2945,7 @@ fn board_edge_clearance_preserves_the_join_between_same_net_pours() {
     let edge = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
     for i in 0..4 {
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: format!("edge-{i}"),
             layer: "board_outline".into(),
             width: 1.0,
@@ -3047,6 +3090,7 @@ fn pour_outline_rejects_invalid_custom_polygons() {
 #[test]
 fn pour_stitch_prepends_reflow_copper_and_reports_added_ids() {
     let generated_trace = BoardTrace {
+        bulge: 0.0,
         id: "generated-stub".to_string(),
         layer: "front_copper".to_string(),
         width: 2.0,
@@ -3057,6 +3101,7 @@ fn pour_stitch_prepends_reflow_copper_and_reports_added_ids() {
         y2: 5.0,
     };
     let extra_trace = BoardTrace {
+        bulge: 0.0,
         id: "manual-reflow".to_string(),
         layer: "front_copper".to_string(),
         width: 2.0,
@@ -3157,6 +3202,7 @@ fn pour_stitch_omits_only_exact_generated_copper_ids() {
             operations: vec![
                 ChangeSetOperation::AddTrace {
                     trace: BoardTrace {
+                        bulge: 0.0,
                         id: "generated-trace".to_string(),
                         layer: "front_copper".to_string(),
                         width: 2.0,
@@ -3230,6 +3276,7 @@ fn custom_pour_only_knocks_out_foreign_copper_near_its_polygon() {
     });
     for (id, x) in [("near", 50.0), ("far", 200.0)] {
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: id.to_string(),
             layer: "front_copper".to_string(),
             width: 2.0,
@@ -3252,6 +3299,7 @@ fn custom_pour_only_knocks_out_foreign_copper_near_its_polygon() {
 fn custom_pour_preserves_remote_same_net_traces() {
     let mut board = Board::default();
     board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "remote".to_string(),
         layer: "in2_copper".to_string(),
         width: 5.0,
@@ -3584,6 +3632,7 @@ fn interactive_route_allows_bend_between_0603_pads_without_snapping_back_to_star
 
     // Leg 2: continue upward from (366.0, 128.0) while still within 14.0 of R7:1.
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "trace-r7-1".to_string(),
         layer: "front_copper".to_string(),
         width: 2.0,
@@ -3678,6 +3727,7 @@ fn interactive_route_exempts_only_resolved_physical_endpoint_pads() {
     // exempt from the grid.
     let mut continued_project = Project::default();
     continued_project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "trace-1".to_string(),
         layer: "front_copper".to_string(),
         width: 2.0,
@@ -3723,6 +3773,7 @@ fn own_track_project() -> Project {
     project.design_rules.default_track_width = 2.0;
     // An existing SIG track, ending off the router's half-unit lattice.
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "t-run".into(),
         layer: "front_copper".into(),
         width: 2.0,
@@ -3734,6 +3785,7 @@ fn own_track_project() -> Project {
     });
     // A second, separate SIG track to join.
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "t-target".into(),
         layer: "front_copper".into(),
         width: 2.0,
@@ -3825,6 +3877,7 @@ async fn interactive_preview_is_reused_only_for_matching_unchanged_board_and_foo
                 .board
                 .traces
                 .push(BoardTrace {
+                    bulge: 0.0,
                     id: "foreign".into(),
                     layer: "front_copper".into(),
                     width: 2.,
@@ -3967,6 +4020,7 @@ fn a_leg_keeps_off_the_track_it_starts_from() {
 fn route_continuation_can_change_layers_only_on_a_physical_same_net_through_hole() {
     let mut project = Project::default();
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "lead".into(),
         layer: "front_copper".into(),
         width: 2.,
@@ -4053,6 +4107,7 @@ async fn route_layer_change_on_through_hole_never_inserts_a_via() {
             lock: None,
         });
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: "lead".into(),
             layer: "front_copper".into(),
             width: 2.,
@@ -4207,6 +4262,7 @@ fn inner_layer_continuation_stays_on_its_trace_layer_until_a_via_is_persisted() 
     let mut project = Project::default();
     project.board.layer_count = 4;
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "trace-1".to_string(),
         layer: "in1_copper".to_string(),
         width: 2.0,
@@ -4301,6 +4357,7 @@ fn invalid_net_via_pair_falls_back_to_the_valid_design_rule_pair() {
 #[test]
 fn standalone_via_contact_includes_the_middle_of_saved_copper() {
     let trace = BoardTrace {
+        bulge: 0.0,
         id: "trace-1".to_string(),
         layer: "front_copper".to_string(),
         width: 2.0,
@@ -4341,6 +4398,7 @@ async fn route_via_command_adds_then_undoes_once_and_rejects_a_second_add() {
     };
     project.board.layer_count = 4;
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "trace-1".to_string(),
         layer: "in1_copper".to_string(),
         width: 2.0,
@@ -4576,6 +4634,7 @@ fn copper_reaching_a_removed_part_goes_with_it() {
         round: false,
     };
     let trace = |id: &str, x1: f64, x2: f64, layer: &str| BoardTrace {
+        bulge: 0.0,
         id: id.to_string(),
         layer: layer.to_string(),
         width: 2.4,
@@ -4648,6 +4707,7 @@ fn diff_pair_route_selective_trace_removes_are_validated_and_atomic() {
     let (mut project, constraint) = diff_pair_fixture();
     project.board.traces = vec![
         BoardTrace {
+            bulge: 0.0,
             id: "plus-old".into(),
             layer: "front_copper".into(),
             width: 1.5,
@@ -4658,6 +4718,7 @@ fn diff_pair_route_selective_trace_removes_are_validated_and_atomic() {
             y2: 1.0,
         },
         BoardTrace {
+            bulge: 0.0,
             id: "foreign".into(),
             layer: "front_copper".into(),
             width: 1.5,
@@ -4796,6 +4857,7 @@ fn routing_summary_includes_explicit_non_suffix_pair_with_lengths() {
         });
     project.board.traces = vec![
         BoardTrace {
+            bulge: 0.0,
             id: "dp".to_string(),
             layer: "front_copper".to_string(),
             width: 1.5,
@@ -4806,6 +4868,7 @@ fn routing_summary_includes_explicit_non_suffix_pair_with_lengths() {
             y2: 4.0,
         },
         BoardTrace {
+            bulge: 0.0,
             id: "dm".to_string(),
             layer: "back_copper".to_string(),
             width: 1.5,
@@ -4989,6 +5052,7 @@ fn replacing_a_diff_pair_removes_both_old_members_in_the_same_changeset() {
     let (mut project, constraint) = diff_pair_fixture();
     for (id, net_name) in [("old-p", "USB1_RXP"), ("old-n", "USB1_RXN")] {
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: id.to_string(),
             layer: "front_copper".to_string(),
             width: 1.5,
@@ -5251,6 +5315,7 @@ fn diff_pair_route_rejects_invalid_layered_branch_or_via() {
 fn diff_pair_route_preview_is_read_only_and_matches_route_ids_and_metrics() {
     let (mut project, constraint) = diff_pair_fixture();
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "diff-usb1-rx-p-branch-0-0".to_string(),
         layer: "front_copper".to_string(),
         width: 1.5,
@@ -5320,6 +5385,7 @@ fn replacing_a_diff_pair_reuses_branch_ids_from_zero() {
         ("diff-usb1-rx-n-branch-7-0", constraint.minus_net.as_str()),
     ] {
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: id.to_string(),
             layer: "front_copper".to_string(),
             width: 1.5,
@@ -5366,6 +5432,7 @@ fn replacing_a_diff_pair_reuses_branch_ids_from_zero() {
 fn diff_pair_route_rejects_implicit_existing_trace_id_replacement() {
     let (mut project, constraint) = diff_pair_fixture();
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "diff-usb1-rx-p-0".to_string(),
         layer: "front_copper".to_string(),
         width: 1.5,
@@ -5444,6 +5511,7 @@ fn diff_pair_route_rejects_invalid_branch_only_requests() {
 fn a_leg_is_not_laid_again_over_its_own_track() {
     let mut project = Project::new("own-copper-leg");
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "t1".into(),
         layer: "front_copper".into(),
         width: 2.0,
@@ -5524,6 +5592,7 @@ fn browser_route_snapshot_matches_native_search_and_copper_snapping() {
         route_pad("obstacle", "1", "OTHER", 100.0, 100.0, "front"),
     ];
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "own".into(),
         x1: 130.,
         y1: 140.,
@@ -5671,6 +5740,7 @@ fn browser_pad_snap_matches_native_across_layers_and_obstacles() {
             };
             for (i, (x1, y1, x2, y2)) in walls.into_iter().enumerate() {
                 project.board.traces.push(BoardTrace {
+                    bulge: 0.0,
                     id: format!("wall-{i}"),
                     x1,
                     y1,
@@ -5683,6 +5753,7 @@ fn browser_pad_snap_matches_native_across_layers_and_obstacles() {
             }
             // A pad wins over same-net copper even when the cursor is on it.
             project.board.traces.push(BoardTrace {
+                bulge: 0.0,
                 id: "own".into(),
                 x1: 150.,
                 y1: 100.,
@@ -5790,6 +5861,7 @@ fn browser_copper_context_filters_layers_and_nets_and_matches_native_endpoints()
         ("foreign", "OTHER", "front_copper", 240.),
     ] {
         project.board.traces.push(BoardTrace {
+            bulge: 0.0,
             id: id.into(),
             x1: x,
             y1: 80.,
@@ -6024,6 +6096,7 @@ async fn drag_endpoint_merges_collinear_neighbor_and_skips_pad_interior_sliver()
         pins: vec!["R12:2".into(), "SW3:2".into(), "U1_29:2".into()],
     });
     let trace = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| BoardTrace {
+        bulge: 0.0,
         id: id.into(),
         layer: "front_copper".into(),
         width: 1.6,
@@ -6199,6 +6272,7 @@ async fn interactive_via_and_place_via_reject_0603_inter_pad_clearance_violation
     });
     // Trace from pad 1 (92, 100) into the center gap at (100, 100).
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "lead-r8".into(),
         layer: "front_copper".into(),
         width: 2.0,
@@ -6329,6 +6403,7 @@ async fn interactive_via_and_place_via_reject_same_net_via_hole_clearance_violat
     // Trace ends at (58, 50): copper-to-copper gap = 8 - 5 = 3.0 (>= 1.0 OK!),
     // but drill-to-drill gap = 8 - 4 = 4.0 (< 6.0 min_via_hole_clearance FAIL!).
     project.board.traces.push(BoardTrace {
+        bulge: 0.0,
         id: "lead-gnd".into(),
         layer: "front_copper".into(),
         width: 2.0,
