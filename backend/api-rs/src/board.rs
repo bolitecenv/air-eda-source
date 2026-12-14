@@ -1319,7 +1319,7 @@ fn register_lightweight_preview(
     guard_preview_board_ids(project, changeset)?;
     let mut clone = project.clone();
     apply_changeset(&mut clone, changeset).map_err(|error| error.to_string())?;
-    if matches!(changeset.author.as_str(), "pcb-drag-route" | "pcb-endpoint-drag") {
+    if matches!(changeset.author.as_str(), "pcb-drag-route" | "pcb-endpoint-drag" | "pcb-anchored-drag") {
         let mut arc_nets = BTreeSet::new();
         for op in &changeset.operations {
             if let ChangeSetOperation::RemoveTrace { trace_id } = op {
@@ -1332,6 +1332,9 @@ fn register_lightweight_preview(
                     }
                 }
             }
+        }
+        if changeset.author == "pcb-anchored-drag" && arc_nets.is_empty() {
+            board_engine_rs::auto_router::diagnostics::hdi::validate_drag_connections(project, &clone, library)?;
         }
         for net in arc_nets {
             board_engine_rs::auto_router::diagnostics::hdi::validate_arc_drag(
@@ -1585,7 +1588,9 @@ pub(crate) async fn preview_drag_route(
             "{}-{revision}",
             if endpoint { "endpoint-drag" } else { "drag" }
         ),
-        author: if endpoint {
+        author: if candidate.anchored {
+            "pcb-anchored-drag"
+        } else if endpoint {
             "pcb-endpoint-drag"
         } else {
             "pcb-drag-route"

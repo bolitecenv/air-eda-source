@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 mod arc;
+mod anchored;
 mod context;
 mod endpoint;
 mod retrace;
@@ -98,6 +99,8 @@ pub struct Candidate {
     pub quick_legs: usize,
     #[serde(skip)]
     pub operations: Vec<ChangeSetOperation>,
+    #[serde(skip)]
+    pub anchored: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Preview {
@@ -218,6 +221,13 @@ pub fn compute(
         request.cursor_x - request.grab_x,
         request.cursor_y - request.grab_y,
     );
+    if request.drag_endpoint.is_none() && request.traces.len() == 1 && picked.bulge == 0. {
+        if let Some(result) = anchored::drag(
+            project, pads, picked, (request.grab_x, request.grab_y), delta,
+        ) {
+            return result;
+        }
+    }
     if arc::touches_arc(project,request) {
         return arc::drag(project,pads,request,picked,delta);
     }
@@ -1183,6 +1193,7 @@ fn compute_slide_drag(
         })
         .collect();
     Ok(Candidate {
+            anchored: false,
         traces: output,
         removed_trace_ids,
         operations,

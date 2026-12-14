@@ -196,7 +196,15 @@ describe('snapDragEndpointTarget', () => {
     })).toEqual({ x: 360.0, y: 110.0 });
   });
 
-  it('allows endpoint drag across an interior same-net pad while still blocking mid-segment drag', () => {
+  it('sends a single tapped span to the anchor planner while retaining the group guard', () => {
+    const tap = { ...dragged, id: 'branch', x1: 351.75, y1: 121.5, x2: 360, y2: 130 };
+    const via = { id: 'v', x: 351.75, y: 121.5, diameter: 3, netName: dragged.netName };
+    expect(blocksDragForInteriorContacts({ group: [dragged] }, [dragged, tap], [], [])).toBe(false);
+    expect(blocksDragForInteriorContacts({ group: [dragged] }, [dragged], [via], [])).toBe(false);
+    expect(blocksDragForInteriorContacts({ group: [dragged, tap] }, [dragged, tap], [via], [])).toBe(true);
+  });
+
+  it('lets the span planner pin an interior pad while retaining the group guard', () => {
     const r7Pad: LiveBoardPad = {
       component_id: 'r7',
       pin: '1',
@@ -212,6 +220,7 @@ describe('snapDragEndpointTarget', () => {
       component_path: null,
     };
     expect(blocksDragForInteriorContacts({ endpoint: 'end', group: [dragged] }, [dragged], [], [r7Pad])).toBe(false);
-    expect(blocksDragForInteriorContacts({ endpoint: undefined, group: [dragged] }, [dragged], [], [r7Pad])).toBe(true);
+    expect(blocksDragForInteriorContacts({ endpoint: undefined, group: [dragged] }, [dragged], [], [r7Pad])).toBe(false);
+    expect(blocksDragForInteriorContacts({ group: [dragged, { ...dragged, id: 'other' }] }, [dragged], [], [r7Pad])).toBe(true);
   });
 });

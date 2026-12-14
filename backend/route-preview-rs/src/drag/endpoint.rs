@@ -1122,6 +1122,7 @@ pub(super) fn endpoint_drag(
         })
         .collect();
     Ok(Candidate {
+        anchored: false,
         traces: output,
         removed_trace_ids,
         operations,

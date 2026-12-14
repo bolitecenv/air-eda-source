@@ -106,15 +106,16 @@ export function snapDragEndpointTarget({
   return bestTracePoint ?? point;
 }
 
-/** Mid-segment drags cannot relocate interior pads, vias, or branches cleanly;
- * endpoint drags preserve them by splitting at the furthest interior contact. */
+/** The single-span planner pins branches, pads and via stacks. Group
+ * moves cannot split an interior tap. */
 export function blocksDragForInteriorContacts(
   drag: { endpoint?: 'start' | 'end'; group: readonly PcbSegment[] },
   traces: readonly PcbSegment[],
   vias: readonly PcbVia[],
   livePads: readonly LiveBoardPad[],
 ): boolean {
-  return !drag.endpoint && drag.group.some((trace) => !trace.bulge && hasInteriorContacts(trace, traces, vias, livePads));
+  if (drag.endpoint || drag.group.length === 1) return false;
+  return drag.group.some(trace => !trace.bulge && hasInteriorContacts(trace, traces, vias, livePads));
 }
 
 /** Why the server refused a bus route, in the editor's words. The server
@@ -456,8 +457,8 @@ export function usePcbRoutingGestures({
       setRouteDragPreview([]);
       setRouteDragRemovedIds([]);
       setStatus(uiText(
-        '配線途中に分岐やパッドがあるため移動できません。',
-        'Cannot move trace because there is a branch or pad along the path.',
+        '分岐、パッド、ビアのある区間は1本ずつ移動してください。',
+        'Move one trace at a time at branches, pads and vias.',
       ));
       return;
     }

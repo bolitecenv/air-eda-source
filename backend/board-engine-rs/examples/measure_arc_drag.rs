@@ -1,5 +1,5 @@
 //! Exercise an actual native-arc drag and inspect the committed copy.
-//! Usage: measure_arc_drag project.json net_name output.json [dx dy]
+//! Usage: measure_arc_drag project.json net_name output.json [dx dy [snapshot.json [trace_id]]]
 use board_engine_rs::{
     auto_router::{diagnostics::hdi::audit, net_total_length},
     board::drag::{drag_pads, drag_project},
@@ -27,12 +27,9 @@ fn main() {
     } else {
         (0., 0.5)
     };
-    for t in scene
-        .board
-        .traces
-        .iter()
-        .filter(|t| t.net_name.as_ref() == Some(&args[2]) && t.bulge != 0.)
-    {
+    for t in scene.board.traces.iter().filter(|t| {
+        t.net_name.as_ref() == Some(&args[2]) && args.get(7).map_or(t.bulge != 0., |id| &t.id == id)
+    }) {
         let x = (t.x1 + t.x2) / 2. + t.bulge * (t.y2 - t.y1) / 2.;
         let y = (t.y1 + t.y2) / 2. - t.bulge * (t.x2 - t.x1) / 2.;
         let req = DragRouteRequest {
@@ -44,8 +41,14 @@ fn main() {
             cursor_y: y + dy,
             drag_endpoint: None,
         };
-        let Ok(candidate) = drag::compute(&scene, &pads, &req, None) else {
-            continue;
+        let candidate = match drag::compute(&scene, &pads, &req, None) {
+            Ok(c) => c,
+            Err(e) => {
+                if args.get(7).is_some() {
+                    panic!("{e}")
+                }
+                continue;
+            }
         };
         let moved = candidate.traces.iter().find(|a| a.id == t.id).unwrap();
         if (moved.x1 - t.x1).hypot(moved.y1 - t.y1) < 0.01 {
@@ -73,11 +76,24 @@ fn main() {
             operations: candidate.operations,
         };
         apply_changeset(&mut p, &cs).unwrap();
-        board_engine_rs::auto_router::diagnostics::hdi::validate_arc_drag(
-            &original, &p, &lib, &args[2],
-        )
-        .unwrap();
-        assert!((net_total_length(&p, &args[2]) - before).abs() < 1e-7);
+        if candidate.anchored
+            && !scene
+                .board
+                .traces
+                .iter()
+                .any(|q| q.net_name == t.net_name && q.bulge != 0.)
+        {
+            board_engine_rs::auto_router::diagnostics::hdi::validate_drag_connections(
+                &original, &p, &lib,
+            )
+            .unwrap();
+        } else {
+            board_engine_rs::auto_router::diagnostics::hdi::validate_arc_drag(
+                &original, &p, &lib, &args[2],
+            )
+            .unwrap();
+            assert!((net_total_length(&p, &args[2]) - before).abs() < 1e-7);
+        }
         assert!(board_copper_drc_uncapped(&p, &lib).is_empty());
         assert!(board_connectivity(&p, &lib).open_connections.is_empty());
         let report = audit(&p, &lib);
@@ -85,8 +101,8 @@ fn main() {
             "{} {} moved by {},{}; {}",
             t.id,
             candidate.traces.len(),
-            moved.x1 - t.x1,
-            moved.y1 - t.y1,
+            (moved.x1 + moved.x2 - t.x1 - t.x2) / 2.,
+            (moved.y1 + moved.y2 - t.y1 - t.y2) / 2.,
             report
         );
         for k in [

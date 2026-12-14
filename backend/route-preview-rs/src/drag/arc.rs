@@ -8,7 +8,7 @@ fn start(t: &BoardTrace) -> P {
 fn end(t: &BoardTrace) -> P {
     (t.x2, t.y2)
 }
-fn reverse(t: &mut BoardTrace) {
+pub(super) fn reverse(t: &mut BoardTrace) {
     std::mem::swap(&mut t.x1, &mut t.x2);
     std::mem::swap(&mut t.y1, &mut t.y2);
     t.bulge = -t.bulge;
@@ -93,21 +93,11 @@ pub(super) fn touches_arc(p: &Project, r: &DragRouteRequest) -> bool {
     })
 }
 
-pub(super) fn drag(
-    p: &Project,
-    pads: &[BoardPad],
-    r: &DragRouteRequest,
+pub(super) fn chain(
     pick: &BoardTrace,
-    delta: P,
-) -> Result<Candidate, String> {
-    let net = pick.net_name.as_deref().unwrap();
-    let terms = TerminalCopper::new(p, pads, net, &pick.layer);
-    let same: Vec<_> = p
-        .board
-        .traces
-        .iter()
-        .filter(|t| t.net_name == pick.net_name && t.layer == pick.layer)
-        .collect();
+    same: &[&BoardTrace],
+    terms: &TerminalCopper,
+) -> (Vec<BoardTrace>, BTreeSet<String>) {
     let mut chain = vec![pick.clone()];
     let mut reversed = BTreeSet::new();
     for front in [false, true] {
@@ -149,6 +139,25 @@ pub(super) fn drag(
             }
         }
     }
+    (chain, reversed)
+}
+
+pub(super) fn drag(
+    p: &Project,
+    pads: &[BoardPad],
+    r: &DragRouteRequest,
+    pick: &BoardTrace,
+    delta: P,
+) -> Result<Candidate, String> {
+    let net = pick.net_name.as_deref().unwrap();
+    let terms = TerminalCopper::new(p, pads, net, &pick.layer);
+    let same: Vec<_> = p
+        .board
+        .traces
+        .iter()
+        .filter(|t| t.net_name == pick.net_name && t.layer == pick.layer)
+        .collect();
+    let (chain, reversed) = chain(pick, &same, &terms);
     let mut lo = chain.len();
     let mut hi = 0;
     for t in &r.traces {
@@ -230,6 +239,7 @@ pub(super) fn drag(
                 )
                 .collect();
             return Ok(Candidate {
+                anchored: false,
                 traces,
                 removed_trace_ids,
                 operations,
@@ -240,7 +250,7 @@ pub(super) fn drag(
     Err("no length-preserving arc movement between fixed contacts".into())
 }
 
-fn distance(t: &BoardTrace, u: &BoardTrace) -> f64 {
+pub(super) fn distance(t: &BoardTrace, u: &BoardTrace) -> f64 {
     let a = t.chords();
     let b = u.chords();
     a.iter()
@@ -251,7 +261,7 @@ fn distance(t: &BoardTrace, u: &BoardTrace) -> f64 {
         })
         .fold(f64::INFINITY, f64::min)
 }
-fn safe_contacts(
+pub(super) fn safe_contacts(
     old: &[BoardTrace],
     new: &[BoardTrace],
     same: &[&BoardTrace],

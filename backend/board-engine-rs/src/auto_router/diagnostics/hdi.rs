@@ -26,9 +26,17 @@ pub fn validate_arc_drag(
     if (net_total_length(before, net) - net_total_length(after, net)).abs() > 1e-7 {
         return Err("arc drag changed the routed length".into());
     }
+    validate_drag_connections(before, after, lib)
+}
+
+pub fn validate_drag_connections(
+    before: &Project,
+    after: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+) -> Result<(), String> {
     let gaps = reservation::gaps(after);
     if gaps > 0 && gaps > reservation::gaps(before) {
-        return Err("arc drag left an endpoint gap".into());
+        return Err("drag left an endpoint gap".into());
     }
     let issues = |p: &Project| {
         let mut issues = board_copper_drc_uncapped(p, lib);
@@ -47,14 +55,14 @@ pub fn validate_arc_drag(
         }
     }
     if !reservation::supported(after, lib, 0) && reservation::supported(before, lib, 0) {
-        return Err("arc drag interrupted reference copper".into());
+        return Err("drag interrupted reference copper".into());
     }
     let state = board_connectivity(after, lib);
     if !state.open_connections.is_empty() {
         let prior = board_connectivity(before, lib);
         for n in &prior.nets {
             if !state.nets.iter().any(|m| m.net_name == n.net_name && m.connected_segments >= n.connected_segments) {
-                return Err(format!("arc drag disconnected {}", n.net_name));
+                return Err(format!("drag disconnected {}", n.net_name));
             }
         }
     }
