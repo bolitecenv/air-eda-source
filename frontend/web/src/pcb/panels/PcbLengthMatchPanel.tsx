@@ -44,11 +44,22 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
         <button
           type="button"
           className="pcb-sync-button pcb-sync-button-primary"
-          onClick={controller.matchLengths}
+          onClick={() => controller.matchLengths()}
           disabled={controller.lengthMatchBusy || controller.diffPairBusy}
         >
           {controller.lengthMatchBusy ? 'Matching…' : 'Run Length Match'}
         </button>
+        <button
+          type="button"
+          className="pcb-sync-button"
+          onClick={() => controller.matchLengths(true)}
+          disabled={!controller.lengthMatchNets.trim() || controller.lengthMatchBusy || controller.diffPairBusy}
+        >
+          {uiText('配線長を保って経路を再構成', 'Simplify at fixed lengths')}
+        </button>
+        <p className="pcb-setting-hint">
+          {uiText('Netsで指定した各ネットの長さを保ち、折り返しを減らします。目標長と許容差は使いません。', 'Select nets above to reduce bends while preserving each length. Target and tolerance are ignored.')}
+        </p>
         {controller.lengthMatchBusy ? <button type="button" className="pcb-sync-button" onClick={controller.cancelLengthMatching}>{uiText('計算を中止', 'Cancel computation')}</button> : null}
         {controller.lengthMatchResult ? (
           <div className="pcb-length-match-results">

@@ -447,7 +447,14 @@ pub(crate) async fn match_lengths_handler(
     };
     let library = state.project_footprints(&project).await;
 
-    let result = compute_match_lengths(&mut project, &library, &nets, target, tolerance);
+    let result = if req.as_ref().is_some_and(|r| r.reconstruct_only) {
+        if nets.is_empty() {
+            return (StatusCode::BAD_REQUEST, "select nets for reconstruction").into_response();
+        }
+        serde_json::json!({"reconstructed":reconstruct_lengths(&mut project, &library, &nets)})
+    } else {
+        serde_json::json!(compute_match_lengths(&mut project, &library, &nets, target, tolerance))
+    };
     state.persist_project(&mut project);
     {
         let mut projects = state.projects.write().await;

@@ -161,14 +161,17 @@ pub fn compute_job(
             {
                 return Err("invalid length matching target or tolerance".into());
             }
-            serde_json::to_value(compute_match_lengths(
-                &mut project,
-                library,
-                &nets,
-                r.target,
-                tolerance,
-            ))
-            .unwrap()
+            if r.reconstruct_only {
+                if nets.is_empty() {
+                    return Err("select nets for reconstruction".into());
+                }
+                json!({"reconstructed":reconstruct_lengths(&mut project, library, &nets)})
+            } else {
+                serde_json::to_value(compute_match_lengths(
+                    &mut project, library, &nets, r.target, tolerance,
+                ))
+                .unwrap()
+            }
         }
         ComputeKind::MatchDiffPairs => {
             let r = compute_diff_pairs(&mut project, library, decode(options)?)?;

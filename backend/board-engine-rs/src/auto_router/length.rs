@@ -8,11 +8,13 @@
 // (all pads, vias, other nets' copper and the board edge are obstacles), so a
 // match never creates a short or escapes the outline.
 
+mod reconstruct;
 use super::*;
 use crate::common::footprint::*;
 use crate::common::geometry::*;
 use crate::ComponentFootprint;
 use core_rs::{BoardTrace, Project};
+pub use reconstruct::reconstruct_lengths;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -53,9 +55,7 @@ pub fn net_group_target(project: &Project, nets: &[String]) -> f64 {
         .fold(0.0_f64, f64::max)
 }
 
-/// Serpentine amplitudes tried (half-height of the accordion, canvas units).
-/// Larger gives more length per tooth; smaller fits tighter runs.
-const AMPLITUDE_TRIES: [f64; 5] = [20.0, 16.0, 12.0, 8.0, 6.0];
+const MAX_AMPLITUDE: f64 = 20.0;
 /// Maximum teeth per serpentine (keeps the accordion compact).
 const MAX_TEETH: usize = 24;
 /// Maximum serpentine passes per net (each pass consumes one or more runs).
@@ -179,43 +179,46 @@ fn polyline_len(pts: &[(f64, f64)]) -> f64 {
         .sum()
 }
 
-/// A horizontal wavy meander (KiCad-style accordion) from (x0,y0) to (x1,y0)
-/// with `teeth` excursions of amplitude `a` and pitch `p`. Corners are
-/// chamfered with a short 45° diagonal (`c`), which gives the smooth
-/// "うねうね" wave look instead of sharp 90° folds. The last point is the
-/// continuation to (x1,y0); the meander itself is `pts[..len-1]`.
-fn serpentine_h(x0: f64, y0: f64, x1: f64, teeth: usize, a: f64, p: f64) -> Vec<(f64, f64)> {
-    let c = (a * 0.5).clamp(1.0, 6.0);
-    let run = (p - 2.0 * c).max(2.0);
-    let mut pts = vec![(x0, y0)];
-    let mut x = x0;
-    for k in 0..teeth {
-        let amp = if k % 2 == 0 { a } else { -a };
-        pts.push((x + c, y0 + amp)); // chamfered diagonal to the amplitude
-        x += c;
-        pts.push((x + run, y0 + amp)); // horizontal run
-        x += run;
-    }
-    pts.push((x + c, y0)); // chamfered return to the centreline
-    pts.push((x1, y0));
-    pts
+/// Solve for the excursion after replacing each right angle with a
+/// 45-degree chamfer. There are 2*n + 2 chamfers, including both
+/// transitions to the baseline. Solve both branches of c = min(a/2, cap).
+fn excursion(extra: f64, n: f64, cap: f64) -> f64 {
+    let loss = (2. * n + 2.) * (2.0 - std::f64::consts::SQRT_2);
+    (extra / (2. * n - loss / 2.)).min((extra + loss * cap) / (2. * n))
 }
 
-/// Vertical wavy meander (x/y swapped version of `serpentine_h`).
-fn serpentine_v(x0: f64, y0: f64, y1: f64, teeth: usize, a: f64, p: f64) -> Vec<(f64, f64)> {
-    let c = (a * 0.5).clamp(1.0, 6.0);
-    let run = (p - 2.0 * c).max(2.0);
-    let mut pts = vec![(x0, y0)];
-    let mut y = y0;
+/// Local coordinates follow the directed run. Successive teeth share one
+/// straight riser across the baseline. Leave both original tangents intact.
+fn accordion(len: f64, teeth: usize, a: f64, c: f64, flat: f64, lead: f64) -> Vec<(f64, f64)> {
+    let mut x = lead;
+    let mut pts = vec![(0., 0.), (x, 0.)];
     for k in 0..teeth {
-        let amp = if k % 2 == 0 { a } else { -a };
-        pts.push((x0 + amp, y + c));
-        y += c;
-        pts.push((x0 + amp, y + run));
-        y += run;
+        let y = if k % 2 == 0 { a } else { -a };
+        if k == 0 {
+            x += c;
+            if a > 2. * c {
+                pts.push((x, c));
+            }
+        }
+        if k > 0 || a > 2. * c {
+            pts.push((x, y - c.copysign(y)));
+        }
+        x += c;
+        pts.push((x, y));
+        x += flat;
+        pts.push((x, y));
+        x += c;
+        if k + 1 < teeth || a > 2. * c {
+            pts.push((x, y - c.copysign(y)));
+        }
+        if k + 1 == teeth {
+            if a > 2. * c {
+                pts.push((x, c.copysign(y)));
+            }
+            pts.push((x + c, 0.));
+        }
     }
-    pts.push((x0, y + c));
-    pts.push((x0, y1));
+    pts.push((len, 0.));
     pts
 }
 
@@ -775,12 +778,62 @@ pub fn meander_geometry(
 /// One serpentine-placement pass over a net: for each axis-aligned run (longest
 /// first, excluding already-consumed runs) try to host a serpentine sized to
 /// the remaining delta; commit any that fit. Returns the total length added.
-/// One candidate meander for a straight run: how deep the wave is, how much
-/// length it adds over the run it replaces, and the polyline itself.
-struct MeanderCandidate {
-    amplitude: f64,
-    added_len: f64,
-    points: Vec<(f64, f64)>,
+/// First exact match wins. Try fewer folds, wider spacing and both
+/// polarities before increasing the tooth count.
+fn choose_wave(
+    len: f64,
+    left: f64,
+    spacing: f64,
+    mut clear: impl FnMut(&[(f64, f64)]) -> bool,
+) -> Option<(f64, Vec<(f64, f64)>)> {
+    let mut best = None;
+    let mut gain = 0.;
+    for count in 1..=MAX_TEETH {
+        let n = count as f64;
+        let cap = spacing * 0.5;
+        let target = excursion(left, n, cap).min(MAX_AMPLITUDE);
+        for a in [
+            target,
+            target * 0.8,
+            target * 0.6,
+            target * 0.4,
+            target * 0.25,
+            cap,
+        ] {
+            if a > target || a < cap {
+                continue;
+            }
+            let c = cap.min(a * 0.5);
+            let room = len - 2. * spacing - (2. * n + 2.) * c;
+            if room < n * spacing {
+                continue;
+            }
+            for flat in [(room / n).min(spacing * 3.), spacing] {
+                let slack = room - n * flat;
+                for offset in [0.5, 0., 1.] {
+                    let mut pts = accordion(len, count, a, c, flat, spacing + offset * slack);
+                    let extra = polyline_len(&pts) - len;
+                    if extra <= gain + 1e-8 || extra > left + 1e-8 {
+                        continue;
+                    }
+                    if !clear(&pts) {
+                        for p in &mut pts {
+                            p.1 = -p.1;
+                        }
+                        if !clear(&pts) {
+                            continue;
+                        }
+                    }
+                    gain = extra;
+                    best = Some((extra, pts));
+                    if gain >= left - 1e-8 {
+                        return best;
+                    }
+                }
+            }
+        }
+    }
+    best
 }
 
 /// One meander pass over a net's runs. The three `&mut` parameters are the
@@ -812,7 +865,11 @@ fn add_serpentine_pass(
                 && !used_run_ids.contains(&trace.id)
                 && !removed_ids.contains(&trace.id)
         })
-        .filter(|trace| (trace.y1 - trace.y2).abs() < 0.01 || (trace.x1 - trace.x2).abs() < 0.01)
+        .filter(|trace| {
+            let dx = (trace.x1 - trace.x2).abs();
+            let dy = (trace.y1 - trace.y2).abs();
+            dx.min(dy) < 1e-7 || (dx - dy).abs() < 1e-7
+        })
         .cloned()
         .collect();
     runs.sort_by(|a, b| {
@@ -823,6 +880,11 @@ fn add_serpentine_pass(
     });
 
     let outline = board_outline_polygon(&project.board);
+    let hdi_pads = project
+        .design_rules
+        .hdi_steps
+        .is_some()
+        .then(|| resolve_board_pads(project, library));
     let mut left = remaining;
     let mut total_added = 0.0;
     let mut consumed_this_pass: BTreeSet<String> = BTreeSet::new();
@@ -830,107 +892,94 @@ fn add_serpentine_pass(
         if left <= 0.0 {
             break;
         }
-        let horizontal = (run.y1 - run.y2).abs() < 0.01;
+
         let run_len = (run.x2 - run.x1).hypot(run.y2 - run.y1);
         if run_len < 12.0 {
             continue;
         }
         let layer_index = layer_index(&run.layer, layer_count);
-        let Some(grid) = build_length_grid(
-            project,
-            library,
-            net,
-            &run.layer,
-            layer_index,
-            layer_count,
-            90.0,
-        ) else {
-            continue;
+        let grid = if hdi_pads.is_none() {
+            build_length_grid(
+                project,
+                library,
+                net,
+                &run.layer,
+                layer_index,
+                layer_count,
+                90.,
+            )
+        } else {
+            None
         };
-        let trace_w = run.width.max(2.0);
+        let exact = hdi_pads.as_ref().map(|pads| {
+            reconstruct::clearance(
+                project,
+                &run,
+                &[(run.x1, run.y1), (run.x2, run.y2)],
+                &[],
+                pads,
+                true,
+            )
+        });
+        let trace_w = run.width;
         let radius = trace_w / 2.0 + RRR_CLEARANCE;
 
-        // Choose the (amplitude, teeth) whose added length lands closest to the
-        // remaining delta, among those that fit the run and pass the clearance
-        // check. Tie-break toward the finer (smaller) amplitude so the last
-        // serpentine quantises tightly instead of overshooting by a whole big
-        // tooth.
-        // Choose the (amplitude, teeth) whose measured added length lands
-        // closest to the remaining delta. Each candidate's added length is
-        // measured from its actual polyline (chamfered corners add slightly
-        // less than the naive 2*a per tooth), so the target is hit accurately.
-        let mut best: Option<MeanderCandidate> = None;
-        let mut best_diff = f64::INFINITY;
-        for &a in &AMPLITUDE_TRIES {
-            let p = a * 2.0;
-            // Chamfered geometry: each tooth spans (p - c) horizontally, plus a
-            // final chamfer of c back to the centreline.
-            let c = (a * 0.5).clamp(1.0, 6.0);
-            let run_extent = (p - 2.0 * c).max(2.0);
-            let tooth_span = c + run_extent; // = p - c
-            let teeth_fit = (((run_len - c) / tooth_span).floor() as usize).max(1);
-            let teeth_max = teeth_fit.min(MAX_TEETH);
-            for teeth in 1..=teeth_max {
-                let pts = if horizontal {
-                    serpentine_h(run.x1, run.y1, run.x2, teeth, a, p)
-                } else {
-                    serpentine_v(run.x1, run.y1, run.y2, teeth, a, p)
-                };
-                // Verify every serpentine segment is clear of foreign copper.
-                let mut ok = true;
-                for pair in pts.windows(2) {
-                    let (x1, y1) = pair[0];
-                    let (x2, y2) = pair[1];
-                    if outline.as_deref().is_some_and(|poly| {
-                        !track_inside_outline(
-                            (x1, y1),
-                            (x2, y2),
-                            poly,
-                            project.design_rules.min_edge_clearance + trace_w / 2.0,
-                        )
-                    }) || !segment_free(&grid, x1, y1, x2, y2, radius)
-                    {
-                        ok = false;
-                        break;
-                    }
+        let ux = (run.x2 - run.x1) / run_len;
+        let uy = (run.y2 - run.y1) / run_len;
+        let world = |(x, y): (f64, f64)| (run.x1 + x * ux - y * uy, run.y1 + x * uy + y * ux);
+        let gap = if exact.is_some() {
+            project.design_rules.min_clearance
+        } else {
+            RRR_CLEARANCE
+        };
+        let spacing = 2. * trace_w + gap;
+        // The foreign-copper grid deliberately omits this net. Avoid
+        // shortcuts across its other runs, including waves staged this pass.
+        let neighbors: Vec<_> = project
+            .board
+            .traces
+            .iter()
+            .chain(added.iter())
+            .filter(|t| {
+                t.id != run.id
+                    && !removed_ids.contains(&t.id)
+                    && t.layer == run.layer
+                    && t.net_name == run.net_name
+            })
+            .collect();
+        let best = choose_wave(run_len, left, spacing, |pts| {
+            pts.windows(2).all(|w| {
+                let a = world(w[0]);
+                let b = world(w[1]);
+                if (w[0].1 != 0. || w[1].1 != 0.)
+                    && neighbors.iter().any(|t| {
+                        let (p, q) =
+                            closest_points_segment_segment(a, b, (t.x1, t.y1), (t.x2, t.y2));
+                        let distance = (p.0 - q.0).hypot(p.1 - q.1);
+                        !distance.is_finite() || distance < (trace_w + t.width) / 2. + gap
+                    })
+                {
+                    return false;
                 }
-                if !ok {
-                    break; // a larger meander would only occupy more space
+                if let Some(check) = &exact {
+                    // The two baseline leads are subsets of the original run.
+                    return (w[0].1 == 0. && w[1].1 == 0.) || check(a, b);
                 }
-                // The meander's added length over the straight run it occupies:
-                // its polyline length minus the horizontal span it replaces.
-                let meander_len = polyline_len(&pts[..pts.len() - 1]);
-                let span = teeth as f64 * tooth_span + c;
-                let added_len = meander_len - span;
-                if added_len <= 0.0 {
-                    break;
-                }
-                let diff = (added_len - left).abs();
-                let better = match &best {
-                    None => true,
-                    // Ties go to the smaller amplitude: a shallower wave is
-                    // easier to fit and disturbs neighbouring copper less.
-                    Some(current) => {
-                        diff < best_diff - 1e-9
-                            || ((diff - best_diff).abs() < 1e-9 && a < current.amplitude)
-                    }
-                };
-                if better {
-                    best_diff = diff;
-                    best = Some(MeanderCandidate {
-                        amplitude: a,
-                        added_len,
-                        points: pts,
-                    });
-                }
-            }
-        }
-        if let Some(MeanderCandidate {
-            added_len,
-            points: pts,
-            ..
-        }) = best
-        {
+                outline.as_deref().is_none_or(|poly| {
+                    track_inside_outline(
+                        a,
+                        b,
+                        poly,
+                        project.design_rules.min_edge_clearance + trace_w / 2.,
+                    )
+                }) && grid
+                    .as_ref()
+                    .is_some_and(|g| segment_free(g, a.0, a.1, b.0, b.1, radius))
+            })
+        });
+        if let Some((added_len, local)) = best {
+            let mut pts: Vec<_> = local.into_iter().map(world).collect();
+            *pts.last_mut().unwrap() = (run.x2, run.y2);
             // Commit: replace the straight run with the serpentine polyline.
             removed_ids.insert(run.id.clone());
             consumed_this_pass.insert(run.id.clone());
@@ -998,7 +1047,12 @@ pub fn match_lengths(
         return Vec::new();
     }
     let group_target = target.unwrap_or_else(|| net_group_target(project, &nets));
-    let tol = tolerance.max(0.5);
+    let tol = tolerance.max(1e-6);
+    let original = project
+        .design_rules
+        .hdi_steps
+        .is_some()
+        .then(|| project.board.traces.clone());
     let lc = layer_count.max(project.board.layer_count).clamp(2, 20);
     let mut results = Vec::new();
     for net in &nets {
@@ -1055,6 +1109,32 @@ pub fn match_lengths(
             target: group_target,
         });
     }
+    let tuned: Vec<_> = results
+        .iter()
+        .filter(|r| r.traces_added > 0)
+        .map(|r| r.net.clone())
+        .collect();
+    if let Some(original) = original.filter(|_| !tuned.is_empty()) {
+        let candidate = std::mem::replace(&mut project.board.traces, original);
+        let baseline = reconstruct::connected(project, library);
+        reconstruct::commit(project, library, &baseline, &candidate, &tuned);
+        for r in &mut results {
+            r.after = net_total_length(project, &r.net);
+            if (r.after - r.before).abs() < 1e-7 {
+                r.traces_added = 0;
+            }
+        }
+    }
+    let accepted: Vec<_> = results
+        .iter()
+        .filter(|r| r.traces_added > 0)
+        .map(|r| r.net.clone())
+        .collect();
+    if reconstruct_lengths(project, library, &accepted) > 0 {
+        for r in &mut results {
+            r.after = net_total_length(project, &r.net);
+        }
+    }
     results
 }
 
@@ -1063,32 +1143,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn serpentine_h_waves_above_and_below_the_centreline() {
-        // Horizontal run 0..200 at y=0, amplitude 20, pitch 40, 3 teeth.
-        let pts = serpentine_h(0.0, 0.0, 200.0, 3, 20.0, 40.0);
-        // It must wave above AND below the centreline (the "うねうね" meander).
-        let ys: Vec<f64> = pts.iter().map(|&(_, y)| y).collect();
-        assert!(
-            ys.iter().any(|&y| y > 19.0) && ys.iter().any(|&y| y < -19.0),
-            "meander must wave above and below: {:?}",
-            ys
-        );
-        // It must be strictly longer than the straight run it replaces.
-        let len = polyline_len(&pts);
-        assert!(len > 200.0, "meander not longer than straight: {len}");
+    fn exact_wave_uses_only_octilinear_legs() {
+        for target in [3.1, 12.34, 39.7, 200.] {
+            let (gain, p) = choose_wave(200., target, 5., |_| true).unwrap();
+            assert!((gain - target).abs() < 1e-8);
+            assert_eq!(p[0], (0., 0.));
+            assert_eq!(p.last(), Some(&(200., 0.)));
+            for w in p.windows(2) {
+                let dx = w[1].0 - w[0].0;
+                let dy = (w[1].1 - w[0].1).abs();
+                assert!(dx >= 0. && dx + dy > 1e-8);
+                assert!(dx == 0. || dy == 0. || (dx - dy).abs() < 1e-8);
+            }
+        }
     }
 
     #[test]
-    fn serpentine_v_mirrors_horizontal() {
-        let pts = serpentine_v(10.0, 0.0, 200.0, 2, 12.0, 24.0);
-        let xs: Vec<f64> = pts.iter().map(|&(x, _)| x).collect();
-        assert!(
-            xs.iter().any(|&x| x >= 22.0) && xs.iter().any(|&x| x <= -2.0),
-            "vertical meander must wave left and right: {:?}",
-            xs
-        );
-        let len = polyline_len(&pts);
-        assert!(len > 200.0, "meander not longer than straight: {len}");
+    fn wave_can_flip_and_never_overshoots() {
+        let (gain, p) = choose_wave(100., 13., 5., |pts| pts.iter().all(|v| v.1 <= 0.)).unwrap();
+        assert!((gain - 13.).abs() < 1e-8 && p.iter().any(|v| v.1 < 0.));
+        assert!(choose_wave(100., 0.01, 5., |_| true).is_none());
+        assert!(choose_wave(12., 13., 5., |_| true).is_none());
     }
 
     #[test]
@@ -1323,9 +1398,9 @@ mod tests {
             x2: 140.0,
             y2: 15.0,
         });
-        // The smallest accordion displaces 6 canvas units and emits 2-wide
-        // copper. Its edge gap is exactly 15 - 6 - 1 = 8.
-        for (gap, fits) in [(8.01, false), (8.0, true)] {
+        // Constrain the edge so even the smallest admissible excursion
+        // cannot fit, then allow the minimum excursion (2.6) plus half-width (0.8).
+        for (gap, fits) in [(11.61, false), (11.60, true)] {
             let mut board = project.clone();
             board.design_rules.min_edge_clearance = gap;
             let result = match_lengths(
@@ -1337,6 +1412,41 @@ mod tests {
                 2,
             );
             assert_eq!(result[0].traces_added > 0, fits);
+        }
+    }
+
+    #[test]
+    fn reversed_and_diagonal_runs_keep_width_and_endpoints() {
+        for (x, y) in [(50., 150.), (150., 150.), (150., 50.)] {
+            let mut board = Project::default();
+            board.board.traces.push(BoardTrace {
+                id: "run".into(),
+                layer: "front_copper".into(),
+                width: 0.8,
+                net_name: Some("N".into()),
+                x1: x,
+                y1: y,
+                x2: 50.,
+                y2: 50.,
+            });
+            let target = (x - 50.).hypot(y - 50.) + 17.31;
+            let results = match_lengths(
+                &mut board,
+                &HashMap::new(),
+                &["N".into()],
+                Some(target),
+                0.001,
+                2,
+            );
+            let ts = &board.board.traces;
+            assert!((results[0].after - target).abs() < 1e-7);
+            assert_eq!((ts[0].x1, ts[0].y1), (x, y));
+            let last = ts.last().unwrap();
+            assert_eq!((last.x2, last.y2), (50., 50.));
+            assert!(ts.iter().all(|t| t.width == 0.8));
+            assert!(ts
+                .windows(2)
+                .all(|w| w[0].x2 == w[1].x1 && w[0].y2 == w[1].y1));
         }
     }
 

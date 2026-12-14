@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 #[derive(Debug, Deserialize)]
 pub struct LengthMatchRequest {
+    /// Only simplify existing routes at their current individual lengths.
+    #[serde(default)]
+    pub reconstruct_only: bool,
     /// Restrict length-matching to these nets; when omitted, every routed net
     /// in the project is matched to the group's longest.
     pub nets: Option<Vec<String>>,

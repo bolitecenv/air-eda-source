@@ -87,7 +87,9 @@ export class LocalBoardCompute {
     let prepared;
     try { prepared = await this.context(project, request, signal, false); }
     catch { if (signal.aborted) throw aborted(); throw computeError('context'); }
-    let output = await this.runWorker(request, prepared.encoded, 120_000, progress);
+    // Fixed-length reconstruction can require multiple complete pour checks.
+    const timeout = request.kind === 'match_lengths' ? 600_000 : 120_000;
+    let output = await this.runWorker(request, prepared.encoded, timeout, progress);
     if (signal.aborted) throw aborted();
     const validate = async (candidate: ComputeOutput) => json<ComputationPreview>(await this.fetcher(`/api/v1/projects/${encodeURIComponent(project)}/board/compute/validate`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,

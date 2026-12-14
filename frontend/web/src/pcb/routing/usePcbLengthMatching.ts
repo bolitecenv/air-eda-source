@@ -68,7 +68,7 @@ export function usePcbLengthMatching({
     setStatus(uiText('計算を中止しました', 'Cancelled calculation'));
   };
 
-  const matchLengths = async () => {
+  const matchLengths = async (reconstructOnly = false) => {
     if (lengthMatchBusy || diffPairBusy) return;
     const raw = lengthMatchNets.trim();
     let nets: string[] | undefined;
@@ -81,18 +81,33 @@ export function usePcbLengthMatching({
         return;
       }
     }
+    if (reconstructOnly && !nets?.length) return;
     const target = lengthMatchTarget.trim() ? parseFloat(lengthMatchTarget) * 10 : undefined;
-    const tolerance = lengthMatchTolerance.trim()
-      ? Math.max(0.05, parseFloat(lengthMatchTolerance) || 1.0) * 10
-      : 10;
+    const tolerance = lengthMatchTolerance.trim() ? Number(lengthMatchTolerance) * 10 : 10;
+    if (!reconstructOnly && (!Number.isFinite(tolerance) || tolerance < 0)) {
+      setStatus(uiText('許容差には0以上の数値を指定してください', 'Tolerance must be a nonnegative number'));
+      return;
+    }
     const run = ++generation.current;
     setLengthMatchBusy(true);
-    setStatus(uiText(
+    setStatus(reconstructOnly ? uiText('配線長を保って経路を再構成中…', 'Reconstructing routes at fixed lengths…') : uiText(
       `等長配線を実行中… (${nets ? nets.length : '全ネット'})`,
       `Matching lengths… (${nets ? nets.length : 'all nets'})`,
     ));
     try {
       await persistCurrentBoard(); if (run !== generation.current) return;
+      if (reconstructOnly) {
+        const { result, board } = await compute.current.commit<{ reconstructed: number }>(projectId, {
+          kind: 'match_lengths', options: { nets, reconstruct_only: true },
+        });
+        if (run !== generation.current) return;
+        setLengthMatchResult(null);
+        applyServerBoard(board, uiText(
+          `配線長を保って${result.reconstructed}ネットを再構成しました`,
+          `Reconstructed ${result.reconstructed} net(s) at fixed lengths`,
+        ));
+        return;
+      }
       const { result, board } = await compute.current.commit<MatchLengthsResult>(projectId, { kind: 'match_lengths', options: { nets, target, tolerance } });
       if (run !== generation.current) return;
       setLengthMatchResult(result);
