@@ -14,7 +14,7 @@ use crate::common::footprint::*;
 use crate::common::geometry::*;
 use crate::ComponentFootprint;
 use core_rs::{BoardTrace, Project};
-pub use reconstruct::{reconstruct_lengths, tune_dense_groups};
+pub use reconstruct::{reconstruct_lengths, round_lengths, tune_dense_groups};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1130,7 +1130,9 @@ pub fn match_lengths(
         .filter(|r| r.traces_added > 0)
         .map(|r| r.net.clone())
         .collect();
-    if reconstruct_lengths(project, library, &accepted) > 0 {
+    reconstruct_lengths(project, library, &accepted);
+    round_lengths(project, library, &accepted);
+    if !accepted.is_empty() {
         for r in &mut results {
             r.after = net_total_length(project, &r.net);
         }

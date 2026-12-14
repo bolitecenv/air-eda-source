@@ -1,4 +1,4 @@
-//! Usage: measure_tuning input.json groups.json output.json [--generate|--dense]
+//! Usage: measure_tuning input.json groups.json output.json [--generate|--dense|--round]
 //! Groups are arrays of signals. Each signal lists its tunable net first,
 //! followed by optional fixed series segments (e.g. across a resistor).
 use board_engine_rs::{
@@ -22,7 +22,12 @@ fn main() {
     let length = |p: &Project, signal: &Vec<String>| {
         signal.iter().map(|n| net_total_length(p, n)).sum::<f64>()
     };
-    if a.get(4).is_some_and(|x| x == "--dense") {
+    if a.get(4).is_some_and(|x| x == "--round") {
+        eprintln!(
+            "rounded {} nets",
+            board_engine_rs::auto_router::round_lengths(&mut p, &lib, &nets)
+        );
+    } else if a.get(4).is_some_and(|x| x == "--dense") {
         board_engine_rs::auto_router::tune_dense_groups(&mut p, &lib, &groups)
             .expect("dense tuning failed");
     } else if a.get(4).is_some_and(|x| x == "--generate") {

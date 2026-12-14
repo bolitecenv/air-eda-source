@@ -7,6 +7,7 @@ use crate::common::{
     drc::board_copper_drc_uncapped,
     reference_plane::{reference_layer, reference_plane_issues},
 };
+mod round;
 type P = (f64, f64);
 fn sub(a: P, b: P) -> P {
     (a.0 - b.0, a.1 - b.1)
@@ -344,7 +345,7 @@ pub(super) fn clearance<'a>(
             })
     }
 }
-fn propose(project: &Project, lib: &Lib, nets: &[String]) -> Vec<BoardTrace> {
+fn propose_mode(project: &Project, lib: &Lib, nets: &[String], round: bool) -> Vec<BoardTrace> {
     let board = &project.board;
     let ts = &board.traces;
 
@@ -415,24 +416,43 @@ fn propose(project: &Project, lib: &Lib, nets: &[String]) -> Vec<BoardTrace> {
             ids.reverse();
         }
         let mut keep = || out.extend(ids.iter().map(|&k| ts[k].clone()));
-        if ids.len() < 3 || path.first() == path.last() {
+        if ids.len() < 3
+            || path.first() == path.last()
+            || ids.iter().any(|&k| ts[k].id.starts_with("lm-arc-"))
+        {
             keep();
             continue;
         }
         let clear = clearance(project, t, &path, &extra, &pads, false);
-        let next = optimize(path.clone(), t.width, |a, b| {
-            clear(a, b)
-                && [a, b].iter().all(|&pt| {
-                    path.windows(2)
-                        .any(|w| norm(sub(pt, closest_point_on_segment(pt, w[0], w[1]))) <= 22.)
-                })
-        });
+        let next = if round {
+            round::fillet(&path, t.width + project.design_rules.min_clearance, clear)
+        } else {
+            optimize(path.clone(), t.width, |a, b| {
+                clear(a, b)
+                    && [a, b].iter().all(|&pt| {
+                        path.windows(2)
+                            .any(|w| norm(sub(pt, closest_point_on_segment(pt, w[0], w[1]))) <= 22.)
+                    })
+            })
+        };
         if path == next || (polyline_len(&next) - polyline_len(&path)).abs() > 1e-6 {
             keep();
             continue;
         }
-        for (w, &k) in next.windows(2).zip(&ids) {
+        for (index, w) in next.windows(2).enumerate() {
+            let k = ids[index.min(ids.len() - 1)];
+            let id = if round {
+                loop {
+                    let id = format!("lm-arc-{}", LM_SEQ.fetch_add(1, Ordering::Relaxed));
+                    if !ts.iter().any(|t| t.id == id) && !board.vias.iter().any(|v| v.id == id) {
+                        break id;
+                    }
+                }
+            } else {
+                ts[k].id.clone()
+            };
             let u = BoardTrace {
+                id,
                 x1: w[0].0,
                 y1: w[0].1,
                 x2: w[1].0,
@@ -523,10 +543,17 @@ pub(super) fn commit(
 /// Reconstruct existing tuned nets, preserving pin, via and branch endpoints.
 /// Returns the number of modified nets accepted by the board-level checks.
 pub fn reconstruct_lengths(p: &mut Project, lib: &Lib, nets: &[String]) -> usize {
+    apply_mode(p, lib, nets, false)
+}
+/// Round the tuned nets without moving pads, vias, or branches.
+pub fn round_lengths(p: &mut Project, lib: &Lib, nets: &[String]) -> usize {
+    apply_mode(p, lib, nets, true)
+}
+fn apply_mode(p: &mut Project, lib: &Lib, nets: &[String], round: bool) -> usize {
     if nets.is_empty() {
         return 0;
     }
-    let candidate = propose(p, lib, nets);
+    let candidate = propose_mode(p, lib, nets, round);
     let mut changed = Vec::new();
     for n in nets {
         let geometry = |t: &BoardTrace| (t.id.clone(), ends(t));
@@ -584,6 +611,33 @@ mod tests {
             })
             .collect();
         p
+    }
+    #[test]
+    fn rounded_chain_is_stable_on_subsequent_passes() {
+        let mut p = fixture();
+        let path = [
+            (20., 20.),
+            (30., 20.),
+            (30., 32.),
+            (36., 32.),
+            (36., 20.),
+            (46., 20.),
+        ];
+        p.board.traces.truncate(path.len() - 1);
+        for (t, w) in p.board.traces.iter_mut().zip(path.windows(2)) {
+            (t.x1, t.y1) = w[0];
+            (t.x2, t.y2) = w[1];
+        }
+        let nets = ["A".into()];
+        let lib = Lib::new();
+        assert_eq!(round_lengths(&mut p, &lib, &nets), 1);
+        assert!(p.board.traces.len() > 30);
+        let ids: BTreeSet<_> = p.board.traces.iter().map(|t| &t.id).collect();
+        assert_eq!(ids.len(), p.board.traces.len());
+        let before = serde_json::to_value(&p.board.traces).unwrap();
+        assert_eq!(round_lengths(&mut p, &lib, &nets), 0);
+        assert_eq!(reconstruct_lengths(&mut p, &lib, &nets), 0);
+        assert_eq!(before, serde_json::to_value(&p.board.traces).unwrap());
     }
     #[test]
     fn pair_skew_rejects_unilateral_extension() {
@@ -652,7 +706,7 @@ mod tests {
         let before = serde_json::to_value(&p.board.traces).unwrap();
         assert_eq!(reconstruct_lengths(&mut p, &Lib::new(), &["B".into()]), 0);
         assert_eq!(before, serde_json::to_value(&p.board.traces).unwrap());
-        let out = propose(&p, &Lib::new(), &["A".into()]);
+        let out = propose_mode(&p, &Lib::new(), &["A".into()], false);
         assert_eq!(
             out.iter().filter(|t| ends(t).contains(&(18., 13.))).count(),
             3
