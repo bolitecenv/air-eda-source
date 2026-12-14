@@ -15,6 +15,52 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 type P = (f64, f64);
+/// Final checks on the refilled candidate. A drag can affect pour
+/// connectivity and pair references outside the moved section.
+pub fn validate_arc_drag(
+    before: &Project,
+    after: &Project,
+    lib: &HashMap<String, ComponentFootprint>,
+    net: &str,
+) -> Result<(), String> {
+    if (net_total_length(before, net) - net_total_length(after, net)).abs() > 1e-7 {
+        return Err("arc drag changed the routed length".into());
+    }
+    let gaps = reservation::gaps(after);
+    if gaps > 0 && gaps > reservation::gaps(before) {
+        return Err("arc drag left an endpoint gap".into());
+    }
+    let issues = |p: &Project| {
+        let mut issues = board_copper_drc_uncapped(p, lib);
+        issues.extend(reference_plane_issues(p, lib));
+        issues.extend(crate::common::drc::diff_pair_constraint_drc(p));
+        issues
+    };
+    let found = issues(after);
+    if !found.is_empty() {
+        let mut old = issues(before);
+        for issue in found {
+            let Some(i) = old.iter().position(|v| v.code == issue.code && v.message == issue.message) else {
+                return Err(issue.message);
+            };
+            old.swap_remove(i);
+        }
+    }
+    if !reservation::supported(after, lib, 0) && reservation::supported(before, lib, 0) {
+        return Err("arc drag interrupted reference copper".into());
+    }
+    let state = board_connectivity(after, lib);
+    if !state.open_connections.is_empty() {
+        let prior = board_connectivity(before, lib);
+        for n in &prior.nets {
+            if !state.nets.iter().any(|m| m.net_name == n.net_name && m.connected_segments >= n.connected_segments) {
+                return Err(format!("arc drag disconnected {}", n.net_name));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Physical board checks after refill. An absent or single-terminal
 /// polarity does not count as completed, even when it has no open edges.
 pub fn audit(p: &Project, lib: &HashMap<String, ComponentFootprint>) -> Value {

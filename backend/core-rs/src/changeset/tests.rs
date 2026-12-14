@@ -2127,3 +2127,19 @@ fn a_project_footprint_is_pinned_replaced_and_restored_by_its_inverse() {
     apply_changeset(&mut project, &set(None)).unwrap();
     assert!(!project.library.footprints.contains_key("Edge:Card"));
 }
+
+#[test]
+fn trace_guard_uses_circular_sweep_on_either_side_of_the_edit() {
+    let mut arc=trace("arc","A",1.,0.,0.,20.,0.);
+    arc.bulge=1.;
+    for swap in [true,false] {
+        for (y,blocked) in [(0.,false),(-10.,true)] {
+            let line=trace("line","B",1.,10.,y-1.,10.,y+1.);
+            let mut p=empty_project();
+            let (saved,added)=if swap{(arc.clone(),line)}else{(line,arc.clone())};
+            p.board.traces.push(saved);
+            let edit=changeset(vec![ChangeSetOperation::AddTrace{trace:added}]);
+            assert_eq!(apply_changeset(&mut p,&edit).is_err(),blocked);
+        }
+    }
+}

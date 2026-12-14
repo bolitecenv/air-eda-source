@@ -1,3 +1,4 @@
+pub mod drag;
 pub mod bus_via;
 pub mod candidate_diff;
 pub mod land_pattern;

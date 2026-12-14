@@ -1,3 +1,4 @@
+import { traceCommand, traceChords } from './traceArc';
 import { useText } from '../common/language';
 import { MouseEvent,Suspense,lazy,useCallback,useEffect,useMemo,useRef,useState } from 'react';
 import { EditorToolbar,ToolbarButton,ToolbarGroup,ToolbarSpacer,toolbarIcons } from '../common/EditorToolbar';
@@ -1325,7 +1326,7 @@ export function PcbWorkspace(props: Props) {
                         : routingNetName;
                       const clearance = resolveRouteClearance(controller.designRules.config, segNet);
                       const outerW = clearance > 0 ? traceW + 2 * clearance : 0;
-                      return outerW > 0 ? [{ x1: segment.x1, y1: segment.y1, x2: segment.x2, y2: segment.y2, outerW }] : [];
+                      return outerW > 0 ? traceChords(segment).map(t => ({ ...t, outerW })) : [];
                     })
                     : [];
                   const viaClearance = viaPreview
@@ -1449,13 +1450,11 @@ export function PcbWorkspace(props: Props) {
                   );
                 })()}
                 {controller.previewSegments.map((segment, index) => (
-                  <line
+                  <path
                     key={`preview-${index}`}
                     className="pcb-route-preview"
-                    x1={segment.x1}
-                    y1={segment.y1}
-                    x2={segment.x2}
-                    y2={segment.y2}
+                    d={traceCommand(segment)}
+                    fill="none"
                     stroke={layerColor('layer' in segment ? String(segment.layer) : controller.activeLayer)}
                     strokeWidth={'width' in segment && typeof segment.width === 'number' ? Math.max(1.25, segment.width) : (controller.activeTool === 'route' ? Math.max(1.25, controller.traceWidth) : 1.25)}
                     strokeOpacity={'netName' in segment && segment.netName ? 0.92 : (controller.activeTool === 'route' ? 0.92 : 0.62)}

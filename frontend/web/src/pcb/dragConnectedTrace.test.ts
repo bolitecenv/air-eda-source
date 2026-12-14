@@ -253,3 +253,12 @@ describe('pickSelectedSegmentEndpoint', () => {
     expect(pickSelectedSegmentEndpoint(handles, [seg1, seg2], [], 0.3, -0.5, 0.25)?.endpoint).toBe('start');
   });
 });
+
+it('picks the arc sweep and accepts the adjoining legs as a connected drag group', () => {
+  const arc = {...trace,id:'arc',x1:100,x2:120,y2:20,bulge:Math.tan(Math.PI/8)};
+  const exit = {...trace,id:'exit',x1:120,x2:120,y1:20,y2:50};
+  expect(canConnectedDragTraces([trace,arc,exit])).toBe(true);
+  expect(canConnectedDragTraces([arc,{...exit,netName:'other'}])).toBe(false);
+  expect(pickRouteDragTrace([arc],new Set(['front_copper']),'front_copper',114.142,5.858,0.05)).toBe(arc);
+  expect(pickRouteDragTrace([arc],new Set(['front_copper']),'front_copper',110,10,0.05)).toBeUndefined();
+});

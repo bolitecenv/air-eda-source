@@ -1319,6 +1319,26 @@ fn register_lightweight_preview(
     guard_preview_board_ids(project, changeset)?;
     let mut clone = project.clone();
     apply_changeset(&mut clone, changeset).map_err(|error| error.to_string())?;
+    if matches!(changeset.author.as_str(), "pcb-drag-route" | "pcb-endpoint-drag") {
+        let mut arc_nets = BTreeSet::new();
+        for op in &changeset.operations {
+            if let ChangeSetOperation::RemoveTrace { trace_id } = op {
+                if let Some(arc) = project.board.traces.iter().find(|t| t.id == *trace_id && t.bulge != 0.) {
+                    if !clone.board.traces.iter().any(|t| t.id == arc.id && t.bulge == arc.bulge) {
+                        return Err("drag would replace an arc with a straight segment".into());
+                    }
+                    if let Some(net) = &arc.net_name {
+                        arc_nets.insert(net);
+                    }
+                }
+            }
+        }
+        for net in arc_nets {
+            board_engine_rs::auto_router::diagnostics::hdi::validate_arc_drag(
+                project, &clone, library, net,
+            )?;
+        }
+    }
     let fingerprint =
         crate::preview_candidates::geometry_fingerprint(project, changeset, library)
             .map_err(|_| "cannot verify board footprint geometry".to_string())?;
@@ -1453,42 +1473,7 @@ pub(crate) async fn preview_bus_via(
 }
 
 pub(crate) use route_preview_rs::drag::DragRouteRequest;
-fn drag_project(project: &Project) -> route_preview_rs::drag::Project {
-    route_preview_rs::drag::Project {
-        design_rules: project.design_rules.clone(),
-        board: route_preview_rs::drag::Board {
-            traces: project.board.traces.clone(),
-            vias: project.board.vias.clone(),
-            layer_count: project.board.layer_count,
-            diff_pair_constraints: project.board.diff_pair_constraints.clone(),
-            outline: board_outline_polygon(&project.board),
-            zones: project
-                .board
-                .zones
-                .iter()
-                .map(|z| route_preview_rs::drag::Zone {
-                    net_name: z.net_name.clone(),
-                    layer: z.layer.clone(),
-                })
-                .collect(),
-        },
-    }
-}
-fn drag_pads(pads: &[BoardPad]) -> Vec<route_preview_rs::drag::BoardPad> {
-    pads.iter()
-        .map(|p| route_preview_rs::drag::BoardPad {
-            cx: p.cx,
-            cy: p.cy,
-            w: p.w,
-            h: p.h,
-            net: p.net.clone(),
-            side: p.side.clone(),
-            plated: p.plated,
-            bounds: p.bounds(),
-            land: p.land().routing_land(),
-        })
-        .collect()
-}
+use board_engine_rs::board::drag::{drag_pads, drag_project};
 #[cfg(test)]
 fn drag_sliding_neighbour(
     project: &Project,

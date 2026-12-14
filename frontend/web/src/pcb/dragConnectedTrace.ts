@@ -67,11 +67,15 @@ export function pickSelectedSegmentEndpoint<T extends EndpointHandleCandidate>(
   return best;
 }
 
-/** True when `traces` can slide together via connected-trace dragging (non-empty, net-named, same copper layer, and parallel). */
+/** True when `traces` can slide together via connected-trace dragging (non-empty, net-named, same copper layer, and parallel or part of a rounded run). */
 export function canConnectedDragTraces(traces: readonly PcbSegment[]): boolean {
   if (traces.length === 0) return false;
   const first = traces[0];
   if (!first.netName || !isCopperLayer(first.layer)) return false;
+  if (traces.some(t => t.bulge)) {
+    return traces.every(t => t.netName === first.netName && t.layer === first.layer
+      && t.width === first.width && Math.hypot(t.x2 - t.x1, t.y2 - t.y1) > EPS);
+  }
   const vx = first.x2 - first.x1;
   const vy = first.y2 - first.y1;
   const vLen = Math.hypot(vx, vy);

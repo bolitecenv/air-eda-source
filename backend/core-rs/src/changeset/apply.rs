@@ -882,26 +882,12 @@ fn apply_changeset_in_place(
                         // This guard detects copper-body overlap only. Design
                         // clearance is checked separately by board DRC.
                         let body_radius = (trace.width + existing.width) / 2.0;
-                        let overlap_x = trace.x1.min(trace.x2) - body_radius
-                            < existing.x1.max(existing.x2)
-                            && trace.x1.max(trace.x2) + body_radius > existing.x1.min(existing.x2);
-                        let overlap_y = trace.y1.min(trace.y2) - body_radius
-                            < existing.y1.max(existing.y2)
-                            && trace.y1.max(trace.y2) + body_radius > existing.y1.min(existing.y2);
-                        if overlap_x && overlap_y {
-                            let dist = segment_segment_distance(
-                                (trace.x1, trace.y1),
-                                (trace.x2, trace.y2),
-                                (existing.x1, existing.y1),
-                                (existing.x2, existing.y2),
-                            );
-                            if dist < body_radius {
-                                return Err(ChangeSetError::TraceOverlapsNet {
-                                    trace_id: trace.id.clone(),
-                                    layer: trace.layer.clone(),
-                                    conflict_net: existing.net_name.clone().unwrap_or_default(),
-                                });
-                            }
+                        if copper_overlaps(trace, existing, body_radius) {
+                            return Err(ChangeSetError::TraceOverlapsNet {
+                                trace_id: trace.id.clone(),
+                                layer: trace.layer.clone(),
+                                conflict_net: existing.net_name.clone().unwrap_or_default(),
+                            });
                         }
                     }
                 }
@@ -1434,4 +1420,25 @@ fn apply_changeset_in_place(
     }
 
     Ok(())
+}
+
+// The sagitta encloses the sweep relative to the endpoint box. Avoid
+// allocating temporary chords for distant copper or straight traces.
+fn copper_overlaps(a: &crate::BoardTrace, b: &crate::BoardTrace, radius: f64) -> bool {
+    let sag = |t: &crate::BoardTrace| t.bulge.abs() * (t.x2-t.x1).hypot(t.y2-t.y1) * 0.5;
+    let reach = radius + sag(a) + sag(b);
+    if a.x1.min(a.x2) - reach >= b.x1.max(b.x2)
+        || a.x1.max(a.x2) + reach <= b.x1.min(b.x2)
+        || a.y1.min(a.y2) - reach >= b.y1.max(b.y2)
+        || a.y1.max(a.y2) + reach <= b.y1.min(b.y2)
+    {
+        return false;
+    }
+    if a.bulge != 0. {
+        return a.chords().iter().any(|s| copper_overlaps(s, b, radius));
+    }
+    if b.bulge != 0. {
+        return b.chords().iter().any(|s| copper_overlaps(a, s, radius));
+    }
+    segment_segment_distance((a.x1, a.y1), (a.x2, a.y2), (b.x1, b.y1), (b.x2, b.y2)) < radius
 }

@@ -114,7 +114,7 @@ export function blocksDragForInteriorContacts(
   vias: readonly PcbVia[],
   livePads: readonly LiveBoardPad[],
 ): boolean {
-  return !drag.endpoint && drag.group.some((trace) => hasInteriorContacts(trace, traces, vias, livePads));
+  return !drag.endpoint && drag.group.some((trace) => !trace.bulge && hasInteriorContacts(trace, traces, vias, livePads));
 }
 
 /** Why the server refused a bus route, in the editor's words. The server
@@ -208,8 +208,8 @@ export function dragValidationRefusal(result: DragRouteResult, language: Languag
   }
 }
 
-type DragRouteInput = { traces: Array<{ id: string; layer: string; width: number; net_name?: string; x1: number; y1: number; x2: number; y2: number }>; picked_id: string; grab_x: number; grab_y: number; cursor_x: number; cursor_y: number; drag_endpoint?: 'start' | 'end' };
-type DragRouteResult = { preview: { candidate_id: string; safe_to_apply: boolean; regression_issue_count: number; new_issue_count: number; regression_issues?: Array<{ code?: string; message?: string }>; diff_pair_metrics?: Array<{ new_signal_issues?: unknown[] }> }; traces: Array<{ id: string; layer: PcbLayerId; width: number; net_name?: string; x1: number; y1: number; x2: number; y2: number }>; removed_trace_ids?: string[] };
+type DragRouteInput = { traces: Array<{ id: string; layer: string; width: number; net_name?: string; bulge?: number; x1: number; y1: number; x2: number; y2: number }>; picked_id: string; grab_x: number; grab_y: number; cursor_x: number; cursor_y: number; drag_endpoint?: 'start' | 'end' };
+type DragRouteResult = { preview: { candidate_id: string; safe_to_apply: boolean; regression_issue_count: number; new_issue_count: number; regression_issues?: Array<{ code?: string; message?: string }>; diff_pair_metrics?: Array<{ new_signal_issues?: unknown[] }> }; traces: Array<{ id: string; layer: PcbLayerId; width: number; net_name?: string; bulge?: number; x1: number; y1: number; x2: number; y2: number }>; removed_trace_ids?: string[] };
 type LocalDragResult = Pick<DragRouteResult, 'traces' | 'removed_trace_ids'> & { error?: string };
 type BusRouteResult = DragRouteResult & { members: Array<{ net_name: string; tip_trace_id: string; end_x: number; end_y: number }> };
 type LocalBusResult = Pick<BusRouteResult, 'traces' | 'members'> & { error?: string };
@@ -443,7 +443,7 @@ export function usePcbRoutingGestures({
   }
 
   function dragRouteInput(drag: NonNullable<typeof routeDragRef.current>): DragRouteInput {
-    const tracesInput = drag.group.map(t => ({ id: t.id, layer: t.layer, width: t.width, net_name: t.netName, x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2 }));
+    const tracesInput = drag.group.map(t => ({ id: t.id, layer: t.layer, width: t.width, net_name: t.netName, bulge: t.bulge, x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2 }));
     if (drag.endpoint) {
       const join = drag.endpoint === 'start' ? { x: drag.trace.x1, y: drag.trace.y1 } : { x: drag.trace.x2, y: drag.trace.y2 };
       return { traces: tracesInput, picked_id: drag.trace.id, grab_x: join.x, grab_y: join.y, cursor_x: drag.last.x, cursor_y: drag.last.y, drag_endpoint: drag.endpoint };
@@ -452,13 +452,6 @@ export function usePcbRoutingGestures({
   }
 
   async function commitConnectedTraceDrag(drag: NonNullable<typeof routeDragRef.current>) {
-    // Connected drag rebuilds straight runs and cannot retain a circular sweep.
-    if (drag.group.some(t => t.bulge)) {
-      setRouteDragPreview([]);
-      setRouteDragRemovedIds([]);
-      setStatus(uiText('円弧を含む配線は接続を保つドラッグに未対応です。', 'Connected drag does not yet support arcs.'));
-      return;
-    }
     if (blocksDragForInteriorContacts(drag, traces, vias, livePads)) {
       setRouteDragPreview([]);
       setRouteDragRemovedIds([]);
@@ -491,7 +484,7 @@ export function usePcbRoutingGestures({
       if (drag.fromHandle) {
         const boardTraceIds = new Set((result.result.project.board.traces ?? []).map((t: { id: string }) => t.id));
         const reselected = candidate.traces
-          .filter((t) => boardTraceIds.has(t.id))
+          .filter((t) => boardTraceIds.has(t.id) && (!candidate.traces.some(c => c.bulge) || t.id === drag.trace.id))
           .map((t) => ({ kind: 'trace' as const, id: t.id }));
         selectItems(reselected);
       } else if (drag.fromMove) {
@@ -507,7 +500,9 @@ export function usePcbRoutingGestures({
           return vLen > 1e-6 && tLen > 1e-6 && Math.abs(vx * ty - vy * tx) <= 1e-4 * vLen * tLen;
         });
         let chosen: typeof created;
-        if (drag.group.length === 1) {
+        if (created.some(t => t.bulge)) {
+          chosen = created.filter(t => drag.group.some(old => old.id === t.id));
+        } else if (drag.group.length === 1) {
           const longest = [...(parallel.length > 0 ? parallel : created)]
             .sort((a, b) => Math.hypot(b.x2 - b.x1, b.y2 - b.y1) - Math.hypot(a.x2 - a.x1, a.y2 - a.y1))[0];
           chosen = longest ? [longest] : [];

@@ -9,6 +9,7 @@ use core_rs::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+mod arc;
 mod context;
 mod endpoint;
 mod retrace;
@@ -174,6 +175,7 @@ pub fn validate(project: &Project, request: &DragRouteRequest) -> Result<(), Str
         };
         if saved.layer != input.layer
             || saved.net_name != input.net_name
+            || saved.bulge != input.bulge
             || saved.width != input.width
             || saved.x1 != input.x1
             || saved.y1 != input.y1
@@ -216,6 +218,9 @@ pub fn compute(
         request.cursor_x - request.grab_x,
         request.cursor_y - request.grab_y,
     );
+    if arc::touches_arc(project,request) {
+        return arc::drag(project,pads,request,picked,delta);
+    }
     if request.drag_endpoint.is_some() {
         return endpoint::endpoint_drag(project, request, picked, pads, max_cells);
     }

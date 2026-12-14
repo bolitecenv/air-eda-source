@@ -62,13 +62,17 @@ pub fn collect<'a>(
         if trace.layer != layer || own(trace.net_name.as_deref()) {
             continue;
         }
-        let shape = CopperShape::Capsule {
-            a: (trace.x1, trace.y1),
-            b: (trace.x2, trace.y2),
-            r: trace.width / 2.0,
-        };
         let (spacing, _) = policy.track_track(Some(route_net), trace.net_name.as_deref(), pairs);
-        shapes.push((shape, half_width + spacing));
+        let mut push = |t: &BoardTrace| shapes.push((CopperShape::Capsule {
+            a: (t.x1, t.y1),
+            b: (t.x2, t.y2),
+            r: t.width / 2.0,
+        }, half_width + spacing));
+        if trace.bulge == 0. {
+            push(trace);
+        } else {
+            trace.chords().iter().for_each(push);
+        }
     }
     for via in vias {
         if own(via.net_name.as_deref()) || !via.connects_layer(layer) {
