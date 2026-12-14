@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 
 export async function checkSchematicTools(page) {
-  const rail = page.locator('.schematic-side-nav');
+  const rail = page.getByRole('navigation', { name: /^(回路図ツール|Schematic tools)$/ });
   for (const locale of [
-    { lang: 'en', settings: /^シート設定/, close: 'Close', wire: 'Wire tool', parts: 'Add parts',
-      captions: ['Select', 'Move', 'Wire', 'Label', 'Port', 'No conn.', 'Box', 'Text', 'Delete', 'Parts', 'Extract'] },
-    { lang: 'ja', settings: /^Sheet\b/, close: '閉じる', wire: '配線ツール', parts: '部品を追加',
-      captions: ['選択', '移動', '配線', 'ラベル', '階層ラベル', '未接続', '矩形', '文字', '削除', '部品追加', '切り出し'] },
+    { lang: 'en', settings: /^設定$/, close: 'Close', wire: 'Wire tool', parts: 'Add parts',
+      captions: ['Select', 'Move', 'Delete', 'Parts', 'Wire', 'Label', 'No conn.', 'Module', 'Port', 'Box', 'Text'] },
+    { lang: 'ja', settings: /^Settings$/, close: '閉じる', wire: '配線ツール', parts: '部品を追加',
+      captions: ['選択', '移動', '削除', '部品追加', '配線', 'ラベル', '未接続', 'モジュール', 'ポート', '矩形', '文字'] },
   ]) {
     await page.getByRole('button', { name: locale.settings }).click();
-    const settings = page.locator('.sheet-settings-panel');
+    const settings = page.getByRole('dialog', { name: /^(設定|Settings)$/ });
     await settings.getByRole('combobox', { name: /表示言語|Display language/ }).selectOption(locale.lang);
     await settings.getByRole('button', { name: locale.close }).click();
     await expect(page.locator('html')).toHaveAttribute('lang', locale.lang);
