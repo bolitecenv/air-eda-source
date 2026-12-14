@@ -1071,6 +1071,7 @@ fn compute_slide_drag(
                 // exact shape instead of introducing grid-snap elbows and stubs.
                 let mut segments = if reuse {
                     vec![InteractiveRouteSegment {
+                        bulge: 0.0,
                         x1: start.0,
                         y1: start.1,
                         x2: target.0,

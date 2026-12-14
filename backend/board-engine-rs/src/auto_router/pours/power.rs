@@ -68,6 +68,7 @@ impl Escape {
             .windows(2)
             .filter(|p| p[0] != p[1])
             .map(|p| Segment {
+                bulge: 0.0,
                 x1: p[0].0,
                 y1: p[0].1,
                 x2: p[1].0,

@@ -2020,13 +2020,47 @@ export function PcbWorkspace(props: Props) {
                       <button
                         key={mode.id}
                         type="button"
-                        className={`pcb-mode-button ${controller.routeMode === mode.id ? 'pcb-mode-button-active' : ''}`}
-                        onClick={() => controller.setRouteMode(mode.id)}
+                        className={`pcb-mode-button ${!controller.curveMode && controller.routeMode === mode.id ? 'pcb-mode-button-active' : ''}`}
+                        onClick={() => { controller.setCurveMode(null); controller.setRouteMode(mode.id); }}
                       >
                         {mode.label}
                       </button>
                     ))}
                   </div>
+                  <div className="pcb-mode-row" style={{ gridTemplateColumns: '1fr 1fr', marginTop: 6 }}>
+                    {(['arc', 'rounded'] as const).map((mode) => (
+                      <button key={mode} type="button" aria-pressed={controller.curveMode === mode}
+                        className={`pcb-mode-button ${controller.curveMode === mode ? 'pcb-mode-button-active' : ''}`}
+                        onClick={() => controller.setCurveMode(mode)}>
+                        {mode === 'arc' ? uiText('円弧', 'Arc') : uiText('角丸', 'Rounded')}
+                      </button>
+                    ))}
+                  </div>
+                  {controller.curveMode === 'arc' && (
+                    <div className="pcb-setting-stack">
+                      <label className="pcb-setting-row" htmlFor="pcb-arc-sweep">
+                        <span>{uiText('中心角', 'Sweep')} {Math.abs(controller.arcSweep)}°</span>
+                        <input id="pcb-arc-sweep" type="range" min={1} max={180} style={{ width: '50%' }}
+                          value={Math.abs(controller.arcSweep)}
+                          onChange={e => controller.setArcSweep(Math.sign(controller.arcSweep) * Number(e.target.value))} />
+                      </label>
+                      <button type="button" className="pcb-mode-button" onClick={() => controller.setArcSweep(-controller.arcSweep)}>
+                        {controller.arcSweep > 0 ? uiText('↻ 時計回り', '↻ Clockwise') : uiText('↺ 反時計回り', '↺ Counterclockwise')}
+                        {uiText('（反転）', ' · Flip')}
+                      </button>
+                      <p className="pcb-layer-help">{uiText('単線用。始点と終点をクリックして円弧を引きます。', 'Single track. Click the start and end to draw an arc.')}</p>
+                    </div>
+                  )}
+                  {controller.curveMode === 'rounded' && (
+                    <div className="pcb-setting-stack">
+                      <label className="pcb-setting-row" htmlFor="pcb-bend-radius">
+                        <span>{uiText('最大半径 (mm)', 'Max radius (mm)')}</span>
+                        <PcbMmInput id="pcb-bend-radius" className="pcb-setting-input"
+                          value={controller.bendRadius} min={1} max={1000} onCommit={controller.setBendRadius} />
+                      </label>
+                      <p className="pcb-layer-help">{uiText('単線用。経路内で間隔を確保できる角だけ丸めます。', 'Single track. Rounds bends within each leg where clearance permits.')}</p>
+                    </div>
+                  )}
                   <h4 className="pcb-right-nav-subtitle">{uiText('配線設定', 'Routing settings')}</h4>
                   <div className="pcb-setting-stack">
                 <label className="pcb-setting-row" htmlFor="pcb-trace-width">

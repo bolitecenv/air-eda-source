@@ -36,6 +36,8 @@ pub(crate) mod candidate_diff;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub(crate) struct InteractiveRouteRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) curve: Option<route_preview_rs::curve::Curve>,
     pub(crate) x1: f64,
     pub(crate) y1: f64,
     pub(crate) x2: f64,
@@ -98,13 +100,7 @@ pub(crate) struct InteractiveRouteResponse {
     pub(crate) end_anchor: Option<InteractiveRouteAnchor>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct InteractiveRouteSegment {
-    pub(crate) x1: f64,
-    pub(crate) y1: f64,
-    pub(crate) x2: f64,
-    pub(crate) y2: f64,
-}
+pub(crate) type InteractiveRouteSegment = route_preview_rs::Segment;
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct InteractiveRoutePoint {
@@ -256,6 +252,7 @@ const INTERACTIVE_ROUTE_ANCHOR_RADIUS: f64 = route_preview_rs::endpoints::ANCHOR
 
 #[derive(Clone)]
 struct ResolvedInteractiveRoute {
+    curve: Option<route_preview_rs::curve::Curve>,
     net_name: String,
     layer: String,
     width: f64,
@@ -317,6 +314,7 @@ fn route_endpoint_copper(
             .filter(|t| t.layer == layer && t.net_name.as_deref() == Some(net))
             .map(|t| Trace {
                 id: t.id.clone(),
+                curved: t.bulge != 0.,
                 x1: t.x1,
                 y1: t.y1,
                 x2: t.x2,
@@ -596,6 +594,7 @@ fn resolve_interactive_route_with_target(
     }
 
     Ok(ResolvedInteractiveRoute {
+        curve: request.curve,
         net_name,
         layer: layer.to_string(),
         width,
@@ -845,9 +844,14 @@ fn interactive_route_segments(
 ) -> Option<Vec<InteractiveRouteSegment>> {
     let scene = quick_route_scene(project, pads, resolved);
     let mut leg = engine_leg(pads, resolved);
+    use route_preview_rs::curve::{self, Curve};
+    if let Some(Curve::Arc { sweep_deg }) = resolved.curve {
+        return curve::arc(&scene, resolved.width, (leg.start.x, leg.start.y),
+            (leg.end.x, leg.end.y), sweep_deg);
+    }
     let result = route_preview_rs::interactive::route_leg(&scene, &mut leg);
     adopt_engine_leg(resolved, leg);
-    result.map(route_segments_from_engine)
+    curve::finish(&scene, resolved.width, resolved.curve, result?)
 }
 
 #[cfg(test)]
@@ -867,7 +871,7 @@ fn interactive_route_segments_on(
         require_complete,
     );
     adopt_engine_leg(resolved, leg);
-    result.map(|(segments, complete)| (route_segments_from_engine(segments), complete))
+    result
 }
 
 /// Try short octilinear paths before allocating and searching the routing grid.
@@ -886,21 +890,6 @@ fn quick_interactive_leg(
         (resolved.start.x, resolved.start.y),
         (resolved.end.x, resolved.end.y),
     )
-    .map(route_segments_from_engine)
-}
-
-fn route_segments_from_engine(
-    segments: Vec<route_preview_rs::Segment>,
-) -> Vec<InteractiveRouteSegment> {
-    segments
-        .into_iter()
-        .map(|s| InteractiveRouteSegment {
-            x1: s.x1,
-            y1: s.y1,
-            x2: s.x2,
-            y2: s.y2,
-        })
-        .collect()
 }
 
 fn quick_route_scene(
@@ -928,6 +917,7 @@ fn quick_route_scene(
                 t.layer == resolved.layer
                     && t.net_name.as_deref() == Some(resolved.net_name.as_str())
             })
+            .filter(|t| t.bulge == 0.)
             .map(|t| route_preview_rs::OwnCopper {
                 a: (t.x1, t.y1),
                 b: (t.x2, t.y2),
@@ -1043,6 +1033,11 @@ fn next_board_id(board: &Board, prefix: &str) -> String {
 use bus_via::resolve_via_dimensions;
 
 fn point_segment_distance(x: f64, y: f64, trace: &BoardTrace) -> f64 {
+    if trace.bulge != 0. {
+        return trace.chords().iter()
+            .map(|s| route_preview_rs::drag::point_segment_distance(x, y, s))
+            .fold(f64::INFINITY, f64::min);
+    }
     route_preview_rs::drag::point_segment_distance(x, y, trace)
 }
 
@@ -1059,7 +1054,7 @@ fn leading_segments_on_own_copper(
     let mut covered = 0;
     for segment in segments.iter().take(segments.len().saturating_sub(1)) {
         let hidden = board.traces.iter().any(|trace| {
-            trace.layer == layer
+            segment.bulge == 0. && trace.bulge == 0. && trace.layer == layer
                 && trace.net_name.as_deref() == Some(net_name)
                 && trace.width + 1e-6 >= width
                 && point_segment_distance(segment.x1, segment.y1, trace) < 1e-3
@@ -1164,6 +1159,8 @@ fn interactive_route_snapshot(
         (0, layer_count.saturating_sub(1)),
     );
     route_preview_rs::Snapshot {
+        curve: resolved.curve,
+        width: resolved.width,
         engine_build: route_preview_rs::ENGINE_BUILD.into(),
         start: (resolved.start.x, resolved.start.y),
         start_pad_rect: engine_leg(pads, resolved).start_pad_rect,
@@ -1728,7 +1725,7 @@ pub(crate) async fn commit_interactive_route(
                 .traces
                 .iter()
                 .find(|trace| {
-                    trace.layer == resolved.layer
+                    trace.bulge == 0. && trace.layer == resolved.layer
                         && trace.net_name.as_deref() == Some(resolved.net_name.as_str())
                         && point_segment_distance(px, py, trace) < 1e-3
                         && (trace.x1 - px).hypot(trace.y1 - py) > 1e-3
@@ -1758,7 +1755,7 @@ pub(crate) async fn commit_interactive_route(
     }
     for segment in segments {
         let trace = BoardTrace {
-            bulge: 0.0,
+            bulge: segment.bulge,
             id: next_board_id(&projected, "trace"),
             layer: resolved.layer.clone(),
             width: resolved.width,

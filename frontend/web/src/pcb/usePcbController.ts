@@ -37,7 +37,7 @@ import { usePcbHistory } from './usePcbHistory';
 import { usePcbLengthMatching } from './routing/usePcbLengthMatching';
 import { usePcbLengthTuning } from './routing/usePcbLengthTuning';
 import { usePcbOutlineTool } from './usePcbOutlineTool';
-import { usePcbRouteInteraction } from './routing/usePcbRouteInteraction';
+import { pickRouteStart, usePcbRouteInteraction } from './routing/usePcbRouteInteraction';
 import { usePcbRoutingGestures } from './routing/usePcbRoutingGestures';
 import { usePcbSchematicSync } from './usePcbSchematicSync';
 import { usePcbSelectionDetails } from './usePcbSelectionDetails';
@@ -304,15 +304,18 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
 
   const effectiveGridSize = snapGridOverride ?? gridSize;
 
+  const [curveMode, setCurveMode] = useState<'arc' | 'rounded' | null>(null);
+  // Curve gestures already snap in pointerPoint. A second grid pass would
+  // move off-grid copper endpoints away from the preview and commit.
   const snappedCursor = useMemo(
-    () =>
+    () => activeTool === 'route' && curveMode ? cursor :
       cursor
         ? {
             x: gridSnapEnabled ? snapToGrid(cursor.x, effectiveGridSize) : cursor.x,
             y: gridSnapEnabled ? snapToGrid(cursor.y, effectiveGridSize) : cursor.y,
           }
         : null,
-    [cursor, effectiveGridSize, gridSnapEnabled],
+    [cursor, effectiveGridSize, gridSnapEnabled, activeTool, curveMode],
   );
 
   const visibleLayers = useMemo(
@@ -437,7 +440,15 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   const routingRevision = useMemo(() => ({}), [
     project, boardState.boardRevision, parts, traces, vias, netSettings, layerCount, designRules.config, libraryParts, boardPads.pads, boardOutline,
   ]);
+  const [arcSweep, setArcSweep] = useState(90);
+  const [bendRadius, setBendRadius] = useState(5);
+  const curve = useMemo(() => {
+    if (curveMode === 'arc') return { kind: 'arc' as const, sweep_deg: arcSweep };
+    if (curveMode === 'rounded') return { kind: 'rounded' as const, radius_mm: bendRadius / 10 };
+    return undefined;
+  }, [curveMode, arcSweep, bendRadius]);
   const routeInteraction = usePcbRouteInteraction({
+    curve,
     routingRevision,
     projectId,
     previewCursor: snappedCursor,
@@ -748,14 +759,43 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     beginSegmentEndpointDrag(target);
   }
 
+  const curveTargets = useMemo(() => {
+    const net = routeInteraction.pendingRouteNetName;
+    if (!curveMode || !net) return null;
+    return {
+      net,
+      traces: traces.filter(t => t.layer === activeLayer && t.netName === net),
+      vias: vias.filter(v => v.netName === net),
+    };
+  }, [curveMode, routeInteraction.pendingRouteNetName, activeLayer, traces, vias]);
+
+  function pointerPoint(x: number, y: number, unitsPerPixel: number) {
+    if (activeTool === 'route' && curveTargets && gridSnapEnabled) {
+      const slack = Math.min(2, 3 * unitsPerPixel);
+      const anchor = findNearestAnchor(x, y, slack);
+      const target = pickRouteStart({
+        point: { x, y }, activeLayer, slack,
+        traces: curveTargets.traces, vias: curveTargets.vias,
+        anchor: anchor?.netName === curveTargets.net ? anchor : null,
+      });
+      if (target?.kind === 'trace_end') {
+        const t = target.trace;
+        return target.endpoint === 'start' ? { x: t.x1, y: t.y1 } : { x: t.x2, y: t.y2 };
+      }
+      if (target?.kind === 'via') return { x: target.via.x, y: target.via.y };
+      if (target?.kind === 'pad') return { x: target.anchor.x, y: target.anchor.y };
+    }
+    return {
+      x: gridSnapEnabled ? snapToGrid(x, effectiveGridSize) : x,
+      y: gridSnapEnabled ? snapToGrid(y, effectiveGridSize) : y,
+    };
+  }
+
   /// `unitsPerPixel` is board units per screen pixel at the current zoom, so
   /// picking can allow a few pixels of slack whatever the zoom.
   /// `additive` is Shift held at the press: toggle-select / add-to marquee.
   function startPointerAction(x: number, y: number, clickCount = 1, unitsPerPixel = 1, additive = false) {
-    const point = {
-      x: gridSnapEnabled ? snapToGrid(x, effectiveGridSize) : x,
-      y: gridSnapEnabled ? snapToGrid(y, effectiveGridSize) : y,
-    };
+    const point = pointerPoint(x, y, unitsPerPixel);
     lastPointer.current = point;
     setCursor(point);
 
@@ -947,10 +987,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   }
 
   function movePointer(x: number, y: number, unitsPerPixel = 1) {
-    const point = {
-      x: gridSnapEnabled ? snapToGrid(x, effectiveGridSize) : x,
-      y: gridSnapEnabled ? snapToGrid(y, effectiveGridSize) : y,
-    };
+    const point = pointerPoint(x, y, unitsPerPixel);
     lastPointer.current = point;
     if (activeTool !== 'move') setCursor(point);
     if (routingGestures.move(point, { x, y }, unitsPerPixel)) return;
@@ -1135,6 +1172,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     setActiveLayer,
     activeTool,
     setActiveTool,
+    curveMode, setCurveMode, arcSweep, setArcSweep, bendRadius, setBendRadius,
     routeMode,
     setRouteMode,
     traceWidth,

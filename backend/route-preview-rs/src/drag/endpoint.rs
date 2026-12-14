@@ -391,6 +391,7 @@ fn assemble_with_merge(
         out.push((
             w0,
             InteractiveRouteSegment {
+                bulge: 0.0,
                 x1: s0.x1,
                 y1: s0.y1,
                 x2: s1.x1,
@@ -436,6 +437,7 @@ fn pair_conflicts_with(
         let mut chain: Vec<InteractiveRouteSegment> = Vec::with_capacity(c0.len() + c1.len() - 1);
         chain.extend_from_slice(&c0[..c0.len() - 1]);
         chain.push(InteractiveRouteSegment {
+            bulge: 0.0,
             x1: s0.x1,
             y1: s0.y1,
             x2: s1.x1,
@@ -594,6 +596,7 @@ fn find_dual_leg_detour(
                         last_seg.y2 = target.1;
                     } else {
                         combined.push(InteractiveRouteSegment {
+                            bulge: 0.0,
                             x1: wp.0,
                             y1: wp.1,
                             x2: target.0,

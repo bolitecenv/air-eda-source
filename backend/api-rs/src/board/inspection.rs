@@ -478,6 +478,7 @@ mod board_region_tests {
         // Two foreign pads 0.4 mm wide; a 0.15 mm track with 0.15 mm clearance
         // needs 0.45 mm between their edges.
         let resolved = |width: f64| ResolvedInteractiveRoute {
+            curve: None,
             net_name: "SIG".to_string(),
             layer: "front_copper".to_string(),
             width,

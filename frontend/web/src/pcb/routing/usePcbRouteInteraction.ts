@@ -374,6 +374,7 @@ export function startsOnPlatedPad(point:Point, netName:string|null, anchor:NetAn
 
 /** Multi-click copper routing gesture, including KiCad-style via layer changes. */
 export function usePcbRouteInteraction({
+  curve,
   projectId,
   previewCursor,
   routingRevision,
@@ -389,6 +390,7 @@ export function usePcbRouteInteraction({
   setStatus,
 }: {
   projectId: string;
+  curve?: { kind: 'arc'; sweep_deg: number } | { kind: 'rounded'; radius_mm: number };
   /** Snapped pointer position supplied by the UI. */
   previewCursor: RoutingPoint | null;
   /** Changes on board, footprint or design-rule updates. */
@@ -586,6 +588,7 @@ export function usePcbRouteInteraction({
     }
     const layer = pendingRouteLayer ?? activeLayer;
     const leg = {
+      curve,
       x1: pendingStart.x, y1: pendingStart.y,
       requested_layer: layer,
       source_anchor: pendingRouteSourceAnchor,
@@ -617,7 +620,7 @@ export function usePcbRouteInteraction({
       viaFallback: pendingStart,
     });
   }, [
-    activeLayer, pendingContinuation, pendingRouteLayer, pendingRouteSourceAnchor, pendingStart,
+    curve, activeLayer, pendingContinuation, pendingRouteLayer, pendingRouteSourceAnchor, pendingStart,
     pendingStartIsAnchor, pendingStartViaId, pendingViaTargetLayer, previewCursor, projectId, routingRevision,
   ]);
 
@@ -799,6 +802,7 @@ export function usePcbRouteInteraction({
     commitBusyRef.current = true;
     try {
       const intent = {
+        curve,
         x1: pendingStart.x, y1: pendingStart.y, x2: point.x, y2: point.y,
         requested_layer: requestedLayer, source_anchor: pendingRouteSourceAnchor,
         start_is_anchor: pendingStartIsAnchor, continuation: pendingContinuation,

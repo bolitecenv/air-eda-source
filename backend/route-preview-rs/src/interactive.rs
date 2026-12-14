@@ -363,6 +363,7 @@ fn route_on_grid(
         points
             .windows(2)
             .map(|pair| Segment {
+                bulge: 0.0,
                 x1: pair[0].0,
                 y1: pair[0].1,
                 x2: pair[1].0,

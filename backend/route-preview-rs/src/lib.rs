@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 pub mod astar;
 pub mod bus;
 pub mod copper;
+pub mod curve;
 pub mod drag;
 pub mod endpoints;
 pub mod geometry;
@@ -19,11 +20,14 @@ pub const ENGINE_BUILD: &str = env!("ROUTE_PREVIEW_BUILD");
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Segment {
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bulge: f64,
     pub x1: f64,
     pub y1: f64,
     pub x2: f64,
     pub y2: f64,
 }
+fn is_zero(value: &f64) -> bool { *value == 0. }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct OwnCopper {
     pub a: (f64, f64),
@@ -39,6 +43,10 @@ pub struct Scene {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Snapshot {
+    #[serde(default)]
+    pub curve: Option<curve::Curve>,
+    #[serde(default)]
+    pub width: f64,
     pub engine_build: String,
     pub start: (f64, f64),
     pub start_pad_rect: Option<(f64, f64, f64, f64)>,
@@ -98,8 +106,12 @@ impl Snapshot {
                     .retain(|(shape, _)| !excluded(shape));
             }
         }
+        if let Some(curve::Curve::Arc { sweep_deg }) = self.curve {
+            return Some(curve::arc(&scene, self.width, self.start, end, sweep_deg).unwrap_or_default());
+        }
+        let finish = |path| Some(curve::finish(&scene, self.width, self.curve, path).unwrap_or_default());
         if let Some(path) = quick_leg(&scene, self.start, end) {
-            return Some(path);
+            return finish(path);
         }
         let mut leg = interactive::Leg {
             start: interactive::Point {
@@ -121,7 +133,7 @@ impl Snapshot {
         drop(grid);
         // An exhausted search is a handled, empty preview, not a reason to
         // repeat the same expensive search on the server.
-        Some(interactive::route_leg(&scene, &mut leg).unwrap_or_default())
+        finish(interactive::route_leg(&scene, &mut leg).unwrap_or_default())
     }
 
     pub fn check_via(&self, x: f64, y: f64) -> Option<via_clearance::ViaClearanceViolation> {
@@ -355,6 +367,7 @@ where
             let segs: Vec<Segment> = points
                 .windows(2)
                 .map(|pair| Segment {
+                    bulge: 0.0,
                     x1: pair[0].0,
                     y1: pair[0].1,
                     x2: pair[1].0,
@@ -594,6 +607,8 @@ mod tests {
             own_copper: vec![],
         };
         let snap = Snapshot {
+            curve: None,
+            width: 1.,
             engine_build: ENGINE_BUILD.into(),
             start: (92.0, 50.0),
             start_pad_rect: None,

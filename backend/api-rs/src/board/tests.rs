@@ -9,6 +9,7 @@ use std::{
 fn quick_drag_route_uses_clear_octilinear_path_and_rejects_obstacles() {
     let mut project = Project::new("quick-drag");
     let resolved = ResolvedInteractiveRoute {
+        curve: None,
         net_name: "SIG".into(),
         layer: "front_copper".into(),
         width: 2.0,
@@ -3380,6 +3381,7 @@ fn foreign_via_blocks_a_thermal_spoke() {
 fn interactive_route_response_exposes_geometry_without_a_trace_id() {
     let response = InteractiveRouteResponse {
         segments: vec![InteractiveRouteSegment {
+            bulge: 0.0,
             x1: 1.0,
             y1: 2.0,
             x2: 3.0,
@@ -3442,6 +3444,7 @@ fn a_pad_boxed_in_on_every_side_gives_no_candidate_instead_of_failing() {
         pads.push(route_pad("u2", "1", "GND", x, y, "front"));
     }
     let mut resolved = ResolvedInteractiveRoute {
+        curve: None,
         net_name: "SIG".to_string(),
         layer: "front_copper".to_string(),
         width: 2.0,
@@ -3471,6 +3474,7 @@ fn interactive_route_resolves_stored_net_width_layer_and_endpoint() {
         route_pad("r2", "1", "SIG", 100.0, 20.0, "front"),
     ];
     let request = InteractiveRouteRequest {
+        curve: None,
         x1: 10.5,
         y1: 20.5,
         x2: 99.5,
@@ -3502,6 +3506,7 @@ fn interactive_route_supports_routing_between_multi_pad_same_pin_pads() {
     ];
 
     let forward_request = InteractiveRouteRequest {
+        curve: None,
         x1: 185.25,
         y1: 315.25,
         x2: 226.75,
@@ -3534,6 +3539,7 @@ fn interactive_route_supports_routing_between_multi_pad_same_pin_pads() {
     );
 
     let reverse_request = InteractiveRouteRequest {
+        curve: None,
         x1: 226.75,
         y1: 315.25,
         x2: 185.25,
@@ -3585,6 +3591,7 @@ fn interactive_route_allows_bend_between_0603_pads_without_snapping_back_to_star
 
     // Leg 1: start at R7:1 -> bend point cleanly in the gap between R7:1 and R7:2.
     let leg1_request = InteractiveRouteRequest {
+        curve: None,
         x1: 357.75,
         y1: 128.0,
         x2: 366.0,
@@ -3644,6 +3651,7 @@ fn interactive_route_allows_bend_between_0603_pads_without_snapping_back_to_star
     });
     let mut leg2_pads = pads;
     let mut leg2_request = InteractiveRouteRequest {
+        curve: None,
         x1: 366.0,
         y1: 128.0,
         x2: 366.0,
@@ -3691,6 +3699,7 @@ fn interactive_route_exempts_only_resolved_physical_endpoint_pads() {
         unconnected,
     ];
     let request = InteractiveRouteRequest {
+        curve: None,
         x1: 10.0,
         y1: 20.0,
         // A free click that happens to be at an unconnected pad centre is
@@ -3711,6 +3720,7 @@ fn interactive_route_exempts_only_resolved_physical_endpoint_pads() {
         &project,
         &pads,
         &InteractiveRouteRequest {
+            curve: None,
             x2: 100.0,
             y2: 20.0,
             ..request
@@ -3738,6 +3748,7 @@ fn interactive_route_exempts_only_resolved_physical_endpoint_pads() {
         y2: 0.0,
     });
     let mut continuation = InteractiveRouteRequest {
+        curve: None,
         x1: 999.0,
         y1: 999.0,
         x2: 60.0,
@@ -3830,6 +3841,7 @@ async fn interactive_preview_is_reused_only_for_matching_unchanged_board_and_foo
         let id = project.id.clone();
         state.projects.write().await.insert(id.clone(), project);
         let request = InteractiveRouteRequest {
+            curve: None,
             x1: 0.0,
             y1: 0.0,
             x2: 80.3,
@@ -3925,6 +3937,7 @@ fn route_from_run_end(
     y2: f64,
 ) -> (ResolvedInteractiveRoute, Vec<InteractiveRouteSegment>) {
     let mut request = InteractiveRouteRequest {
+        curve: None,
         x1: 0.0,
         y1: 0.0,
         x2,
@@ -4031,6 +4044,7 @@ fn route_continuation_can_change_layers_only_on_a_physical_same_net_through_hole
         y2: 30.,
     });
     let request = InteractiveRouteRequest {
+        curve: None,
         x1: 50.,
         y1: 30.,
         x2: 90.,
@@ -4172,6 +4186,7 @@ fn interactive_route_starts_from_a_saved_via_on_any_copper_layer() {
     });
     for layer in ["front_copper", "in1_copper", "back_copper"] {
         let mut request = InteractiveRouteRequest {
+            curve: None,
             // Browser coordinates are only intent; the via centre wins.
             x1: 51.0,
             y1: 29.0,
@@ -4197,6 +4212,7 @@ fn interactive_route_starts_from_a_saved_via_on_any_copper_layer() {
     }
 
     let mut missing = InteractiveRouteRequest {
+        curve: None,
         x1: 0.0,
         y1: 0.0,
         x2: 10.0,
@@ -4224,6 +4240,7 @@ fn interactive_route_never_snaps_to_a_foreign_pad_and_rejects_an_invalid_copper_
         route_pad("r2", "1", "GND", 100.0, 20.0, "front"),
     ];
     let foreign_target = InteractiveRouteRequest {
+        curve: None,
         x1: 10.0,
         y1: 20.0,
         x2: 100.0,
@@ -4246,6 +4263,7 @@ fn interactive_route_never_snaps_to_a_foreign_pad_and_rejects_an_invalid_copper_
         .any(|&(x, y)| (x - 100.0).abs() < 1e-6 && (y - 20.0).abs() < 1e-6));
 
     let invalid_layer = InteractiveRouteRequest {
+        curve: None,
         requested_layer: Some("silkscreen".to_string()),
         x2: 50.0,
         y2: 20.0,
@@ -4273,6 +4291,7 @@ fn inner_layer_continuation_stays_on_its_trace_layer_until_a_via_is_persisted() 
         y2: 0.0,
     });
     let request = InteractiveRouteRequest {
+        curve: None,
         x1: 999.0,
         y1: 999.0,
         x2: 40.0,
@@ -5523,12 +5542,14 @@ fn a_leg_is_not_laid_again_over_its_own_track() {
     });
     let leg = vec![
         InteractiveRouteSegment {
+            bulge: 0.0,
             x1: 0.0,
             y1: 0.0,
             x2: 60.0,
             y2: 0.0,
         },
         InteractiveRouteSegment {
+            bulge: 0.0,
             x1: 60.0,
             y1: 0.0,
             x2: 60.0,
@@ -5603,6 +5624,7 @@ fn browser_route_snapshot_matches_native_search_and_copper_snapping() {
         net_name: Some("SIG".into()),
     });
     let mut request = InteractiveRouteRequest {
+        curve: None,
         x1: 50.,
         y1: 50.,
         x2: 50.,
@@ -5658,6 +5680,7 @@ async fn browser_route_context_is_read_only_and_resolves_saved_continuations() {
     let before = serde_json::to_value(&project).unwrap();
     state.projects.write().await.insert(id.clone(), project);
     let request = InteractiveRouteRequest {
+        curve: None,
         x1: 0.,
         y1: 0.,
         x2: 80.3,
@@ -5764,6 +5787,7 @@ fn browser_pad_snap_matches_native_across_layers_and_obstacles() {
                 net_name: Some("SIG".into()),
             });
             let mut request = InteractiveRouteRequest {
+                curve: None,
                 x1: 50.,
                 y1: 50.,
                 x2: 50.,
@@ -5824,6 +5848,7 @@ fn browser_context_source_resolution_ignores_unrelated_destination_layer() {
         route_pad("other", "1", "SIG", 100., 100., "back"),
     ];
     let request = InteractiveRouteRequest {
+        curve: None,
         x1: 100.,
         y1: 100.,
         x2: 100.,
@@ -5889,6 +5914,7 @@ fn browser_copper_context_filters_layers_and_nets_and_matches_native_endpoints()
         ("in1_copper", "inner"),
     ] {
         let mut request = InteractiveRouteRequest {
+            curve: None,
             x1: 50.,
             y1: 50.,
             x2: 50.,
@@ -6285,6 +6311,7 @@ async fn interactive_via_and_place_via_reject_0603_inter_pad_clearance_violation
 
     let pads = resolve_board_pads(&project, &*state.footprints.read().await);
     let snapshot_req = InteractiveRouteRequest {
+        curve: None,
         x1: 92.0,
         y1: 100.0,
         x2: 92.0,
@@ -6416,6 +6443,7 @@ async fn interactive_via_and_place_via_reject_same_net_via_hole_clearance_violat
 
     let pads = resolve_board_pads(&project, &*state.footprints.read().await);
     let snapshot_req = InteractiveRouteRequest {
+        curve: None,
         x1: 70.0,
         y1: 50.0,
         x2: 70.0,
@@ -6489,6 +6517,7 @@ fn hdi_route_via_reaches_only_the_selected_build_up_pair() {
     p.board.vias.push(laser);
     for (layer, allowed) in [("front_copper", true), ("in1_copper", true), ("in2_copper", false), ("back_copper", false)] {
         let mut req = InteractiveRouteRequest {
+            curve: None,
             x1: 20., y1: 30., x2: 60., y2: 30.,
             requested_layer: Some(layer.into()),
             width_override: None,
@@ -6498,5 +6527,33 @@ fn hdi_route_via_reaches_only_the_selected_build_up_pair() {
             start_via_id: Some("v".into()),
         };
         assert_eq!(resolve_route_continuation(&p, &mut req, &mut Vec::new()).is_ok(), allowed);
+    }
+}
+
+#[test]
+fn manual_curves_match_snapshot_and_preserve_pad_centres() {
+    let project = Project::default();
+    let pads = vec![
+        route_pad("r1", "1", "SIG", 100.0, 100.0, "front"),
+        route_pad("r2", "1", "SIG", 200.0, 140.0, "front"),
+    ];
+    for curve in [
+        serde_json::json!({"kind":"arc","sweep_deg":-90.0}),
+        serde_json::json!({"kind":"rounded","radius_mm":0.5}),
+    ] {
+        let request: InteractiveRouteRequest = serde_json::from_value(serde_json::json!({
+            "curve":curve, "x1":100.1, "y1":100.0, "x2":199.9, "y2":140.0,
+            "requested_layer":"front_copper"
+        })).unwrap();
+        let mut resolved = resolve_interactive_route(&project, &pads, &request).unwrap();
+        let context = resolve_interactive_route_with_target(&project, &pads, &request, false).unwrap();
+        let snapshot = interactive_route_snapshot(&project, &pads, &context);
+        let preview = snapshot.preview(request.x2, request.y2).unwrap();
+        let result = interactive_route_segments(&project, &pads, &mut resolved).unwrap();
+        assert_eq!(serde_json::to_value(preview).unwrap(), serde_json::to_value(&result).unwrap());
+        assert!(result.iter().any(|s| s.bulge != 0.));
+        assert_eq!((result[0].x1, result[0].y1), (100., 100.));
+        let end = result.last().unwrap();
+        assert_eq!((end.x2, end.y2), (200., 140.));
     }
 }

@@ -72,6 +72,8 @@ pub const COPPER_SNAP: f64 = 3.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Trace {
+    #[serde(default)]
+    pub curved: bool,
     pub id: String,
     pub x1: f64,
     pub y1: f64,
@@ -145,7 +147,8 @@ impl Copper {
         }
         own_traces
             .iter()
-            .filter(|trace| !at_start(trace))
+            // A chord projection is not a point on the arc. Snap only to its endpoints.
+            .filter(|trace| !trace.curved && !at_start(trace))
             .filter_map(|trace| {
                 let (dx, dy) = (trace.x2 - trace.x1, trace.y2 - trace.y1);
                 let length2 = dx * dx + dy * dy;

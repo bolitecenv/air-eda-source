@@ -19,6 +19,7 @@ impl Access {
                 (
                     cell.2,
                     Segment {
+                        bulge: 0.0,
                         x1: p[0].0,
                         y1: p[0].1,
                         x2: p[1].0,
@@ -225,6 +226,7 @@ fn search_local(
                 entry.segments.push((
                     l,
                     Segment {
+                        bulge: 0.0,
                         x1: p.0,
                         y1: p.1,
                         x2: target.0,

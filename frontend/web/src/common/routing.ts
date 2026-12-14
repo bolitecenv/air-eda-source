@@ -4,6 +4,7 @@ export type RoutingPoint = {
 };
 
 export type RoutingSegment = {
+  bulge?: number;
   x1: number;
   y1: number;
   x2: number;

@@ -157,6 +157,7 @@ pub(super) fn route(
                 traces.push((
                     layer,
                     Segment {
+                        bulge: 0.0,
                         x1: a.0,
                         y1: a.1,
                         x2: b.0,
@@ -170,6 +171,7 @@ pub(super) fn route(
             (
                 layer,
                 Segment {
+                    bulge: 0.0,
                     x1: s.x2,
                     y1: s.y2,
                     x2: s.x1,
