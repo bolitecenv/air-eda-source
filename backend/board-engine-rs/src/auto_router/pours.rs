@@ -3,6 +3,7 @@
 // Items are moved verbatim; cross-module references resolve via
 // `pub use` re-exports in the parent module.
 mod islands;
+pub mod necks;
 mod power;
 pub use power::{plan_supply_with_layer_search, plan_supply_with_returns};
 pub use islands::build_island_stitch_changeset;

@@ -36,6 +36,7 @@ fn only_searches_take_a_slot() {
         "/api/v1/projects/p/fix-shorts",
         "/api/v1/projects/p/board/auto-place",
         "/api/v1/projects/p/board/bga-fanout-plan",
+        "/api/v1/projects/p/board/pour/neck-repair-preview",
         "/api/v1/projects/p/board/pour/island-stitch-preview",
         "/api/v1/projects/p/autoroute/match-lengths",
     ] {

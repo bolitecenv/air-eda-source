@@ -1,6 +1,7 @@
+import { PcbNeckRepair, type useNeckRepair } from './PcbNeckRepair';
 import { useEffect, useMemo, useState } from 'react';
 import { useLanguage, useText } from '../common/language';
-import { formatDrcIssueRow, groupDrcIssues } from './drcCheckModel';
+import { formatDrcIssueRow, groupDrcIssues, drcReviewCounts } from './drcCheckModel';
 import { HelpTip } from './HelpTip';
 import { extractSpatialIssueMarkers, filterPcbaIssues, type BoardIssueMarker } from './pcbaCheckModel';
 import { PcbJlcDfmComparison } from './PcbJlcDfmComparison';
@@ -10,6 +11,7 @@ import type { DrcIssue } from './types';
 export type DrcPanelMode = 'manufacturing' | 'comparison' | 'pcba';
 
 type Props = {
+  repair: ReturnType<typeof useNeckRepair>;
   projectId: string;
   mode: DrcPanelMode;
   onModeChange: (mode: DrcPanelMode) => void;
@@ -65,46 +67,40 @@ function PcbDrcTab({
   const language = useLanguage();
   const uiText = useText();
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
-  const [collapsedCodes, setCollapsedCodes] = useState<Set<string>>(() => new Set());
+  const [toggled, setToggled] = useState<Set<string>>(() => new Set());
 
-  const counts = useMemo(() => {
-    let errors = 0;
-    let warnings = 0;
-    let info = 0;
-    for (const issue of issues) {
-      if (issue.severity === 'error') errors += 1;
-      else if (issue.severity === 'warning') warnings += 1;
-      else info += 1;
-    }
-    return { errors, warnings, info };
-  }, [issues]);
+  const allGroups = useMemo(() => groupDrcIssues(issues, language), [issues, language]);
+  const counts = useMemo(() => drcReviewCounts(allGroups), [allGroups]);
 
-  const filteredIssues = useMemo(
-    () => filterPcbaIssues(issues, severityFilter),
-    [issues, severityFilter],
-  );
+  const filteredIssues = useMemo(() => filterPcbaIssues(issues, severityFilter), [issues, severityFilter]);
+  const groups = useMemo(() => severityFilter === 'all' ? allGroups : groupDrcIssues(filteredIssues, language),
+    [allGroups, filteredIssues, language, severityFilter]);
 
-  const groups = useMemo(() => groupDrcIssues(filteredIssues, language), [filteredIssues, language]);
-
-  // Keep errors/warnings open, and auto-collapse large (>5) info-only groups so the summary reads cleanly at a glance.
-  useEffect(() => {
+  useEffect(() => setToggled(new Set()), [issues]);
+  const collapsedCodes = useMemo(() => {
     const collapsed = new Set<string>();
-    for (const g of groupDrcIssues(issues, language)) {
-      if (g.highestSeverity === 'info' && g.issues.length > 5) {
-        collapsed.add(g.code);
+    for (const g of allGroups) {
+      if (g.processGroup || (g.highestSeverity === 'info' && g.issues.length > 5)) {
+        collapsed.add(g.key);
       }
     }
-    setCollapsedCodes(collapsed);
-  }, [issues, language]);
+    for (const key of toggled) {
+      if (collapsed.has(key)) collapsed.delete(key);
+      else collapsed.add(key);
+    }
+    return collapsed;
+  }, [allGroups, toggled]);
 
   useEffect(() => {
-    onMarkersChange(showAllMarkers ? extractSpatialIssueMarkers(filteredIssues) : []);
-  }, [filteredIssues, showAllMarkers, onMarkersChange]);
+    onMarkersChange(showAllMarkers ? extractSpatialIssueMarkers(
+      groups.filter(g => !g.processGroup || !collapsedCodes.has(g.key)).flatMap(g => g.issues),
+    ) : []);
+  }, [groups, collapsedCodes, showAllMarkers, onMarkersChange]);
 
   useEffect(() => () => onMarkersChange([]), [onMarkersChange]);
 
   function toggleGroup(code: string) {
-    setCollapsedCodes((prev) => {
+    setToggled((prev) => {
       const next = new Set(prev);
       if (next.has(code)) next.delete(code);
       else next.add(code);
@@ -154,7 +150,7 @@ function PcbDrcTab({
             className={severityFilter === 'all' ? 'is-active' : ''}
             onClick={() => setSeverityFilter('all')}
           >
-            {uiText('すべて', 'All')} {issues.length}
+            {uiText('すべて', 'All')} {counts.errors + counts.warnings + counts.info}
           </button>
           <button
             type="button"
@@ -186,14 +182,14 @@ function PcbDrcTab({
         ) : (
           <div className="pcb-dfm-tree">
             {groups.map((group) => {
-              const collapsed = collapsedCodes.has(group.code);
+              const collapsed = collapsedCodes.has(group.key);
               return (
-                <section key={group.code} className="pcb-dfm-group">
+                <section key={group.key} className="pcb-dfm-group">
                   <div className="pcb-dfm-group-head-row">
                     <button
                       type="button"
                       className="pcb-dfm-group-head"
-                      onClick={() => toggleGroup(group.code)}
+                      onClick={() => toggleGroup(group.key)}
                     >
                       <span className="pcb-dfm-chevron">{collapsed ? '▸' : '▾'}</span>
                       <span className="pcb-dfm-group-name">{group.label}</span>
@@ -202,14 +198,14 @@ function PcbDrcTab({
                     <button
                       type="button"
                       className="pcb-dfm-group-count-btn"
-                      onClick={() => toggleGroup(group.code)}
+                      onClick={() => toggleGroup(group.key)}
                       aria-label={uiText(
                         `${group.label} を${collapsed ? '展開' : '折りたたみ'}`,
                         `${collapsed ? 'Expand' : 'Collapse'} ${group.label}`,
                       )}
                     >
                       <span className={`pcb-dfm-pill ${severityPillClass(group.highestSeverity)}`}>
-                        {group.issues.length}
+                        {group.processGroup ? uiText(`1工程 · ${group.issues.length}箇所`, `1 process · ${group.issues.length} sites`) : group.issues.length}
                       </span>
                     </button>
                   </div>
@@ -252,8 +248,7 @@ function PcbDrcTab({
 export function PcbDrcPanel(props: Props) {
   const uiText = useText();
   const { mode, onModeChange } = props;
-  const errors = props.issues.filter((issue) => issue.severity === 'error').length;
-  const warnings = props.issues.filter((issue) => issue.severity === 'warning').length;
+  const { errors, warnings } = useMemo(() => drcReviewCounts(groupDrcIssues(props.issues)), [props.issues]);
   const isCompactDrawer = mode === 'manufacturing' || mode === 'pcba';
   const title =
     mode === 'comparison'
@@ -273,7 +268,7 @@ export function PcbDrcPanel(props: Props) {
         {props.hasRun && mode === 'manufacturing' ? <DrcCounts errors={errors} warnings={warnings} /> : null}
         <span className="pcb-drc-head-spacer" />
         {mode === 'manufacturing' ? (
-          <button type="button" className="pcb-sync-button" onClick={props.onRerun} disabled={props.running}>
+          <button type="button" className="pcb-sync-button" onClick={props.onRerun} disabled={props.running || !!props.repair.busy}>
             {props.running ? uiText('実行中…', 'Running…') : uiText('再実行', 'Rerun')}
           </button>
         ) : null}
@@ -292,6 +287,10 @@ export function PcbDrcPanel(props: Props) {
           PCBA Check
         </button>
       </div>
+      {mode === 'manufacturing' && !props.running && props.hasRun && (
+        <PcbNeckRepair repair={props.repair} rerun={props.onRerun}
+          count={props.issues.filter(i => i.code === 'DFM_POUR_NECK').length} />
+      )}
       {mode === 'comparison' ? (
         <PcbJlcDfmComparison projectId={props.projectId} onSelectIssue={props.onSelectIssue} />
       ) : mode === 'pcba' ? (

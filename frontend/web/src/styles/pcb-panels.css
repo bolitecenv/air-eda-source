@@ -2002,3 +2002,28 @@
 .pcb-manufacturing-blockers code, .pcb-manufacturing-issues { overflow-wrap: anywhere; }
 .pcb-manufacturing textarea { display: block; width: 100%; min-height: 80px; margin: 8px 0; padding: 8px; color: var(--ws-ink); background: white; border: 1px solid var(--ws-line); border-radius: 4px; }
 .pcb-manufacturing button:disabled { opacity: .5; cursor: not-allowed; }
+
+.pcb-neck-repair {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bench);
+  font-size: 12px;
+  overflow: auto;
+  max-height: 45%;
+  overflow-wrap: anywhere;
+}
+.pcb-neck-repair button {
+  margin-right: 6px;
+  padding: 5px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+}
+.pcb-neck-repair button:first-child { background: #11695f; color: white; }
+.pcb-neck-repair button:disabled { opacity: .5; cursor: default; }
+.pcb-neck-repair summary { cursor: pointer; }
+.pcb-neck-repair [role="alert"] { color: #c34130; }

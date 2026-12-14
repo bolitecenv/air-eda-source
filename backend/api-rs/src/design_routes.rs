@@ -578,6 +578,10 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
         )
         .route("/api/v1/projects/:id/board/pour", post(add_pour_handler))
         .route(
+            "/api/v1/projects/:id/board/pour/neck-repair-preview",
+            post(preview_neck_repair),
+        )
+        .route(
             "/api/v1/projects/:id/board/pour/island-stitch-preview",
             post(preview_island_stitches),
         )

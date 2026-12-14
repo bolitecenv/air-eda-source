@@ -49,6 +49,7 @@ const SEARCHES: &[&str] = &[
     "/board/auto-place",
     "/board/placement-autoroute-preview",
     "/board/bga-fanout-plan",
+    "/board/pour/neck-repair-preview",
     "/board/pour/island-stitch-preview",
 ];
 

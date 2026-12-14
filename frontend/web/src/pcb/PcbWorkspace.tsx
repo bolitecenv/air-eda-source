@@ -17,6 +17,7 @@ import { PcbThermalOverlay,usePcbThermalAnalysis } from '../analysis/PcbThermalA
 import { PcbDcOverlay,usePcbDcAnalysis } from '../analysis/PcbDcAnalysis';
 import { PcbAutoRoutePanel } from './panels/PcbAutoRoutePanel';
 import { PcbDesignRulesPanel } from './panels/PcbDesignRulesPanel';
+import { drcReviewCounts, groupDrcIssues } from './drcCheckModel';
 import { DrcCounts, PcbDrcPanel, type DrcPanelMode } from './PcbDrcPanel';
 import type { BoardIssueMarker } from './pcbaCheckModel';
 import { PcbLengthMatchPanel } from './panels/PcbLengthMatchPanel';
@@ -86,6 +87,7 @@ export function PcbWorkspace(props: Props) {
   const [radiationVisible, setRadiationVisible] = useState(false);
   const analysisPan = useRef<{ x: number; y: number; moved: boolean; part: string | null } | null>(null);
   const controller = usePcbController({ ...props, autoSyncEnabled: !viewOnly });
+  const reviewCounts = useMemo(() => drcReviewCounts(groupDrcIssues(controller.drcIssues)), [controller.drcIssues]);
   const rendered3dTraces = useMemo(() => [...controller.traces, ...controller.copperGraphicsLive], [controller.traces, controller.copperGraphicsLive]);
   const lastAnalysisKey = useRef('');
   const dcDesignKey = useMemo(() => {
@@ -806,8 +808,8 @@ export function PcbWorkspace(props: Props) {
               >
                 {controller.drcHasRun ? (
                   <DrcCounts
-                    errors={controller.drcIssues.filter((issue) => issue.severity === 'error').length}
-                    warnings={controller.drcIssues.filter((issue) => issue.severity === 'warning').length}
+                    errors={reviewCounts.errors}
+                    warnings={reviewCounts.warnings}
                   />
                 ) : null}
               </ToolbarButton>
@@ -1714,7 +1716,7 @@ export function PcbWorkspace(props: Props) {
                 viewBox={boardViewBox}>
                 <g ref={crosshair} data-snap-cursor="" className={`pcb-snap-cursor pcb-snap-cursor-${controller.activeTool}`} pointerEvents="none">
                   {/* Keep the snap point in board coordinates and the glyph in CSS pixels. */}
-                  <path d="M-7 0H7 M0 -7V7" transform={`scale(${screenUnitsPerPixel})`}
+                  <path d="M-12 0H12 M0 -12V12" transform={`scale(${screenUnitsPerPixel})`}
                     vectorEffect="non-scaling-stroke" fill="none" />
                 </g>
               </svg>
@@ -2241,6 +2243,7 @@ export function PcbWorkspace(props: Props) {
 
         {!viewOnly && showDrc && viewMode === 'layout_2d' ? (
           <PcbDrcPanel
+            repair={controller.neckRepair}
             projectId={controller.projectId}
             mode={drcPanelMode}
             onModeChange={(nextMode) => {

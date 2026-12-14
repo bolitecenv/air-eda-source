@@ -1,3 +1,4 @@
+import { useNeckRepair } from './PcbNeckRepair';
 import { usePcbPlacementRepair } from './placement/usePcbPlacementRepair';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useText } from '../common/language';
@@ -732,6 +733,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     selectedItems, selectItems, routeInteraction, flushPendingWrite,
     applyServerBoard, setStatus,
   });
+  const neckRepair = useNeckRepair(projectId, boardRevision, persistCurrentBoard, applyServerBoard);
   const placementRepair = usePcbPlacementRepair({ projectId, revision: boardRevision, parts, selectedPartIds, persistCurrentBoard, applyServerBoard, setStatus });
   const { routeDragPreview, routeDragRemovedIds, busAnchors, busPreview } = routingGestures;
 
@@ -1086,7 +1088,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       setStatus(
         data.report.issues.length === 0
           ? 'DRC passed: no issues'
-          : `DRC found ${data.report.issues.length} issue(s)`,
+          : uiText(`DRCで${data.report.issues.length}箇所を検出（工程別に集約）`, `DRC found ${data.report.issues.length} findings before process grouping`),
       );
     } catch (error) {
       setDrcIssues([]);
@@ -1114,6 +1116,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   }
 
   return {
+    neckRepair,
     ...placementRepair,
     busAnchors,
     routeDragRemovedIds,

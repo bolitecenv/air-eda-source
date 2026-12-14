@@ -316,6 +316,49 @@ pub(crate) async fn preview_island_stitches(
     admission: Option<axum::Extension<crate::server_load::SearchAdmission>>,
     Json(request): Json<IslandStitchRequest>,
 ) -> impl IntoResponse {
+    preview_pour_plan(
+        Path(id),
+        State(state),
+        admission,
+        PlanRequest::Islands(request),
+    )
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NeckRepairRequest {
+    max_via_travel_mm: f64,
+    #[serde(default)]
+    length_locked_nets: BTreeSet<String>,
+}
+
+enum PlanRequest {
+    Islands(IslandStitchRequest),
+    Necks(NeckRepairRequest),
+}
+
+pub(crate) async fn preview_neck_repair(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    admission: Option<axum::Extension<crate::server_load::SearchAdmission>>,
+    Json(request): Json<NeckRepairRequest>,
+) -> impl IntoResponse {
+    preview_pour_plan(
+        Path(id),
+        State(state),
+        admission,
+        PlanRequest::Necks(request),
+    )
+    .await
+}
+
+async fn preview_pour_plan(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    admission: Option<axum::Extension<crate::server_load::SearchAdmission>>,
+    request: PlanRequest,
+) -> impl IntoResponse {
     let Some(project) = state.projects.read().await.get(&id).cloned() else {
         return (
             StatusCode::NOT_FOUND,
@@ -329,55 +372,100 @@ pub(crate) async fn preview_island_stitches(
     let slot = admission.and_then(|s| s.take());
     let job = tokio::task::spawn_blocking(move || -> Result<PourStitchResponse, String> {
         let _slot = slot;
-        if request.zone_ids.is_empty() {
-            return Err("select at least one copper zone to stitch".into());
-        }
-        if request.search_inner_transitions && request.supply_net.is_none() {
-            return Err("search_inner_transitions requires supply_net".into());
-        }
-        let plan = if let Some(net) = request.supply_net {
-            if !request.extra_operations.is_empty() {
-                return Err("supply_net search builds its own operations".into());
+        let plan = match request {
+            PlanRequest::Necks(request) => {
+                let after = crate::auto_router::pours::necks::plan_neck_repair(
+                    &project,
+                    &library,
+                    request.max_via_travel_mm,
+                    &request.length_locked_nets,
+                )?
+                .ok_or("No repairable copper necks")?;
+                let operations =
+                    board_engine_rs::board::candidate_diff::board_copper_diff_operations(
+                        &project, &after,
+                    );
+                let mut trace_ids = vec![];
+                let mut via_ids = vec![];
+                for op in &operations {
+                    match op {
+                        ChangeSetOperation::AddVia { via } => via_ids.push(via.id.clone()),
+                        ChangeSetOperation::AddTrace { trace } => trace_ids.push(trace.id.clone()),
+                        _ => {}
+                    }
+                }
+                crate::auto_router::PourStitchPlan {
+                    changeset: ChangeSet {
+                        id: "preview-neck-repair".into(),
+                        author: "pcb-pour".into(),
+                        rationale: Some("Restore minimum copper width across pour necks".into()),
+                        created_at: "preview".into(),
+                        operations,
+                    },
+                    trace_ids,
+                    via_ids,
+                    skipped: vec![],
+                }
             }
-            crate::auto_router::plan_supply_with_layer_search(
-                &project,
-                &library,
-                &net,
-                &request.zone_ids,
-                request.search_inner_transitions,
-                |baseline, link| {
-                    preview_board_changeset_for_project(baseline, &library, &state.paths.root, link)
-                        .is_ok_and(|p| {
-                            p.safe_to_apply
-                                && p.affected_nets.iter().any(|n| {
-                                    n.net_name == net
-                                        && n.after.as_ref().zip(n.before.as_ref()).is_some_and(
-                                            |(a, b)| a.connected_segments > b.connected_segments,
-                                        )
-                                })
-                        })
-                },
-            )?
-        } else {
-            validate_pour_stitch_extra_operations(&request.extra_operations, true)?;
-            let mut scratch = project.clone();
-            let reflow = ChangeSet {
-                id: "preview-island-reflow".into(),
-                author: "pcb-pour".into(),
-                rationale: None,
-                created_at: "preview".into(),
-                operations: request.extra_operations,
-            };
-            if !reflow.operations.is_empty() {
-                apply_changeset(&mut scratch, &reflow).map_err(|e| e.to_string())?;
+            PlanRequest::Islands(request) => {
+                if request.zone_ids.is_empty() {
+                    return Err("select at least one copper zone to stitch".into());
+                }
+                if request.search_inner_transitions && request.supply_net.is_none() {
+                    return Err("search_inner_transitions requires supply_net".into());
+                }
+                if let Some(net) = request.supply_net {
+                    if !request.extra_operations.is_empty() {
+                        return Err("supply_net search builds its own operations".into());
+                    }
+                    crate::auto_router::plan_supply_with_layer_search(
+                        &project,
+                        &library,
+                        &net,
+                        &request.zone_ids,
+                        request.search_inner_transitions,
+                        |baseline, link| {
+                            preview_board_changeset_for_project(
+                                baseline,
+                                &library,
+                                &state.paths.root,
+                                link,
+                            )
+                            .is_ok_and(|p| {
+                                p.safe_to_apply
+                                    && p.affected_nets.iter().any(|n| {
+                                        n.net_name == net
+                                            && n.after.as_ref().zip(n.before.as_ref()).is_some_and(
+                                                |(a, b)| {
+                                                    a.connected_segments > b.connected_segments
+                                                },
+                                            )
+                                    })
+                            })
+                        },
+                    )?
+                } else {
+                    validate_pour_stitch_extra_operations(&request.extra_operations, true)?;
+                    let mut scratch = project.clone();
+                    let reflow = ChangeSet {
+                        id: "preview-island-reflow".into(),
+                        author: "pcb-pour".into(),
+                        rationale: None,
+                        created_at: "preview".into(),
+                        operations: request.extra_operations,
+                    };
+                    if !reflow.operations.is_empty() {
+                        apply_changeset(&mut scratch, &reflow).map_err(|e| e.to_string())?;
+                    }
+                    let mut plan = crate::auto_router::build_island_stitch_changeset(
+                        &scratch,
+                        &library,
+                        Some(&request.zone_ids),
+                    )?;
+                    prepend_pour_stitch_extra_operations(&mut plan, reflow.operations);
+                    plan
+                }
             }
-            let mut plan = crate::auto_router::build_island_stitch_changeset(
-                &scratch,
-                &library,
-                Some(&request.zone_ids),
-            )?;
-            prepend_pour_stitch_extra_operations(&mut plan, reflow.operations);
-            plan
         };
         let mut preview = preview_board_changeset_for_project(
             &project,
