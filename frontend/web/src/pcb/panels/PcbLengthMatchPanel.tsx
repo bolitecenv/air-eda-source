@@ -60,6 +60,29 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
         <p className="pcb-setting-hint">
           {uiText('Netsで指定した各ネットの長さを保ち、折り返しを減らします。目標長と許容差は使いません。', 'Select nets above to reduce bends while preserving each length. Target and tolerance are ignored.')}
         </p>
+        <details>
+          <summary>{uiText('高密度基板の一括等長配線', 'Dense group tuning')}</summary>
+          <p className="pcb-setting-hint">
+            {uiText(
+              'グループごとに最長信号に合わせます。指定した信号の配線やビアを移動し、必要に応じて銅箔面の接続を補修します。JSONを選ぶと実行します。',
+              'Match each group to its longest signal. This may move signal traces and vias and bridge split pours. Selecting JSON starts tuning.',
+            )}
+          </p>
+          <p className="pcb-setting-hint">
+            {uiText('例（各信号の先頭ネットを調整）', 'Example (first net of each signal is tunable)')}
+            <code>[[["DQ0"],["DQ1"]],[["CLK","CLK_R"],["CMD"]]]</code>
+          </p>
+          <input
+            aria-label={uiText('一括等長配線のグループJSON', 'Dense tuning groups JSON')}
+            type="file" accept=".json,application/json"
+            disabled={controller.lengthMatchBusy || controller.diffPairBusy}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              if (file) void controller.matchLengths(false, file);
+            }}
+          />
+        </details>
         {controller.lengthMatchBusy ? <button type="button" className="pcb-sync-button" onClick={controller.cancelLengthMatching}>{uiText('計算を中止', 'Cancel computation')}</button> : null}
         {controller.lengthMatchResult ? (
           <div className="pcb-length-match-results">

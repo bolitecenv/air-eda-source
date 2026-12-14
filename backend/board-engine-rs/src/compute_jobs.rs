@@ -161,7 +161,13 @@ pub fn compute_job(
             {
                 return Err("invalid length matching target or tolerance".into());
             }
-            if r.reconstruct_only {
+            if let Some(groups) = r.dense_groups {
+                if r.reconstruct_only || !nets.is_empty() || r.target.is_some() {
+                    return Err("dense groups require their own length matching request".into());
+                }
+                let matched = tune_dense_groups(&mut project, library, &groups)?;
+                json!({"signals_matched":matched,"groups_matched":groups.len()})
+            } else if r.reconstruct_only {
                 if nets.is_empty() {
                     return Err("select nets for reconstruction".into());
                 }

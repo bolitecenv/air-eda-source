@@ -731,3 +731,6 @@ mod integration {
         assert!(clean(&p, &Lib::new()));
     }
 }
+
+mod dense;
+pub use dense::tune_dense_groups;

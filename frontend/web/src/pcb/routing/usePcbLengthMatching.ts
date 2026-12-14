@@ -68,11 +68,11 @@ export function usePcbLengthMatching({
     setStatus(uiText('計算を中止しました', 'Cancelled calculation'));
   };
 
-  const matchLengths = async (reconstructOnly = false) => {
+  const matchLengths = async (reconstructOnly = false, groupFile?: File) => {
     if (lengthMatchBusy || diffPairBusy) return;
     const raw = lengthMatchNets.trim();
     let nets: string[] | undefined;
-    if (raw) {
+    if (raw && !groupFile) {
       nets = raw.includes(',')
         ? raw.split(',').map((name) => name.trim()).filter(Boolean)
         : availableNets.filter((name) => name.startsWith(raw));
@@ -84,18 +84,35 @@ export function usePcbLengthMatching({
     if (reconstructOnly && !nets?.length) return;
     const target = lengthMatchTarget.trim() ? parseFloat(lengthMatchTarget) * 10 : undefined;
     const tolerance = lengthMatchTolerance.trim() ? Number(lengthMatchTolerance) * 10 : 10;
-    if (!reconstructOnly && (!Number.isFinite(tolerance) || tolerance < 0)) {
+    if (!groupFile && !reconstructOnly && (!Number.isFinite(tolerance) || tolerance < 0)) {
       setStatus(uiText('許容差には0以上の数値を指定してください', 'Tolerance must be a nonnegative number'));
       return;
     }
     const run = ++generation.current;
     setLengthMatchBusy(true);
-    setStatus(reconstructOnly ? uiText('配線長を保って経路を再構成中…', 'Reconstructing routes at fixed lengths…') : uiText(
+    setStatus(groupFile ? uiText('グループごとに配線を調整中…', 'Tuning signal groups…') : reconstructOnly ? uiText('配線長を保って経路を再構成中…', 'Reconstructing routes at fixed lengths…') : uiText(
       `等長配線を実行中… (${nets ? nets.length : '全ネット'})`,
       `Matching lengths… (${nets ? nets.length : 'all nets'})`,
     ));
     try {
+      const groups: unknown = groupFile ? JSON.parse(await groupFile.text()) : undefined;
+      if (groupFile && (!Array.isArray(groups) || !groups.length)) {
+        throw new Error(uiText('グループの配列が必要です', 'Expected a non-empty array of groups'));
+      }
+      if (run !== generation.current) return;
       await persistCurrentBoard(); if (run !== generation.current) return;
+      if (groupFile) {
+        const { result, board } = await compute.current.commit<{ signals_matched: number; groups_matched: number }>(projectId, {
+          kind: 'match_lengths', options: { dense_groups: groups },
+        });
+        if (run !== generation.current) return;
+        setLengthMatchResult(null);
+        applyServerBoard(board, uiText(
+          `${result.groups_matched}グループ、${result.signals_matched}信号を等長化しました`,
+          `Matched ${result.signals_matched} signals in ${result.groups_matched} groups`,
+        ));
+        return;
+      }
       if (reconstructOnly) {
         const { result, board } = await compute.current.commit<{ reconstructed: number }>(projectId, {
           kind: 'match_lengths', options: { nets, reconstruct_only: true },

@@ -14,7 +14,7 @@ use crate::common::footprint::*;
 use crate::common::geometry::*;
 use crate::ComponentFootprint;
 use core_rs::{BoardTrace, Project};
-pub use reconstruct::reconstruct_lengths;
+pub use reconstruct::{reconstruct_lengths, tune_dense_groups};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 

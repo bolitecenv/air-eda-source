@@ -447,7 +447,15 @@ pub(crate) async fn match_lengths_handler(
     };
     let library = state.project_footprints(&project).await;
 
-    let result = if req.as_ref().is_some_and(|r| r.reconstruct_only) {
+    let result = if let Some(groups) = req.as_ref().and_then(|r| r.dense_groups.as_ref()) {
+        if req.as_ref().is_some_and(|r| r.reconstruct_only) || !nets.is_empty() || target.is_some() {
+            return (StatusCode::BAD_REQUEST, "dense groups require their own length matching request").into_response();
+        }
+        match tune_dense_groups(&mut project, &library, groups) {
+            Ok(count) => serde_json::json!({"signals_matched":count,"groups_matched":groups.len()}),
+            Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, error).into_response(),
+        }
+    } else if req.as_ref().is_some_and(|r| r.reconstruct_only) {
         if nets.is_empty() {
             return (StatusCode::BAD_REQUEST, "select nets for reconstruction").into_response();
         }

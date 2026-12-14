@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 #[derive(Debug, Deserialize)]
 pub struct LengthMatchRequest {
+    /// Batch mode. Each path lists its tunable net followed by any
+    /// fixed series sections. Targets are computed before moving copper.
+    #[serde(default)]
+    pub dense_groups: Option<Vec<Vec<Vec<String>>>>,
     /// Only simplify existing routes at their current individual lengths.
     #[serde(default)]
     pub reconstruct_only: bool,
