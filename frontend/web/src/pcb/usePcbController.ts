@@ -1,5 +1,5 @@
 import { usePcbPlacementRepair } from './placement/usePcbPlacementRepair';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useText } from '../common/language';
 import { snapToGrid } from '../common/canvas';
 import {
@@ -45,7 +45,7 @@ import { usePcbTextTool } from './usePcbTextTool';
 import { hitTestBoardOutline } from './boardOutline';
 import { pickZone, usePcbZoneTool } from './usePcbZoneTool';
 import { VIA_DISPLAY_DEFAULTS, isViaShown, loadViaDisplay, type ViaDisplaySettings } from './viaDisplay';
-import { findUnconnectedCopper } from './routing/connectedCopper';
+import { useUnconnectedCopper } from './routing/useUnconnectedCopper';
 
 const PART_SIDES_KEY = 'air-eda:pcb:part-sides';
 const VIA_DISPLAY_KEY = 'air-eda:pcb:via-display';
@@ -95,6 +95,12 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   const [pendingDrawStart, setPendingDrawStart] = useState<{ x: number; y: number } | null>(null);
   const [drawChainStart, setDrawChainStart] = useState<{ x: number; y: number } | null>(null);
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+  // Move mode draws its cursor directly. Keep the last position for
+  // keyboard tool changes without scheduling a render per mouse event.
+  const lastPointer = useRef<typeof cursor>(null);
+  useLayoutEffect(() => {
+    if (activeTool !== 'move') setCursor(lastPointer.current);
+  }, [activeTool]);
   const [status, setStatus] = useState('PCB editor ready');
   const [drcIssues, setDrcIssues] = useState<DrcIssue[]>([]);
   const [drcHasRun, setDrcHasRun] = useState(false);
@@ -665,10 +671,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     applyServerBoard, setStatus, uiText,
   });
 
-  const unconnectedCopper = useMemo(
-    () => findUnconnectedCopper(traces, vias, livePads, zones, parts.length > 0),
-    [traces, vias, livePads, zones, parts.length],
-  );
+  const unconnectedCopper = useUnconnectedCopper(traces, vias, livePads, zones, parts.length > 0);
   const unconnectedCopperCount = unconnectedCopper.traceIds.length + unconnectedCopper.viaIds.length;
 
   function cleanupUnconnectedCopper() {
@@ -751,6 +754,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       x: gridSnapEnabled ? snapToGrid(x, effectiveGridSize) : x,
       y: gridSnapEnabled ? snapToGrid(y, effectiveGridSize) : y,
     };
+    lastPointer.current = point;
     setCursor(point);
 
     if (activeTool === 'zone') {
@@ -945,7 +949,8 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       x: gridSnapEnabled ? snapToGrid(x, effectiveGridSize) : x,
       y: gridSnapEnabled ? snapToGrid(y, effectiveGridSize) : y,
     };
-    setCursor(point);
+    lastPointer.current = point;
+    if (activeTool !== 'move') setCursor(point);
     if (routingGestures.move(point, { x, y }, unitsPerPixel)) return;
 
     if (outlineTool.isDragging()) {

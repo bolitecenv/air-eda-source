@@ -1,6 +1,9 @@
+import { CopperView, CopperPlane } from './rendering/CopperPlane';
+import { frameWriter } from './rendering/frameWriter';
+import { usePcbNavigation } from './usePcbNavigation';
 import { traceCommand, traceChords } from './traceArc';
 import { useText } from '../common/language';
-import { MouseEvent,Suspense,lazy,useCallback,useEffect,useMemo,useRef,useState } from 'react';
+import { MouseEvent,useCallback,useEffect,useMemo,useRef,useState } from 'react';
 import { EditorToolbar,ToolbarButton,ToolbarGroup,ToolbarSpacer,toolbarIcons } from '../common/EditorToolbar';
 import { GridSettings,type GridPreset } from '../common/GridSettings';
 import { Modal } from '../common/Modal';
@@ -47,9 +50,7 @@ import { VIA_DISPLAY_KINDS } from './viaDisplay';
 import { usePcbWorkspaceShortcuts } from './usePcbWorkspaceShortcuts';
 import { zoneDraftPreview } from './usePcbZoneTool';
 import type { PcbWorkspaceProps as Props } from './workspaceTypes';
-// three.js and the STEP tessellator are only pulled in when the 3D view opens,
-// so the 2D editor stays light.
-const Pcb3dView = lazy(() => import('./rendering/Pcb3dView').then((m) => ({ default: m.Pcb3dView })));
+import { Pcb3dPanel } from './rendering/Pcb3dPanel';
 
 /// Grid pitches in board canvas units (10 per mm), KiCad's PCB editor set.
 /// Nothing finer than 0.25 mm: a pitch of 1 unit or less turns snapping off.
@@ -219,7 +220,23 @@ export function PcbWorkspace(props: Props) {
   const canvasRef = useRef<SVGSVGElement | null>(null);
   const [hoveredPinNumber, setHoveredPinNumber] = useState<string | null>(null);
   const [hoveredEndpointHandle, setHoveredEndpointHandle] = useState<SegmentEndpointHandle | null>(null);
-  const [snapCursorPoint, setSnapCursorPoint] = useState<{ x: number; y: number } | null>(null);
+  // The crosshair has its own overlay. Moving it should not reconcile
+  // the entire workspace, including inspectors and editing handles.
+  const crosshair = useRef<SVGGElement>(null);
+  const cursorPaint = useMemo(() => frameWriter<{ x: number; y: number }>(point => {
+    const group = crosshair.current;
+    if (!group) return;
+    const translate = `translate(${point.x} ${point.y})`;
+    if (group.getAttribute('transform') !== translate) group.setAttribute('transform', translate);
+  }), []);
+  useEffect(() => cursorPaint.cancel, [cursorPaint]);
+  function setSnapCursorPoint(point: { x: number; y: number } | null) {
+    if (point) cursorPaint.schedule(point);
+    else {
+      cursorPaint.cancel();
+      crosshair.current?.removeAttribute('transform');
+    }
+  }
   const [autoGridSnapByZoom, setAutoGridSnapByZoom] = useState(true);
   const [editorViewMode, setViewMode] = useState<'layout_2d' | 'view_3d'>('layout_2d');
   const [toolRailTab, setToolRailTab] = useState<'edit' | 'view'>('edit');
@@ -304,6 +321,9 @@ export function PcbWorkspace(props: Props) {
     maxZoom: MAX_CANVAS_ZOOM,
     wheelSensitivity: ZOOM_WHEEL_SENSITIVITY,
   });
+  const denseBoard = controller.traces.length > 2000 || controller.shownVias.length > 1000;
+  const { port: navigationPort, box: paintBox, previews } = usePcbNavigation(denseBoard && viewMode === 'layout_2d' && !analysis,
+    viewport, setViewport, PCB_WIDTH / MAX_CANVAS_ZOOM, PCB_WIDTH / MIN_CANVAS_ZOOM, ZOOM_WHEEL_SENSITIVITY);
   const crossProbe = usePcbFocus({ controller, focusRequest: props.focusRequest, onFocusHandled: props.onFocusHandled, setViewport });
 
   const attachCanvas = useCallback(
@@ -320,6 +340,11 @@ export function PcbWorkspace(props: Props) {
   const screenUnitsPerPixel = screenWidth > 0 ? viewport.width / screenWidth : cursorScale;
   const cursorHalfSize = Math.max(0.8, 7 * cursorScale);
   const cursorRadius = Math.max(0.5, 1.8 * cursorScale);
+  // The grid and copper must cover the same area during compositor pans.
+  const gridRect = denseBoard && paintBox ? {
+    x: paintBox.left, y: paintBox.top,
+    width: paintBox.right - paintBox.left, height: paintBox.bottom - paintBox.top,
+  } : viewport;
   const gridStroke = Math.max(0.06, 1 * cursorScale);
   const anchorHighlightRadius = Math.max(2.5, 6 * cursorScale);
   const anchorHighlightStroke = Math.max(0.4, 1.6 * cursorScale);
@@ -334,12 +359,47 @@ export function PcbWorkspace(props: Props) {
 
   const routingNetName = controller.routingNetName;
   const routingHighlightActive = routingNetName != null;
-  const { boardBelowHandles, boardAboveHandles, pourEntryMarks, pin1Marks, silkWithText } = usePcbBoardLayers({
-    controller, project: props.project, partText, activeSide, hoveredPinNumber, cursorScale,
-    // Below two screen pixels, dense-board pin and net labels are illegible.
-    // Their strings and the underlying electrical geometry stay in the model.
-    minLabelSize: controller.traces.length > 2000 && screenWidth > 0 ? 2 * viewport.width / screenWidth : 0,
+  const [preferGL, setPreferGL] = useState<boolean | null>(() => {
+    try {
+      const saved = localStorage.getItem('air-eda:pcb:webgl2');
+      return saved === null ? null : saved === 'on';
+    } catch { return null; }
   });
+  const [glFailed, setGLFailed] = useState(false);
+  const fallback = useCallback(() => setGLFailed(true), []);
+  const copperView = useMemo(() => ({ viewport, screenWidth, previews, fallback }),
+    [viewport, screenWidth, previews, fallback]);
+  const gpu = (preferGL ?? denseBoard) && !glFailed && !viewOnly && screenWidth > 0;
+  function toggleGPU() {
+    setGLFailed(false);
+    setPreferGL(!gpu);
+    try { localStorage.setItem('air-eda:pcb:webgl2', gpu ? 'off' : 'on'); }
+    catch { /* Session-only preference. */ }
+  }
+  const { pours, glPours, glPads, glTracks, glVias, components, boardBelowHandles, boardAboveHandles, pourEntryMarks, pin1Marks, silkWithText } = usePcbBoardLayers({
+    controller, project: props.project, partText, activeSide, hoveredPinNumber, cursorScale, box: denseBoard ? paintBox : null, gpu, transparent: seeThrough.enabled,
+    // Below five screen pixels, dense-board pin and net labels are illegible.
+    // Their strings and the underlying electrical geometry stay in the model.
+    minLabelSize: denseBoard
+      ? Math.ceil(10 * screenUnitsPerPixel) / 2 : 0,
+  });
+
+  const boardViewBox = `${viewport.x} ${viewport.y} ${viewport.width} ${viewport.height}`;
+  const backArtwork = (
+    <>
+      {/* Background and grid track the view: the board sits on an
+          endless sheet rather than inside a fixed rectangle. */}
+      <rect x={viewport.x} y={viewport.y} width={viewport.width} height={viewport.height} fill="#05080f" />
+      {controller.gridVisible ? (
+        <>
+          <rect {...gridRect} fill="url(#pcb-grid-minor)" />
+          <rect {...gridRect} fill="url(#pcb-grid-major)" />
+        </>
+      ) : null}
+      {!glPours && pours}
+    </>
+  );
+  const partArtwork = <>{boardBelowHandles}{pourEntryMarks}{!glPads && components}</>;
 
   useEffect(() => {
     props.onReadyDelete(controller.deleteSelectedItem);
@@ -381,7 +441,7 @@ export function PcbWorkspace(props: Props) {
       )
       : null;
 
-  function toCanvasPoint(event: MouseEvent<SVGSVGElement>): { x: number; y: number } | null {
+  function toCanvasPoint(event: MouseEvent<SVGSVGElement>) {
     const svg = canvasRef.current;
     if (!svg) {
       return null;
@@ -410,6 +470,7 @@ export function PcbWorkspace(props: Props) {
     return {
       x: viewport.x + localX / scale,
       y: viewport.y + localY / scale,
+      unitsPerPixel: 1 / scale,
     };
   }
 
@@ -434,7 +495,7 @@ export function PcbWorkspace(props: Props) {
       return;
     }
     setHoveredEndpointHandle(null);
-    controller.startPointerAction(point.x, point.y, event.detail, unitsPerScreenPixel(), event.shiftKey);
+    controller.startPointerAction(point.x, point.y, event.detail, point.unitsPerPixel, event.shiftKey);
   }
 
   function onMouseMove(event: MouseEvent<SVGSVGElement>) {
@@ -468,7 +529,7 @@ export function PcbWorkspace(props: Props) {
         controller.drawings,
         point.x,
         point.y,
-        unitsPerScreenPixel(),
+        point.unitsPerPixel,
         handleRadius,
       )
       : null;
@@ -479,7 +540,7 @@ export function PcbWorkspace(props: Props) {
         x: controller.gridSnapEnabled ? snapToGrid(point.x, visibleGridStep) : point.x,
         y: controller.gridSnapEnabled ? snapToGrid(point.y, visibleGridStep) : point.y,
       });
-    controller.movePointer(point.x, point.y, unitsPerScreenPixel());
+    controller.movePointer(point.x, point.y, point.unitsPerPixel);
   }
 
   // Netlist for the modal: every net with its pins (from the schematic) and
@@ -1000,11 +1061,22 @@ export function PcbWorkspace(props: Props) {
                   ) : null}
                 </div>
               ) : null}
+              <CopperView.Provider value={copperView}>
+              <div className="pcb-navigation-port" ref={navigationPort}>
+              <div className="pcb-navigation-surface">
+              {glTracks && <svg className="pcb-gpu-artwork" viewBox={boardViewBox} aria-hidden="true">{backArtwork}</svg>}
+              {gpu && controller.pourRender.length > 0 && <CopperPlane kind="pours" data={glPours} />}
+              {glPours && <svg className="pcb-gpu-artwork" viewBox={boardViewBox} aria-hidden="true">{pours}</svg>}
+              {gpu && <CopperPlane kind="traces" data={glTracks} />}
+              {glVias && <svg className="pcb-gpu-artwork" viewBox={boardViewBox} aria-hidden="true">{partArtwork}</svg>}
+              {gpu && <CopperPlane kind="pads" data={glPads} />}
+              {glPads && <svg className="pcb-gpu-artwork" viewBox={boardViewBox} aria-hidden="true">{components}</svg>}
+              {gpu && <CopperPlane kind="vias" data={glVias} />}
               <svg
                 ref={attachCanvas}
                 className={`pcb-editor-canvas${seeThrough.enabled ? ' pcb-see-through' : ''}`}
                 style={seeThroughStyle(seeThrough)}
-                viewBox={`${viewport.x} ${viewport.y} ${viewport.width} ${viewport.height}`}
+                viewBox={boardViewBox}
                 onMouseDownCapture={event => {
                   if (!viewOnly) return;
                   event.stopPropagation();
@@ -1070,20 +1142,12 @@ export function PcbWorkspace(props: Props) {
                     />
                   </pattern>
                 </defs>
-                {/* Background and grid track the view: the board sits on an
-                    endless sheet rather than inside a fixed rectangle. */}
-                <rect x={viewport.x} y={viewport.y} width={viewport.width} height={viewport.height} fill="#05080f" />
-                {controller.gridVisible ? (
-                  <>
-                    <rect x={viewport.x} y={viewport.y} width={viewport.width} height={viewport.height} fill="url(#pcb-grid-minor)" />
-                    <rect x={viewport.x} y={viewport.y} width={viewport.width} height={viewport.height} fill="url(#pcb-grid-major)" />
-                  </>
-                ) : null}
-
-                {boardBelowHandles}
-
-                {pourEntryMarks}
-
+                {/* Keep the first click on the SVG when a zoom-out reveals
+                    space beyond the last painted viewport. */}
+                {denseBoard && <rect x={viewport.x - PCB_WIDTH / MIN_CANVAS_ZOOM} y={viewport.y - PCB_HEIGHT / MIN_CANVAS_ZOOM}
+                  width={2 * PCB_WIDTH / MIN_CANVAS_ZOOM} height={2 * PCB_HEIGHT / MIN_CANVAS_ZOOM} fill="none" pointerEvents="all" />}
+                {!glTracks && backArtwork}
+                {!glVias && partArtwork}
                 {boardAboveHandles}
 
                 {!viewOnly && controller.selectedSegmentEndpoints
@@ -1509,24 +1573,6 @@ export function PcbWorkspace(props: Props) {
                   </line>
                 ) : null}
 
-                {snapCursorPoint ? (
-                  <g className={`pcb-snap-cursor pcb-snap-cursor-${controller.activeTool}`} pointerEvents="none">
-                    <line
-                      x1={snapCursorPoint.x - cursorHalfSize}
-                      y1={snapCursorPoint.y}
-                      x2={snapCursorPoint.x + cursorHalfSize}
-                      y2={snapCursorPoint.y}
-                    />
-                    <line
-                      x1={snapCursorPoint.x}
-                      y1={snapCursorPoint.y - cursorHalfSize}
-                      x2={snapCursorPoint.x}
-                      y2={snapCursorPoint.y + cursorHalfSize}
-                    />
-                    <circle cx={snapCursorPoint.x} cy={snapCursorPoint.y} r={cursorRadius} />
-                  </g>
-                ) : null}
-
                 {controller.selectionBox ? (
                   <rect
                     x={Math.min(controller.selectionBox.x1, controller.selectionBox.x2)}
@@ -1642,6 +1688,17 @@ export function PcbWorkspace(props: Props) {
                   );
                 })() : null}
               </svg>
+              </div>
+              <svg className="pcb-cursor-overlay" aria-hidden="true"
+                viewBox={boardViewBox}>
+                <g ref={crosshair} data-snap-cursor="" className={`pcb-snap-cursor pcb-snap-cursor-${controller.activeTool}`} pointerEvents="none">
+                  <line x1={-cursorHalfSize} y1={0} x2={cursorHalfSize} y2={0} />
+                  <line x1={0} y1={-cursorHalfSize} x2={0} y2={cursorHalfSize} />
+                  <circle cx={0} cy={0} r={cursorRadius} />
+                </g>
+              </svg>
+              </div>
+              </CopperView.Provider>
               <PcbAnalysisProbe canvasRef={canvasRef} kind={analysisKind} dc={dc} thermal={thermal} emc={emc} radiationVisible={radiationVisible} radius={radiationRadius} enabled={analysis && analysisOpacity > 0 && !analysisPanelOpen && !analysisResultsOpen} viewKey={`${viewport.x}:${viewport.y}:${viewport.width}:${viewport.height}`} />
 
               {/* HUD as an HTML overlay so it is always readable and on top. */}
@@ -1719,6 +1776,19 @@ export function PcbWorkspace(props: Props) {
               onSelectLayer={controller.selectLayer}
               layers={<PcbLayerPanel layers={controller.layers} activeLayer={controller.activeLayer} onSelect={controller.selectLayer} onToggle={controller.toggleLayer} />}
               display={<>
+              <h4 className="pcb-right-nav-subtitle">{uiText('描画方式', 'Renderer')}</h4>
+              <div className="pcb-layer-list">
+                <button type="button" className="pcb-layer-button" aria-pressed={gpu}
+                  title={glFailed
+                    ? uiText('GPUを利用できないためSVGで表示しています。クリックで再試行します。', 'GPU unavailable. Using SVG. Click to retry.')
+                    : uiText('配線・ビア・ベタ・パッドのGPU描画。透過表示や選択時はSVGを使用します。', 'GPU traces, vias, pours and pads. Selection and see-through use SVG.')}
+                  onClick={toggleGPU}>
+                  <span className="pcb-layer-button-name">WebGL 2</span>
+                  <span className={`pcb-layer-visibility ${gpu ? 'pcb-layer-visibility-on' : 'pcb-layer-visibility-off'}`}>
+                    {glFailed ? 'SVG' : gpu ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+              </div>
               <h4 className="pcb-right-nav-subtitle">{uiText('パーツ表示', 'Part display')}</h4>
               <div className="pcb-layer-list" role="group" aria-label="Part text">
                 {(
@@ -2048,8 +2118,7 @@ export function PcbWorkspace(props: Props) {
           </>
         ) : (
           <div className="pcb-editor-canvas-wrap pcb-editor-canvas-wrap-3d">
-            <Suspense fallback={<div className="pcb-3d-loading">{uiText('3Dビューアを読み込み中…', 'Loading 3D viewer…')}</div>}>
-            <Pcb3dView
+            <Pcb3dPanel
               parts={controller.parts}
               traces={rendered3dTraces}
               drawings={controller.drawings}
@@ -2062,7 +2131,6 @@ export function PcbWorkspace(props: Props) {
               getPartFootprintGeometry={controller.getPartFootprintGeometry}
               projectId={controller.projectId}
             />
-            </Suspense>
           </div>
         )}
 

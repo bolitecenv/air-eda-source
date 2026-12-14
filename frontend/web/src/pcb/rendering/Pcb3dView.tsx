@@ -1,3 +1,5 @@
+import { packageBlocks, packagePreview } from './packagePreview';
+import { surfaceVias } from './surfaceVias';
 import { traceChords } from '../traceArc';
 import { repository, validStep, type OfficialStep } from './officialStep';
 import { useEffect, useRef, useState } from 'react';
@@ -13,7 +15,6 @@ import { mergeBoardMeshes, disposeBoard } from './mergeBoardMeshes';
 import {
   createHoleBarrelGeometry,
   createPadShape,
-  fallbackInstanceMatrix,
   isNonPopulatedFootprint,
   padHoleDimensionsMm,
   sampleHolePolygon,
@@ -23,6 +24,7 @@ import {
 } from './pcb3dGeometry';
 
 type Props = {
+  onFirstFrame: (ready: true) => void;
   parts: PcbPart[];
   traces: PcbSegment[];
   drawings: PcbSegment[];
@@ -55,7 +57,6 @@ const COLOR = {
   pad: 0xe6c458,
   via: 0xb0803a,
   silk: 0xe8eef5,
-  bodyFallback: 0x3b4759,
 };
 
 /// Board outline polygon (mm, Y already flipped) from the drawn outline
@@ -202,7 +203,7 @@ function addClippedSegmentMm(
   }
 }
 
-export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours, silk, mask, visibleLayers, getPartFootprintGeometry, projectId }: Props) {
+export function Pcb3dView({ onFirstFrame, parts, traces, drawings, profilePolygon, vias, pours, silk, mask, visibleLayers, getPartFootprintGeometry, projectId }: Props) {
   const uiText = useText();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -240,7 +241,9 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
     // Studio IBL gives metallic leads, gold pins, and dark epoxy realistic contrast.
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new RoomEnvironment();
-    const envTarget = pmrem.fromScene(envScene, 0.04);
+    // Soft studio lights need little angular resolution. Convolution at
+    // 256px per cube face stalls software WebGL on first open.
+    const envTarget = pmrem.fromScene(envScene, 0.04, 0.1, 100, { size: 64 });
     scene.environment = envTarget.texture;
     scene.environmentIntensity = 0.55;
     envScene.dispose();
@@ -260,7 +263,7 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
     scene.add(under);
 
     // Spherical orbit around the board centre.
-    const orbit = { radius: 120, theta: -Math.PI / 2, phi: 1.02 };
+    const orbit = { radius: 120, theta: -Math.PI / 2, phi: 0.64 };
     const applyCamera = () => {
       const t = targetRef.current;
       camera.position.set(
@@ -329,12 +332,22 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
     const observer = new ResizeObserver(resize);
     observer.observe(host);
 
+    let firstFrame = true;
     let raf = 0;
     const draw = () => {
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        renderer.render(scene, camera);
+        try {
+          renderer.render(scene, camera);
+          if (firstFrame && scene.getObjectByName('board')) {
+            firstFrame = false;
+            onFirstFrame(true);
+          }
+        } catch (error) {
+          // Surface animation-frame failures to the panel's error boundary.
+          setStatus(() => { throw error; });
+        }
       });
     };
     drawRef.current = draw;
@@ -364,7 +377,7 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
       host.removeChild(renderer.domElement);
       sceneRef.current = null;
     };
-  }, []);
+  }, [onFirstFrame]);
 
   // Rebuild the board (substrate, copper, pads, vias) from the board data.
   useEffect(() => {
@@ -402,8 +415,9 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
         });
       }
     }
-    for (const via of vias) {
-      const drillDiameter = Math.max(0.1, (via.drill ?? 3) * MM);
+    const { holes, lands } = surfaceVias(vias);
+    for (const via of holes) {
+      const drillDiameter = (via.drill ?? 3) * MM;
       boardHoles.push({
         cx: via.x * MM,
         cy: -via.y * MM,
@@ -657,20 +671,19 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
       }
     }
 
-    // Vias: a plated barrel through the board with a ring on each face.
+    // Blind openings stop at the surface in this exterior preview.
     const viaMat = new THREE.MeshStandardMaterial({ color: COLOR.via, roughness: 0.4, metalness: 0.9, side: THREE.DoubleSide });
-    for (const via of vias) {
-      const cx = via.x * MM;
-      const cy = -via.y * MM;
-      const outer = Math.max(0.15, ((via.diameter ?? 6) * MM) / 2);
-      const drill = Math.max(0.05, ((via.drill ?? 3) * MM) / 2);
-      const barrelRing = sampleHolePolygon(cx, cy, drill * 2, drill * 2, 0, 20);
-      board.add(new THREE.Mesh(createHoleBarrelGeometry(barrelRing, -BOARD_THICKNESS - COPPER_Z, COPPER_Z), viaMat));
-      for (const z of [COPPER_Z, -BOARD_THICKNESS - COPPER_Z]) {
-        const ring = new THREE.Mesh(new THREE.RingGeometry(drill, outer, 20), viaMat);
-        ring.position.set(cx, cy, z);
-        board.add(ring);
-      }
+    for (const via of holes) {
+      const d = (via.drill ?? 3) * MM;
+      const ring = sampleHolePolygon(via.x * MM, -via.y * MM, d, d, 0, 20);
+      board.add(new THREE.Mesh(createHoleBarrelGeometry(ring, -BOARD_THICKNESS - COPPER_Z, COPPER_Z), viaMat));
+    }
+    for (const { via, face, diameter, drill } of lands) {
+      const geometry = drill ? new THREE.RingGeometry(drill * MM / 2, diameter * MM / 2, 16)
+        : new THREE.CircleGeometry(diameter * MM / 2, 16);
+      const land = new THREE.Mesh(geometry, viaMat);
+      land.position.set(via.x * MM, -via.y * MM, face === 'front_copper' ? COPPER_Z : -BOARD_THICKNESS - COPPER_Z);
+      board.add(land);
     }
 
     mergeBoardMeshes(board);
@@ -680,7 +693,8 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
     // Frame the camera on the board the first time it is built.
     const box = new THREE.Box3().setFromObject(board);
     const center = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3()).length();
+    const extent = box.getSize(new THREE.Vector3());
+    const size = Math.max(extent.y, extent.x / Math.max(cameraRef.current?.aspect ?? 1, 0.1));
     if (!framedRef.current && (parts.length || traces.length || profilePolygon?.length)) {
       (host as unknown as { __frameBoard?: (c: THREE.Vector3, s: number) => void }).__frameBoard?.(center, size);
       framedRef.current = true;
@@ -706,31 +720,31 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
 
     // Show every body immediately, using one instanced draw, while STEP files
     // arrive in the background. A loaded model hides just its fallback instance.
-    const fallbackMaterial = new THREE.MeshStandardMaterial({ color: COLOR.bodyFallback, roughness: 0.8 });
-    const fallbackGeometry = new THREE.BoxGeometry(1, 1, 1);
-    const fallback = new THREE.InstancedMesh(fallbackGeometry, fallbackMaterial, parts.length);
-    fallback.frustumCulled = false;
-    group.add(fallback);
-    const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+    const fallback = packagePreview(parts.length);
+    group.add(fallback.mesh);
     const prepared: Array<{ part: PcbPart; geometry: FootprintGeometry; holder: THREE.Group; index: number }> = [];
     parts.forEach((part, index) => {
       const geometry = getPartFootprintGeometry(part.footprint);
-      if (!geometry) { fallback.setMatrixAt(index, hidden); return; }
+      if (!geometry) return;
       const origin = transformFootprintPoint(geometry, part, geometry.originX ?? geometry.width / 2, geometry.originY ?? geometry.height / 2);
       const holder = new THREE.Group();
       holder.position.set((part.x + origin.x) * MM, -(part.y + origin.y) * MM, part.flipped ? -BOARD_THICKNESS : 0);
       holder.rotation.z = -(part.rotation ?? 0) * Math.PI / 180;
       if (part.flipped) holder.scale.set(-1, 1, -1);
       holder.updateMatrixWorld(true);
-      fallback.setMatrixAt(
-        index,
-        isNonPopulatedFootprint(part.footprint) ? hidden : fallbackInstanceMatrix(geometry, holder.matrixWorld, MM),
-      );
+      fallback.add(index, packageBlocks(geometry, part.footprint, part.refdes), holder.matrixWorld);
       prepared.push({ part, geometry, holder, index });
     });
-    fallback.instanceMatrix.needsUpdate = true;
     drawRef.current();
     let withModel = 0, completed = 0, next = 0;
+    // Avoid painting the entire board for each cached component.
+    let repaint = 0;
+    const scheduleRepaint = () => {
+      if (!repaint) repaint = window.setTimeout(() => {
+        repaint = 0;
+        if (!cancelled) drawRef.current();
+      }, 100);
+    };
     const report = () => setStatus(completed < prepared.length
       ? uiText(
           `3Dモデル読込 ${completed} / ${prepared.length} 件（全体の外形を表示中）`,
@@ -738,8 +752,8 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
         )
       : withModel < prepared.length
         ? uiText(
-            `3Dモデル ${withModel} 件・外形 ${prepared.length - withModel} 件 / ${parts.length} 件`,
-            `${withModel} 3D models · ${prepared.length - withModel} outlines / ${parts.length} parts`,
+            `3Dモデル ${withModel} 件・簡易表示 ${prepared.length - withModel} 件 / ${parts.length} 件`,
+            `${withModel} 3D models · ${prepared.length - withModel} previews / ${parts.length} parts`,
           )
         : uiText(
             `3Dモデル ${withModel} / ${parts.length} 件を表示`,
@@ -759,11 +773,10 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
         // footprint's own lookup (e.g. a KiCad install without a pack).
         const meta = chosen?.[part.footprint];
         if (meta?.geometry === 'none' || (!meta?.model_id && isNonPopulatedFootprint(part.footprint))) {
-          fallback.setMatrixAt(index, hidden);
-          fallback.instanceMatrix.needsUpdate = true;
+          fallback.hide(index);
           withModel++;
           completed++; report();
-          drawRef.current();
+          scheduleRepaint();
           continue;
         }
         const pin = geometry.official3d ?? meta?.official_3d;
@@ -802,7 +815,10 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
         }
         // Layer 2: pure-Rust parametric 3D fallback (matches export_board_3d)
         // whenever no external STEP is locally available yet.
-        if (!loaded && projectId && meta?.parametric_available) {
+        // A shared R/C land pattern can be classified as a resistor even
+        // for capacitors. Prefer the reference-specific preview in that case.
+        const wrongPassive = meta?.parametric_family === 'smd_resistor' && /^C\d/i.test(part.refdes);
+        if (!loaded && projectId && meta?.parametric_available && !wrongPassive) {
           loaded = await loadParametricModel(projectId, part.footprint);
           if (loaded) {
             sourceRotation = 0;
@@ -819,10 +835,9 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
           source.rotation.z = sourceRotation * Math.PI / 180;
           if (sourceBack) source.scale.y = -1;
           source.add(model); holder.add(source); group.add(holder);
-          fallback.setMatrixAt(index, hidden);
-          fallback.instanceMatrix.needsUpdate = true;
+          fallback.hide(index);
           withModel++;
-          drawRef.current();
+          scheduleRepaint();
         }
         completed++; report();
         if (completed % 12 === 0) await new Promise(resolve => setTimeout(resolve, 0));
@@ -833,8 +848,9 @@ export function Pcb3dView({ parts, traces, drawings, profilePolygon, vias, pours
     });
     return () => {
       cancelled = true;
+      clearTimeout(repaint);
       scene.remove(group);
-      fallback.dispose(); fallbackGeometry.dispose(); fallbackMaterial.dispose();
+      fallback.dispose();
       // Real models share the cache's GPU buffers and materials; do not dispose them.
     };
   }, [parts, getPartFootprintGeometry, projectId, automatic, approved, uiText]);

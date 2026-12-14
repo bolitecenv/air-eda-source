@@ -18,10 +18,9 @@
 .pcb-analysis-legend input[type=range] { min-width: 0; flex: 1; accent-color: var(--copper); }
 .pcb-analysis-legend select { min-width: 0; flex: 1; padding: 4px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; }
 .pcb-analysis-warning { color: var(--color-warning); }
-.pcb-analysis-mode .pcb-editor-canvas,
-.pcb-analysis-mode .pcb-editor-canvas * { cursor: crosshair !important; }
-.pcb-analysis-mode .pcb-editor-canvas:active,
-.pcb-analysis-mode .pcb-editor-canvas:active * { cursor: grabbing !important; }
+.pcb-analysis-mode .pcb-editor-canvas { cursor: crosshair !important; }
+.pcb-analysis-mode .pcb-editor-canvas * { cursor: inherit !important; }
+.pcb-analysis-mode .pcb-editor-canvas:active { cursor: grabbing !important; }
 .pcb-analysis-probe { position: fixed; z-index: 30; pointer-events: none; width: 220px; box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--ink); box-shadow: 0 3px 14px #0003; font: 11px var(--font-ui); font-variant-numeric: tabular-nums; }
 .pcb-analysis-probe > span { display: block; color: var(--muted); }
 .pcb-analysis-probe strong { display: block; margin: 4px 0; font-size: 18px; }

@@ -139,14 +139,51 @@
   pointer-events: none;
 }
 
+.pcb-3d-panel {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+}
+
 .pcb-3d-loading {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 80vh;
-  color: #9fada8;
-  font-size: 14px;
+  gap: 9px;
+  background: #0b0f14;
+  color: #e7eeeb;
+  font-size: 15px;
 }
+
+.pcb-3d-panel > .pcb-3d-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.pcb-3d-loading small {
+  color: #9fada8;
+  font-size: 12px;
+}
+
+.pcb-3d-spinner {
+  width: 30px;
+  height: 30px;
+  margin-bottom: 6px;
+  border: 3px solid #27423c;
+  border-top-color: #69e0b2;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pcb-3d-spinner { animation: pcb-3d-spin 900ms linear infinite; }
+}
+
+@keyframes pcb-3d-spin {
+  to { transform: rotate(1turn); }
+}
+
 .pcb-model-download {
   position: absolute; bottom: 12px; left: 14px; z-index: 1; max-width: calc(100% - 28px);
   display: grid; gap: 6px; padding: 10px; border: 1px solid #495854; border-radius: 8px;
