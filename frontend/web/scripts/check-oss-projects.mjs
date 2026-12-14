@@ -90,8 +90,8 @@ async function checkRcSample(sampleFile, url) {
   await page.getByRole('button', { name: /^(回路図|Schematic)$/ }).click();
   await expect(page.locator('.comp-ref')).toHaveCount(6);
   await page.locator('.comp-ref').filter({ hasText: /^R1$/ }).click();
-  await page.keyboard.press('p');
-  const properties = page.getByRole('dialog', { name: /^Properties/ });
+  await page.keyboard.press('e');
+  const properties = page.getByRole('dialog', { name: /^(プロパティ|Properties) — R1$/ });
   await expect(properties.getByLabel('Value')).toHaveValue('2k2');
   await properties.getByLabel('Value').fill('4k7');
   await properties.getByRole('button', { name: '適用' }).click();
@@ -224,7 +224,7 @@ try {
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   await page.getByRole('button', { name: '保存版を開く' }).click();
   await page.reload();
-  await expect(page.locator('.version-list strong').filter({ hasText: message })).toBeVisible();
+  await expect(page.getByRole('listitem').getByText(message, { exact: true })).toBeVisible();
   assert.deepEqual(hostedRequests, []);
   for (const [route, method] of [['/api/v1/billing','GET'], ['/api/v1/billing/checkout','POST'],
     ['/api/v1/teams','GET'], ['/api/v1/auth/session','GET'], [base + '/access','PUT']]) {
