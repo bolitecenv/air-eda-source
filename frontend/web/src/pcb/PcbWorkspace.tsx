@@ -3,7 +3,7 @@ import { frameWriter } from './rendering/frameWriter';
 import { usePcbNavigation } from './usePcbNavigation';
 import { traceCommand, traceChords } from './traceArc';
 import { useText } from '../common/language';
-import { MouseEvent,useCallback,useEffect,useMemo,useRef,useState } from 'react';
+import { MouseEvent,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react';
 import { EditorToolbar,ToolbarButton,ToolbarGroup,ToolbarSpacer,toolbarIcons } from '../common/EditorToolbar';
 import { GridSettings,type GridPreset } from '../common/GridSettings';
 import { Modal } from '../common/Modal';
@@ -223,16 +223,19 @@ export function PcbWorkspace(props: Props) {
   // The crosshair has its own overlay. Moving it should not reconcile
   // the entire workspace, including inspectors and editing handles.
   const crosshair = useRef<SVGGElement>(null);
-  const cursorPaint = useMemo(() => frameWriter<{ x: number; y: number }>(point => {
+  const lastPointer = useRef<{ clientX: number; clientY: number; buttons: number } | null>(null);
+  const paintCursor = useCallback((point: { x: number; y: number }) => {
     const group = crosshair.current;
     if (!group) return;
     const translate = `translate(${point.x} ${point.y})`;
     if (group.getAttribute('transform') !== translate) group.setAttribute('transform', translate);
-  }), []);
+  }, []);
+  const cursorPaint = useMemo(() => frameWriter(paintCursor), [paintCursor]);
   useEffect(() => cursorPaint.cancel, [cursorPaint]);
   function setSnapCursorPoint(point: { x: number; y: number } | null) {
     if (point) cursorPaint.schedule(point);
     else {
+      lastPointer.current = null;
       cursorPaint.cancel();
       crosshair.current?.removeAttribute('transform');
     }
@@ -338,8 +341,6 @@ export function PcbWorkspace(props: Props) {
   const majorGridStep = visibleGridStep * 5;
   const cursorScale = 1 / Math.max(0.05, zoomLevel);
   const screenUnitsPerPixel = screenWidth > 0 ? viewport.width / screenWidth : cursorScale;
-  const cursorHalfSize = Math.max(0.8, 7 * cursorScale);
-  const cursorRadius = Math.max(0.5, 1.8 * cursorScale);
   // The grid and copper must cover the same area during compositor pans.
   const gridRect = denseBoard && paintBox ? {
     x: paintBox.left, y: paintBox.top,
@@ -441,7 +442,7 @@ export function PcbWorkspace(props: Props) {
       )
       : null;
 
-  function toCanvasPoint(event: MouseEvent<SVGSVGElement>) {
+  function toCanvasPoint(event: { clientX: number; clientY: number }) {
     const svg = canvasRef.current;
     if (!svg) {
       return null;
@@ -519,8 +520,13 @@ export function PcbWorkspace(props: Props) {
     if (!point) {
       return;
     }
+    setSnapCursorPoint(cursorPosition(point, event.buttons));
+    controller.movePointer(point.x, point.y, point.unitsPerPixel);
+  }
+
+  function cursorPosition(point: { x: number; y: number; unitsPerPixel: number }, buttons: number) {
     const hoveredHandle = controller.activeTool === 'move'
-      && (event.buttons & 1) === 0
+      && (buttons & 1) === 0
       && controller.routeDragRemovedIds.length === 0
       && controller.selectedSegmentEndpoints.length > 0
       ? pickSelectedSegmentEndpoint(
@@ -534,14 +540,26 @@ export function PcbWorkspace(props: Props) {
       )
       : null;
     setHoveredEndpointHandle(hoveredHandle);
-    setSnapCursorPoint(hoveredHandle
+    return hoveredHandle
       ? { x: hoveredHandle.x, y: hoveredHandle.y }
       : {
         x: controller.gridSnapEnabled ? snapToGrid(point.x, visibleGridStep) : point.x,
         y: controller.gridSnapEnabled ? snapToGrid(point.y, visibleGridStep) : point.y,
-      });
-    controller.movePointer(point.x, point.y, point.unitsPerPixel);
+      };
   }
+
+  // A stationary mouse emits no move after zooming. Snap again at the
+  // current grid spacing without sending a synthetic edit or drag.
+  useLayoutEffect(() => {
+    const pointer = lastPointer.current;
+    if (!pointer || viewOnly || !crosshair.current) return;
+    const point = toCanvasPoint(pointer);
+    cursorPaint.cancel();
+    if (point) paintCursor(cursorPosition(point, pointer.buttons));
+    else setSnapCursorPoint(null);
+  // Pointer movement uses the frame writer. Only reproject on view changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewport, screenWidth, visibleGridStep, controller.gridSnapEnabled, viewOnly]);
 
   // Netlist for the modal: every net with its pins (from the schematic) and
   // the routing progress the backend reports for it.
@@ -1087,6 +1105,9 @@ export function PcbWorkspace(props: Props) {
                   analysisPan.current = { x: event.clientX, y: event.clientY, moved: false, part: controller.parts.some(p => p.id === part) ? part : null };
                 }}
                 onMouseDown={onMouseDown}
+                onMouseMoveCapture={({ clientX, clientY, buttons }) => {
+                  if (!viewOnly) lastPointer.current = { clientX, clientY, buttons };
+                }}
                 onMouseMove={onMouseMove}
                 onMouseUp={(event) => {
                   if (viewOnly) {
@@ -1692,9 +1713,9 @@ export function PcbWorkspace(props: Props) {
               <svg className="pcb-cursor-overlay" aria-hidden="true"
                 viewBox={boardViewBox}>
                 <g ref={crosshair} data-snap-cursor="" className={`pcb-snap-cursor pcb-snap-cursor-${controller.activeTool}`} pointerEvents="none">
-                  <line x1={-cursorHalfSize} y1={0} x2={cursorHalfSize} y2={0} />
-                  <line x1={0} y1={-cursorHalfSize} x2={0} y2={cursorHalfSize} />
-                  <circle cx={0} cy={0} r={cursorRadius} />
+                  {/* Keep the snap point in board coordinates and the glyph in CSS pixels. */}
+                  <path d="M-7 0H7 M0 -7V7" transform={`scale(${screenUnitsPerPixel})`}
+                    vectorEffect="non-scaling-stroke" fill="none" />
                 </g>
               </svg>
               </div>

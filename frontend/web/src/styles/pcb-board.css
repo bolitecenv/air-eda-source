@@ -306,33 +306,25 @@
   stroke-dasharray: 4 4;
 }
 
-.pcb-snap-cursor line,
-.pcb-snap-cursor circle {
+.pcb-snap-cursor {
   stroke: #e2e8f0;
   stroke-width: 1;
-  fill: #e2e8f0;
   opacity: 0.8;
 }
 
-.pcb-snap-cursor-move line,
-.pcb-snap-cursor-move circle {
+.pcb-snap-cursor-move {
   opacity: 0.72;
 }
 
-.pcb-snap-cursor-route line,
-.pcb-snap-cursor-route circle,
-.pcb-snap-cursor-draw_line line,
-.pcb-snap-cursor-draw_line circle {
+.pcb-snap-cursor-route,
+.pcb-snap-cursor-draw_line {
   stroke: #f59e0b;
-  fill: #f59e0b;
   stroke-width: 1.35;
   opacity: 0.98;
 }
 
-.pcb-snap-cursor-via_place line,
-.pcb-snap-cursor-via_place circle {
+.pcb-snap-cursor-via_place {
   stroke: #22c55e;
-  fill: #22c55e;
   stroke-width: 1.25;
   opacity: 0.96;
 }
@@ -467,7 +459,7 @@
   pointer-events: none;
   transform: translateZ(0);
 }
-.pcb-navigation-port.navigating .pcb-cursor-overlay { visibility: hidden; }
+.pcb-navigation-port.navigating:not(.zooming) .pcb-cursor-overlay { visibility: hidden; }
 .pcb-cursor-overlay .pcb-snap-cursor:not([transform]) { visibility: hidden; }
 
 .pcb-gpu-artwork, .pcb-gpu-canvas {
