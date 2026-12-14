@@ -35,3 +35,19 @@ The MCP server includes focused workflow skills:
 - `air-eda-manual-routing` / `air-eda-diff-pair-routing` — Critical and differential-pair routing
 - `air-eda-board-workflow` / `air-eda-cpu-module` — Multi-layer board bring-up
 - `air-eda-release-gate` — Pre-release DRC, JLCDFM, and Gerber checks
+- `air-eda-qrb2210` — QRB2210 SMARC EVT worked example with board-specific measurements
+- `air-eda-manufacturing-profile` — Selecting a process and migrating existing rules
+- `air-eda-hdi-design` — BGA escapes, stacked vias and reference planes
+- `air-eda-length-matching` — DDR and inter-chip tuning with endpoint checks
+- `air-eda-power-integrity` — Supply paths, copper necks and voltage drop
+- `air-eda-routing-recovery` — Finding blocked endpoints and rerouting congested nets
+
+## Updating the design skills
+
+The desktop package contains the guides for that release. Reconnect `air-eda-local` after updating the app, or restart the AI client if it has no reconnect command. Automatic discovery depends on the client.
+
+Skills over MCP clients discover entries with `skills/list` and `skills/get` and read their contents with `resources/read`. For a tools-only client, try this request.
+
+> Check the AIR-EDA version with list_skills. Use read_skill to read air-eda-qrb2210, then read the relevant guides suggested by get_design_stage. Tell me what to check first on this board.
+
+The `guidance.skills` field lists the guides for the selected stage. Cache by `guidance.revision`, the hash of all skill content and references. The top-level `revision` identifies the board. If `reconnect_required` is true, reconnect and refresh the cached guides.

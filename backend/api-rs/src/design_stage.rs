@@ -90,7 +90,11 @@ pub(crate) fn stage_of(issue: &ValidationIssue) -> StageId {
         {
             StageId::Schematic
         }
-        "BOARD_DESIGN_RULES_LAYER_MISMATCH" => StageId::Rules,
+        "BOARD_DESIGN_RULES_LAYER_MISMATCH"
+        | "BOARD_FABRICATION_PROFILE_INVALID"
+        | "MFG_HDI_STACKUP_REQUIRED"
+        | "MFG_STACKUP_INVALID"
+        | "HDI_LAYER_COUNT" => StageId::Rules,
         _ if code.starts_with("PROJECT_RULE") || code.starts_with("PHYSICAL_STACKUP_") => {
             StageId::Rules
         }
@@ -118,6 +122,11 @@ pub(crate) fn stage_of(issue: &ValidationIssue) -> StageId {
         | "BOARD_OUTLINE_INVALID"
         | "BOARD_PLACEMENT_GROUP_SPREAD" => StageId::Placement,
         "DFM_VIA_IN_PAD_PROCESS"
+        | "DFM_VIA_IN_PAD_TOLERANCE"
+        | "HDI_VIA_DEPTH"
+        | "HDI_VIA_SPAN"
+        | "HDI_VIA_SIZE"
+        | "HDI_VIA_FINISH"
         | "MFG_HDI_VIA_PROCESS"
         | "DFM_VIA_TO_PAD"
         | "DFM_VIA_ANNULAR_RING"
@@ -292,7 +301,7 @@ fn rules_stage(
     let mut v = from_issues(
         errors,
         warnings,
-        "Make the design rules and the board stackup agree (apply_design_rules_preset, set_board_layer_count)",
+        "Check saved layer count and stack data before matching the profile (list_fabrication_profiles, update_design_rules_config)",
     );
     if v.status == StageStatus::Pass && !pairs.is_empty() {
         v = verdict(
@@ -307,6 +316,9 @@ fn rules_stage(
     v.evidence = json!({
         "preset": rules.preset,
         "board_layer_count": project.board.layer_count,
+        "fabrication_profile": rules.fabrication_profile,
+        "via_in_pad_plan": rules.via_in_pad_plan,
+        "physical_stackup_supplied": project.board.stackup.is_some(),
         "diff_pair_constraints": project.board.diff_pair_constraints.len(),
         "net_settings": project.board.net_settings.len(),
         "unconstrained_pair_candidates": pairs.iter().take(40).map(|(p, n)| json!([p, n])).collect::<Vec<_>>(),
@@ -514,11 +526,11 @@ fn fanout_stage(
             format!("{unescaped} connected BGA ball(s) have no escape trace or via yet"),
             Some("Fan out each BGA before other routing: dogbone or via-in-pad by pitch (skill://air-eda-board-workflow/references/bga-fanout.md)"),
         )
-    } else if errors.contains_key("DFM_VIA_IN_PAD_PROCESS") {
+    } else if errors.contains_key("DFM_VIA_IN_PAD_PROCESS") || warnings.contains_key("DFM_VIA_IN_PAD_PROCESS") {
         verdict(
             StageStatus::Fail,
-            "via-in-pad needs filled and capped vias, which the user has not accepted",
-            Some("Ask the user whether to accept the extra process cost (record dfm_owner_process_acceptances) or change those escapes to dogbones"),
+            "via-in-pad geometry or saved treatment does not meet the process requirements",
+            Some("Inspect get_via_in_pad_processes, check same-net containment and filling, then correct the geometry or via_in_pad_plan"),
         )
     } else {
         from_issues(
@@ -769,6 +781,11 @@ mod tests {
         assert_eq!(at("BOARD_COMPONENT_HEIGHT"), StageId::Placement);
         assert_eq!(at("BOARD_COMPONENT_HEIGHT_UNVERIFIED"), StageId::Placement);
         assert_eq!(at("DFM_VIA_IN_PAD_PROCESS"), StageId::Fanout);
+        assert_eq!(at("DFM_VIA_IN_PAD_TOLERANCE"), StageId::Fanout);
+        assert_eq!(at("HDI_VIA_DEPTH"), StageId::Fanout);
+        assert_eq!(at("BOARD_FABRICATION_PROFILE_INVALID"), StageId::Rules);
+        let unresolved = BTreeMap::from([("DFM_VIA_IN_PAD_PROCESS".to_string(), 1)]);
+        assert_eq!(fanout_stage(&[], &BTreeMap::new(), &unresolved).status, StageStatus::Fail);
         assert_eq!(at("BOARD_NET_UNROUTED"), StageId::Routing);
         assert_eq!(at("BOARD_VIA_PAD_CLEARANCE"), StageId::Routing);
         assert_eq!(at("SIGPAIR_SKEW_EXCEEDED"), StageId::Routing);

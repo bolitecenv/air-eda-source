@@ -148,7 +148,7 @@ function toEntry(skill: Skill): SkillEntry {
  * Serve `skills` over MCP: one resource per file, `skills/list`, `skills/get`,
  * and the extension declaration in the server capabilities.
  */
-export function registerSkills(server: McpServer, skills: Skill[]): void {
+export function registerSkills(server: McpServer, skills: Skill[], assertCurrent: () => void): void {
   if (skills.length === 0) return;
 
   const skillByUri = new Map(skills.map((skill) => [skill.uri, skill]));
@@ -163,14 +163,17 @@ export function registerSkills(server: McpServer, skills: Skill[]): void {
         mimeType: file.mimeType,
         ...(skill ? { description: skill.frontmatter.description } : {}),
       },
-      async () => ({
-        contents: [
-          file.mimeType.startsWith("text/") || file.mimeType.startsWith("application/json") ||
-          file.mimeType === "application/yaml" || file.mimeType === "image/svg+xml"
-            ? { uri: file.uri, mimeType: file.mimeType, text: file.bytes.toString("utf8") }
-            : { uri: file.uri, mimeType: file.mimeType, blob: file.bytes.toString("base64") },
-        ],
-      }),
+      async () => {
+        assertCurrent();
+        return {
+          contents: [
+            file.mimeType.startsWith("text/") || file.mimeType.startsWith("application/json") ||
+            file.mimeType === "application/yaml" || file.mimeType === "image/svg+xml"
+              ? { uri: file.uri, mimeType: file.mimeType, text: file.bytes.toString("utf8") }
+              : { uri: file.uri, mimeType: file.mimeType, blob: file.bytes.toString("base64") },
+          ],
+        };
+      },
     );
   }
 
@@ -178,12 +181,16 @@ export function registerSkills(server: McpServer, skills: Skill[]): void {
   server.server.setRequestHandler(
     "skills/list",
     { params: z.looseObject({ cursor: z.string().optional() }) },
-    async () => ({ skills: skills.map(toEntry) }),
+    async () => {
+      assertCurrent();
+      return { skills: skills.map(toEntry) };
+    },
   );
   server.server.setRequestHandler(
     "skills/get",
     { params: z.looseObject({ uri: z.string() }) },
     async ({ uri }) => {
+      assertCurrent();
       const skill = skillByUri.get(uri);
       if (!skill) throw new ProtocolError(INVALID_PARAMS, `Unknown skill: ${uri}`, { uri });
       return { skill: toEntry(skill) };

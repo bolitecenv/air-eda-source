@@ -35,7 +35,8 @@ import {
 import { assertNoImplicitBoardIdReplacement, hasBoardObjectAdditions } from "./boardIdGuard.js";
 import { readSchematicSheet, schematicSvg, schematicPng } from "./schematicRender.js";
 import { localFiles } from "./runtime.js";
-import { describeSkills, loadSkills, registerSkills } from "./skills.js";
+import { openBundle, stageSkills } from "./skillBundle.js";
+import { describeSkills, registerSkills } from "./skills.js";
 import { WORKFLOW_SUMMARY, registerWorkflowPrompts } from "./prompts.js";
 import { MCP_MAX_POINTS, pointCount, runNetlist, runnableNetlist, summarize, type Analysis, type NetlistResult } from "./circuitSimulation.js";
 
@@ -115,7 +116,8 @@ Preview manual board changes before applying. Prove endpoint connectivity as wel
 saved differential constraints; a successful write or auto-route is not fabrication approval.`;
 
 // Workflow skills served over MCP (SEP-2640) from mcp-server/skills/.
-const skills = loadSkills(fileURLToPath(new URL("../skills/", import.meta.url)));
+const bundle = openBundle(fileURLToPath(new URL("../", import.meta.url)));
+const { skills } = bundle;
 
 type EditorSimulation = (
   projectId: string,
@@ -126,11 +128,13 @@ export function createServer(options: { simulateInEditor?: EditorSimulation } = 
 const server = new McpServer(
   {
     name: "air-eda",
-    version: "0.1.0",
+    version: bundle.version ?? "0.1.0",
   },
-  { instructions: `${instructions}\n${WORKFLOW_SUMMARY}${describeSkills(skills)}` },
+  { instructions: `${instructions}\n${WORKFLOW_SUMMARY}${describeSkills(skills)}
+For QRB2210 or SMARC processor-module work read air-eda-qrb2210 and follow its specialist skill links. Use the project's own limits.
+Skill revision ${bundle.revision}. Use list_skills and read_skill when resources are unavailable. Read the skills suggested by get_design_stage. Discard cached guidance on revision change. Reconnect MCP on reconnect_required before continuing.` },
 );
-registerSkills(server, skills);
+registerSkills(server, skills, bundle.assertCurrent);
 registerWorkflowPrompts(server);
 
 // ── result helpers ─────────────────────────────────────────────────
@@ -145,6 +149,18 @@ function ok(data: unknown): ToolResult {
     typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
+
+server.registerTool("list_skills", {
+  description: "List AIR-EDA design skills, supporting resources, bundled desktop version and content revision. Refresh cached guidance when revision changes. Reconnect if reconnect_required.",
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  inputSchema: z.object({}),
+}, tool(async () => ok(bundle.list())));
+
+server.registerTool("read_skill", {
+  description: "Read bundled design guidance by exact name or SKILL.md URI from list_skills. Pass reference for an associated text resource URI or relative path.",
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  inputSchema: z.object({name:z.string().min(1), reference:z.string().min(1).optional()}),
+}, tool(async ({name, reference}) => ok(bundle.read(name, reference))));
 
 server.registerTool("submit_feedback", {
   description: "Record product feedback in AIR-eda's local database. Nothing is sent outside AIR-eda. Include only information the user wants recorded; project_id is optional context.",
@@ -1568,7 +1584,7 @@ server.registerTool(
       "problem in a later one. attention lists stages whose warnings or open decisions still need the user. " +
       "Evidence includes the preset and layer counts, nets named like differential pairs without a constraint, " +
       "and per-BGA fanout (pitch, connected balls, escaped balls, via-in-pad, unescaped pins). Pass stage to get " +
-      "every issue of that one stage. Read-only; call it before starting work and at every gate.",
+      "every issue of that one stage. Read guidance.skills with read_skill. Reconnect MCP if guidance.reconnect_required. Read-only; call before starting work and at every gate.",
     inputSchema: z.object({
       project_id: nonEmptyId,
       stage: z
@@ -1578,13 +1594,13 @@ server.registerTool(
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
-  tool(async ({ project_id, stage }) =>
-    ok(
-      await get(
-        `/api/v1/projects/${encodeURIComponent(project_id)}/design-stage${stage ? `?stage=${stage}` : ""}`,
-      ),
-    ),
-  ),
+  tool(async ({ project_id, stage }) => {
+    const report = await get<{current_stage?: string | null; attention?: string[]}>(
+      `/api/v1/projects/${encodeURIComponent(project_id)}/design-stage${stage ? `?stage=${stage}` : ""}`,
+    );
+    const focus = stage ?? report.current_stage ?? report.attention?.[0] ?? "release";
+    return ok({ ...report, guidance: { ...bundle.status(), skills: stageSkills(focus) } });
+  }),
 );
 
 server.registerTool(
@@ -3699,10 +3715,10 @@ server.registerTool(
       "footprint geometry. For one supply rail on a fixed placement, preview_pour_island_stitches with supply_net reserves return paths before routing. Requires placed parts with resolvable footprints — " +
       "KiCad 'Library:Name' refs work best. mode 'astar' (default) is a rip-up & retry, negotiated-" +
       "congestion router: it routes connections on a shared N-layer grid (layer_count, default 2, up " +
-      "to 20 — F.Cu/In1..In(n-2).Cu/B.Cu), using through-hole vias (one via hop reaches any layer), " +
+      "to 20 — F.Cu/In1..In(n-2).Cu/B.Cu), using the saved profile for through or HDI transitions, " +
       "and only commits a track when it crosses no other net — when congested it rips up and re-routes " +
       "blockers. Fine-pitch escapes automatically try cardinal directions, endpoint neck-downs, and " +
-      "0.4/0.2 mm via-in-pad where the pad can contain it. Connections it cannot resolve are left " +
+      "via-in-pad escapes subject to geometry and process checks. Connections it cannot resolve are left " +
       "UNROUTED and reported in astar_fallbacks plus unrouted_connections (net/from/to; never drawn as " +
       "a shorting straight line). mode 'direct' = naive straight tracks (crosses pads/nets — avoid). " +
       "Nets carried by a copper pour (add_pour) are connected by that plane and are skipped " +

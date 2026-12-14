@@ -39,7 +39,7 @@ function writeActiveServer(origin, pid) {
     const target = activeServerPath();
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const temp = `${target}.${process.pid}`;
-    fs.writeFileSync(temp, JSON.stringify({ origin, pid, updated_at: Date.now() }) + '\n');
+    fs.writeFileSync(temp, JSON.stringify({ origin, pid, version: app.getVersion(), updated_at: Date.now() }) + '\n');
     fs.renameSync(temp, target);
   } catch {
     // Non-fatal: MCP still falls back to AIR_EDA_API_BASE.

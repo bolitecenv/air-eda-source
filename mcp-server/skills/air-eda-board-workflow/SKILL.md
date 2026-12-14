@@ -5,6 +5,11 @@ description: Take a board from idea to fabrication files in AIR-eda through six 
 
 # AIR-eda board workflow
 
+For QRB2210 or SMARC processor modules, start with skill://air-eda-qrb2210/SKILL.md.
+Read the relevant guides below on demand. Tool-only hosts can call `list_skills` and
+`read_skill` with the skill name or URI. Use the current revision and reconnect
+if `guidance.reconnect_required` is true. Apply the current project's constraints.
+
 A board is built in six stages. Each stage ends with a **gate**: a check whose result
 decides whether the next stage may start. Never start a later stage to make an earlier
 gate's problem go away — a placement problem is not fixed by routing, and a schematic
@@ -13,10 +18,10 @@ problem is not fixed by placement.
 | # | Stage | Detailed skill |
 |---|---|---|
 | 1 | Schematic | `skill://air-eda-schematic-capture/SKILL.md` |
-| 2 | Board rules and constraints | this skill |
+| 2 | Board rules and constraints | `skill://air-eda-manufacturing-profile/SKILL.md` |
 | 3 | Part placement | this skill, then `skill://air-eda-manual-routing/SKILL.md` for moves |
-| 4 | BGA / fine-pitch fanout | [references/bga-fanout.md](references/bga-fanout.md) |
-| 5 | Routing, critical nets first | `skill://air-eda-diff-pair-routing/SKILL.md`, `skill://air-eda-manual-routing/SKILL.md` |
+| 4 | BGA / fine-pitch fanout | `skill://air-eda-hdi-design/SKILL.md`, [references/bga-fanout.md](references/bga-fanout.md) |
+| 5 | Routing, critical nets first | `skill://air-eda-power-integrity/SKILL.md`, `skill://air-eda-length-matching/SKILL.md`, `skill://air-eda-routing-recovery/SKILL.md`, `skill://air-eda-diff-pair-routing/SKILL.md`, `skill://air-eda-manual-routing/SKILL.md` |
 | 6 | DRC, DFM and release | `skill://air-eda-release-gate/SKILL.md` |
 
 Which issue codes belong to which gate: [references/stage-gates.md](references/stage-gates.md).
@@ -140,8 +145,8 @@ dogbone when a via fits between the balls and otherwise asks for the user's via-
 decision.
 
 **Gate:** `get_design_stage` shows every connected ball of every BGA escaped (its
-`fanout` evidence lists `unescaped` pins per package), no new clearance error appears, and any `DFM_VIA_IN_PAD_PROCESS` finding has the user's
-explicit acceptance recorded (see the release-gate skill) or a fabricator approval.
+`fanout` evidence lists `unescaped` pins per package), no new clearance error appears, and via-in-pad findings show matching saved processes and valid geometry.
+Resolve every outstanding process warning before submission.
 
 ## Stage 5 — Routing, critical nets first
 
@@ -163,7 +168,7 @@ Route in this order; each later class has less room, so the most constrained go 
 Every manual change follows the manual-routing skill's observe → decide → change →
 verify loop with `preview_board_changeset`.
 
-**Gate:** `get_board_routing_summary` shows every net complete; each saved differential
+**Gate:** `get_board_connectivity` shows every net complete; each saved differential
 pair passes its two-part gate; each length group is within tolerance **and** fully
 connected; `run_board_integrity_check` shows no new issue.
 

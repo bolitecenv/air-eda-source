@@ -2,6 +2,7 @@
 const { build, Platform } = require('electron-builder');
 const fs = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const {
   getSigningConfig,
   notarizeAppBundle,
@@ -52,13 +53,9 @@ async function main() {
         artifactName: 'air-eda-desktop-macos-${arch}.${ext}',
       };
 
+  const { stampBundle } = await import(pathToFileURL(path.resolve(mcp, 'dist/skillBundle.js')).href);
   const hooks = macSigning.enabled
     ? {
-        async afterPack(context) {
-          if (context.electronPlatformName !== 'darwin') return;
-          const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
-          await signResourceBinaries(appPath, macSigning);
-        },
         async afterSign(context) {
           if (context.electronPlatformName !== 'darwin') return;
           const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
@@ -99,6 +96,13 @@ async function main() {
         welcome: path.join(__dirname, 'artwork/welcome.html'), installLocation: '/Applications', isRelocatable: false, isVersionChecked: true,
         overwriteAction: 'upgrade', allowAnywhere: false, allowCurrentUserHome: false, allowRootDirectory: true,
         identity: macSigning.enabled ? stripElectronBuilderPrefix(macSigning.installerIdentity) : null },
+      async afterPack(context) {
+        const mac = context.electronPlatformName === 'darwin';
+        const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+        const resources = mac ? path.join(appPath, 'Contents', 'Resources') : path.join(context.appOutDir, 'resources');
+        stampBundle(path.resolve(mcp), path.join(resources, 'mcp'), version);
+        if (mac && macSigning.enabled) await signResourceBinaries(appPath, macSigning);
+      },
       ...hooks,
       nsis: { runAfterFinish: true, installerHeaderIcon: path.join(__dirname, 'artwork/installer.ico'),
         installerIcon: path.join(__dirname, 'artwork/installer.ico') },

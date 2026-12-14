@@ -35,3 +35,19 @@ MCP パッケージに以下の設計スキルを含めています。
 - `air-eda-manual-routing` / `air-eda-diff-pair-routing` — 手動配線と差動ペア
 - `air-eda-board-workflow` / `air-eda-cpu-module` — 多層基板の設計手順
 - `air-eda-release-gate` — 出図前の DRC・JLCDFM・Gerber 確認
+- `air-eda-qrb2210` — QRB2210 SMARC EVT の検証例。寸法や目標値は対象基板の仕様から決めます
+- `air-eda-manufacturing-profile` — 製造条件の選定と既存基板への適用
+- `air-eda-hdi-design` — BGA の引き出し、積層ビア、差動ペアの参照面
+- `air-eda-length-matching` — DDR・チップ間の等長化と端点の検証
+- `air-eda-power-integrity` — 電源経路、銅箔のくびれ、電圧降下
+- `air-eda-routing-recovery` — 配線が進まない領域の切り分けと再配線
+
+## アプリ更新時の設計スキル
+
+デスクトップ版にはその版に対応する設計スキルが含まれます。アプリ更新後は AI クライアントで `air-eda-local` を再接続してください。再接続の操作がない場合はクライアントを再起動します。自動で読み込まれる範囲はクライアントにより異なります。
+
+Skills over MCP に対応したクライアントは `skills/list` と `skills/get` でスキルを見つけ、`resources/read` で本文を読み取れます。ツールのみ使える場合は、次のように依頼できます。
+
+> AIR-EDA の list_skills で版を確認して、read_skill で air-eda-qrb2210 を読んでください。get_design_stage が示す工程に関係するスキルを読み、今の基板で先に確認すべき項目を教えてください。
+
+`get_design_stage` の `guidance.skills` は工程別の推奨スキルです。`guidance.revision` はスキル本文と付属ファイルのハッシュです。基板の保存版を示す `revision` とは別に管理します。`reconnect_required` が true の場合は再接続し、古いスキルのキャッシュを更新してください。

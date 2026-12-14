@@ -68,3 +68,35 @@ test('workflow skills are served per SEP-2640 with verifiable digests', async ()
     close();
   }
 });
+
+test('tool-only clients discover the QRB2210 workflow and can read only bundled text',async()=>{
+  const {rpc,notify,close}=connect();
+  try {
+    await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'tools-only',version:'1'}});
+    notify('notifications/initialized');
+    const call=async(name,args={})=>(await rpc('tools/call',{name,arguments:args})).result;
+    const parse=r=>JSON.parse(r.content[0].text);
+    const list=parse(await call('list_skills'));
+    assert.match(list.revision,/^sha256:[a-f0-9]{64}$/);
+    const names=new Set(list.skills.map(s=>s.name));
+    const qrb=parse(await call('read_skill',{name:'air-eda-qrb2210'}));
+    assert.equal(qrb.revision,list.revision);
+    assert.match(qrb.text,/1,420/);
+    for(const topic of ['manufacturing-profile','hdi-design','length-matching','power-integrity','routing-recovery']){
+      const name='air-eda-'+topic;
+      assert.ok(names.has(name));
+      const uri='skill://'+name+'/SKILL.md';
+      assert.ok(qrb.text.includes(uri));
+      const file=parse(await call('read_skill',{name:uri}));
+      assert.equal(file.text,(await rpc('resources/read',{uri})).result.contents[0].text);
+    }
+    const name='air-eda-board-workflow';
+    const reference='references/bga-fanout.md';
+    const ref=parse(await call('read_skill',{name,reference}));
+    assert.equal(ref.uri,'skill://'+name+'/'+reference);
+    for(const reference of ['../../package.json','/etc/hosts','skill://air-eda-qrb2210/SKILL.md']){
+      assert.equal((await call('read_skill',{name,reference})).isError,true);
+    }
+    assert.equal((await call('read_skill',{name:'missing'})).isError,true);
+  }finally{close()}
+});

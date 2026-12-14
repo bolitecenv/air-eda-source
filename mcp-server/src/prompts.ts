@@ -29,7 +29,8 @@ const STAGES = `工程と、次へ進む条件（ゲート）:
 6. DRC・DFM・出荷判定 — run_board_design_check、run_board_integrity_check、compare_jlcdfm、export_gerber、get_manufacturing_status。`;
 
 const COMMON = `進め方:
-- 最初に ${WORKFLOW_SKILL_URI} を読める場合は読み、各工程の詳しいスキルにも従ってください。
+- 最初に ${WORKFLOW_SKILL_URI} と get_design_stage の guidance.skills を読んでください。Resources が使えない場合は list_skills と read_skill を使ってください。reconnect_required が true の場合は MCP を再接続してください。
+- QRB2210・SMARC の設計では air-eda-qrb2210 を参照し、寸法や許容差には対象基板の仕様を使ってください。
 - 各工程を begin_project_activity（例「工程3: 部品配置」）で始め、ゲートは get_design_stage で確かめ、通ったら save_project_version で版を残してください。
 - 私は基板設計に詳しくないかもしれません。各ゲートで、何を確かめ、何が通り、何が残っていて、それが実物の基板にどう影響するかを、やさしい言葉で説明してください。必要なら render_schematic / render_board で図を見せてください。
 - 層数や費用、via in pad・HDI の採用、固定した部品の移動、警告の見送りなど、私が決めることは、決める前に必ず聞いてください。
@@ -95,7 +96,7 @@ ${COMMON}
 ${STAGES}
 
 確認の仕方:
-- ${WORKFLOW_SKILL_URI} と skill://air-eda-release-gate/SKILL.md を読める場合は読んでください。
+- ${WORKFLOW_SKILL_URI} と skill://air-eda-release-gate/SKILL.md を読んでください。Resources が使えない場合は read_skill を使ってください。
 - get_design_stage で全工程の判定を取り、工程1から順に報告してください。詳しく見る工程は stage を指定して呼び直してください。
 - 結果は、工程ごとに「通過 / 未通過 / 未確認」と、その根拠（コードと件数）をまとめてください。未通過のものは、実物の基板にどう影響するかと、次にやることをやさしい言葉で書いてください。
 - get_manufacturing_status の各段階も、unverified のものを含めてそのまま報告してください。`),
