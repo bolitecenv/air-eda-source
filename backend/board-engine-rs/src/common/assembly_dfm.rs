@@ -178,6 +178,24 @@ fn check_land_processes(
                 continue;
             }
             let enclosed = measurement.contained(EPS);
+            // An approved fill process cannot override a registration failure.
+            if enclosed {
+                if let Some(budget) = project.design_rules.via_in_pad_tolerance_mm {
+                    let margin = measurement.containment_margin().canvas() / 10.;
+                    if margin + EPS / 10. < budget {
+                        issues.push(ValidationIssue {
+                            code: "DFM_VIA_IN_PAD_TOLERANCE".into(),
+                            severity: ValidationSeverity::Error,
+                            message: format!("{} on {}.{} has {:.5} mm drill containment margin, below the {:.5} mm radial budget", via.id, p.refdes, p.pin, margin, budget),
+                            hint: Some("Recenter the drill or adjust the pad and check supplier registration and drill tolerances.".into()),
+                            location: Some(IssueLocation::default().with_via(&via.id).with_point(via.x, via.y)),
+                            detail: Some(IssueDetail { collision: None, requirements: vec![core_rs::IssueRequirement {
+                                field: "via_in_pad_tolerance_mm".into(), actual_value: Some(margin.to_string()), required_value: budget.to_string(),
+                            }] }),
+                        });
+                    }
+                }
+            }
             let intersects_land = gap < -EPS;
             // Fully enclosed holes are inconsistently recognized by JLCDFM.
             // Keep them visible as process requirements, never silently pass.
@@ -540,6 +558,21 @@ mod tests {
             hole_angle: 0.0,
         }
     }
+    #[test]
+    fn radial_budget_uses_hole_edge_and_includes_the_boundary() {
+        let mut p = Project::new("drill margin");
+        p.board.vias.push(serde_json::from_value(serde_json::json!({
+            "id":"v","x":0.0,"y":2.0,"net_name":"GND","diameter":2.25,"drill":1.0
+        })).unwrap());
+        for (budget, expected) in [(None, false), (Some(0.05), false), (Some(0.051), true)] {
+            p.design_rules.via_in_pad_tolerance_mm = budget;
+            let mut issues = Vec::new();
+            check_land_processes(&p, &[(pad("rect"), false)], &mut issues);
+            assert_eq!(issues.iter().any(|i| i.code == "DFM_VIA_IN_PAD_TOLERANCE"), expected);
+            assert!(issues.iter().any(|i| i.code == "DFM_VIA_IN_PAD_PROCESS"));
+        }
+    }
+
     #[test]
     fn process_scope_is_opt_in_and_never_covers_partial_or_wrong_net_sites() {
         use core_rs::model::ViaInPadPlan;

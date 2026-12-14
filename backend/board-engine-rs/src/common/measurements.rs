@@ -72,6 +72,10 @@ impl<A, B> LandRound<A, B> {
     pub fn external_center_gap(&self) -> Gap<A, B> {
         Gap::new(self.signed_center.max(0.) - self.radius)
     }
+    /// Positive inside the pad, negative when the round feature protrudes.
+    pub fn containment_margin(&self) -> Gap<A, B> {
+        Gap::new(-self.signed_center - self.radius)
+    }
     pub fn contained(&self, epsilon: f64) -> bool {
         self.signed_center + self.radius <= epsilon
     }

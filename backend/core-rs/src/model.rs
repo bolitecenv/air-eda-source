@@ -2014,6 +2014,10 @@ pub struct DesignRulesConfig {
     // Keep canonical legacy archives and project revisions byte-identical.
     #[serde(default, skip_serializing_if = "ViaInPadPlan::unspecified")]
     pub via_in_pad_plan: ViaInPadPlan,
+    /// Worst-case radial drill registration and radius error relative to the SMD land.
+    /// Millimetres. None preserves legacy nominal-only checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via_in_pad_tolerance_mm: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dfm_process_approvals: Vec<DfmProcessApproval>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2202,6 +2206,7 @@ impl DesignRulesConfig {
         Self {
             jlcdfm_assembly_checks: false,
             via_in_pad_plan: ViaInPadPlan::Unspecified,
+            via_in_pad_tolerance_mm: None,
             dfm_process_approvals: Vec::new(),
             dfm_owner_process_acceptances: Vec::new(),
             preset: "JLCPCB 2-layer".to_string(),
@@ -2233,6 +2238,13 @@ impl DesignRulesConfig {
     /// consistent before a board, router, or persistent project consumes them.
     pub fn validate(&self) -> Result<(), DesignRulesValidationError> {
         let mut violations = Vec::new();
+        if self.via_in_pad_tolerance_mm.is_some_and(|v| !v.is_finite() || v < 0.) {
+            violations.push(DesignRulesViolation {
+                field: "via_in_pad_tolerance_mm",
+                code: "invalid_tolerance",
+                message: "Via-in-pad radial tolerance must be finite and nonnegative (mm)".into(),
+            });
+        }
         if self.hdi_steps.is_some_and(|n| !(1..=3).contains(&n)) {
             violations.push(DesignRulesViolation {
                 field: "hdi_steps",

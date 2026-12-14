@@ -362,6 +362,7 @@ pub(crate) async fn get_project_design_rules_config(
 pub(crate) struct DesignRulesConfigPatch {
     pub jlcdfm_assembly_checks: Option<bool>,
     pub via_in_pad_plan: Option<core_rs::model::ViaInPadPlan>,
+    pub via_in_pad_tolerance_mm: Option<f64>,
     /// Optional physical construction from the supplier, stored on the board.
     pub physical_stackup: Option<core_rs::BoardStackup>,
     pub dfm_process_approvals: Option<Vec<core_rs::DfmProcessApproval>>,
@@ -386,6 +387,9 @@ pub(crate) struct DesignRulesConfigPatch {
 
 impl DesignRulesConfigPatch {
     fn apply_to(self, rules: &mut DesignRulesConfig) {
+        if let Some(mm) = self.via_in_pad_tolerance_mm {
+            rules.via_in_pad_tolerance_mm = Some(mm);
+        }
         if let Some(value) = self.via_in_pad_plan {
             rules.via_in_pad_plan = value;
         }
@@ -568,6 +572,7 @@ pub(crate) async fn apply_design_rules_preset(
         )
             .into_response();
     }
+    new_rules.via_in_pad_tolerance_mm = project.design_rules.via_in_pad_tolerance_mm;
     new_rules.via_in_pad_plan = project.design_rules.via_in_pad_plan;
     new_rules.jlcdfm_assembly_checks |= project.design_rules.jlcdfm_assembly_checks;
     new_rules.dfm_process_approvals = project.design_rules.dfm_process_approvals.clone();

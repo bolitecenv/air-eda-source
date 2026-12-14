@@ -2031,7 +2031,7 @@ pub(crate) fn generate_gerber_files_with_process(
                         kind: &str|
      -> String {
         let mut drill = format!(
-            "M48\n; #@! TF.GenerationSoftware,AIR-eda,AIR-eda,{}\n; #@! TF.FileFunction,{},{},{},{}\nFMAT,2\nMETRIC,TZ\n",
+            "M48\n; #@! TF.GenerationSoftware,AIR-eda,AIR-eda,{}\n; #@! TF.FileFunction,{},{},{},{}\nFMAT,2\nMETRIC,TZ\nG90\n",
             env!("CARGO_PKG_VERSION"),
             function,
             span.0,
@@ -2056,7 +2056,7 @@ pub(crate) fn generate_gerber_files_with_process(
                 aperture_function, tool, size
             ));
         }
-        drill.push_str("%\nG90\nG05\n");
+        drill.push_str("%\nG05\n");
         for (tool, holes) in tools.values() {
             drill.push_str(&format!("T{}\n", tool));
             for hit in holes {
@@ -2916,10 +2916,13 @@ mod tests {
         let mut pairs = std::collections::BTreeMap::new();
         for via in p.board.vias.iter().filter(|v| !v.is_through()) {
             let (a, b) = via.layer_span();
-            *pairs.entry((a + 1, b.min(n - 1) + 1)).or_insert(0usize) += 1;
+            let tools = pairs.entry((a + 1, b.min(n - 1) + 1))
+                .or_insert_with(std::collections::BTreeMap::new);
+            *tools.entry(format!("{:.4}", via.drill / 10.)).or_insert(0usize) += 1;
         }
         assert!(!pairs.is_empty());
-        for ((a, b), count) in pairs {
+        for ((a, b), expected) in pairs {
+            let count = expected.values().sum::<usize>();
             let tag = format!("TF.FileFunction,Plated,{a},{b},");
             let matches: Vec<_> = files.values().filter(|data| data.contains(&tag)).collect();
             assert_eq!(matches.len(), 1);
@@ -2931,7 +2934,23 @@ mod tests {
             } else {
                 "laser drill"
             }));
-            assert!(data.contains(if core { "C0.1500" } else { "C0.1000" }));
+            // Compare actual drill hits per diameter, including mixed laser sizes.
+            let mut tools = std::collections::BTreeMap::new();
+            let mut hits = std::collections::BTreeMap::new();
+            let mut selected = None;
+            for line in data.lines() {
+                if let Some(tool) = line.strip_prefix('T') {
+                    if let Some((id, size)) = tool.split_once('C') {
+                        assert!(tools.insert(id, size).is_none());
+                    } else {
+                        selected = Some(tools[tool]);
+                    }
+                } else if line.starts_with('X') {
+                    let size = selected.expect("drill hit without a tool");
+                    *hits.entry(size.to_owned()).or_insert(0usize) += 1;
+                }
+            }
+            assert_eq!(hits, expected, "L{a}-L{b} drill diameters");
             println!("L{a}-L{b}: {count}");
         }
     }
@@ -3687,6 +3706,9 @@ mod tests {
             },
         )]);
         let drill = &generate_gerber_files(&project, &library)["drill-r1.drl"];
+        let (header, body) = drill.split_once("%\n").unwrap();
+        assert!(header.lines().any(|line| line == "G90"));
+        assert!(!body.lines().any(|line| line == "G90"));
         assert!(drill.contains("T1C1.0000")); // Via and component drill must have distinct tools.
         assert!(drill.contains("T2C1.0000"));
         assert!(drill.contains("TA.AperFunction,ViaDrill"));
