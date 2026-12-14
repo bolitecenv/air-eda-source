@@ -70,9 +70,14 @@ no ERC errors. Each remaining warning has a written reason. Every part has a foo
 
 Decide the rules before placing parts; changing them after routing means re-routing.
 
-1. `list_design_rules_presets` → `apply_design_rules_preset` for the manufacturer and
-   layer count, then `set_board_layer_count`. Changes beyond the preset go through
-   `update_design_rules_config`.
+1. Read `get_design_rules_config`. Set the copper layer count with
+   `set_board_layer_count` before selecting the process. Use `list_fabrication_profiles`
+   to compare supported JLCPCB FR-4 stacks. Match the escape depth and pad geometry,
+   then send the chosen `fabrication_profile` with `update_design_rules_config`.
+   Applying a profile resets copper and via defaults. Include necessary overrides
+   in the same update and keep the existing physical stack unless given replacement
+   data. Specify `via_in_pad_plan` when the design needs it. For other processes,
+   use the custom design rules and verify manufacturing limits separately.
 2. Wide or special nets: `set_net_setting` (power trace width, via size).
 3. High-speed intent, from the interface datasheet or standard:
    - differential pairs (USB, Ethernet, LVDS, MIPI, PCIe): `set_diff_pair_constraint`;

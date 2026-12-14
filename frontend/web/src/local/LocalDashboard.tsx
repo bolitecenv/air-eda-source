@@ -1,3 +1,6 @@
+import type { ViaInPadPlan } from '../pcb/usePcbDesignRules';
+import { ProfileFields, ViaPlanField } from '../pcb/panels/Fabrication';
+import { initialProfile, type Profile } from '../pcb/fabrication';
 import { useEffect, useState } from 'react';
 import { useText } from '../common/language';
 import { useWorkspaceTheme } from '../common/workspaceTheme';
@@ -46,6 +49,8 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const [teams, setTeams] = useState<ProjectTeam[]>([]);
   const [teamId, setTeamId] = useState('');
   const [destination, setDestination] = useState('');
+  const [viaPlan,setViaPlan] = useState<ViaInPadPlan>('unspecified');
+  const [profile, setProfile] = useState<Profile>();
   const [name, setName] = useState('');
   const [folderPath, setFolderPath] = useState('');
   const [alsoDeleteCloud, setAlsoDeleteCloud] = useState(false);
@@ -62,7 +67,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const remote = section === 'mine' || section === 'public' || section === 'team';
 
   useEffect(() => {
-    const onNewProject = () => { setSection('local'); setName(''); setFolderPath(''); setDialog({ kind: 'create' }); };
+    const onNewProject = () => { setSection('local'); setProfile(undefined); setName(''); setFolderPath(''); setDialog({ kind: 'create' }); };
     window.addEventListener('air-desktop:new-project', onNewProject);
     return () => window.removeEventListener('air-desktop:new-project', onNewProject);
   }, []);
@@ -261,7 +266,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     setFolderBrowserMode('create');
   }
   const projectActions = <>
-    <button className="home-primary" aria-label={t('新規プロジェクト', 'New project')} disabled={busy} onClick={() => { setName(''); setFolderPath(''); setError(''); setDialog({kind:'create'}); }}>
+    <button className="home-primary" aria-label={t('新規プロジェクト', 'New project')} disabled={busy} onClick={() => { setProfile(undefined); setName(''); setFolderPath(''); setError(''); setDialog({kind:'create'}); }}>
       <Icon name="plus" size={18}/><span>{t('新規プロジェクト', 'New project')}{firstLaunch && <small>{t('空の回路図から設計を始める', 'Start with a blank schematic')}</small>}</span>
     </button>
     <button type="button" className="home-file home-open-picker" aria-label={t('フォルダを開く', 'Open folder')} disabled={busy} onClick={() => void handleOpenFolderAction()}>
@@ -455,16 +460,21 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       {dialog.kind === 'create' ? <form onSubmit={e => { e.preventDefault(); if (name.trim()) void run(async () => {
         const trimmedFolder = folderPath.trim();
         if (trimmedFolder) {
-          const p = await createProjectInFolder(trimmedFolder, name.trim());
+          const p = await createProjectInFolder(trimmedFolder, name.trim(), profile, profile ? viaPlan : undefined);
           setDialog(null);
           onOpen(p.id);
         } else {
-          const p = await workspaceApi<{id:string}>('/api/v1/projects',jsonRequest('POST',{ id:crypto.randomUUID(),name:name.trim(),visibility:'private' }));
+          const p = await workspaceApi<{id:string}>('/api/v1/projects',jsonRequest('POST',{ id:crypto.randomUUID(),name:name.trim(),visibility:'private',fabrication_profile:profile,via_in_pad_plan:profile ? viaPlan : undefined }));
           setDialog(null);
           onOpen(p.id);
         }
       }); }}>
         <label>{t('プロジェクト名', 'Project name')}<input autoFocus required maxLength={120} value={name} onChange={e => setName(e.target.value)}/></label>
+        <label><input type="checkbox" style={{width:'auto'}} checked={!!profile} onChange={e=>{setViaPlan('unspecified');setProfile(e.target.checked?initialProfile:undefined)}}/>{t('製造プロファイルを設定','Set fabrication profile')}</label>
+        {profile&&<>
+          <ProfileFields value={profile} change={next=>{if(!next.hdi_steps && profile.hdi_steps)setViaPlan('unspecified');setProfile(next)}}/>
+          <ViaPlanField value={viaPlan} change={setViaPlan} laser={profile.hdi_steps>0}/>
+        </>}
         <div className="home-folder-picker-field">
           <span className="home-folder-picker-label">{t('保存先フォルダ（任意・Git 管理用）', 'Save folder (optional, for Git)')}</span>
           <div className="home-folder-picker-row">

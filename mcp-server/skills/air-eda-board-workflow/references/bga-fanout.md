@@ -66,21 +66,18 @@ for laser microvias, `epoxy_filled_capped` for other filled/capped vias, or `bot
 when both operations are planned. Supply `physical_stackup` only from documented
 fabricator data. Leave unknown thicknesses and finish unconfirmed.
 
-Use `get_via_in_pad_processes` to review the resulting sites. A plan alone
-leaves export blocked. Only fully contained, same-net, filled and capped sites
-can share a process scope. Check partial overlaps and unknown nets individually.
+## Submission requirements
 
-- Record an explicit user decision in `dfm_owner_process_acceptances` with the
-  accepting person, reason and process. Never infer acceptance from a preset.
-- Record real manufacturer qualification in `dfm_process_approvals` with evidence
-  and reviewer. Keep existing records when replacing either array.
+Set `via_in_pad_plan` to match the laser or resin fill process and use
+`via_in_pad_tolerance_mm` for the radial design budget. Review the results
+with `get_via_in_pad_processes`. Each drill must be inside its same-net pad
+with the specified filling and capping. Resolve geometry failures individually.
 
-Use the exact-site key by default. Use a returned `scope_key` as `geometry_key`
-only when authorization or evidence explicitly covers every matching site,
-including future sites on this board. Changing the stackup, span or via dimensions
-invalidates that scope. Re-run DRC after changes.
-Blind, buried and microvias additionally report `MFG_HDI_VIA_PROCESS`: confirm the
-fabricator quotes that stackup.
+With an HDI preset, specify `hdi_enig_requirements` for the design build-up
+or supply the physical stackup. Existing physical data must pass the checks.
+Run the full checks and use a non-preview Gerber export. Keep the requirements,
+inspection report and SHA256SUMS together with the CAM files. The final
+status covers design submission only.
 
 ## Check
 

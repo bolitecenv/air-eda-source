@@ -1774,6 +1774,7 @@ mod pad_escape_tests {
             pad_diameter: 4.5,
             pad_drill: 2.5,
             via_gap: RRR_VIA_GAP,
+            ..Default::default()
         };
         let clear = |attempt: &RouteAttempt, _: &CellPath| {
             let end = grid.center(attempt.a_cell.0, attempt.a_cell.1);

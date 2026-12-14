@@ -2233,6 +2233,7 @@ export function PcbWorkspace(props: Props) {
                 <span className="pcb-settings-title">Design Rules</span>
                 <PcbDesignRulesPanel
                   rules={controller.designRules}
+                  layerCount={controller.layerCount}
                   soldermaskExpansion={controller.soldermaskExpansion}
                   onSoldermaskExpansionChange={controller.setSoldermaskExpansion}
                 />

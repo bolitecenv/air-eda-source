@@ -76,7 +76,13 @@ pub(crate) async fn create_project(
     {
         return crate::project_versions::failure(StatusCode::BAD_REQUEST, "invalid project name");
     }
-    let project = new_project(request.id.clone(), request.name);
+    let mut project = new_project(request.id.clone(), request.name);
+    project.design_rules.via_in_pad_plan = request.via_in_pad_plan;
+    if let Some(profile) = request.fabrication_profile {
+        if let Err(e) = project.initialize_fabrication(profile) {
+            return crate::project_versions::failure(StatusCode::BAD_REQUEST, e);
+        }
+    }
 
     {
         let mut projects = state.projects.write().await;
@@ -735,6 +741,9 @@ pub(crate) async fn load_project(
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CreateProjectRequest {
+    #[serde(default)]
+    pub(crate) via_in_pad_plan: core_rs::model::ViaInPadPlan,
+    pub(crate) fabrication_profile: Option<core_rs::fabrication::FabricationProfile>,
     #[serde(flatten)]
     pub(crate) options: crate::workspace::CreateOptions,
     pub(crate) id: String,

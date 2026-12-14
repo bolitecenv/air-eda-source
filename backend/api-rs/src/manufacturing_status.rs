@@ -215,13 +215,7 @@ fn fabrication_stage(pth: Result<(), String>, board: &[ValidationIssue]) -> Stag
     } else {
         (
             StageStatus::Pass,
-            if process_acceptance.designer_accepted > 0
-                && process_acceptance.manufacturer_confirmation_pending > 0
-            {
-                format!("Gerber/Excellon export gate passes with {} designer-accepted process finding(s); manufacturer confirmation remains unverified", process_acceptance.designer_accepted)
-            } else {
-                "Gerber/Excellon export gate passes".to_string()
-            },
+            "PCB design checks pass for submission".to_string(),
             None,
         )
     };
@@ -643,40 +637,18 @@ mod tests {
     }
 
     #[test]
-    fn designer_release_keeps_manufacturer_confirmation_explicitly_pending() {
+    fn submission_counts_specified_process_sites_without_tracking_confirmation() {
         let mut accepted = issue("DFM_VIA_IN_PAD_PROCESS", ValidationSeverity::Info);
         accepted.detail = Some(IssueDetail {
             collision: None,
-            requirements: vec![
-                IssueRequirement {
-                    field: "dfm_process_approval".into(),
-                    actual_value: None,
-                    required_value: "via-in-pad-v1:test".into(),
-                },
-                IssueRequirement {
-                    field: "dfm_owner_process_acceptance".into(),
-                    actual_value: Some("test owner acceptance".into()),
-                    required_value: "via-in-pad-v1:test".into(),
-                },
-            ],
+            requirements: vec![IssueRequirement {
+                field: "dfm_process_scope".into(), actual_value: None,
+                required_value: "scope".into(),
+            }],
         });
         let stage = fabrication_stage(Ok(()), &[accepted.clone()]);
         assert_eq!(stage.status, StageStatus::Pass);
-        assert!(stage
-            .reason
-            .contains("manufacturer confirmation remains unverified"));
-        assert_eq!(
-            stage.evidence["via_process_acceptance"]["manufacturer_qualified"],
-            0
-        );
-        assert_eq!(
-            stage.evidence["via_process_acceptance"]["designer_accepted"],
-            1
-        );
-        assert_eq!(
-            stage.evidence["via_process_acceptance"]["manufacturer_confirmation_pending"],
-            1
-        );
+        assert_eq!(stage.evidence["via_process_acceptance"]["process_specified"], 1);
         let blocked = fabrication_stage(
             Ok(()),
             &[

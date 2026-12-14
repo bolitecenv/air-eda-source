@@ -119,7 +119,7 @@ fn escape(
                     a,
                     b,
                     kind,
-                    ViaSpec::from_rules(&p.design_rules),
+                    ViaSpec::from_rules(&p.design_rules).with_stack(p),
                 );
                 if p.board.keepouts.iter().any(|k| {
                     k.forbid_vias

@@ -35,6 +35,9 @@ pub fn hdi_transfer(
     to: &str,
 ) -> Result<core_rs::BoardVia, String> {
     let r = &p.design_rules;
+    if let Some(profile) = r.fabrication_profile {
+        profile.check(p.board.layer_count, r, p.board.stackup.as_ref())?;
+    }
     if r.hdi_steps.is_none() {
         return Ok(candidate);
     }
@@ -56,8 +59,18 @@ pub fn hdi_transfer(
             lo,
             hi,
             kind,
-            ViaSpec::from_rules(r),
+            ViaSpec::from_rules(r).with_stack(p),
         );
+    }
+    if kind == core_rs::ViaKind::Micro {
+        if let Some(depth) = p.board.stackup.as_ref().and_then(|s| s.dielectric_between_mm(&layers[lo], &layers[hi])) {
+            if !(0.05..=0.125).contains(&depth) {
+                return Err("Laser dielectric outside supported drill range".into());
+            }
+            if candidate.drill > 1.25 {
+                return Err("Stackup exceeds supported HDI laser diameter".into());
+            }
+        }
     }
     Ok(candidate)
 }
@@ -120,6 +133,10 @@ pub fn autoroute_project(
     length_targets: Option<&HashMap<String, f64>>,
     progress: &ProgressReporter,
 ) -> AutorouteOutcome {
+    // A route request may not silently change an ordered stack.
+    let layer_count = if project.design_rules.fabrication_profile.is_some() || project.board.stackup.is_some() {
+        Some(project.board.layer_count)
+    } else { layer_count };
     if mode == RouteMode::Astar && project.design_rules.hdi_steps.is_some() {
         if let Some(count) = layer_count {
             project.board.layer_count = count.clamp(2, 20);
@@ -460,5 +477,37 @@ pub fn autoroute_project(
         remaining_shorts,
         unresolved_pins,
         skipped_parts,
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    use core_rs::fabrication::{FabricationProfile, Finish};
+    #[test]
+    fn interactive_and_search_lasers_use_the_same_stack_depth() {
+        let mut project = Project::new("profile");
+        project.initialize_fabrication(FabricationProfile {
+            layer_count: 4, hdi_steps: 1, finish: Finish::ENIG, thickness_mm: None,
+        }).unwrap();
+        let mut layers = vec![];
+        for (i, layer) in copper_layers(4).iter().enumerate() {
+            if i > 0 {
+                layers.push(serde_json::json!({"kind":"core","name":"insulator",
+                    "thickness_mm":if i == 2 {0.6} else {0.1125}}));
+            }
+            layers.push(serde_json::json!({"name":layer,"kind":"copper",
+                "copper_layer":layer, "thickness_mm":0.035}));
+        }
+        project.board.stackup = Some(serde_json::from_value(serde_json::json!({
+            "layers":layers, "copper_finish":"ENIG"
+        })).unwrap());
+        let v = serde_json::from_value(serde_json::json!({"id":"laser","net_name":"D",
+            "x":10,"y":10,"diameter":6,"drill":3})).unwrap();
+        let via = hdi_transfer(&project, v, "front_copper","in1_copper").unwrap();
+        let spec = ViaSpec::from_rules(&project.design_rules).with_stack(&project);
+        assert_eq!(via.drill, 1.13);
+        assert_eq!((via.drill,via.diameter),(spec.laser_drill,spec.laser_land()));
+        assert!(via.stack.unwrap().filling.unwrap());
     }
 }

@@ -7,29 +7,21 @@ use core_rs::{
 #[derive(Debug, Default, serde::Serialize)]
 pub(crate) struct ViaProcessAcceptanceSummary {
     pub findings: usize,
-    pub manufacturer_qualified: usize,
-    pub designer_accepted: usize,
-    pub manufacturer_confirmation_pending: usize,
     pub unresolved: usize,
+    pub process_specified: usize,
 }
 
 pub(crate) fn via_process_acceptance(issues: &[ValidationIssue]) -> ViaProcessAcceptanceSummary {
     let mut summary = ViaProcessAcceptanceSummary::default();
     for issue in issues.iter().filter(|i| i.code == "DFM_VIA_IN_PAD_PROCESS") {
-        let recorded = |field: &str| {
-            issue.detail.as_ref().is_some_and(|d| {
-                d.requirements
-                    .iter()
-                    .any(|r| r.field == field && r.actual_value.is_some())
-            })
-        };
-        let manufacturer = recorded("dfm_process_approval");
-        let designer = recorded("dfm_owner_process_acceptance");
         summary.findings += 1;
-        summary.manufacturer_qualified += usize::from(manufacturer);
-        summary.designer_accepted += usize::from(designer);
-        summary.manufacturer_confirmation_pending += usize::from(!manufacturer);
-        summary.unresolved += usize::from(!manufacturer && !designer);
+        let specified = issue.detail.as_ref().is_some_and(|d| {
+            d.requirements
+                .iter()
+                .any(|r| r.field == "dfm_process_scope")
+        }) && matches!(issue.severity, ValidationSeverity::Info);
+        summary.process_specified += usize::from(specified);
+        summary.unresolved += usize::from(!matches!(issue.severity, ValidationSeverity::Info));
     }
     summary
 }
@@ -103,9 +95,11 @@ fn via_span_issues(project: &Project) -> Vec<ValidationIssue> {
             .join(", ");
         issues.push(ValidationIssue {
             code: "MFG_HDI_VIA_PROCESS".into(),
-            severity: ValidationSeverity::Warning,
+            severity: if project.design_rules.hdi_steps.is_some() && pairs.values().all(|(count, filled, _)| count == filled) {
+                ValidationSeverity::Info
+            } else { ValidationSeverity::Warning },
             message: format!("{total} blind/buried/micro vias are drilled per layer pair: {summary}"),
-            hint: Some("Each pair is exported as its own Excellon file. Confirm the fabricator quotes this sequential-lamination stackup, including filled and capped microvias, before ordering.".into()),
+            hint: Some("Each layer pair has its own Excellon file. Include the build-up and filling requirements in the submission.".into()),
             location: None,
             detail: None,
         });
@@ -129,14 +123,21 @@ pub(crate) fn configuration_issues(project: &Project) -> Vec<ValidationIssue> {
     issues.extend(via_span_issues(project));
     if project.design_rules.hdi_steps.is_some() {
         let stack = project.board.stackup.as_ref();
-        if !stack
-            .and_then(|s| s.copper_finish.as_deref())
-            .is_some_and(|f| f.eq_ignore_ascii_case("ENIG"))
+        let requirements = stack.is_none()
+            && project.design_rules.hdi_enig_requirements
+            && project
+                .design_rules
+                .hdi_core(project.board.layer_count)
+                .is_some();
+        if !requirements
+            && !stack
+                .and_then(|s| s.copper_finish.as_deref())
+                .is_some_and(|f| f.eq_ignore_ascii_case("ENIG"))
         {
             issues.push(ValidationIssue {
                 code:"MFG_HDI_STACKUP_REQUIRED".into(), severity:ValidationSeverity::Error,
-                message:"The JLCPCB HDI profile requires a verified stackup with dielectric depths and ENIG finish".into(),
-                hint:Some("Confirm the fabricator's layer pairs, dielectric thicknesses and finish. A preset alone does not specify a physical stackup.".into()),
+                message:"Specify HDI build-up requirements with ENIG or provide a valid ENIG stackup".into(),
+                hint:Some("Select the ENIG requirements in design rules. A supplied physical stackup must itself specify ENIG.".into()),
                 location:None,detail:None,
             });
         }
@@ -175,7 +176,8 @@ pub(crate) fn blocks_fabrication(i: &ValidationIssue) -> bool {
             && (i.code.starts_with("DFM_")
                 || matches!(
                     i.code.as_str(),
-                    "BOARD_COPPER_CLEARANCE"
+                    "BOARD_DESIGN_RULES_LAYER_MISMATCH"
+                        | "BOARD_COPPER_CLEARANCE"
                         | "BOARD_TRACE_PAD_CLEARANCE"
                         | "BOARD_VIA_PAD_CLEARANCE"
                         | "BOARD_VIA_TRACK_CLEARANCE"
@@ -196,9 +198,12 @@ pub(crate) fn recorded_via_process(
                 && matches!(i.severity, ValidationSeverity::Info)
                 && !i.detail.as_ref().is_some_and(|d| {
                     d.requirements.iter().any(|r| {
-                        r.actual_value
-                            .as_deref()
-                            .is_some_and(|v| v.starts_with("copper_filled_planarized;"))
+                        (r.field == "via_in_pad_process"
+                            && serde_json::from_str::<serde_json::Value>(&r.required_value)
+                                .is_ok_and(|spec| spec["process"] == "copper_filled_planarized"))
+                            || r.actual_value
+                                .as_deref()
+                                .is_some_and(|v| v.starts_with("copper_filled_planarized;"))
                     })
                 })
         })
@@ -219,9 +224,30 @@ mod tests {
         }
     }
     #[test]
+    fn explicit_hdi_requirements_do_not_override_invalid_physical_data() {
+        let mut p = Project::new("submission");
+        p.board.layer_count = 8;
+        p.design_rules = core_rs::DesignRulesConfig::jlcpcb_hdi(3);
+        let missing = |p: &Project| {
+            configuration_issues(p)
+                .iter()
+                .any(|i| i.code == "MFG_HDI_STACKUP_REQUIRED")
+        };
+        assert!(missing(&p));
+        p.design_rules.hdi_enig_requirements = true;
+        assert!(!missing(&p));
+        assert!(p.board.stackup.is_none());
+        p.board.stackup = Some(Default::default());
+        assert!(missing(&p));
+        assert!(configuration_issues(&p)
+            .iter()
+            .any(|i| i.code == "MFG_STACKUP_INVALID"));
+    }
+    #[test]
     fn unresolved_dfm_and_manufacturing_warnings_block_but_recorded_process_does_not() {
         for code in [
             "DFM_CHECKS_DISABLED",
+            "BOARD_DESIGN_RULES_LAYER_MISMATCH",
             "DFM_POUR_NECK",
             "DFM_POUR_NECK_UNCHECKED",
             "DFM_TRACE_SPACING",

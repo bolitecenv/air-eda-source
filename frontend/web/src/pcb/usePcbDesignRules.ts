@@ -1,3 +1,4 @@
+import type { Profile, Stackup } from './fabrication';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
@@ -8,8 +9,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  */
 export type ViaInPadPlan = 'unspecified' | 'copper_filled_planarized' | 'epoxy_filled_capped' | 'both';
 
-export type DesignRulesConfig = {
+type FabricationPatch = { fabrication_profile?: Profile; physical_stackup?: Stackup };
+export type DesignRulesConfig = FabricationPatch & {
+  layer_count?: number;
   via_in_pad_plan?: ViaInPadPlan;
+  hdi_enig_requirements?: boolean;
+  via_in_pad_tolerance_mm?: number;
   jlcdfm_assembly_checks?: boolean;
   dfm_process_approvals?: Array<{
     geometry_key: string;
@@ -74,6 +79,7 @@ export type PcbDesignRules = {
   config: DesignRulesConfig | null;
   loading: boolean;
   error: string | null;
+  saveProfile: (patch: FabricationPatch) => Promise<boolean>;
   applyPreset: (preset: string) => void;
   updateField: (field: keyof DesignRulesConfig, value: number | boolean | ViaInPadPlan) => void;
 };
@@ -150,7 +156,7 @@ export function usePcbDesignRules(projectId: string): PcbDesignRules {
       headers: { 'Content-Type': 'application/json' },
       // PATCH-like PUT: the server merges this intent into the last persisted
       // configuration and validates that full result atomically.
-      body: JSON.stringify(field === 'jlcdfm_assembly_checks' || field === 'via_in_pad_plan' ? { [field]: value } : { preset: 'Custom', [field]: value }),
+      body: JSON.stringify(['jlcdfm_assembly_checks','via_in_pad_plan','hdi_enig_requirements','via_in_pad_tolerance_mm'].includes(field) ? { [field]: value } : { preset: 'Custom', [field]: value }),
     })
       .then(async (r) => (r.ok ? r.json() : Promise.reject(await designRulesError(r))))
       .then((d: DesignRulesConfig) => {
@@ -165,7 +171,24 @@ export function usePcbDesignRules(projectId: string): PcbDesignRules {
       .finally(() => { if (sequence === patchSequenceRef.current) setLoading(false); });
   }, [projectId, setConfig]);
 
-  return { config, loading, error, applyPreset, updateField };
+  const saveProfile = useCallback(async (patch: FabricationPatch) => {
+    setLoading(true);
+    try {
+      const r = await fetch(`/api/v1/projects/${projectId}/design-rules-config`, {
+        method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(patch),
+      });
+      if (!r.ok) throw await designRulesError(r);
+      const next: DesignRulesConfig = await r.json();
+      if (!next.fabrication_profile) throw new Error('Update the AIR-EDA API for manufacturing profiles.');
+      setConfig(next); setError(null);
+      return true;
+    } catch(e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally { setLoading(false); }
+  }, [projectId, setConfig]);
+
+  return { config, loading, error, applyPreset, updateField, saveProfile };
 }
 
 function wildcardMatch(pattern: string, text: string): boolean {

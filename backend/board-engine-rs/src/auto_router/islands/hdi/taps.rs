@@ -16,7 +16,7 @@ pub(super) fn run(
     };
     let pads = resolve_board_pads(p, lib);
     let graphics = crate::common::copper_graphics::resolved(p, lib);
-    let spec = ViaSpec::from_rules(&p.design_rules);
+    let spec = ViaSpec::from_rules(&p.design_rules).with_stack(p);
     for r in routes {
         let net = &r.name;
         if !net.eq_ignore_ascii_case("GND")

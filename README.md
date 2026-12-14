@@ -103,6 +103,7 @@ bash scripts/test-projects.sh
 | **Getting Started** | [Overview](https://bolitecenv.github.io/air-eda-source/en/docs/overview/) · [Installation](https://bolitecenv.github.io/air-eda-source/en/docs/installation/) · [Quickstart](https://bolitecenv.github.io/air-eda-source/en/docs/quickstart/) |
 | **Design & Libraries** | [Schematic / PCB / 3D](https://bolitecenv.github.io/air-eda-source/en/docs/editors/) · [KiCad Libraries](https://bolitecenv.github.io/air-eda-source/en/docs/libraries/) · [Local & Git Sync](https://bolitecenv.github.io/air-eda-source/en/docs/workspace/) |
 | **Solvers & Verification** | [SPICE](https://bolitecenv.github.io/air-eda-source/en/docs/circuit-simulation/) · [DC / Thermal / 3D FDTD](https://bolitecenv.github.io/air-eda-source/en/docs/board-analysis/) · [DRC & JLCDFM](https://bolitecenv.github.io/air-eda-source/en/docs/drc-jlcdfm/) |
+| **Fabrication** | [Manufacturing profiles and submission checks (Japanese)](docs/fabrication-profiles.md) |
 | **CAD & Samples** | [SolidCraft Co-Design](https://bolitecenv.github.io/air-eda-source/en/docs/cad-collaboration/) · [Sample ZIPs](https://bolitecenv.github.io/air-eda-source/en/docs/samples/) · [Interactive RF Viewer](https://bolitecenv.github.io/air-eda-source/en/#analysis) |
 
 ## License

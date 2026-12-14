@@ -200,6 +200,31 @@ pub fn run_erc(project: &Project) -> ValidationReport {
     run_erc_with_context(project, &ValidationContext::default())
 }
 
+// Legacy top-level nets only list local component pins. Follow an actual
+// instance port to a child pin before deciding that a net is a singleton.
+fn reaches_child_pin(
+    schematic: &crate::Schematic,
+    module: &crate::SchematicModule,
+    net: &crate::HierarchicalNet,
+    seen: &mut HashSet<(String, String)>,
+) -> bool {
+    net.endpoints.iter().any(|endpoint| {
+        let NetEndpoint::InstancePort { instance_id, port_id, selection: crate::PortSelection::Whole } = endpoint else { return false };
+        let Some(instance) = module.instances.iter().find(|i| i.id == *instance_id) else { return false };
+        let Some(child) = schematic.modules.get(&instance.module_id) else { return false };
+        if !child.ports.iter().any(|p| p.id == *port_id && p.width == 1)
+            || !seen.insert((child.id.clone(), port_id.clone())) { return false; }
+        child.nets.iter().any(|wire| {
+            wire.endpoints.iter().any(|e| matches!(e, NetEndpoint::ModulePort {
+                port_id: id, selection: crate::PortSelection::Whole
+            } if id == port_id)) && (wire.endpoints.iter().any(|e| matches!(e,
+                NetEndpoint::ComponentPin { component_id, pin } if !pin.trim().is_empty()
+                    && child.components.iter().any(|c| c.id == *component_id)))
+                || reaches_child_pin(schematic, child, wire, seen))
+        })
+    })
+}
+
 pub fn run_erc_with_context(project: &Project, context: &ValidationContext) -> ValidationReport {
     let mut issues = run_hierarchy_validation(&project.schematic).issues;
 
@@ -225,6 +250,15 @@ pub fn run_erc_with_context(project: &Project, context: &ValidationContext) -> V
     for net in &project.schematic.nets {
         let unique_pins: HashSet<&String> = net.pins.iter().collect();
         if unique_pins.len() == 1 {
+            if let Some(top) = project.schematic.modules.get(&project.schematic.top_module_id) {
+                if top.nets.iter().any(|wire| wire.name == net.name
+                    && wire.endpoints.iter().any(|e| matches!(e,
+                        NetEndpoint::ComponentPin{ component_id, pin }
+                            if format!("{component_id}:{pin}") == net.pins[0]))
+                    && reaches_child_pin(&project.schematic, top, wire, &mut HashSet::new())) {
+                    continue;
+                }
+            }
             issues.push(ValidationIssue {
                 detail: None,
                 code: "ERC_SINGLE_PIN_NET".to_string(),
@@ -1061,6 +1095,26 @@ pub fn run_board_drc(project: &Project) -> ValidationReport {
         if board.traces.iter().any(|trace|trace.layer=="board_outline") {issues.push(ValidationIssue{code:"BOARD_OUTLINE_INVALID".into(),severity:ValidationSeverity::Error,message:"Native outline and legacy Edge.Cuts must not coexist".into(),hint:Some("Replace the complete outline with the board outline tool".into()),location:None,detail:None});}
         if let Err(error)=outline.validate(){issues.push(ValidationIssue{code:"BOARD_OUTLINE_INVALID".into(),severity:ValidationSeverity::Error,message:error,hint:Some("Repair the board outline before fabrication".into()),location:None,detail:None});}
     }
+    let rules = &project.design_rules;
+    let problem = rules.fabrication_profile.and_then(|profile| {
+        profile.check(board.layer_count, rules, board.stackup.as_ref()).err()
+    }).or_else(|| {
+        let layers = board.layer_count;
+        let invalid = (rules.preset == "JLCPCB Standard Multilayer" && (!(4..=20).contains(&layers) || layers % 2 != 0))
+            || (rules.hdi_steps.is_some() && rules.hdi_core(layers).is_none());
+        invalid.then(|| "Layer count is incompatible with this manufacturing process".to_string())
+    });
+    let problem = problem.or_else(|| {
+        (rules.fabrication_profile.is_some_and(|p| p.hdi_steps == 0) &&
+            board.vias.iter().any(|v| !v.is_through()))
+            .then(|| "Standard JLCPCB profile cannot specify blind or buried vias".to_string())
+    });
+    if let Some(message) = problem {
+        issues.push(ValidationIssue {
+            code: "BOARD_FABRICATION_PROFILE_INVALID".into(), severity: ValidationSeverity::Error,
+            message, detail: None, location: None, hint: Some("Review the fabrication profile in Design Rules".into()),
+        });
+    }
     // Config coherence, independent of whether anything is placed yet:
     // `apply_design_rules_preset` and the board's `layer_count` are set
     // independently, so nothing stops them from disagreeing (e.g. a 4-layer
@@ -1329,6 +1383,32 @@ mod tests {
         );
         let report = run_erc(&p);
         assert!(codes(&report).contains(&"ERC_SINGLE_PIN_NET"));
+    }
+
+    #[test]
+    fn a_child_port_must_reach_an_actual_pin_to_resolve_a_singleton() {
+        let mut p = project(vec![component("r", "R1")], vec![Net {
+            name: "CLK".into(), pins: vec!["r:1".into()],
+        }]);
+        p.schematic.synchronize_top_module_from_legacy_view();
+        let top = p.schematic.modules.get_mut(&p.schematic.top_module_id).unwrap();
+        top.instances.push(serde_json::from_value(serde_json::json!({
+            "id":"i", "refdes":"M1", "module_id":"child", "expected_interface_version":1
+        })).unwrap());
+        top.nets[0].endpoints.push(NetEndpoint::InstancePort {
+            instance_id:"i".into(), port_id:"input".into(), selection: Default::default(),
+        });
+        let child = serde_json::from_value(serde_json::json!({
+            "id":"child","name":"sub",
+            "ports":[{"id":"input","name":"input","direction":"passive","signal_type":"clock","width":1,"required":true}],
+            "components":[component("c","C1")],
+            "nets":[{"name":"local","endpoints":[{"kind":"module_port","port_id":"input"}]}]
+        })).unwrap();
+        p.schematic.modules.insert("child".into(),child);
+        assert!(codes(&run_erc(&p)).contains(&"ERC_SINGLE_PIN_NET"));
+        p.schematic.modules.get_mut("child").unwrap().nets[0].endpoints.push(
+            NetEndpoint::ComponentPin { component_id: "c".into(), pin: "1".into() });
+        assert!(!codes(&run_erc(&p)).contains(&"ERC_SINGLE_PIN_NET"));
     }
 
     #[test]

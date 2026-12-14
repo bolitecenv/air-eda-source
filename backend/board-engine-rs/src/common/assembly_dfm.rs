@@ -254,7 +254,10 @@ fn check_land_processes(
                     .stack
                     .as_ref()
                     .is_some_and(|s| s.filling == Some(true) && s.capping == Some(true));
-                let eligible = enclosed && same_net && filled;
+                let within_budget = project.design_rules.via_in_pad_tolerance_mm.is_none_or(|budget| {
+                    measurement.containment_margin().canvas() / 10. + EPS / 10. >= budget
+                });
+                let eligible = enclosed && same_net && filled && within_budget;
                 let planned = project.design_rules.via_in_pad_plan.covers(laser);
                 let scope = process_scope(project, via, side, process);
                 let matches_key = |k: &str| k == key || (eligible && planned && k == scope);
@@ -291,6 +294,8 @@ fn check_land_processes(
                     "net"
                 } else if !filled {
                     "treatment"
+                } else if !within_budget {
+                    "tolerance"
                 } else {
                     "contained"
                 };
@@ -322,15 +327,18 @@ fn check_land_processes(
                         required_value: key,
                     });
                 }
-                if approved.is_some() {
+                // Submission is based on the specified process and current geometry.
+                // Preserve historical records for archive compatibility only.
+                if eligible && planned {
                     issue.severity = ValidationSeverity::Info;
-                    issue.message = "Via-in-pad manufacturing qualification recorded for this site or matching process".into();
-                } else if accepted.is_some() {
-                    issue.severity = ValidationSeverity::Info;
-                    issue.message = "Via-in-pad process accepted by designer; manufacturer confirmation is not recorded".into();
-                    if !laser {
-                        issue.hint = Some("Designer acceptance permits fabrication export for this process finding only. Epoxy filling, planarization and copper capping remain required. Manufacturer qualification remains unverified; copper/drill clearances, annular rings, connectivity and other manufacturing checks remain enforced.".into());
-                    }
+                    issue.message = "Via-in-pad geometry matches the specified process".into();
+                    issue.hint = None;
+                } else if eligible {
+                    issue.message = "Specify the matching via-in-pad process in design rules".into();
+                    issue.hint = Some(format!("Required process: {process}"));
+                } else {
+                    issue.message = format!("Via-in-pad geometry or filling is incompatible ({relation})");
+                    issue.hint = Some("Check drill containment, tolerance, pad net, filling and capping.".into());
                 }
             } else {
                 issue = recommendation(issue);
@@ -601,7 +609,7 @@ mod tests {
         };
         assert!(scope(check(&p)).is_none());
         p.design_rules.via_in_pad_plan = ViaInPadPlan::CopperFilledPlanarized;
-        assert!(matches!(check(&p).severity, ValidationSeverity::Warning));
+        assert!(matches!(check(&p).severity, ValidationSeverity::Info));
         let key = scope(check(&p)).unwrap();
         p.design_rules
             .dfm_owner_process_acceptances
@@ -627,10 +635,12 @@ mod tests {
                 6 => q.id.push('x'),
                 _ => q.board.vias[0].stack.as_mut().unwrap().end_layer = "in2_copper".into(),
             }
-            assert!(
-                matches!(check(&q).severity, ValidationSeverity::Warning),
-                "variation {variation}"
-            );
+            let finding = check(&q);
+            assert_eq!(matches!(finding.severity, ValidationSeverity::Warning),
+                matches!(variation, 0 | 1 | 3 | 5), "variation {variation}");
+            assert!(!finding.detail.unwrap().requirements.iter().any(|r|
+                r.field == "dfm_owner_process_acceptance" && r.actual_value.is_some()));
+
         }
         p.design_rules.dfm_owner_process_acceptances.clear();
         p.design_rules

@@ -50,7 +50,7 @@ pub(in crate::auto_router) fn via(
     spec: ViaSpec,
 ) -> BoardVia {
     let (diameter, drill) = match kind {
-        ViaKind::Micro => (2.5, 1.),
+        ViaKind::Micro => (spec.laser_land(), spec.laser_drill),
         ViaKind::Buried => (3.5, 1.5),
         _ => (spec.diameter, spec.drill),
     };
@@ -136,6 +136,11 @@ fn fanout_depth(
         return;
     };
 
+    if p.design_rules.fabrication_profile.is_some() && !p.design_rules.via_in_pad_plan.covers(true) {
+        return;
+    }
+    let spec = ViaSpec::from_rules(&p.design_rules).with_stack(p);
+    let laser = spec.laser_land();
     let pads = resolve_board_pads(p, lib);
     let outline = board_outline_polygon(&p.board);
     let mut arrays = BTreeMap::<_, Vec<_>>::new();
@@ -150,16 +155,15 @@ fn fanout_depth(
             // Limit rescue to small SMD lands (up to 0.8 mm), excluding
             // long edge contacts. The entire laser land must fit inside.
             pad.w.max(pad.h) <= 8.
-                && pad.land().point_sdf(pad.cx, pad.cy) <= -1.25 + 1e-6
+                && pad.land().point_sdf(pad.cx, pad.cy) <= -laser / 2. + 1e-6
                 && pins.contains(crate::common::connectivity::pad_token(pad).as_str())
         } else {
-            pad.round && (pad.w - pad.h).abs() < 1e-6 && (2.5..=4.).contains(&pad.w)
+            pad.round && (pad.w - pad.h).abs() < 1e-6 && (laser..=4.).contains(&pad.w)
         };
         if eligible {
             arrays.entry(&pad.component_id).or_default().push(pad);
         }
     }
-    let spec = ViaSpec::from_rules(&p.design_rules);
     let mut serial = 0;
     for array in arrays.values().filter(|a| focused || a.len() >= 9) {
         for pad in array {
@@ -180,7 +184,7 @@ fn fanout_depth(
             if p.board.keepouts.iter().any(|k| {
                 k.forbid_vias
                     && (point_in_polygon(x, y, &k.outline)
-                        || point_polygon_boundary_distance(x, y, &k.outline) <= 1.25)
+                        || point_polygon_boundary_distance(x, y, &k.outline) <= laser / 2.)
             }) {
                 continue;
             }

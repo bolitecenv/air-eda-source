@@ -15,7 +15,7 @@ pub(super) fn shorten(
     let Some((lo, hi)) = p.design_rules.hdi_core(n) else {
         return 0;
     };
-    let spec = ViaSpec::from_rules(&p.design_rules);
+    let spec = ViaSpec::from_rules(&p.design_rules).with_stack(p);
     let mut changed = 0;
     let mut ids: BTreeSet<_> = p
         .board

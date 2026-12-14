@@ -94,9 +94,9 @@ stopped/stale activity errors: re-read the project and begin fresh work, never b
 header to force a write. Keep required preview/validation gates; safe previews may be applied
 automatically. Restoration rewinds all later edits, including manual changes: preview the range.
 Start with ensure_project and get_design_rules; the latter is the canonical house-style reference.
-Before PCB routing, choose the layer count and preset, then use update_design_rules_config to record
-via_in_pad_plan and enable assembly checks. Use physical_stackup only with documented layer data.
-Planning never authorizes acceptance or supplier qualification. Review get_via_in_pad_processes after DRC.
+Before PCB routing, set the layer count, compare list_fabrication_profiles and apply the selected fabrication_profile via update_design_rules_config. Record
+via_in_pad_plan and enable assembly checks. Set hdi_enig_requirements for a design-defined HDI build-up,
+or use physical_stackup with actual layer data. Review get_via_in_pad_processes after DRC.
 Inspect library pin maps and footprints before editing. Before adding parts, inspect get_hierarchy
 and plan functional pages: keep a simple circuit on one sheet; use child modules for independent
 power, control and interface blocks in larger designs, with a top-level overview and explicit typed
@@ -567,8 +567,7 @@ server.registerTool(
         continue;
       }
       const scope_key = find("dfm_process_scope")?.required_value;
-      const status = find("dfm_process_approval")?.actual_value ? "manufacturer_qualified"
-        : find("dfm_owner_process_acceptance")?.actual_value ? "owner_accepted" : "unconfirmed";
+      const status = scope_key && issue.severity === "info" ? "specified" : "design_review";
       const key = JSON.stringify([spec.required_value, scope_key, status]);
       const group = groups.get(key) ?? { specification:JSON.parse(spec.required_value), scope_key, status, sites:0, example_via:issue.location?.via_id };
       group.sites++;
@@ -577,6 +576,22 @@ server.registerTool(
     return ok({processes:[...groups.values()], individual});
   }),
 );
+
+server.registerTool("list_fabrication_profiles", {
+  annotations: { readOnlyHint: true },
+  description: "List JLCPCB FR-4 standard and HDI build-ups for the saved board. Filter by required laser build-up depth per side. Verify actual pad pitch, escape geometry and stack before selecting. Pass a candidate profile to update_design_rules_config.",
+  inputSchema: z.object({ project_id: z.string(), minimum_hdi_steps: z.number().int().min(0).max(3).default(0) }),
+}, tool(async ({ project_id, minimum_hdi_steps }) => {
+  const rules = await get<{layer_count:number; fabrication_profile?:unknown}>(`/api/v1/projects/${encodeURIComponent(project_id)}/design-rules-config`);
+  const n = rules.layer_count;
+  if (!Number.isInteger(n) || n < 2 || n > 20 || n % 2) throw new Error("Set an even copper layer count (2–20) using a current AIR-EDA API.");
+  const candidates = [0,1,2,3].filter(k => k >= minimum_hdi_steps && 2*k+2 <= n).map(k => ({
+    build_up: k ? [k,n-2*k,k].join("+") : "standard",
+    finishes: k ? ["ENIG"] : ["ENIG","Lead-free HASL","OSP"],
+    fabrication_profile: {layer_count:n, hdi_steps:k, finish:"ENIG"},
+  }));
+  return ok({current:rules.fabrication_profile??null,candidates});
+}));
 
 server.registerTool(
   "update_design_rules_config",
@@ -589,10 +604,18 @@ server.registerTool(
       project_id: z.string(),
       config: z
         .object({
+          fabrication_profile: z.object({
+            layer_count: z.number().int().min(2).max(20).multipleOf(2),
+            hdi_steps: z.number().int().min(0).max(3),
+            finish: z.enum(["ENIG","Lead-free HASL","OSP"]),
+            thickness_mm: z.number().positive().optional(),
+          }).strict().optional().describe("Apply JLCPCB FR-4 defaults matching the saved layer count. Replaces copper and via defaults. Include required overrides in the same update. HDI requires ENIG."),
           preset: z.string().optional(),
-          jlcdfm_assembly_checks: z.boolean().optional().describe("Enable manufacturing DFM using saved copper clearances. Assembly recommendations are information; actual manufacturing violations and unconfirmed via-in-pad processes block fabrication. Preview export remains available."),
+          jlcdfm_assembly_checks: z.boolean().optional().describe("Enable manufacturing DFM using saved copper clearances. Assembly recommendations are information; actual manufacturing violations and missing or incompatible via-in-pad processes block fabrication. Preview export remains available."),
+          hdi_enig_requirements: z.boolean().optional().describe("Specify ENIG and build-up constraints using the current HDI profile for submission. Physical stackup data, if present, still has to pass."),
+          via_in_pad_tolerance_mm: z.number().finite().nonnegative().optional().describe("Radial placement plus drill radius error budget in millimetres."),
           via_in_pad_plan: z.enum(["unspecified","copper_filled_planarized","epoxy_filled_capped","both"]).optional()
-            .describe("Planned manufacturing operations only. Use copper filling for laser microvias. Never grants approval."),
+            .describe("Choose the process matching each via type. Check same-net containment, filling, capping and tolerance before submission."),
           physical_stackup: z.object({
             layers: z.array(z.object({
               name: z.string(), kind: z.enum(["copper","core","prepreg","solder_mask","solder_paste","silkscreen"]),
@@ -610,13 +633,13 @@ server.registerTool(
             process: z.enum(["epoxy_filled_capped", "copper_filled_planarized"]),
             evidence: z.string().trim().min(1),
             reviewed_by: z.string().trim().min(1),
-          }).strict()).optional().describe("Recorded manufacturer process qualifications only. Use an exact site key or a get_via_in_pad_processes scope key only if evidence explicitly covers that process across this board; provide real evidence and reviewer, never invent them to clear a gate. Geometry changes invalidate the qualification. Does not waive spacing, shorts, annular rings or topology."),
+          }).strict()).optional().describe("Legacy archive field. Omit for submission. Cannot waive missing process requirements or geometry violations."),
           dfm_owner_process_acceptances: z.array(z.object({
             geometry_key: z.string().regex(/^via-in-pad-(?:v1:.+|process-v1:[a-f0-9]{64})$/),
             process: z.enum(["epoxy_filled_capped", "copper_filled_planarized"]),
             reason: z.string().trim().min(1),
             accepted_by: z.string().trim().min(1),
-          }).strict()).optional().describe("Explicit designer/project-owner acceptance, only when authorized by the user. Use an exact site key or an explicitly authorized board process scope key from get_via_in_pad_processes. Removes only the matching process blocker; the specified epoxy or laser copper-fill process remains mandatory. Keeps manufacturer confirmation unverified and does not waive any geometry/electrical rule. Omit to preserve; use [] to revoke all owner acceptances."),
+          }).strict()).optional().describe("Legacy archive field. Omit for submission. Cannot waive missing process requirements or geometry violations."),
           min_clearance: z.number().optional(),
           min_edge_clearance: z.number().optional(),
           min_via_clearance: z.number().optional(),
@@ -639,8 +662,10 @@ server.registerTool(
   tool(async ({ project_id, config }) => {
     // The server merges partial updates atomically. Never overwrite another
     // reviewer's evidence with a stale read of unrelated fields.
-    if (config.via_in_pad_plan !== undefined || config.physical_stackup !== undefined) {
+    if (config.fabrication_profile || config.via_in_pad_plan !== undefined || config.physical_stackup !== undefined || config.hdi_enig_requirements !== undefined || config.via_in_pad_tolerance_mm !== undefined) {
       const current = await get<Record<string,unknown>>(`/api/v1/projects/${encodeURIComponent(project_id)}/design-rules-config`);
+      if (config.fabrication_profile && config.fabrication_profile.layer_count !== current.layer_count) throw new Error("Update AIR-EDA and set the matching board layer count first.");
+      if ((config.hdi_enig_requirements !== undefined || config.via_in_pad_tolerance_mm !== undefined) && !("hdi_enig_requirements" in current)) throw new Error("Update the AIR-EDA API for HDI submission requirements.");
       if (!("via_in_pad_plan" in current)) throw new Error("Update the AIR-EDA API before setting the manufacturing plan.");
     }
     const result = await put(
@@ -3632,7 +3657,7 @@ server.registerTool(
   "set_board_layer_count",
   {
     description:
-      "Set the board stackup copper-layer count (2..20) through a ChangeSet. Set this after applying a manufacturing preset so routing and manufacturing checks use the same stackup.",
+      "Set the board stackup copper-layer count (2..20) through a ChangeSet. Set this before applying a manufacturing preset so routing and manufacturing checks use the same stackup.",
     inputSchema: z.object({ project_id: z.string(), layer_count: z.number().int().min(2).max(20) }),
   },
   tool(async ({ project_id, layer_count }) =>
@@ -4197,7 +4222,7 @@ server.registerTool(
       "missing or non-cardinal PTH drill metadata is rejected. Stored rectangular, circular, oval and roundrect pad shapes are retained on copper and mask. Pad rotation is approximated. When fabrication is " +
       "blocked with HTTP 422, returns a low-token blocker summary with error, issue_count, by_code, and one " +
       "representative issue per code instead of discarding the gate details. Copper also includes pad/via functions, net names and outer-layer component pins. " +
-      "via_process explicitly marks all BoardVia drills as IPC-4761 VII; component/mounting holes remain open. Supplier process acceptance remains required. Saved, geometry-matched process qualifications also preserve that export instruction; unresolved DFM warnings and disabled checks block fabrication.",
+      "via_process explicitly marks all BoardVia drills as IPC-4761 VII; component/mounting holes remain open. For submission, include the generated requirements, inspection report and checksums. Disabled DFM and unresolved DFM warnings block output.",
     inputSchema: z.object({
       project_id: z.string(),
       via_process: z.enum(["epoxy_filled_capped"]).optional().describe("Explicit all-via epoxy-fill and copper-cap instruction; never applies to component or mounting holes"),
@@ -4207,7 +4232,7 @@ server.registerTool(
   },
   tool(async ({ project_id, preview, via_process, output_dir }) => {
     const files = output_dir ? localFiles() : undefined;
-    let result: { files: Record<string, string>, release_eligible?: boolean, blocking_issues?: unknown[], via_process?: "epoxy_filled_capped" };
+    let result: { files: Record<string, string>, submission_files?: Record<string, string>, release_eligible?: boolean, blocking_issues?: unknown[], via_process?: "epoxy_filled_capped" };
     const params = new URLSearchParams();
     if (preview) params.set("preview", "true");
     if (via_process) params.set("via_process", via_process);
@@ -4240,6 +4265,9 @@ server.registerTool(
       }
       throw error;
     }
+    if (!preview && result.release_eligible && result.submission_files) {
+      result.files = { ...result.files, ...result.submission_files };
+    }
     let writtenDir: string | undefined;
     if (output_dir && files) {
       const root = resolve(output_dir);
@@ -4268,12 +4296,12 @@ server.registerTool(
       ...(writtenDir ? { output_dir: writtenDir } : {}),
       preview: !!preview,
       via_process: result.via_process,
-      release_eligible: result.release_eligible ?? true,
+      release_eligible: !preview && result.release_eligible === true,
       blocker_count: issues.length,
       blockers_by_code: byCode,
       note: writtenDir
-        ? `Gerber files written to ${writtenDir}. via_process reports the effective instruction (explicit request or a current saved process qualification).`
-        : "Full contents available via the /export/gerber endpoint or by passing output_dir. via_process reports the effective instruction (explicit request or a current saved process qualification). A request alone never clears DFM blockers.",
+        ? `Gerber files written to ${writtenDir}. via_process reports the effective instruction (explicit request or a matching design process).`
+        : "Full contents available via the /export/gerber endpoint or by passing output_dir. via_process reports the effective instruction (explicit request or a matching design process). A request alone never clears DFM blockers.",
     });
   }),
 );

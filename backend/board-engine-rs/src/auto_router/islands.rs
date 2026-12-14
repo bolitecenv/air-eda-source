@@ -124,7 +124,7 @@ impl Map<'_> {
                 }
             }
             if let Some(mask) = &mut self.laser {
-                if d < (2.5 + t.width) / 2. + self.rules.via_trace_gap(2.5, 1.) {
+                if d < (self.via.laser_land() + t.width) / 2. + self.rules.via_trace_gap(self.via.laser_land(), self.via.laser_drill) {
                     paint(&mut mask[l * self.n + i], id);
                 }
             }
@@ -178,7 +178,7 @@ impl Map<'_> {
                             if let Some(laser) = &mut self.laser {
                                 if d < ripup::via_spacing(
                                     self.rules,
-                                    (2.5, 1.),
+                                    (self.via.laser_land(), self.via.laser_drill),
                                     (v.diameter_on(layer), v.drill),
                                 ) - 1e-8
                                 {
@@ -576,7 +576,7 @@ fn raster_with_via<'a>(
         goal: vec![0; size],
         rules,
         width,
-        via,
+        via: via.with_stack(p),
         tuning: None,
         history: HashMap::new(),
         escape_cost: Vec::new(),
@@ -663,7 +663,7 @@ fn raster_with_via<'a>(
                     let clearance = if cell > 0.45 || drill.is_some() || flash.plated {
                         vr
                     } else {
-                        1.25 + rules.min_via_pad_clearance
+                        m.via.laser_land() / 2. + rules.min_via_pad_clearance
                     };
                     if d < clearance {
                         for l in 0..m.layers.len() {
@@ -683,11 +683,12 @@ fn raster_with_via<'a>(
                                 mask[z * n + i] = BLOCK;
                             }
                         }
-                    } else if d < 1.25 + rules.min_via_pad_clearance - 1e-8 {
+                    } else if d < m.via.laser_land() / 2. + rules.min_via_pad_clearance - 1e-8 {
                         let z = if back { m.layers.len() - 1 } else { 0 };
                         paint(
                             &mut mask[z * n + i],
-                            if d <= -1.25 + 1e-8 && w.max(h) <= 4. {
+                            if d <= -m.via.laser_land() / 2. + 1e-8 && w.max(h) <= 4.
+                                && (rules.fabrication_profile.is_none() || rules.via_in_pad_plan.covers(true)) {
                                 id
                             } else {
                                 BLOCK

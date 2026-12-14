@@ -1990,6 +1990,7 @@
 }
 
 .pcb-manufacturing { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.pcb-submission-ok { padding: 12px; border-radius: 6px; background: #e2f5ea; color: #11695f; font-weight: 600; }
 .pcb-manufacturing-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .pcb-manufacturing-issues { max-height: 32vh; overflow: auto; padding-left: 20px; }
 .pcb-manufacturing-issues li { margin-bottom: 12px; }

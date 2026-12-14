@@ -1,0 +1,73 @@
+.fab-profile {
+  min-width: 0;
+  margin: 8px 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  border: 1px solid #83979c61;
+  border-radius: 8px;
+  padding: 10px;
+}
+.fab-profile label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+.fab-profile :is(input, select),
+.fab-stack :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 5px;
+  border: 1px solid #88979b78;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  box-sizing: border-box;
+  font: inherit;
+}
+.fab-profile small,
+.fab-strata {
+  grid-column: 1/-1;
+}
+.fab-strata {
+  display: grid;
+  gap: 2px;
+  padding: 5px 8px;
+  background: #172e35;
+  border-radius: 5px;
+}
+.fab-strata span {
+  height: 2px;
+  background: #e6ae73;
+}
+.fab-strata span[data-build='true'] {
+  background: #54c8be;
+}
+.fab-editor {
+  font-size: 12px;
+  margin: 8px 0;
+}
+.fab-editor summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.fab-editor button {
+  margin: 6px 4px 6px 0;
+}
+.fab-stack {
+  overflow: auto;
+  max-height: 45vh;
+}
+.fab-stack table {
+  min-width: 330px;
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 2px;
+}
+.fab-stack tr[data-cu='true'] {
+  background: #da924d30;
+}
+.fab-stack input[type='checkbox'] {
+  width: auto;
+}

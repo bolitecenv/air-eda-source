@@ -80,19 +80,24 @@ export const DRC_CODE_META: Record<string, LocalizedDrcMeta> = {
     enDescription: 'Check overlapping segments and preserve branch and endpoint connections when trimming.',
   },
   MFG_HDI_STACKUP_REQUIRED: {
-    label: 'HDI 積層表が必要です',
-    description: '製造元の積層表に基づいて各層の厚みと材料を登録してください。',
+    label: 'HDI 積層条件が未設定です',
+    description: '設計ルールでENIG積層条件を指定するか、ENIG仕上げの積層表を登録してください。',
     enLabel: 'HDI stackup required',
-    enDescription: 'Enter layer thicknesses and materials from the fabricator’s stackup.',
+    enDescription: 'Specify ENIG build-up requirements or supply an ENIG stackup.',
   },
   MFG_HDI_VIA_PROCESS: {
-    label: 'HDI ビア工程の確認',
-    description: '製造元にビアの層間構成、穴径、充填条件の対応可否を確認してください。',
+    label: 'HDI ビアの層間構成',
+    description: '層間ごとの穴数と充填条件を表示します。',
     enLabel: 'HDI via process review',
     enDescription: 'Verify via spans, drills and filling with the fabricator.',
   },
+  DFM_VIA_IN_PAD_TOLERANCE: {
+    label: 'パッド内ビアの穴端余裕不足', enLabel: 'Insufficient via-in-pad margin',
+    description: '公差を含めると穴がパッドからはみ出します。穴位置とパッド寸法を見直してください。',
+    enDescription: 'Check drill position and pad size against the radial budget.',
+  },
   DFM_VIA_IN_PAD_PROCESS: {
-    label: 'パッド内ビア工程未確認',
+    label: 'パッド内ビア工程の確認',
     description: 'レーザービアは銅充填・平坦化、その他のビアは樹脂充填・銅キャップの工程記録を確認してください。',
     enLabel: 'Via-in-pad process unconfirmed',
     enDescription: 'Check copper filling and planarization for laser vias or epoxy filling and copper capping for other vias.',
@@ -482,7 +487,8 @@ function viaReview(issue: DrcIssue, language: Language) {
     const process = laser ? (ja ? '銅充填・平坦化' : 'Copper fill and planarization')
       : (ja ? '樹脂充填・銅キャップ' : 'Epoxy fill and copper cap');
     const has = (field: string) => req.some(r => r.field === field && r.actual_value);
-    const status = has('dfm_process_approval') ? (ja ? '製造確認済み' : 'Qualified')
+    const status = spec?.planned && issue.severity === 'info' ? (ja ? '設計適合' : 'Design pass')
+      : has('dfm_process_approval') ? (ja ? '製造確認済み' : 'Qualified')
       : has('dfm_owner_process_acceptance') ? (ja ? '設計者承認・製造未確認' : 'Owner accepted, supplier unverified')
       : (ja ? '工程未確認' : 'Unconfirmed');
     const span = shortLayer(stack.start_layer) + '–' + shortLayer(stack.end_layer);

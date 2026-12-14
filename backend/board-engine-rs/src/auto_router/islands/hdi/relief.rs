@@ -194,7 +194,7 @@ pub(super) fn run(
     let Some(outline) = board_outline_polygon(&p.board) else {
         return;
     };
-    let spec = ViaSpec::from_rules(&p.design_rules);
+    let spec = ViaSpec::from_rules(&p.design_rules).with_stack(p);
     let regions = resolved_copper_regions(p, lib);
     let graphics = crate::common::copper_graphics::resolved(p, lib);
     let groups = pour_pad_components(p, lib, &regions, net);
@@ -567,7 +567,7 @@ fn edge(
 ) {
     let layers = copper_layers(p.board.layer_count);
     let z = layers.len() - 1;
-    let spec = ViaSpec::from_rules(&p.design_rules);
+    let spec = ViaSpec::from_rules(&p.design_rules).with_stack(p);
     let length = (centre.0 - landing.0).hypot(centre.1 - landing.1);
     if length <= 10. {
         return;

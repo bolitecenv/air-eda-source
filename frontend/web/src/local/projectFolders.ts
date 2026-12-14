@@ -84,8 +84,8 @@ export function openProjectFolder(path: string): Promise<OpenFolderResult> {
   return workspaceApi<OpenFolderResult>('/api/v1/local/folders/open', jsonRequest('POST', { path }));
 }
 
-export function createProjectInFolder(path: string, name: string): Promise<CreateFolderResult> {
-  return workspaceApi<CreateFolderResult>('/api/v1/local/folders/create', jsonRequest('POST', { path, name }));
+export function createProjectInFolder(path: string, name: string, fabrication_profile?: import('../pcb/fabrication').Profile, via_in_pad_plan?: import('../pcb/usePcbDesignRules').ViaInPadPlan): Promise<CreateFolderResult> {
+  return workspaceApi<CreateFolderResult>('/api/v1/local/folders/create', jsonRequest('POST', { path, name, fabrication_profile, via_in_pad_plan }));
 }
 
 export function getProjectFolder(projectId: string): Promise<ProjectFolderStatus> {

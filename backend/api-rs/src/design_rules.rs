@@ -331,8 +331,12 @@ pub(crate) async fn get_design_rule_presets() -> impl IntoResponse {
 
 // Expose the plan even when unset so clients can detect support without
 // inserting a default field into older signed project archives.
-fn config_response(rules: &DesignRulesConfig) -> axum::response::Response {
+fn config_response(project: &core_rs::Project) -> axum::response::Response {
+    let rules = &project.design_rules;
     let mut config = serde_json::json!(rules);
+    config["layer_count"] = serde_json::json!(project.board.layer_count);
+    config["physical_stackup"] = serde_json::json!(project.board.stackup);
+    config["hdi_enig_requirements"] = serde_json::json!(rules.hdi_enig_requirements);
     config["via_in_pad_plan"] = serde_json::json!(rules.via_in_pad_plan);
     Json(config).into_response()
 }
@@ -352,7 +356,7 @@ pub(crate) async fn get_project_design_rules_config(
         )
             .into_response();
     };
-    config_response(&project.design_rules)
+    config_response(project)
 }
 
 /// A partial design-rules update.  Omitted fields retain the project's current
@@ -360,9 +364,11 @@ pub(crate) async fn get_project_design_rules_config(
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct DesignRulesConfigPatch {
+    pub fabrication_profile: Option<core_rs::fabrication::FabricationProfile>,
     pub jlcdfm_assembly_checks: Option<bool>,
     pub via_in_pad_plan: Option<core_rs::model::ViaInPadPlan>,
     pub via_in_pad_tolerance_mm: Option<f64>,
+    pub hdi_enig_requirements: Option<bool>,
     /// Optional physical construction from the supplier, stored on the board.
     pub physical_stackup: Option<core_rs::BoardStackup>,
     pub dfm_process_approvals: Option<Vec<core_rs::DfmProcessApproval>>,
@@ -387,6 +393,9 @@ pub(crate) struct DesignRulesConfigPatch {
 
 impl DesignRulesConfigPatch {
     fn apply_to(self, rules: &mut DesignRulesConfig) {
+        if let Some(value) = self.hdi_enig_requirements {
+            rules.hdi_enig_requirements = value;
+        }
         if let Some(mm) = self.via_in_pad_tolerance_mm {
             rules.via_in_pad_tolerance_mm = Some(mm);
         }
@@ -499,8 +508,21 @@ pub(crate) async fn update_project_design_rules_config(
             }]);
         }
     }
-    let mut candidate = project.design_rules.clone();
+    let invalid_profile = |message: String| invalid_design_rules_response(vec![DesignRulesViolation {
+        field: "fabrication_profile", code: "invalid_profile", message,
+    }]);
+    let mut candidate = if let Some(profile) = body.fabrication_profile {
+        match profile.rules(&project.design_rules) {
+            Ok(r) => r,
+            Err(e) => return invalid_profile(e),
+        }
+    } else { project.design_rules.clone() };
     body.apply_to(&mut candidate);
+    if let Some(profile) = candidate.fabrication_profile {
+        if let Err(e) = profile.check(project.board.layer_count, &candidate, stackup.as_ref().or(project.board.stackup.as_ref())) {
+            return invalid_profile(e);
+        }
+    }
     if let Err(error) = candidate.validate() {
         return invalid_design_rules_response(error.violations);
     }
@@ -510,7 +532,7 @@ pub(crate) async fn update_project_design_rules_config(
     }
     project.design_rules = candidate;
     state.persist_project(project);
-    config_response(&project.design_rules)
+    config_response(project)
 }
 
 /// Apply a named preset to a project's design rules.
@@ -572,26 +594,19 @@ pub(crate) async fn apply_design_rules_preset(
         )
             .into_response();
     }
-    new_rules.via_in_pad_tolerance_mm = project.design_rules.via_in_pad_tolerance_mm;
-    new_rules.via_in_pad_plan = project.design_rules.via_in_pad_plan;
-    new_rules.jlcdfm_assembly_checks |= project.design_rules.jlcdfm_assembly_checks;
-    new_rules.dfm_process_approvals = project.design_rules.dfm_process_approvals.clone();
-    new_rules.dfm_owner_process_acceptances =
-        project.design_rules.dfm_owner_process_acceptances.clone();
-    // Net classes and imported source-CAD rules are design intent, not part
-    // of a copper capability profile; a preset never silently drops them.
-    new_rules.net_classes = project.design_rules.net_classes.clone();
-    new_rules.net_class_assignments = project.design_rules.net_class_assignments.clone();
-    new_rules.via_size_rules = project.design_rules.via_size_rules.clone();
-    new_rules.min_hole_clearance = project.design_rules.min_hole_clearance;
-    new_rules.min_pth_annular_width = project.design_rules.min_pth_annular_width;
+    new_rules.hdi_enig_requirements = new_rules.hdi_steps == project.design_rules.hdi_steps
+        && project.design_rules.hdi_enig_requirements;
+    new_rules.preserve_design_intent(&project.design_rules);
+    if body.preset != "Custom" && project.design_rules.fabrication_profile.is_some() {
+        return crate::project_versions::failure(StatusCode::BAD_REQUEST, "Use the fabrication profile editor to change a profiled board");
+    }
     if let Err(error) = new_rules.validate() {
         return invalid_design_rules_response(error.violations);
     }
 
     project.design_rules = new_rules;
     state.persist_project(project);
-    config_response(&project.design_rules)
+    config_response(project)
 }
 
 #[cfg(test)]
@@ -771,6 +786,29 @@ mod tests {
         assert!(rules.jlcdfm_assembly_checks);
         assert_eq!(rules.min_track_width, 0.9);
         assert_eq!(rules.min_via_drill, 2.5);
+    }
+
+    #[tokio::test]
+    async fn profile_rejects_wrong_stack_without_mutating_saved_rules() {
+        let state = test_state();
+        insert_project(&state, "profile").await;
+        state.projects.write().await.get_mut("profile").unwrap().board.layer_count = 12;
+        let app = config_app(state.clone());
+        let apply = |layers| {
+            Request::put("/api/v1/projects/profile/design-rules-config")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "fabrication_profile": {"layer_count":layers,"hdi_steps":2,"finish":"ENIG"},
+                    "via_in_pad_plan":"copper_filled_planarized"
+                }).to_string())).unwrap()
+        };
+        assert_eq!(app.clone().oneshot(apply(12)).await.unwrap().status(), StatusCode::OK);
+        assert_eq!(app.oneshot(apply(8)).await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let projects = state.projects.read().await;
+        let r = &projects["profile"].design_rules;
+        assert_eq!(r.fabrication_profile.unwrap().layer_count,12);
+        assert!(r.via_in_pad_plan.covers(true));
+        assert_eq!(r.hdi_core(12),Some((2,9)));
     }
 
     #[tokio::test]

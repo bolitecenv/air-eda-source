@@ -204,6 +204,9 @@ struct OpenFolderRequest {
 
 #[derive(Deserialize)]
 struct CreateFolderRequest {
+    #[serde(default)]
+    via_in_pad_plan: core_rs::model::ViaInPadPlan,
+    fabrication_profile: Option<core_rs::fabrication::FabricationProfile>,
     path: String,
     name: String,
 }
@@ -465,6 +468,10 @@ async fn create_in_folder(
         name: name.to_string(),
         ..Project::default()
     };
+    project.design_rules.via_in_pad_plan = req.via_in_pad_plan;
+    if let Some(profile) = req.fabrication_profile {
+        project.initialize_fabrication(profile).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    }
     project_archive::pin_library(&mut project, &state.paths.root);
     let (digest, _) = project_folder::write_project_to_folder(&project, &folder, None)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;

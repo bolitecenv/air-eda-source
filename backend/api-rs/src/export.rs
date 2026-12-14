@@ -1,4 +1,5 @@
 // BOM / netlist / Gerber + Excellon export handlers and helpers.
+mod submission;
 use crate::auth::State;
 use crate::auto_router::{copper_layers, layer_index};
 use crate::board::build_board_render_model;
@@ -2374,6 +2375,8 @@ pub(crate) fn pth_drill_gate(
 pub(crate) struct GerberExportResponse {
     pub(crate) files: std::collections::BTreeMap<String, String>,
     pub(crate) release_eligible: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) submission_files: Option<std::collections::BTreeMap<String, String>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) blocking_issues: Vec<ValidationIssue>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2817,8 +2820,9 @@ pub(crate) async fn export_gerber(
         .or_else(|| crate::common::fabrication_gate::recorded_via_process(&checked));
     let via_process_acceptance = crate::common::fabrication_gate::via_process_acceptance(&checked);
     let mut issues: Vec<_> = checked
-        .into_iter()
-        .filter(crate::common::fabrication_gate::blocks_fabrication)
+        .iter()
+        .filter(|i| crate::common::fabrication_gate::blocks_fabrication(i))
+        .cloned()
         .collect();
     if !issues.is_empty() && !query.preview {
         return (
@@ -2832,14 +2836,20 @@ pub(crate) async fn export_gerber(
     }
 
     let files = generate_gerber_files_with_process(project, &library, via_process);
-    let self_check_issues = verify_gerber_outline(project, &library, &files);
+    let mut self_check_issues = verify_gerber_outline(project, &library, &files);
+    if let Err(message) = submission::verify(project, &files) {
+        self_check_issues.push(ValidationIssue {
+            code: "MFG_CAM_INCOMPLETE".into(), severity: ValidationSeverity::Error,
+            message, hint: None, detail: None, location: None,
+        });
+    }
     if !self_check_issues.is_empty() {
         issues.extend(self_check_issues);
         if !query.preview {
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Json(serde_json::json!({
-                    "error": "fabrication export blocked by Gerber outline self-verification failure",
+                    "error": "fabrication export blocked by CAM verification failure",
                     "issues": issues,
                 })),
             )
@@ -2849,6 +2859,8 @@ pub(crate) async fn export_gerber(
     (
         StatusCode::OK,
         Json(GerberExportResponse {
+            submission_files: (!query.preview && issues.is_empty())
+                .then(|| submission::documents(project, &checked, &files)),
             files,
             release_eligible: issues.is_empty(),
             blocking_issues: issues,

@@ -2006,6 +2006,8 @@ pub enum DfmViaProcess {
 /// their standard 2-layer capability (JLCPCB Capability Class 6).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DesignRulesConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fabrication_profile: Option<crate::fabrication::FabricationProfile>,
     /// Manufacturing/assembly checks calibrated against JLCDFM in October 2026.
     /// Legacy false remains readable, but fabrication requires enabled checks.
     /// Independent of electrical clearance and of the ordered via-fill process.
@@ -2014,6 +2016,10 @@ pub struct DesignRulesConfig {
     // Keep canonical legacy archives and project revisions byte-identical.
     #[serde(default, skip_serializing_if = "ViaInPadPlan::unspecified")]
     pub via_in_pad_plan: ViaInPadPlan,
+    /// Submit an ENIG build-up specification derived from the HDI profile.
+    /// This does not populate or override the physical stackup.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hdi_enig_requirements: bool,
     /// Worst-case radial drill registration and radius error relative to the SMD land.
     /// Millimetres. None preserves legacy nominal-only checks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2205,7 +2211,9 @@ impl DesignRulesConfig {
     pub fn jlcpcb_default() -> Self {
         Self {
             jlcdfm_assembly_checks: false,
+            fabrication_profile: None,
             via_in_pad_plan: ViaInPadPlan::Unspecified,
+            hdi_enig_requirements: false,
             via_in_pad_tolerance_mm: None,
             dfm_process_approvals: Vec::new(),
             dfm_owner_process_acceptances: Vec::new(),
@@ -2243,6 +2251,12 @@ impl DesignRulesConfig {
                 field: "via_in_pad_tolerance_mm",
                 code: "invalid_tolerance",
                 message: "Via-in-pad radial tolerance must be finite and nonnegative (mm)".into(),
+            });
+        }
+        if self.hdi_enig_requirements && self.hdi_steps.is_none() {
+            violations.push(DesignRulesViolation {
+                field: "hdi_enig_requirements", code: "missing_hdi_profile",
+                message: "Select an HDI build-up profile first".into(),
             });
         }
         if self.hdi_steps.is_some_and(|n| !(1..=3).contains(&n)) {

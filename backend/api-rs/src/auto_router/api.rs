@@ -129,6 +129,11 @@ pub(crate) async fn autoroute_project_handler(
             )
                 .into_response();
         };
+        if let Some(profile) = project.design_rules.fabrication_profile {
+            if let Err(error) = profile.check(project.board.layer_count, &project.design_rules, project.board.stackup.as_ref()) {
+                return (StatusCode::UNPROCESSABLE_ENTITY, Json(ErrorResponse { error })).into_response();
+            }
+        }
         state.persist_project(project);
         state.project_footprints(project).await
     };

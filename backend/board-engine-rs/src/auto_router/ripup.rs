@@ -327,6 +327,8 @@ pub const RRR_VIP_DRILL: f64 = 2.0;
 /// use the same numbers the vias are built with.
 #[derive(Debug, Clone, Copy)]
 pub struct ViaSpec {
+    // Common drill for the thickest laser build-up sheet on either side.
+    pub laser_drill: f64,
     /// A normal via between layers.
     pub diameter: f64,
     pub drill: f64,
@@ -341,6 +343,7 @@ pub struct ViaSpec {
 impl Default for ViaSpec {
     fn default() -> Self {
         Self {
+            laser_drill: 1.,
             diameter: RRR_VIA_DIAMETER,
             drill: RRR_VIA_DRILL,
             pad_diameter: RRR_VIP_DIAMETER,
@@ -351,6 +354,26 @@ impl Default for ViaSpec {
 }
 
 impl ViaSpec {
+    pub fn with_stack(mut self, project: &core_rs::Project) -> Self {
+        let n = project.board.layer_count;
+        if let (Some((first, last)), Some(stack)) =
+            (project.design_rules.hdi_core(n), &project.board.stackup)
+        {
+            let layers = core_rs::copper_layer_names(n);
+            for i in (0..first).chain(last..n - 1) {
+                if let Some(d) = stack.dielectric_between_mm(&layers[i], &layers[i+1]) {
+                    // Round upward to a whole micrometre, including the 1:1 limit.
+                    self.laser_drill = self.laser_drill.max((d * 1000. - 1e-8).ceil() / 100.);
+                }
+            }
+        }
+        self
+    }
+
+    pub fn laser_land(self) -> f64 {
+        self.laser_drill + 1.5
+    }
+
     /// Derive the run's via geometry from the project design rules. The default
     /// via is what the rules ask for (never below the stated minimum); the
     /// via-in-pad keeps the same proportion to it that the built-in geometry
@@ -379,6 +402,7 @@ impl ViaSpec {
             drill,
             pad_diameter,
             pad_drill,
+            laser_drill: 1.,
             via_gap,
         }
     }
@@ -3818,6 +3842,7 @@ mod tests {
             pad_diameter: 3.27,
             pad_drill: 2.0,
             via_gap: RRR_VIA_GAP,
+            ..Default::default()
         };
         let mut rules = DesignRulesConfig {
             min_via_pad_clearance: 1.0668,
@@ -3947,6 +3972,7 @@ mod tests {
             pad_diameter: 4.5,
             pad_drill: 2.5,
             via_gap: RRR_VIA_GAP,
+            ..Default::default()
         };
         assert!(rrr_find_violations(
             &routed,
@@ -4079,6 +4105,7 @@ mod tests {
             pad_diameter: 8.0,
             pad_drill: 4.0,
             via_gap: RRR_VIA_GAP,
+            ..Default::default()
         };
 
         let candidate = assemble_candidate(&routed, &conns, &routes, 1, via);
@@ -4122,6 +4149,7 @@ mod tests {
             pad_diameter: 4.,
             pad_drill: 2.,
             via_gap: RRR_VIA_GAP,
+            ..Default::default()
         };
         let check = |distance: f64| {
             let routed = [0, 1].map(|a| {

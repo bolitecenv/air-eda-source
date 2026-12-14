@@ -312,7 +312,7 @@ pub(crate) fn board_design_check_issues(
     issues.extend(
         crate::routes::components::critical_part_verification_issues(project, library_root),
     );
-    issues.extend(board_copper_drc(project, library));
+    issues.extend(board_copper_drc_uncapped(project, library));
     issues.extend(board_manufacturing_drc(project, library));
     issues.extend(crate::common::fabrication_gate::configuration_issues(
         project,

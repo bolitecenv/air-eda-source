@@ -103,6 +103,7 @@ bash scripts/test-projects.sh
 | **はじめに** | [概要](https://bolitecenv.github.io/air-eda-source/docs/overview/) · [インストール](https://bolitecenv.github.io/air-eda-source/docs/installation/) · [クイックスタート](https://bolitecenv.github.io/air-eda-source/docs/quickstart/) |
 | **設計・部品** | [回路図 / PCB / 3D](https://bolitecenv.github.io/air-eda-source/docs/editors/) · [KiCad ライブラリー](https://bolitecenv.github.io/air-eda-source/docs/libraries/) · [ローカル・Git 同期](https://bolitecenv.github.io/air-eda-source/docs/workspace/) |
 | **解析・検証** | [SPICE](https://bolitecenv.github.io/air-eda-source/docs/circuit-simulation/) · [DC・熱・3D FDTD](https://bolitecenv.github.io/air-eda-source/docs/board-analysis/) · [DRC / JLCDFM](https://bolitecenv.github.io/air-eda-source/docs/drc-jlcdfm/) |
+| **製造** | [製造プロファイル・積層設定・提出判定・回帰試験](docs/fabrication-profiles.md) |
 | **CAD・サンプル** | [SolidCraft 協調設計](https://bolitecenv.github.io/air-eda-source/docs/cad-collaboration/) · [サンプル ZIP](https://bolitecenv.github.io/air-eda-source/docs/samples/) · [RF 電界ビューア](https://bolitecenv.github.io/air-eda-source/#analysis) |
 
 ## 利用条件

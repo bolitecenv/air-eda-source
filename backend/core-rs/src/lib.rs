@@ -9,6 +9,7 @@ pub mod expansion;
 pub mod extraction;
 pub mod model;
 pub mod net_classes;
+pub mod fabrication;
 pub mod stackup;
 pub use stackup::{BoardStackup, StackupLayer, StackupLayerKind};
 pub use net_classes::{

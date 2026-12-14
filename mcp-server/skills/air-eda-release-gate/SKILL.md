@@ -18,16 +18,18 @@ All three must pass; none substitutes for another.
 
 Warnings still need a written disposition.
 
-## Designer acceptance of via-in-pad processing
+## Submission requirements
 
-Use `get_via_in_pad_processes` to distinguish laser copper fill and planarization
-from epoxy fill and copper capping. A design plan is intent only. Record
-`dfm_owner_process_acceptances` only with explicit user authorization, the
-accepting person, reason and required process. Use the exact site key unless
-the decision explicitly covers all current and future eligible sites under the
-returned board process scope. Use `dfm_process_approvals` only for documented
-manufacturer qualifications covering that same scope. Neither record waives
-geometry or electrical rules. Review partial overlaps individually.
+Set `via_in_pad_plan` to match the laser or resin fill process and use
+`via_in_pad_tolerance_mm` for the radial design budget. Review the results
+with `get_via_in_pad_processes`. Each drill must be inside its same-net pad
+with the specified filling and capping. Resolve geometry failures individually.
+
+With an HDI preset, specify `hdi_enig_requirements` for the design build-up
+or supply the physical stackup. Existing physical data must pass the checks.
+Run the full checks and use a non-preview Gerber export. Keep the requirements,
+inspection report and SHA256SUMS together with the CAM files. The final
+status covers design submission only.
 
 ## Blockers that are not routing problems
 
