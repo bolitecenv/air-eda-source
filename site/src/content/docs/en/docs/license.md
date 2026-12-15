@@ -1,12 +1,14 @@
 ---
-title: Beta Status & License
-description: Public beta caveats and summary of the AIR-eda Source-Available License 1.0.
+title: LTS & License
+description: LTS notes and summary of the AIR-eda Source-Available License 1.0.
 ---
 
-## Public Beta (`v0.1.x`)
+## v0.1.49 LTS
+
+Maintenance prioritizes critical bugs, security fixes and project compatibility. No end-of-support date has been set.
 
 - Features, UI, storage formats, and MCP tool schemas may change as development continues. Back up important designs via **Versions**, Git folders, or `.air-eda.zip`.
-- macOS packages are Developer ID signed and notarized; Windows preview installers are not yet publisher-signed.
+- macOS packages are Developer ID signed and notarized; Windows installers are not yet publisher-signed.
 - DC, thermal, and EM solver outputs depend on mesh and model assumptions; validate critical specs on hardware.
 - Report bugs or suggest improvements on [GitHub Issues](https://github.com/bolitecenv/air-eda-source/issues).
 

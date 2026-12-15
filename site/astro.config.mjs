@@ -90,7 +90,7 @@ export default defineConfig({
           translations: { en: 'Architecture & License' },
           items: [
             { label: 'Rust アーキテクチャ', translations: { en: 'Rust Architecture' }, slug: 'docs/architecture' },
-            { label: 'ベータ版とライセンス', translations: { en: 'Beta Status & License' }, slug: 'docs/license' },
+            { label: 'LTS とライセンス', translations: { en: 'LTS & License' }, slug: 'docs/license' },
           ],
         },
       ],

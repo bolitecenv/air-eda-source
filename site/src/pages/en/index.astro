@@ -7,7 +7,7 @@ const base = rawBase.endsWith('/') ? rawBase.slice(0, -1) : rawBase;
 const withBase = (p: string) => `${base}${p.startsWith('/') ? p : `/${p}`}`;
 
 const repoUrl = 'https://github.com/bolitecenv/air-eda-source';
-const releasesUrl = `${repoUrl}/releases`;
+const releasesUrl = `${repoUrl}/releases/latest`;
 const licenseUrl = `${repoUrl}/blob/main/LICENSE`;
 
 const demoVideoUrl = withBase('/videos/air-eda-demo.mp4');
@@ -88,7 +88,7 @@ const heroViews = [
         <a class="brand" href={withBase('/en/')} aria-label="AIR-eda Home">
           <img src={withBase('/favicon.svg')} alt="" width="26" height="26" />
           <span>AIR-eda</span>
-          <span class="brand-badge">Beta</span>
+          <span class="brand-badge">LTS</span>
         </a>
 
         <nav class="nav-links" aria-label="Main navigation">
@@ -115,7 +115,7 @@ const heroViews = [
         <div class="container">
           <div class="hero-top">
             <div class="status-pills">
-              <span class="pill"><span class="pill-dot"></span>Public Beta · v0.1.38</span>
+              <span class="pill"><span class="pill-dot"></span>v0.1.49 LTS</span>
               <span class="pill"><span class="pill-dot pill-dot-amber"></span>Source-Available OSS</span>
               <span class="pill">Pure Rust</span>
             </div>
@@ -133,7 +133,7 @@ const heroViews = [
               <a class="btn btn-secondary btn-lg" href={withBase('/en/docs/overview/')}>Documentation →</a>
             </div>
             <p class="hero-note">
-              macOS / Windows / Linux · Public Beta · Free for individuals (including commercial use)
+              macOS / Windows / Linux · LTS · Free for individuals (including commercial use)
             </p>
           </div>
 
@@ -606,23 +606,23 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
         </div>
       </section>
 
-      <!-- 08: OSS & Beta Notice -->
+      <!-- 08: OSS & LTS Notice -->
       <section class="section section-alt" id="oss">
         <div class="container">
           <div class="section-head">
             <span class="eyebrow">Status &amp; License</span>
-            <h2>Source-available &amp; public beta</h2>
+            <h2>Source-available &amp; LTS</h2>
           </div>
 
           <div class="notice-grid">
             <div class="notice-card">
-              <span class="pill"><span class="pill-dot"></span>Public Beta · v0.1.x</span>
-              <h3>Under active beta development</h3>
+              <span class="pill"><span class="pill-dot"></span>v0.1.49 LTS</span>
+              <h3>Long-term support</h3>
               <p>
                 Features and file formats may change between releases. Keep backups of important boards via saved versions, Git folders, or ZIP exports.
               </p>
               <ul>
-                <li>macOS packages are Developer ID signed and notarized; Windows preview installers are not yet publisher-signed.</li>
+                <li>macOS packages are Developer ID signed and notarized; Windows installers are not yet publisher-signed.</li>
                 <li>Thermal and EM solver outputs depend on mesh settings and should be validated against prototypes.</li>
                 <li>Bug reports and feature requests are welcome on GitHub Issues.</li>
               </ul>
@@ -661,7 +661,7 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
             <img src={withBase('/favicon.svg')} alt="" width="22" height="22" />
             <span>AIR-eda</span>
           </a>
-          <p>AI-Native EDA — Open-source local EDA built in Rust (Public Beta)</p>
+          <p>AI-Native EDA — Open-source local EDA built in Rust (LTS)</p>
         </div>
 
         <div class="footer-cols">

@@ -7,7 +7,7 @@ const base = rawBase.endsWith('/') ? rawBase.slice(0, -1) : rawBase;
 const withBase = (p: string) => `${base}${p.startsWith('/') ? p : `/${p}`}`;
 
 const repoUrl = 'https://github.com/bolitecenv/air-eda-source';
-const releasesUrl = `${repoUrl}/releases`;
+const releasesUrl = `${repoUrl}/releases/latest`;
 const licenseUrl = `${repoUrl}/blob/main/LICENSE`;
 
 const demoVideoUrl = withBase('/videos/air-eda-demo.mp4');
@@ -71,7 +71,7 @@ const heroViews = [
     <title>AIR-eda ｜ AI nativeなEDA — OSSのRust製EDA</title>
     <meta
       name="description"
-      content="AI nativeなEDA。MCP、SPICE回路シミュレーション、DC/熱/3D電磁界解析、DRC・JLCDFM、SolidCraft連携をRustだけで組んだOSS（ソース公開・ベータ版）のローカルEDA。"
+      content="AI nativeなEDA。MCP、SPICE回路シミュレーション、DC/熱/3D電磁界解析、DRC・JLCDFM、SolidCraft連携をRustだけで組んだOSS（ソース公開・LTS 版）のローカルEDA。"
     />
     <link rel="icon" type="image/svg+xml" href={withBase('/favicon.svg')} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -88,7 +88,7 @@ const heroViews = [
         <a class="brand" href={withBase('/')} aria-label="AIR-eda ホーム">
           <img src={withBase('/favicon.svg')} alt="" width="26" height="26" />
           <span>AIR-eda</span>
-          <span class="brand-badge">Beta</span>
+          <span class="brand-badge">LTS</span>
         </a>
 
         <nav class="nav-links" aria-label="メインナビゲーション">
@@ -115,7 +115,7 @@ const heroViews = [
         <div class="container">
           <div class="hero-top">
             <div class="status-pills">
-              <span class="pill"><span class="pill-dot"></span>Public Beta · v0.1.38</span>
+              <span class="pill"><span class="pill-dot"></span>v0.1.49 LTS</span>
               <span class="pill"><span class="pill-dot pill-dot-amber"></span>Source-Available OSS</span>
               <span class="pill">Pure Rust</span>
             </div>
@@ -133,7 +133,7 @@ const heroViews = [
               <a class="btn btn-secondary btn-lg" href={withBase('/docs/overview/')}>ドキュメント →</a>
             </div>
             <p class="hero-note">
-              macOS / Windows / Linux · ベータ版 · 個人は商用を含め無償
+              macOS / Windows / Linux · LTS 版 · 個人は商用を含め無償
             </p>
           </div>
 
@@ -606,23 +606,23 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
         </div>
       </section>
 
-      <!-- 08: OSS & Beta Notice -->
+      <!-- 08: OSS & LTS Notice -->
       <section class="section section-alt" id="oss">
         <div class="container">
           <div class="section-head">
             <span class="eyebrow">Status &amp; License</span>
-            <h2>ソース公開とベータ版について</h2>
+            <h2>ソース公開と LTS 版について</h2>
           </div>
 
           <div class="notice-grid">
             <div class="notice-card">
-              <span class="pill"><span class="pill-dot"></span>Public Beta · v0.1.x</span>
-              <h3>開発中のベータ版です</h3>
+              <span class="pill"><span class="pill-dot"></span>v0.1.49 LTS</span>
+              <h3>長期サポート版について</h3>
               <p>
                 機能やファイル形式は更新の過程で変わることがあります。重要な設計は「保存版」や Git フォルダ・ZIP でバックアップしてください。
               </p>
               <ul>
-                <li>macOS 版は Developer ID 署名・公証済みですが、Windows プレビュー版は発行元署名を行っていません。</li>
+                <li>macOS 版は Developer ID 署名・公証済みですが、Windows 版は発行元署名を行っていません。</li>
                 <li>熱・電磁界などの解析値はメッシュ条件に依存する参考値です。実機測定と併用してください。</li>
                 <li>不具合報告や要望は GitHub Issues へお寄せください。</li>
               </ul>
@@ -661,7 +661,7 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
             <img src={withBase('/favicon.svg')} alt="" width="22" height="22" />
             <span>AIR-eda</span>
           </a>
-          <p>AI nativeなEDA — OSS の Rust 製ローカル EDA（Public Beta）</p>
+          <p>AI nativeなEDA — OSS の Rust 製ローカル EDA（LTS）</p>
         </div>
 
         <div class="footer-cols">
