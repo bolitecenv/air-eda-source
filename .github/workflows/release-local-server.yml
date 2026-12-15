@@ -321,6 +321,7 @@ jobs:
           ref: ${{ github.sha }}
           sparse-checkout: |
             scripts/publish-local-server.py
+            docs/releases/
             desktop/package.json
           sparse-checkout-cone-mode: false
           persist-credentials: false

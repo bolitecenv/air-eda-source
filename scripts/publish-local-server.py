@@ -62,10 +62,15 @@ def main():
 
     current = read_release()
     if current is None:
-        release('create', args.tag, '--verify-tag', '--target', args.commit, '--draft', '--title', 'AIR-eda ' + args.tag,
-                '--notes', 'Install AIR-eda Desktop using the EXE (Windows), PKG (macOS), or DEB (Linux). '
+        notes = Path(__file__).resolve().parents[1] / 'docs' / 'releases' / (args.tag + '.md')
+        body = notes.read_text(encoding='utf-8') if notes.is_file() else ''
+        title = 'AIR-eda ' + args.tag
+        if args.channel == 'stable' and body.startswith('## ' + title + ' LTS\n'):
+            title += ' LTS'
+        release('create', args.tag, '--verify-tag', '--target', args.commit, '--draft', '--title', title,
+                '--notes', body + '\n' + 'Install AIR-eda Desktop using the EXE (Windows), PKG (macOS), or DEB (Linux). '
                 'For the browser edition, extract the archive for your OS and run air-eda '
-                '(air-eda.exe on Windows). The editor opens in your browser. macOS packages are Developer ID signed and notarized; Windows preview installers are not yet publisher-signed. SHA256SUMS lists the archive checksums.')
+                '(air-eda.exe on Windows). The editor opens in your browser. macOS packages are Developer ID signed and notarized; Windows installers are not yet publisher-signed. SHA256SUMS lists the archive checksums.')
         current = read_release()
     if not current:
         raise RuntimeError('Cannot read the draft release')
