@@ -1,0 +1,330 @@
+# GUI・MCP 棚卸しの機械抽出結果
+
+[操作別の判定と制約](gui-mcp-parity.md)を参照。画面のモード、公開ツール、内部操作、HTTP パスは粒度が異なるため、件数の比率は機能の対応率を示さない。
+
+再生成は mcp-server で `npm run build && node scripts/audit-gui.mjs` を実行する。
+
+## エディターの操作モード
+
+- PcbTool (9) `move` · `route` · `draw_line` · `via_place` · `autoroute` · `length_match` · `text` · `outline` · `zone`
+- ToolMode (10) `select` · `move` · `wire` · `delete` · `label` · `hierlabel` · `noconnect` · `rect` · `text` · `module`
+- Tool (9) `select` · `move` · `pin` · `pad` · `line` · `rect` · `circle` · `polygon` · `delete`
+
+## MCP tools/list (218)
+
+ビルド済みサーバーに stdio で接続し、全ページを列挙。
+
+- accept (1) `accept_module_instance_interface_version`
+- add (10) `add_board_text` · `add_component` · `add_design_rule` · `add_footprint` · `add_library_part` · `add_module_component` · `add_module_port` · `add_pour` · `add_trace` · `add_via`
+- align (1) `align_parts`
+- analyze (2) `analyze_board_placement` · `analyze_dc_distribution`
+- apply (6) `apply_board_candidate` · `apply_board_outline` · `apply_changeset` · `apply_design_rules_preset` · `apply_project_working_copy` · `apply_symbol_units`
+- arrange (2) `arrange_module_schematic` · `arrange_schematic`
+- auto (3) `auto_place_parts` · `auto_place_silkscreen` · `auto_route`
+- begin (1) `begin_project_activity`
+- cancel (2) `cancel_analysis` · `cancel_autoroute`
+- check (2) `check_board_artwork` · `check_export_freshness`
+- compare (3) `compare_jlcdfm` · `compare_parts` · `compare_project_version`
+- connect (4) `connect_module_component_pin` · `connect_module_endpoint` · `connect_net` · `connect_nets`
+- contribute (1) `contribute_footprint_model`
+- create (2) `create_module` · `create_project_working_copy`
+- disconnect (1) `disconnect_module_endpoint`
+- download (1) `download_project_archive`
+- edit (2) `edit_library_items` · `edit_sheet_annotations`
+- ensure (1) `ensure_project`
+- export (8) `export_assembly` · `export_board_3d` · `export_bom` · `export_gerber` · `export_jlcpcb_bom` · `export_jlcpcb_package` · `export_netlist` · `export_placement`
+- extract (1) `extract_module`
+- fill (1) `fill_pours`
+- find (2) `find_artwork_space` · `find_board_text_space`
+- finish (1) `finish_project_activity`
+- fix (1) `fix_shorts`
+- get (34) `get_analysis_conditions` · `get_analysis_pc_app` · `get_analysis_pc_status` · `get_analysis_result` · `get_analysis_view` · `get_board` · `get_board_connectivity` · `get_board_outline` · `get_board_pads` · `get_board_routing_summary` · `get_circuit_simulation` · `get_dc_analysis_conditions` · `get_design_rules` · `get_design_rules_config` · `get_design_stage` · `get_edit_history` · `get_editor_library` · `get_expanded_components` · `get_footprint_geometry` · `get_hierarchy` · `get_library_part` · `get_manufacturing_status` · `get_module` · `get_part_evidence` · `get_pcb_territories` · `get_power_paths` · `get_project` · `get_project_info` · `get_project_sourcing` · `get_route_progress` · `get_schematic_sheet` · `get_selection` · `get_symbol_units` · `get_via_in_pad_processes`
+- hide (1) `hide_analysis_result`
+- import (2) `import_board_artwork` · `import_project_archive`
+- inspect (2) `inspect_board_region` · `inspect_length_tuning`
+- instantiate (1) `instantiate_module`
+- list (17) `list_analysis_extensions` · `list_analysis_results` · `list_board_texts` · `list_categories` · `list_design_rules_presets` · `list_diff_pair_constraints` · `list_editor_libraries` · `list_fabrication_profiles` · `list_feedback` · `list_footprint_models` · `list_missing_footprints` · `list_project_activity` · `list_project_versions` · `list_project_working_copies` · `list_projects` · `list_sheet_annotations` · `list_skills`
+- load (1) `load_project`
+- match (1) `match_lengths`
+- move (3) `move_part` · `move_parts` · `move_refdes`
+- patch (1) `patch_module_layout`
+- place (2) `place_near_pin` · `place_part`
+- plan (1) `plan_bga_fanout`
+- preview (19) `preview_board_artwork` · `preview_board_changeset` · `preview_board_outline` · `preview_board_text` · `preview_bus_route` · `preview_bus_vias` · `preview_connected_drag` · `preview_diff_pair_route` · `preview_footprint_model` · `preview_length_smoothing` · `preview_mechanical_constraints` · `preview_module_extraction` · `preview_neck_repair` · `preview_part_move` · `preview_placement_autoroute` · `preview_pour_island_stitches` · `preview_project_activity_restore` · `preview_project_changeset` · `preview_symbol_units`
+- probe (1) `probe_board_route_geometry`
+- read (1) `read_skill`
+- record (1) `record_part_evidence`
+- redo (1) `redo_project_edit`
+- reflow (1) `reflow_parts_into_outline`
+- remove (11) `remove_board_artwork` · `remove_board_part` · `remove_board_text` · `remove_component` · `remove_diff_pair_constraint` · `remove_footprint_model` · `remove_module` · `remove_module_component` · `remove_module_instance` · `remove_module_port` · `remove_pour`
+- render (2) `render_board` · `render_schematic`
+- replace (2) `replace_module_component_part` · `replace_part`
+- resolve (1) `resolve_jlcpcb_orientations`
+- restore (2) `restore_project_activity` · `restore_project_version`
+- review (1) `review_project_working_copy`
+- route (2) `route_bezier` · `route_diff_pair`
+- run (7) `run_analysis` · `run_board_design_check` · `run_board_integrity_check` · `run_circuit_simulation` · `run_design_check` · `run_pcba_check` · `run_validation`
+- save (2) `save_project` · `save_project_version`
+- search (3) `search_footprints` · `search_library` · `search_sourcing_candidates`
+- set (17) `set_analysis_conditions` · `set_board_keepout` · `set_board_layer_count` · `set_board_outline` · `set_circuit_simulation` · `set_component_provenance` · `set_dc_analysis_conditions` · `set_diff_pair_constraint` · `set_footprint_library_name` · `set_module_component_pin_net` · `set_net_setting` · `set_net_style` · `set_no_connect` · `set_part_lock` · `set_placement_group` · `set_power_path` · `set_project_sourcing`
+- show (1) `show_analysis_result`
+- snap (1) `snap_to_edge`
+- stitch (1) `stitch_pour_vias`
+- stop (1) `stop_project_activity`
+- submit (1) `submit_feedback`
+- sync (1) `sync_board_from_schematic`
+- tune (1) `tune_trace_span`
+- undo (1) `undo_project_edit`
+- unfill (1) `unfill_pours`
+- update (9) `update_board_artwork` · `update_board_text` · `update_design_rules_config` · `update_module` · `update_module_port` · `update_pour` · `update_project_activity` · `update_project_info` · `update_sourcing_catalog`
+- validate (1) `validate_module`
+
+## ChangeSetOperation (68)
+
+Rust enum 由来。復元専用操作、全件置換、追加の検証が必要な操作を含む。MCP の推奨入力一覧ではない。
+
+- `set_project_info` · `set_sourcing_plan` · `set_dc_analysis_cases` · `set_circuit_simulation` · `add_component` · `connect_net`
+- `set_pin_net` · `set_net_style` · `set_no_connect` · `remove_component` · `replace_part` · `add_module_component`
+- `remove_module_component` · `connect_module_component_pin` · `set_module_component_pin_net` · `reconnect_module_component_pin` · `replace_module_component_part` · `update_constraint`
+- `remove_constraint` · `create_module` · `restore_module_definition` · `update_module` · `remove_module` · `add_module_port`
+- `update_module_port` · `remove_module_port` · `instantiate_module` · `remove_module_instance` · `accept_module_instance_interface_version` · `connect_module_endpoint`
+- `disconnect_module_endpoint` · `add_schematic_wire` · `remove_schematic_wire` · `update_schematic_wire` · `patch_module_layout` · `extract_module`
+- `place_part` · `move_part` · `remove_board_part` · `set_part_lock` · `add_trace` · `remove_trace`
+- `add_via` · `remove_via` · `set_net_setting` · `remove_net_setting` · `set_diff_pair_constraint` · `remove_diff_pair_constraint`
+- `add_board_zone` · `remove_board_zone` · `set_board_territory` · `remove_board_territory` · `set_board_layer_count` · `add_board_keepout`
+- `remove_board_keepout` · `set_placement_group` · `remove_placement_group` · `set_power_path` · `remove_power_path` · `set_board_silkscreen_policy`
+- `set_board_soldermask_expansion` · `set_part_soldermask_expansion` · `set_project_library_component` · `set_project_library_footprint` · `set_board_outline` · `set_board_artworks`
+- `set_board_texts` · `set_board_mask_graphics`
+
+## 設計・ローカル API のルート
+
+パスは /api/v1 からの相対表記。同一パスの各 HTTP メソッドを併記。内部処理、ストリームや補助 API も含む。
+
+### design_routes (202)
+
+- `GET/PUT projects/:id/info`
+- `POST analysis/pc/start`
+- `POST analysis/pc/poll`
+- `GET projects/:id/analysis/pc-app`
+- `GET/POST projects/:id/analysis/pc-pair/:pair`
+- `GET analysis/extensions`
+- `GET/PUT projects/:id/analysis/conditions`
+- `GET/PUT projects/:id/analysis/view`
+- `GET/POST projects/:id/analysis/jobs`
+- `GET/DELETE projects/:id/analysis/jobs/:job`
+- `POST projects/:id/analysis/jobs/:job/cancel`
+- `GET/POST projects/:id/analysis/runners`
+- `DELETE projects/:id/analysis/runners/:runner`
+- `POST analysis/runner/claim`
+- `POST analysis/runner/renew`
+- `POST analysis/runner/finish`
+- `PUT projects/:id/transfer`
+- `GET projects/:id/thumbnail.svg`
+- `POST/GET feedback`
+- `POST/GET projects`
+- `POST projects/import`
+- `POST projects/:id/import/kicad/refresh`
+- `GET projects/:id/working-copies`
+- `POST projects/:id/versions/:version/working-copies`
+- `POST projects/:id/working-copy/review`
+- `POST projects/:id/working-copy/apply`
+- `GET projects/:id/download`
+- `GET/POST projects/:id/versions`
+- `GET projects/:id/versions/:version/diff`
+- `POST projects/:id/versions/:version/restore`
+- `GET projects/:id/library/components/:component`
+- `GET projects/:id/library/footprint`
+- `GET/DELETE projects/:id`
+- `GET projects/:id/hierarchy`
+- `GET projects/:id/expanded-components`
+- `GET projects/:id/modules/:module_id`
+- `GET projects/:id/modules/:module_id/validation`
+- `POST projects/:id/modules/extraction-preview`
+- `POST projects/:id/modules/:module_id/layout`
+- `POST projects/:id/modules/:module_id/arrange`
+- `GET projects/:id/revision`
+- `GET projects/:id/events`
+- `GET/POST projects/:id/activity`
+- `PUT projects/:id/activity/:activity_id`
+- `POST projects/:id/activity/restore-preview`
+- `POST projects/:id/activity/restore`
+- `GET/PUT projects/:id/selection`
+- `POST projects/:id/schematic/resolve-net-name`
+- `POST projects/:id/schematic/canonicalize-wire`
+- `POST projects/:id/schematic/wire-commit`
+- `POST projects/:id/schematic/wire-target`
+- `POST projects/:id/schematic/connect-nets`
+- `POST projects/:id/schematic/connect-pins-as-wire`
+- `GET/POST projects/:project_id/editor-libraries/:kind`
+- `POST projects/:project_id/editor-libraries/:kind/reload`
+- `GET/PUT projects/:project_id/editor-libraries/:kind/:id`
+- `POST projects/:project_id/editor-libraries/:kind/:id/item-edits`
+- `POST projects/:project_id/editor-libraries/:kind/:id/commands`
+- `POST projects/:id/save`
+- `POST projects/:id/load`
+- `POST projects/:id/changesets`
+- `GET/POST projects/:id/schematic/symbol-units`
+- `POST projects/:id/schematic/symbol-units/preview`
+- `GET/POST projects/:id/edit-history`
+- `POST projects/:id/undo`
+- `POST projects/:id/redo`
+- `POST/PATCH projects/:id/board`
+- `POST projects/:id/board/artwork`
+- `POST projects/:id/board/texts`
+- `POST projects/:id/board/text-geometry`
+- `GET projects/:id/pcb-territories`
+- `GET projects/:id/board/placement-analysis`
+- `POST projects/:id/schematic/layout`
+- `POST projects/:id/schematic/auto-layout`
+- `POST projects/:id/schematic/arrange`
+- `GET projects/:id/schematic/design-check`
+- `GET projects/:id/modules/:module_id/design-check`
+- `GET projects/:id/schematic/sheet`
+- `GET projects/:id/modules/:module_id/sheet`
+- `GET/POST projects/:id/board/outline`
+- `POST projects/:id/board/outline/geometry`
+- `POST projects/:id/board/outline/preview`
+- `GET projects/:id/board/pads`
+- `POST projects/:id/board/changeset-preview`
+- `GET/PUT projects/:id/simulation`
+- `POST projects/:id/simulation/netlist`
+- `POST/GET projects/:id/simulation/runs`
+- `GET projects/:id/simulation/runs/:run`
+- `POST projects/:id/simulation/runs/:run/claim`
+- `POST projects/:id/simulation/runs/:run/result`
+- `GET/PUT projects/:id/board/dc-analysis`
+- `POST projects/:id/board/dc-analysis/:case/analyze`
+- `GET projects/:id/board/power-paths`
+- `POST projects/:id/board/move-preview`
+- `POST projects/:id/changeset-preview`
+- `POST projects/:id/candidates/:candidate_id/apply`
+- `POST projects/:id/board/candidates/:candidate_id/apply`
+- `GET projects/:id/manufacturing-status`
+- `GET projects/:id/pcba-check`
+- `GET projects/:id/design-stage`
+- `POST projects/:id/board/bga-fanout-plan`
+- `POST projects/:id/board/placement-autoroute-preview`
+- `GET projects/:id/board/region`
+- `POST projects/:id/board/route-geometry`
+- `GET projects/:id/board/routing-summary`
+- `GET/POST projects/:id/board/diff-pairs`
+- `DELETE projects/:id/board/diff-pairs/:constraint_id`
+- `POST projects/:id/board/diff-pairs/:constraint_id/route`
+- `POST projects/:id/board/diff-pairs/:constraint_id/route-preview`
+- `POST projects/:id/board/diff-pairs/:constraint_id/route-atomic-preview`
+- `POST projects/:id/board/diff-pairs/:constraint_id/route-atomic`
+- `GET projects/:id/board/parts-from-schematic`
+- `POST projects/:id/board/interactive-route/context`
+- `POST projects/:id/board/interactive-route`
+- `POST projects/:id/board/drag-route-preview/context`
+- `POST projects/:id/board/drag-route-preview`
+- `POST projects/:id/board/compute/context`
+- `POST projects/:id/board/compute/validate`
+- `POST projects/:id/board/bus-route-preview/context`
+- `POST projects/:id/board/bus-route-preview`
+- `POST projects/:id/board/bus-via-preview`
+- `POST projects/:id/board/interactive-route/commit`
+- `POST projects/:id/board/interactive-route/via`
+- `POST projects/:id/board/interactive-route/via/undo`
+- `POST projects/:id/board/via`
+- `POST projects/:id/board/sync-from-schematic`
+- `GET projects/:id/board/design-check`
+- `GET projects/:id/board/dfm-comparison`
+- `POST projects/:id/board/integrity-check`
+- `GET projects/:id/board/connectivity`
+- `GET projects/:id/board/render`
+- `GET projects/:id/board/render-model`
+- `POST projects/:id/autoroute`
+- `POST projects/:id/autoroute/cancel`
+- `GET projects/:id/autoroute/progress`
+- `POST projects/:id/board/auto-place`
+- `POST projects/:id/board/move-parts`
+- `POST projects/:id/board/place-near-pin`
+- `POST projects/:id/board/align-parts`
+- `POST projects/:id/board/snap-to-edge`
+- `POST projects/:id/board/reflow-into-outline`
+- `POST projects/:id/board/move-refdes`
+- `POST projects/:id/board/auto-place-silkscreen`
+- `POST projects/:id/fix-shorts`
+- `POST projects/:id/autoroute/smooth-tuning-preview`
+- `POST projects/:id/autoroute/match-lengths`
+- `POST projects/:id/autoroute/match-diff-pairs`
+- `POST projects/:id/autoroute/length-tune/preview`
+- `POST projects/:id/autoroute/length-tune/commit`
+- `POST projects/:id/board/pour`
+- `POST projects/:id/board/pour/neck-repair-preview`
+- `POST projects/:id/board/pour/island-stitch-preview`
+- `POST projects/:id/board/pour/stitch`
+- `POST projects/:id/board/pour/remove`
+- `POST projects/:id/board/pour/fill`
+- `POST projects/:id/board/pour/update`
+- `POST projects/:id/board/pour/unfill`
+- `GET/PUT sourcing/catalog`
+- `GET/POST projects/:id/sourcing`
+- `POST projects/:id/sourcing/resolve-orientations`
+- `GET projects/:id/export/jlcpcb-bom`
+- `GET projects/:id/export/bom`
+- `GET projects/:id/export/netlist`
+- `GET projects/:id/export/placement`
+- `GET projects/:id/export/assembly`
+- `GET projects/:id/export/gerber`
+- `POST projects/:id/footprint-models/preview`
+- `POST projects/:id/footprint-models`
+- `POST projects/:id/footprint-names`
+- `GET projects/:id/board/models`
+- `GET projects/:id/board/parametric-model`
+- `GET projects/:id/export/board-3d`
+- `POST projects/:id/board/mechanical-constraints/preview`
+- `GET projects/:id/export/jlcpcb-package`
+- `GET projects/:id/export/freshness`
+- `POST projects/:id/restore`
+- `GET projects/:id/validation`
+- `GET projects/:id/design-rules`
+- `GET design-rules`
+- `GET design-rules-presets`
+- `GET/PUT projects/:id/design-rules-config`
+- `POST projects/:id/design-rules-config/preset`
+- `POST projects/:id/ensure`
+- `GET/POST footprints`
+- `PUT/DELETE footprints/:footprint_ref`
+- `GET footprints/geometry`
+- `GET library/footprint-model`
+- `GET library/models`
+- `GET models3d/:id`
+- `GET footprint-models`
+- `POST footprint-models/publish`
+- `POST footprint-models/import`
+- `GET/DELETE footprint-models/:id`
+- `GET kicad/footprint-model`
+- `GET kicad/footprint-model/file`
+- `GET/POST components`
+- `GET components/categories`
+- `GET/PUT/DELETE components/:id`
+- `GET components/compare`
+- `GET/PUT components/:id/evidence`
+- `DELETE components/:id/evidence/:evidence_id`
+- `PUT components/:id/provenance`
+
+### local/kicad_library (11)
+
+- `GET local-library`
+- `GET/POST local-library/registry`
+- `POST local-library/official-model`
+- `GET local-library/catalog`
+- `POST local-library/transfer`
+- `POST local-library/install-batch`
+- `GET/POST local-library/models3d-registry`
+- `POST local-library/models3d-registry/packs/:pack`
+- `POST local-library/models3d-registry/fetch/:sha256`
+- `GET local-library/license`
+- `POST local-library/:family`
+
+### local/project_folders (7)
+
+- `GET local/folders/browse`
+- `POST local/folders/mkdir`
+- `POST local/folders/open`
+- `POST local/folders/create`
+- `GET/DELETE projects/:id/folder`
+- `POST projects/:id/folder/link`
+- `POST projects/:id/folder/sync`

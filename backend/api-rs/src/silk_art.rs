@@ -324,6 +324,65 @@ fn print_geometry(raw: &Shapes, r: &Rules, correct: bool) -> Res<(Shapes, Vec<&'
     }
     unreachable!()
 }
+pub(crate) fn reserved_ink(
+    p: &Project,
+    lib: &std::collections::HashMap<String, crate::ComponentFootprint>,
+    arts: &[BoardArtwork],
+    face: &str,
+    pads: &[board_engine_rs::common::footprint::BoardPad],
+) -> Vec<[f64; 4]> {
+    let silk = build_board_silk(p, lib, pads);
+    let mut reserved: Vec<[f64; 4]> = arts
+        .iter()
+        .filter(|v| v.side == face)
+        .map(|v| bbox(&shapes(v)))
+        .collect();
+    for RenderSilk {
+        side,
+        points,
+        width,
+        ..
+    } in silk
+    {
+        if side == face && !points.is_empty() {
+            let [x, y, u, v] = bbox(&vec![vec![points.iter().map(|q| pt(q[0], q[1])).collect()]]);
+            reserved.push([
+                x - width / 2.,
+                y - width / 2.,
+                u + width / 2.,
+                v + width / 2.,
+            ]);
+        }
+    }
+    reserved
+}
+
+pub(crate) fn overlaps(reserved: &[[f64; 4]], [x, y, u, v]: [f64; 4]) -> usize {
+    reserved
+        .iter()
+        .filter(|z| z[0] < u && z[1] < v && z[2] > x && z[3] > y)
+        .count()
+}
+
+pub(crate) fn free_center(r: &Rules, reserved: &[[f64; 4]], w: f64, h: f64) -> Res<[f64; 2]> {
+    let [l, t, right, bottom] = bbox(&r.allowed);
+    for i in 0..625 {
+        let f = |n: i32| if n % 2 == 0 { n / 2 } else { -(n + 1) / 2 };
+        let x = (l + right) / 2. + f(i % 25) as f64 * (right - l) / 25.;
+        let y = (t + bottom) / 2. + f(i / 25) as f64 * (bottom - t) / 25.;
+        if x - w >= l
+            && y - h >= t
+            && x + w <= right
+            && y + h <= bottom
+            && overlaps(reserved, [x - w, y - h, x + w, y + h]) == 0
+            && diff(&rect(x - w, y - h, w * 2., h * 2.), &r.allowed).is_empty()
+        {
+            return Ok([x, y]);
+        }
+    }
+    Err("No free rectangle found; reduce size".into())
+}
+
 fn prepare(
     p: &Project,
     lib: &std::collections::HashMap<String, crate::ComponentFootprint>,
@@ -387,54 +446,13 @@ fn prepare(
     }
     let r = rules(b, &mask, &a.side)?;
     let [l, t, right, bottom] = bbox(&r.allowed);
-    let silk = build_board_silk(p, lib, &pads);
-    let mut reserved: Vec<[f64; 4]> = arts
-        .iter()
-        .filter(|v| v.side == a.side)
-        .map(|v| bbox(&shapes(v)))
-        .collect();
-    for RenderSilk {
-        side,
-        points,
-        width,
-        ..
-    } in silk
-    {
-        if side == a.side && !points.is_empty() {
-            let [x, y, u, v] = bbox(&vec![vec![points.iter().map(|q| pt(q[0], q[1])).collect()]]);
-            reserved.push([
-                x - width / 2.,
-                y - width / 2.,
-                u + width / 2.,
-                v + width / 2.,
-            ]);
-        }
-    }
-    let conflicts = |[x, y, u, v]: [f64; 4]| {
-        reserved
-            .iter()
-            .filter(|z| z[0] < u && z[1] < v && z[2] > x && z[3] > y)
-            .count()
-    };
+    let reserved = reserved_ink(p, lib, &arts, &a.side, &pads);
     if req.action == "find" {
         let (sn, cs) = a.rotation.to_radians().sin_cos();
         let w = (a.width * cs.abs() + a.height * sn.abs()) / 2. + 2.;
         let h = (a.height * cs.abs() + a.width * sn.abs()) / 2. + 2.;
-        for i in 0..625 {
-            let f = |n: i32| if n % 2 == 0 { n / 2 } else { -(n + 1) / 2 };
-            let x = (l + right) / 2. + f(i % 25) as f64 * (right - l) / 25.;
-            let y = (t + bottom) / 2. + f(i / 25) as f64 * (bottom - t) / 25.;
-            if x - w >= l
-                && y - h >= t
-                && x + w <= right
-                && y + h <= bottom
-                && conflicts([x - w, y - h, x + w, y + h]) == 0
-                && diff(&rect(x - w, y - h, w * 2., h * 2.), &r.allowed).is_empty()
-            {
-                return Ok((json!({"x":x,"y":y,"side":a.side}), None));
-            }
-        }
-        return Err("No free rectangle found; reduce size".into());
+        let [x, y] = free_center(&r, &reserved, w, h)?;
+        return Ok((json!({"x":x,"y":y,"side":a.side}), None));
     }
     let (src, w, h) = convert(&a)?;
     if prev.is_none() && req.artwork.get("height").is_none() {
@@ -459,7 +477,7 @@ fn prepare(
     if !a.valid() && !result.is_empty() {
         return Err("Too many vertices".into());
     }
-    let mut report = json!({"id":a.id,"width":a.width,"height":a.height,"x":a.x,"y":a.y,"aspect":w/h,"errors":errors,"possible_overlaps":conflicts(bbox(&result)),"before_mm2":area(&raw),"after_mm2":area(&result),"outside_mm2":area(&cut),"min_width_mm":r.radius as f64/5000.});
+    let mut report = json!({"id":a.id,"width":a.width,"height":a.height,"x":a.x,"y":a.y,"aspect":w/h,"errors":errors,"possible_overlaps":overlaps(&reserved,bbox(&result)),"before_mm2":area(&raw),"after_mm2":area(&result),"outside_mm2":area(&cut),"min_width_mm":r.radius as f64/5000.});
     if !req.compact {
         report["regions"] = json!(a.regions);
         report["before"] = json!(regions(&raw))

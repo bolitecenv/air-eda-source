@@ -79,3 +79,5 @@ Keep an obstacle-envelope ledger before routing a critical segment or via. Work 
   changeset and record both the failed attempt and the restored baseline.
 
 USB/high-speed pairs follow `skill://air-eda-diff-pair-routing/SKILL.md`.
+
+For native route_bezier handles, preview_connected_drag of an existing route, ordered preview_bus_route and preview_bus_vias, follow skill://air-eda-editor-operations/SKILL.md. Use the editor's solver and review persisted endpoints before extending the next leg.

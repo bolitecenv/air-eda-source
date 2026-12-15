@@ -1301,6 +1301,7 @@ pub(crate) struct UnfillPoursResponse {
 pub(crate) async fn unfill_pours_handler(
     Path(id): Path<String>,
     State(state): State<AppState>,
+    axum::extract::Query(guard): axum::extract::Query<crate::projects::undo::EditGuard>,
     Json(body): Json<UnfillPoursRequest>,
 ) -> impl IntoResponse {
     let mut projects = state.projects.write().await;
@@ -1313,6 +1314,11 @@ pub(crate) async fn unfill_pours_handler(
         )
             .into_response();
     };
+    if let Some(error) = guard.stale(project) {
+        return error;
+    }
+    let mut draft = guard.preview_pour.then(|| project.clone());
+    let project = draft.as_mut().unwrap_or(project);
     let before = project.clone();
     let unfilled = match unfill_native_zones(project, body.zone_ids.as_deref()) {
         Ok(count) => count,
@@ -1325,7 +1331,7 @@ pub(crate) async fn unfill_pours_handler(
                 .into_response();
         }
     };
-    if unfilled > 0 {
+    if !guard.preview_pour && unfilled > 0 {
         let changeset = ChangeSet {
             id: "unfill-zones".to_string(),
             author: "pcb-pour".to_string(),
@@ -1361,6 +1367,7 @@ pub(crate) struct FillPoursResponse {
 pub(crate) async fn fill_pours_handler(
     Path(id): Path<String>,
     State(state): State<AppState>,
+    axum::extract::Query(guard): axum::extract::Query<crate::projects::undo::EditGuard>,
     Json(body): Json<FillPoursRequest>,
 ) -> impl IntoResponse {
     let mut projects = state.projects.write().await;
@@ -1373,6 +1380,11 @@ pub(crate) async fn fill_pours_handler(
         )
             .into_response();
     };
+    if let Some(error) = guard.stale(project) {
+        return error;
+    }
+    let mut draft = guard.preview_pour.then(|| project.clone());
+    let project = draft.as_mut().unwrap_or(project);
     let library = state.project_footprints(project).await;
     let before = project.clone();
     // B fills the board's zones; an unfilled zone is only filled again when
@@ -1398,7 +1410,7 @@ pub(crate) async fn fill_pours_handler(
         0
     };
     let filled = refill_native_zones(project, &library, body.zone_ids.as_deref());
-    if restored > 0 || project.board.zone_fills != before.board.zone_fills {
+    if !guard.preview_pour && (restored > 0 || project.board.zone_fills != before.board.zone_fills) {
         let changeset = ChangeSet {
             id: "fill-zones".to_string(),
             author: "pcb-pour".to_string(),
@@ -1455,6 +1467,7 @@ pub(crate) struct UpdatePourResponse {
 pub(crate) async fn update_pour_handler(
     Path(id): Path<String>,
     State(state): State<AppState>,
+    axum::extract::Query(guard): axum::extract::Query<crate::projects::undo::EditGuard>,
     Json(body): Json<UpdatePourRequest>,
 ) -> impl IntoResponse {
     let refuse =
@@ -1463,6 +1476,11 @@ pub(crate) async fn update_pour_handler(
     let Some(project) = projects.get_mut(&id) else {
         return refuse(StatusCode::NOT_FOUND, format!("project not found: {id}"));
     };
+    if let Some(error) = guard.stale(project) {
+        return error;
+    }
+    let mut draft = guard.preview_pour.then(|| project.clone());
+    let project = draft.as_mut().unwrap_or(project);
     let parked = project
         .board
         .unfilled_zones
@@ -1585,14 +1603,16 @@ pub(crate) async fn update_pour_handler(
             created_at: String::new(),
             operations: Vec::new(),
         };
-        state
-            .project_history
-            .write()
-            .await
-            .entry(id.clone())
-            .or_default()
-            .record(before, project.clone(), changeset);
-        state.persist_project(project);
+        if !guard.preview_pour {
+            state
+                .project_history
+                .write()
+                .await
+                .entry(id.clone())
+                .or_default()
+                .record(before, project.clone(), changeset);
+            state.persist_project(project);
+        }
         return (
             StatusCode::OK,
             Json(UpdatePourResponse {
@@ -1652,14 +1672,16 @@ pub(crate) async fn update_pour_handler(
     }
     let library = state.project_footprints(project).await;
     refill_native_zones(project, &library, Some(&[zone.id.clone()]));
-    state
-        .project_history
-        .write()
-        .await
-        .entry(id.clone())
-        .or_default()
-        .record(before, project.clone(), changeset);
-    state.persist_project(project);
+    if !guard.preview_pour {
+        state
+            .project_history
+            .write()
+            .await
+            .entry(id.clone())
+            .or_default()
+            .record(before, project.clone(), changeset);
+        state.persist_project(project);
+    }
     (
         StatusCode::OK,
         Json(UpdatePourResponse {

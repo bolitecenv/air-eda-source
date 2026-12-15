@@ -625,6 +625,7 @@ pub(crate) async fn preview_length_tune_handler(
 pub(crate) async fn commit_length_tune_handler(
     Path(id): Path<String>,
     State(state): State<AppState>,
+    axum::extract::Query(guard): axum::extract::Query<crate::projects::undo::EditGuard>,
     Json(request): Json<LengthTuneCommitRequest>,
 ) -> impl IntoResponse {
     let mut projects = state.projects.write().await;
@@ -637,7 +638,11 @@ pub(crate) async fn commit_length_tune_handler(
         )
             .into_response();
     };
+    if let Some(error) = guard.stale(project) {
+        return error;
+    }
     let library = state.project_footprints(project).await;
+    let before = project.clone();
     let (run, geometry) = match commit_length_tune_with_settings(
         project,
         (request.x, request.y),
@@ -652,7 +657,14 @@ pub(crate) async fn commit_length_tune_handler(
     };
     let preview = length_tune_response(run, geometry);
     let board = project.board.clone();
-    state.persist_project(project);
+    let revision = state.persist_project(project);
+    state.project_history.write().await.entry(id).or_default().record(
+        before, project.clone(), core_rs::ChangeSet {
+            id: format!("length-tune-{revision}"), author: "pcb-length-tune".into(),
+            rationale: Some("Tune a selected trace span".into()), created_at: String::new(),
+            operations: vec![],
+        },
+    );
     Json(LengthTuneCommitResponse { preview, board }).into_response()
 }
 

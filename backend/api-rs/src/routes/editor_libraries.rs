@@ -2625,7 +2625,7 @@ mod tests {
         assert!(invalid.is_err());
     }
 
-    fn doc(kind: &str, items: Vec<Value>) -> EditorDocument {
+    pub(super) fn doc(kind: &str, items: Vec<Value>) -> EditorDocument {
         finalize(EditorDocument {
             schema: editor_schema(),
             id: if kind == "symbols" {
@@ -3049,3 +3049,6 @@ mod tests {
         assert!((d.items.last().unwrap()["x"].as_f64().unwrap() - 33.3).abs() < 1e-6);
     }
 }
+
+mod item_edits;
+pub use item_edits::edit_library_items;

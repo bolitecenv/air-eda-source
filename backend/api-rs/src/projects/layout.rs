@@ -653,6 +653,7 @@ pub(crate) async fn set_schematic_layout(
 pub(crate) async fn set_module_layout(
     Path((id, module_id)): Path<(String, String)>,
     State(state): State<AppState>,
+    axum::extract::Query(guard): axum::extract::Query<crate::projects::undo::EditGuard>,
     Json(mut patch): Json<SchematicLayoutPatch>,
 ) -> impl IntoResponse {
     let mut projects = state.projects.write().await;
@@ -665,6 +666,9 @@ pub(crate) async fn set_module_layout(
         )
             .into_response();
     };
+    if let Some(error) = guard.stale(project) {
+        return error;
+    }
 
     let graphics = project_symbol_graphics(&state, project);
     migrate::freeze_wires(project, &graphics);

@@ -104,3 +104,5 @@ or the land pattern.
 
 When the schematic is ready for layout, continue with
 `skill://air-eda-manual-routing/SKILL.md`.
+
+Use list_sheet_annotations and edit_sheet_annotations for free text and grouping boxes. Preserve wire annotations. For pin, pad and primitive edits use get_editor_library and edit_library_items only after confirming library scope. See skill://air-eda-editor-operations/SKILL.md.

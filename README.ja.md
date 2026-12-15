@@ -44,6 +44,8 @@
 2. `~/.codex/config.toml`（Windows は `%USERPROFILE%\.codex\config.toml`）に貼り付けて再起動。
 3. エージェントに「`air-eda-local` の `list_projects` を呼んで」と指示。([MCP 接続ガイド →](https://bolitecenv.github.io/air-eda-source/docs/ai-mcp/))
 
+[GUI と MCP の機能比較・PCB 文字の操作例](docs/gui-mcp-parity.md) · [公開ツール一覧](docs/gui-mcp-inventory.md)
+
 ## ダウンロード
 
 解析ソルバーと MCP ランタイム同梱のデスクトップ版を **[GitHub Releases](https://github.com/bolitecenv/air-eda-source/releases)** から入手できます。

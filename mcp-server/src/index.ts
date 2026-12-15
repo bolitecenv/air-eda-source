@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {registerEditorTools} from "./editorTools.js";
 // AIR-eda MCP server — exposes schematic design, parts/library search, and
 // ERC/DRC validation as MCP tools over the api-rs HTTP API (Layer 5).
 //
@@ -137,6 +138,7 @@ Skill revision ${bundle.revision}. Use list_skills and read_skill when resources
 );
 registerSkills(server, skills, bundle.assertCurrent);
 registerWorkflowPrompts(server);
+registerEditorTools(server);
 
 // ── result helpers ─────────────────────────────────────────────────
 
@@ -2954,6 +2956,53 @@ server.registerTool("update_project_info",{
  description:z.string().max(4000).optional(),product_number:shortField,revision:shortField,stage:z.enum(["","Prototype","EVT","DVT","PVT","MP","EOL"]).optional(),author:shortField,organization:shortField,tags:z.array(z.string().trim().min(1).max(40)).max(24).optional(),archived:z.boolean().optional()
  }).strict().optional()})
 },tool(async({project_id,...patch})=>ok(compactInfo(await put(projectInfoPath(project_id),patch)))));
+
+const textLayer = z.enum(["front_silkscreen", "back_silkscreen", "front_fab", "back_fab", "user_comments", "user_drawings"]);
+const textContent = z.string().min(1).describe("Literal PCB text or project template, up to 512 characters after expansion.");
+const textStyle = {
+  text: textContent.optional(),
+  layer: textLayer.optional(),
+  height: z.number().min(2).max(200).optional().describe("Canvas height, default 10 (1 mm)."),
+  thickness: z.number().min(0.5).max(20).optional().describe("Stroke width, default 1.5 (0.15 mm). At most half the height."),
+  rotation: z.number().min(-36000).max(36000).optional().describe("Clockwise degrees."),
+  mirrored: z.boolean().optional().describe("New back layers default to mirrored. Omit to preserve when staying on the same layer."),
+};
+const textPlacement = {
+  ...textStyle, x: z.number().optional(), y: z.number().optional(),
+  allow_overlap: z.boolean().optional().describe("Allow conservative ink bounding box overlaps only after visual review. Does not bypass silk DRC."),
+};
+const textRevision = nonEmptyId.describe("Exact revision string from preview, space search or list. Refresh after any edit.");
+const textProject = {project_id: nonEmptyId};
+const textDetails = {include_strokes: z.boolean().optional().describe("Include rendered stroke points. Use with a single text or small page.")};
+const textHelp = " Native PCB editor text. Board top view, 10 units/mm, x/y at the unrotated top-left anchor. See skill://air-eda-pcb-text/SKILL.md.";
+function boardTextTool<T extends z.ZodRawShape>(name: string, action: string, description: string, fields: T) {
+  server.registerTool(name, {
+    description: description + textHelp,
+    inputSchema: z.object({...textProject, ...fields}).strict(),
+  }, tool(async (args: Record<string, unknown>) => {
+    const {project_id, ...input} = args;
+    return ok(await post(`/api/v1/projects/${encodeURIComponent(String(project_id))}/board/texts`, {...input, action}));
+  }));
+}
+boardTextTool("list_board_texts", "list", "List editable PCB texts, raw and expanded values, bounds, IDs and revision. Optional read-only fields may use part-local coordinates.", {
+  id: nonEmptyId.optional(), layer: textLayer.optional(), include_readonly: z.boolean().optional(),
+  offset: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(200).optional(), ...textDetails,
+});
+boardTextTool("preview_board_text", "preview", "Preview new text (text,x,y) or changes to id without writing. Check can_apply, issues and possible_overlaps. Only silkscreen layers receive silk checks.", {
+  id: nonEmptyId.optional(), ...textPlacement, ...textDetails,
+});
+boardTextTool("find_board_text_space", "find", "Read-only search for a free silkscreen rectangle for text or an existing id. Reuse returned item.x/y and the same style, check can_apply.", {
+  id: nonEmptyId.optional(), ...textStyle, layer: z.enum(["front_silkscreen","back_silkscreen"]).optional(),
+});
+boardTextTool("add_board_text", "add", "Place a new editable PCB text after preview. Returns item.id and new revision.", {
+  ...textPlacement, text: textContent, x: z.number(), y: z.number(), expected_revision: textRevision,
+});
+boardTextTool("update_board_text", "update", "Change only the supplied fields of an editable PCB text after preview.", {
+  ...textPlacement, id: nonEmptyId, expected_revision: textRevision,
+});
+boardTextTool("remove_board_text", "remove", "Remove a single editable PCB text by exact ID. Imported text and component fields are protected.", {
+  id: nonEmptyId, expected_revision: textRevision,
+});
 
 const artworkSettings = z.object({
   source:z.string().max(4200000).optional().describe("Image data URL, base64 encoded SVG/PNG/JPEG/WebP (max 3 MiB). No remote URLs."),

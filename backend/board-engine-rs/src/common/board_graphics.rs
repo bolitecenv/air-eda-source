@@ -55,8 +55,21 @@ pub fn authored_silk_drc(
     library: &HashMap<String, ComponentFootprint>,
 ) -> Vec<ValidationIssue> {
     let mask = build_project_mask(project, library, &resolve_board_pads(project, library));
-    let outline = board_outline_polygon(&project.board);
     let mut issues = super::silk_art::check(project, &mask);
+    issues.extend(legend_drc(project, library, &mask, None));
+    issues
+}
+
+/// Validate a proposed text in isolation using the same policy as full board DRC.
+/// A preview must not report errors from unrelated existing legends.
+pub fn legend_drc(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+    mask: &[RenderMask],
+    candidate: Option<&core_rs::BoardText>,
+) -> Vec<ValidationIssue> {
+    let outline = board_outline_polygon(&project.board);
+    let mut issues = Vec::new();
     if project
         .board
         .soldermask_expansion
@@ -116,9 +129,9 @@ pub fn authored_silk_drc(
     let min_width = policy.map_or(1.5, |p| p.min_line_width);
     let min_mask = policy.map_or(1.0, |p| p.mask_clearance);
     let min_edge = policy.map_or(2.0, |p| p.edge_clearance);
-    let mut authored = project.board.traces.clone();
+    let mut authored = if candidate.is_some() { Vec::new() } else { project.board.traces.clone() };
     let mut text_locations = HashMap::<String, (String, Option<String>)>::new();
-    for text in &project.board.texts {
+    for text in candidate.map(std::slice::from_ref).unwrap_or(&project.board.texts) {
         let layer = crate::common::board_artwork::physical_layer(
             project,
             text.owner_part_id.as_deref(),
@@ -196,7 +209,7 @@ pub fn authored_silk_drc(
                 ),
             );
         }
-        let minimum = mask_gap_within(&mask, side, [a.0, a.1], [b.0, b.1], t.width, min_mask);
+        let minimum = mask_gap_within(mask, side, [a.0, a.1], [b.0, b.1], t.width, min_mask);
         if minimum < min_mask - 1e-6 {
             add(
                 "BOARD_SILK_MASK_CLEARANCE",

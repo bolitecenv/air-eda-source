@@ -7,11 +7,11 @@ import { loadSkills, type Skill } from "./skills.js";
 
 const manifestName = "skill-bundle.json";
 const stages = {
-  schematic: ["schematic-capture"],
+  schematic: ["schematic-capture", "editor-operations"],
   rules: ["manufacturing-profile"],
   placement: ["pcb-placement"],
   fanout: ["hdi-design"],
-  routing: ["power-integrity", "diff-pair-routing", "manual-routing", "length-matching", "routing-recovery"],
+  routing: ["power-integrity", "diff-pair-routing", "manual-routing", "length-matching", "routing-recovery", "editor-operations", "pcb-text"],
   release: ["release-gate"],
 };
 export function stageSkills(stage: unknown) {

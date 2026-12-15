@@ -3912,7 +3912,7 @@ async fn interactive_preview_is_reused_only_for_matching_unchanged_board_and_foo
                 .unwrap()
                 .width = 11.;
         }
-        let response = commit_interactive_route(Path(id), State(state), Json(actual))
+        let response = commit_interactive_route(Path(id), State(state), axum::extract::Query(Default::default()), Json(actual))
             .await
             .into_response();
         let status = response.status();

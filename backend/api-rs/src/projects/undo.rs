@@ -75,110 +75,162 @@ impl ProjectHistory {
     }
 }
 
-pub(crate) async fn undo_project(
-    Path(id): Path<String>,
-    State(state): State<AppState>,
-) -> impl IntoResponse {
-    let mut projects = state.projects.write().await;
-    let Some(project) = projects.get_mut(&id) else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(ErrorResponse {
-                error: format!("project not found: {}", id),
-            }),
-        )
-            .into_response();
-    };
-    let mut histories = state.project_history.write().await;
-    let Some(history) = histories.get_mut(&id) else {
-        return (
-            StatusCode::OK,
-            Json(ChangeSetApplyResponse {
-                project: project.clone(),
-                applied_changeset_id: String::new(),
-            }),
-        )
-            .into_response();
-    };
-    crate::project_activity::remember_history(&id, history);
-    let Some(entry) = history.undo.pop() else {
-        return (
-            StatusCode::OK,
-            Json(ChangeSetApplyResponse {
-                project: project.clone(),
-                applied_changeset_id: String::new(),
-            }),
-        )
-            .into_response();
-    };
+#[derive(Default, serde::Deserialize)]
+pub(crate) struct EditGuard {
+    expected_revision: Option<String>,
+    #[serde(default)]
+    pub(crate) preview_pour: bool,
+}
+impl EditGuard {
+    pub(crate) fn stale(&self, project: &Project) -> Option<axum::response::Response> {
+        self.expected_revision
+            .as_ref()
+            .filter(|r| **r != crate::project_revision(project).to_string())
+            .map(|_| conflict())
+    }
+}
 
-    let undone_id = entry.changeset.id.clone();
-    *project = (*entry.before).clone();
-    refresh_geometric_nets_for_project(&state, project);
-    history.redo.push(entry);
-    let revision = state.persist_project(project);
+fn conflict() -> axum::response::Response {
     (
-        StatusCode::OK,
-        crate::revision_header(revision),
-        Json(ChangeSetApplyResponse {
-            project: project.clone(),
-            applied_changeset_id: undone_id,
+        StatusCode::CONFLICT,
+        Json(ErrorResponse {
+            error: "Project or history changed. Read and preview again.".into(),
         }),
     )
         .into_response()
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Direction {
+    Undo,
+    Redo,
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct HistoryRequest {
+    direction: Direction,
+    expected_revision: String,
+    expected_changeset_id: String,
+}
+
+pub(crate) async fn edit_history(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    let projects = state.projects.read().await;
+    let Some(project) = projects.get(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let histories = state.project_history.read().await;
+    let h = histories.get(&id);
+    let revision = crate::project_revision(project);
+    let describe = |entry: &HistoryEntry, current: &Project| {
+        serde_json::json!({
+            "changeset_id":entry.changeset.id,"author":entry.changeset.author,
+            "rationale":entry.changeset.rationale,"available":crate::project_revision(current)==revision
+        })
+    };
+    Json(serde_json::json!({
+        "revision":revision.to_string(),
+        "undo":h.and_then(|h|h.undo.last()).map(|e|describe(e,&e.after)),
+        "redo":h.and_then(|h|h.redo.last()).map(|e|describe(e,&e.before))
+    }))
+    .into_response()
+}
+
+pub(crate) async fn guarded_history(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Json(req): Json<HistoryRequest>,
+) -> impl IntoResponse {
+    change_history(
+        id,
+        state,
+        matches!(req.direction, Direction::Undo),
+        Some(req),
+    )
+    .await
+}
+pub(crate) async fn undo_project(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    change_history(id, state, true, None).await
+}
 pub(crate) async fn redo_project(
     Path(id): Path<String>,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
+    change_history(id, state, false, None).await
+}
+async fn change_history(
+    id: String,
+    state: AppState,
+    undo: bool,
+    guard: Option<HistoryRequest>,
+) -> axum::response::Response {
     let mut projects = state.projects.write().await;
     let Some(project) = projects.get_mut(&id) else {
         return (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
-                error: format!("project not found: {}", id),
+                error: format!("project not found: {id}"),
             }),
         )
             .into_response();
     };
     let mut histories = state.project_history.write().await;
-    let Some(history) = histories.get_mut(&id) else {
-        return (
-            StatusCode::OK,
-            Json(ChangeSetApplyResponse {
-                project: project.clone(),
-                applied_changeset_id: String::new(),
-            }),
-        )
-            .into_response();
-    };
-    crate::project_activity::remember_history(&id, history);
-    let Some(entry) = history.redo.pop() else {
-        return (
-            StatusCode::OK,
-            Json(ChangeSetApplyResponse {
-                project: project.clone(),
-                applied_changeset_id: String::new(),
-            }),
-        )
-            .into_response();
-    };
-
-    let redone_id = entry.changeset.id.clone();
-    *project = (*entry.after).clone();
-    refresh_geometric_nets_for_project(&state, project);
-    history.undo.push(entry);
-    let revision = state.persist_project(project);
-    (
-        StatusCode::OK,
-        crate::revision_header(revision),
-        Json(ChangeSetApplyResponse {
-            project: project.clone(),
-            applied_changeset_id: redone_id,
-        }),
-    )
-        .into_response()
+    let history = histories.get_mut(&id);
+    if let Some(req) = &guard {
+        let Some(top) =
+            history
+                .as_deref()
+                .and_then(|h| if undo { h.undo.last() } else { h.redo.last() })
+        else {
+            return conflict();
+        };
+        let revision = crate::project_revision(project);
+        let saved = if undo { &top.after } else { &top.before };
+        if req.expected_changeset_id != top.changeset.id
+            || req.expected_revision != revision.to_string()
+            || crate::project_revision(saved) != revision
+        {
+            return conflict();
+        }
+    }
+    let mut applied_changeset_id = String::new();
+    let mut revision = None;
+    if let Some(history) = history {
+        crate::project_activity::remember_history(&id, history);
+        let (from, to) = if undo {
+            (&mut history.undo, &mut history.redo)
+        } else {
+            (&mut history.redo, &mut history.undo)
+        };
+        if let Some(entry) = from.pop() {
+            applied_changeset_id = entry.changeset.id.clone();
+            *project = if undo {
+                (*entry.before).clone()
+            } else {
+                (*entry.after).clone()
+            };
+            refresh_geometric_nets_for_project(&state, project);
+            to.push(entry);
+            revision = Some(state.persist_project(project));
+        }
+    }
+    if guard.is_some() {
+        return Json(serde_json::json!({"revision":revision.unwrap().to_string(),"applied_changeset_id":applied_changeset_id})).into_response();
+    }
+    let body = Json(ChangeSetApplyResponse {
+        project: project.clone(),
+        applied_changeset_id,
+    });
+    match revision {
+        Some(r) => (crate::revision_header(r), body).into_response(),
+        None => body.into_response(),
+    }
 }
 
 #[cfg(test)]

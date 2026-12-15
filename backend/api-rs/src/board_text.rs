@@ -1,4 +1,5 @@
-//! Read-only geometry for user-authored PCB legends, plus RefDes placement tools.
+//! User-authored PCB legends and RefDes placement tools.
+pub(crate) mod commands;
 use crate::auth::State;
 use crate::projects::apply_changeset_to_project;
 use crate::{AppState, ErrorResponse};
@@ -22,6 +23,15 @@ pub(crate) struct TextGeometryRequest {
     mirrored: bool,
 }
 impl TextGeometryRequest {
+    fn render(&self, expanded: &str) -> Result<BoardText, String> {
+        self.validate()?;
+        if expanded.trim().is_empty() || expanded.chars().count() > 512 {
+            return Err("Expanded PCB text must have 1–512 characters".into());
+        }
+        let mut result = author_text(expanded, self.size, self.thickness, self.rotation, self.mirrored)?;
+        result.text.clone_from(&self.text);
+        Ok(result)
+    }
     fn validate(&self) -> Result<(), &'static str> {
         if self.text.trim().is_empty()
             || self.text.chars().count() > 512
@@ -53,21 +63,7 @@ pub(crate) async fn text_geometry(
         let Some(p) = projects.get(&id) else {return failure(StatusCode::NOT_FOUND, "Project not found".into())};
         p.info.expand(&p.name,&request.text)
     };
-    if expanded.trim().is_empty() || expanded.chars().count()>512 {
-        return failure(StatusCode::UNPROCESSABLE_ENTITY,"Expanded PCB text must have 1–512 characters".into());
-    }
-    if let Err(error) = request.validate() {
-        return failure(StatusCode::UNPROCESSABLE_ENTITY, error.into());
-    }
-    match tokio::task::spawn_blocking(move || {
-        author_text(
-            &expanded,
-            request.size,
-            request.thickness,
-            request.rotation,
-            request.mirrored,
-        ).map(|mut result| { result.text=request.text;result })
-    })
+    match tokio::task::spawn_blocking(move || request.render(&expanded))
     .await
     {
         Ok(Ok(text)) => Json(text).into_response(),

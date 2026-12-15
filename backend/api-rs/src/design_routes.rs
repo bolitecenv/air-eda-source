@@ -1,5 +1,5 @@
 #[path = "silk_art.rs"]
-mod silk_art;
+pub(crate) mod silk_art;
 #[path = "official_3d/mod.rs"]
 pub(crate) mod official_3d;
 #[path = "library_models.rs"]
@@ -246,6 +246,10 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
             get(get_editor_document).put(save_editor_document),
         )
         .route(
+            "/api/v1/projects/:project_id/editor-libraries/:kind/:id/item-edits",
+            post(edit_library_items),
+        )
+        .route(
             "/api/v1/projects/:project_id/editor-libraries/:kind/:id/commands",
             post(command_editor_document),
         )
@@ -263,6 +267,7 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
             "/api/v1/projects/:id/schematic/symbol-units/preview",
             post(preview_symbol_units),
         )
+        .route("/api/v1/projects/:id/edit-history", get(undo::edit_history).post(undo::guarded_history))
         .route("/api/v1/projects/:id/undo", post(undo_project))
         .route("/api/v1/projects/:id/redo", post(redo_project))
         .route(
@@ -272,6 +277,10 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/v1/projects/:id/board/artwork",
             post(silk_art::handle).layer(axum::extract::DefaultBodyLimit::max(6*1024*1024)),
+        )
+        .route(
+            "/api/v1/projects/:id/board/texts",
+            post(board_text::commands::handle),
         )
         .route(
             "/api/v1/projects/:id/board/text-geometry",

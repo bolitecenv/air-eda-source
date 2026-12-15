@@ -44,6 +44,8 @@ Schematic, multi-layer PCB, 3D view, SPICE simulation, DC/thermal/3D FDTD solver
 2. Paste into `~/.codex/config.toml` (`%USERPROFILE%\.codex\config.toml` on Windows) and restart.
 3. Ask your agent to call `list_projects` on `air-eda-local`. ([Full MCP guide →](https://bolitecenv.github.io/air-eda-source/en/docs/ai-mcp/))
 
+[GUI and MCP comparison with PCB text examples (Japanese)](docs/gui-mcp-parity.md) · [Tool inventory](docs/gui-mcp-inventory.md)
+
 ## Download
 
 Get the desktop installer (bundles local solvers + MCP runtime) from **[GitHub Releases](https://github.com/bolitecenv/air-eda-source/releases)**:

@@ -18,3 +18,7 @@ description: Match DDR byte lanes, clocks and chip-to-chip paths in AIR-EDA. Use
 7. When space runs out, reconstruct a straight section in a freer channel, then retune. Prefer fewer, wider excursions with adequate spacing. Avoid repeated tiny corners or tightly coupled parallel folds. After dragging a branch or via inspect every incident endpoint on every layer.
 
 Re-read lengths, connectivity, `run_board_design_check`, `run_board_integrity_check` and `run_validation`. Report each group's target, tolerance, measured spread, unmatched paths and opens. Equal planar lengths alone do not verify timing. Include layer velocities, vertical travel and package delays only when known.
+
+## Tune a selected interval
+
+For a single straight or curved run use tune_trace_span with the saved trace_id, start at the user's click, and end at the cursor. Both points use board units. Use target_mm for the whole-net target or 0 for free drag. Set tolerance_mm, min_amplitude_mm, max_amplitude_mm, spacing_mm and radius_percent explicitly when specified. Prefer 100 percent radius for smooth reversals. Review the selected run, teeth, delta and available clearance. Repeat with commit_token from review_token. Re-read the resulting arc IDs, connectivity, actual lengths and DRC. For constructing a new approach see route_bezier in skill://air-eda-editor-operations/SKILL.md.

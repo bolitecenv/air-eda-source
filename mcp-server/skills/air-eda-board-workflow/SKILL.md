@@ -187,3 +187,7 @@ disposition. Never tell the user the board is ready because auto-route finished 
 check is clean.
 
 For board logos and bitmap or vector legends, read skill://air-eda-silk-artwork/SKILL.md.
+
+For editable PCB lettering and project variable legends, read skill://air-eda-pcb-text/SKILL.md.
+
+Read skill://air-eda-editor-operations/SKILL.md before using native routing gestures, pour changes, guarded undo/redo or canonical library edits. Read get_edit_history again before each single-step undo or redo.

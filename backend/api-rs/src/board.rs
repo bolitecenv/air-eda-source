@@ -1620,6 +1620,7 @@ pub(crate) async fn preview_drag_route(
 pub(crate) async fn commit_interactive_route(
     Path(id): Path<String>,
     State(state): State<AppState>,
+    axum::extract::Query(guard): axum::extract::Query<crate::projects::undo::EditGuard>,
     Json(request): Json<InteractiveRouteRequest>,
 ) -> impl IntoResponse {
     let mut projects = state.projects.write().await;
@@ -1632,6 +1633,9 @@ pub(crate) async fn commit_interactive_route(
         )
             .into_response();
     };
+    if let Some(error) = guard.stale(project) {
+        return error;
+    }
     let cache_key = interactive_cache_key(project, &request);
     let library = state.project_footprints(project).await;
     let geometry = interactive_geometry_fingerprint(project, &library);
