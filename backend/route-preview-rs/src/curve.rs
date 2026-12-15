@@ -6,8 +6,16 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Curve {
-    Arc { sweep_deg: f64 },
-    Rounded { radius_mm: f64 },
+    Arc {
+        sweep_deg: f64,
+    },
+    /// Longitudinal and transverse offsets in units of the snapped chord.
+    Bezier {
+        handles: [[f64; 2]; 2],
+    },
+    Rounded {
+        radius_mm: f64,
+    },
 }
 
 type Point = (f64, f64);
@@ -70,6 +78,58 @@ pub fn arc(scene: &Scene, width: f64, a: Point, b: Point, sweep_deg: f64) -> Opt
     }
     let s = segment(a, b, (sweep_deg.to_radians() / 4.).tan());
     clear(scene, width, &s).then(|| vec![s])
+}
+
+/// Route from the actual snapped endpoints. Both handles are in the
+/// chord frame so a pad snap cannot leave a gap or detach a handle.
+/// Ordered longitudinal coordinates prevent loops and cusps.
+pub fn bezier(
+    scene: &Scene,
+    width: f64,
+    a: Point,
+    b: Point,
+    handles: [[f64; 2]; 2],
+) -> Option<Vec<Segment>> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    if !width.is_finite()
+        || width <= 0.
+        || dx.hypot(dy) < 1e-6
+        || handles[0][0] > handles[1][0]
+        || handles
+            .iter()
+            .any(|[x, y]| !(0.05..=0.95).contains(x) || !(-1.5..=1.5).contains(y))
+    {
+        return None;
+    }
+    let control = |[x, y]: [f64; 2]| (a.0 + x * dx - y * dy, a.1 + x * dy + y * dx);
+    let template = BoardTrace {
+        id: String::new(),
+        layer: String::new(),
+        net_name: None,
+        width,
+        x1: a.0,
+        y1: a.1,
+        x2: b.0,
+        y2: b.1,
+        bulge: 0.,
+    };
+    let arcs = crate::bezier::cubic(&template, [a, control(handles[0]), control(handles[1]), b])?;
+    let mut path = Vec::with_capacity(arcs.len());
+    for t in arcs {
+        let from = (t.x1, t.y1);
+        let to = (t.x2, t.y2);
+        let s = segment(from, to, t.bulge);
+        let legal = if s.bulge == 0. {
+            scene.segment_is_clear(from, to) && scene.segment_clears_outline(from, to)
+        } else {
+            clear(scene, width, &s)
+        };
+        if !legal {
+            return None;
+        }
+        path.push(s);
+    }
+    Some(path)
 }
 
 /// Keep at least half of each original leg for its other corner. If no
@@ -138,6 +198,28 @@ mod tests {
             edge: 0.5,
             own_copper: vec![],
         }
+    }
+
+    #[test]
+    fn bezier_checks_the_curve_and_rejects_crossed_handles() {
+        let mut s = scene();
+        let handles = [[0.3, 0.4], [0.7, -0.4]];
+        let draw = |scene: &Scene, h| bezier(scene, 0.8, (0., 0.), (40., 0.), h);
+        let path = draw(&s, handles).unwrap();
+        assert!(path.iter().any(|t| t.bulge > 0.) && path.iter().any(|t| t.bulge < 0.));
+        assert_eq!((path[0].x1, path.last().unwrap().x2), (0., 40.));
+        assert!(draw(&s, [handles[1], handles[0]]).is_none());
+        assert!(draw(&s, [[0.3, f64::NAN], handles[1]]).is_none());
+        s.keepouts.push((
+            CopperShape::Capsule {
+                a: (9.625, 4.5),
+                b: (9.625, 4.5),
+                r: 0.8,
+            },
+            0.5,
+        ));
+        assert!(draw(&s, handles).is_none());
+        assert!(draw(&s, [[0.3, 0.], [0.7, 0.]]).is_some());
     }
 
     #[test]

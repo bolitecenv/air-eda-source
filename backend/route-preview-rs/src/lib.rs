@@ -2,6 +2,7 @@
 //! No I/O, project mutations, threads or browser-specific geometry implementation.
 use serde::{Deserialize, Serialize};
 pub mod astar;
+pub mod bezier;
 pub mod bus;
 pub mod copper;
 pub mod curve;
@@ -105,6 +106,9 @@ impl Snapshot {
                     .keepouts
                     .retain(|(shape, _)| !excluded(shape));
             }
+        }
+        if let Some(curve::Curve::Bezier { handles }) = self.curve {
+            return Some(curve::bezier(&scene, self.width, self.start, end, handles).unwrap_or_default());
         }
         if let Some(curve::Curve::Arc { sweep_deg }) = self.curve {
             return Some(curve::arc(&scene, self.width, self.start, end, sweep_deg).unwrap_or_default());

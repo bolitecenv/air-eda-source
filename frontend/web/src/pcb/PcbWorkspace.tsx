@@ -20,6 +20,7 @@ import { PcbDesignRulesPanel } from './panels/PcbDesignRulesPanel';
 import { drcReviewCounts, groupDrcIssues } from './drcCheckModel';
 import { DrcCounts, PcbDrcPanel, type DrcPanelMode } from './PcbDrcPanel';
 import type { BoardIssueMarker } from './pcbaCheckModel';
+import { BezierHandles, arch, sBend } from './routing/BezierHandles';
 import { PcbLengthMatchPanel } from './panels/PcbLengthMatchPanel';
 import { PcbManufacturing } from './panels/PcbManufacturing';
 import { PcbNetlistModal } from './panels/PcbNetlistModal';
@@ -341,6 +342,17 @@ export function PcbWorkspace(props: Props) {
   const adaptiveStep = adaptiveGridStep(controller.gridSize, zoomLevel);
   const visibleGridStep = autoGridSnapByZoom ? adaptiveStep : controller.gridSize;
   const majorGridStep = visibleGridStep * 5;
+  useEffect(() => {
+    if (viewOnly || controller.activeTool !== 'route' || !controller.bezierEnd) return;
+    const onCurveKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'Enter' && e.key !== ' ') || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey
+        || e.isComposing || (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable=true]')) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!e.repeat) controller.confirmBezier();
+    };
+    window.addEventListener('keydown', onCurveKey, true);
+    return () => window.removeEventListener('keydown', onCurveKey, true);
+  }, [controller.activeTool, controller.bezierEnd, controller.confirmBezier, viewOnly]);
   const cursorScale = 1 / Math.max(0.05, zoomLevel);
   const screenUnitsPerPixel = screenWidth > 0 ? viewport.width / screenWidth : cursorScale;
   // The grid and copper must cover the same area during compositor pans.
@@ -422,7 +434,13 @@ export function PcbWorkspace(props: Props) {
     const timer = window.setTimeout(() => controller.setStatus(''), 4000);
     return () => window.clearTimeout(timer);
   }, [statusIsError, controller.status, controller.setStatus]);
-  const routeHint = controller.activeTool === 'route' && controller.routeInProgress
+  const routeHint = controller.activeTool === 'route' && controller.bezierEnd
+    ? controller.bezierBlocked
+      ? uiText('経路を確保できません。水色の丸をドラッグするか終点を選び直してください', 'No clear route. Drag the cyan handles or pick another endpoint.')
+      : uiText('水色の丸で調整 ／ Enter・Space・空白のダブルクリックで確定 ／ Escで中止', 'Drag handles / Enter, Space or double-click empty space to commit / Esc to cancel')
+    : controller.activeTool === 'route' && controller.curveMode === 'bezier' && controller.routeInProgress
+    ? uiText('終点をクリックすると曲線を調整できます ／ Esc: 中止', 'Click an endpoint to adjust the curve / Esc: Cancel')
+    : controller.activeTool === 'route' && controller.routeInProgress
     ? controller.pendingViaPreview
       ? controller.pendingViaPreview.violation
         ? uiText(
@@ -1107,6 +1125,12 @@ export function PcbWorkspace(props: Props) {
                   analysisPan.current = { x: event.clientX, y: event.clientY, moved: false, part: controller.parts.some(p => p.id === part) ? part : null };
                 }}
                 onMouseDown={onMouseDown}
+                onDoubleClick={event => {
+                  if (viewOnly || controller.activeTool !== 'route' || !controller.bezierEnd
+                    || event.button !== 0 || (event.target as Element).closest('[data-bezier-editor]')) return;
+                  const point = toCanvasPoint(event);
+                  if (point) controller.confirmBezierOnBackground(point.x, point.y, point.unitsPerPixel);
+                }}
                 onMouseMoveCapture={({ clientX, clientY, buttons }) => {
                   if (!viewOnly) lastPointer.current = { clientX, clientY, buttons };
                 }}
@@ -1548,6 +1572,10 @@ export function PcbWorkspace(props: Props) {
                     strokeLinecap="round"
                   />
                 ))}
+                {!viewOnly && controller.activeTool === 'route' && controller.curveMode === 'bezier' && controller.pendingStart && controller.bezierEnd && (
+                  <BezierHandles start={controller.pendingStart} end={controller.bezierEnd} scale={screenUnitsPerPixel}
+                    handles={controller.bezierHandles} update={controller.setBezierHandles} blocked={controller.bezierBlocked} />
+                )}
                 {controller.activeTool === 'route' && controller.pendingViaPreview ? (
                   <g className="pcb-route-via-preview" pointerEvents="none">
                     {controller.pendingViaPreview.violation ? (
@@ -1607,9 +1635,13 @@ export function PcbWorkspace(props: Props) {
                 ) : null}
 
                 {/* Tune preview drawn LAST so it stays on top of parts/silk. */}
-                {controller.tuneRun && controller.tunePreview && controller.tunePreview.teeth > 0 ? (
+                {controller.tuneRun && controller.tunePreview ? (
                   <g className="pcb-tune-preview" pointerEvents="none">
-                    <polyline
+                    <g fill={controller.tunePreview.teeth ? '#22d3ee' : '#fbbf24'} stroke="#112233" strokeWidth={screenUnitsPerPixel}>
+                      <circle cx={controller.tuneRun.x0} cy={controller.tuneRun.y0} r={4 * screenUnitsPerPixel} />
+                      <circle cx={controller.tuneRun.x1} cy={controller.tuneRun.y1} r={4 * screenUnitsPerPixel} />
+                    </g>
+                    {controller.tunePreview.teeth > 0 && <polyline
                       points={controller.tunePreview.pts
                         .map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`)
                         .join(' ')}
@@ -1618,7 +1650,7 @@ export function PcbWorkspace(props: Props) {
                       strokeWidth={Math.max(2.6, controller.tuneRun.width)}
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                    />
+                    />}
                   </g>
                 ) : null}
 
@@ -1739,6 +1771,7 @@ export function PcbWorkspace(props: Props) {
                   return (
                     <div className="pcb-tune-hud-overlay" style={{ left: screenX, top: screenY }}>
                       <span className="pcb-tune-hud-current">{controller.tuneHud.current.toFixed(1)}</span>
+                      {controller.tuneHud.target === 0 ? ' mm' : <>
                       <span className="pcb-tune-hud-target"> / {controller.tuneHud.target.toFixed(1)}mm</span>
                       <span
                         className={
@@ -1747,7 +1780,7 @@ export function PcbWorkspace(props: Props) {
                       >
                         {' '}Δ{controller.tuneHud.delta >= 0 ? '+' : ''}
                         {controller.tuneHud.delta.toFixed(1)}
-                      </span>
+                      </span></>}
                     </div>
                   );
                 })()
@@ -2027,15 +2060,31 @@ export function PcbWorkspace(props: Props) {
                       </button>
                     ))}
                   </div>
-                  <div className="pcb-mode-row" style={{ gridTemplateColumns: '1fr 1fr', marginTop: 6 }}>
-                    {(['arc', 'rounded'] as const).map((mode) => (
+                  <div className="pcb-mode-row" style={{ gridTemplateColumns: '1fr 1fr 1fr', marginTop: 6 }}>
+                    {(['arc', 'rounded', 'bezier'] as const).map((mode) => (
                       <button key={mode} type="button" aria-pressed={controller.curveMode === mode}
                         className={`pcb-mode-button ${controller.curveMode === mode ? 'pcb-mode-button-active' : ''}`}
                         onClick={() => controller.setCurveMode(mode)}>
-                        {mode === 'arc' ? uiText('円弧', 'Arc') : uiText('角丸', 'Rounded')}
+                        {mode === 'arc' ? uiText('円弧', 'Arc') : mode === 'bezier' ? uiText('ベジェ', 'Bézier') : uiText('角丸', 'Rounded')}
                       </button>
                     ))}
                   </div>
+                  {controller.curveMode === 'bezier' && (
+                    <div className="pcb-setting-stack">
+                      <p className="pcb-layer-help">{uiText('始点と終点をクリックし、水色の丸をドラッグして調整。Enter で確定、Esc で中止。', 'Click start and end, then drag the cyan handles. Enter to commit, Esc to cancel.')}</p>
+                      <div className="pcb-mode-row" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+                        <button type="button" className="pcb-mode-button" onClick={() => controller.setBezierHandles(sBend)}>{uiText('S字', 'S-bend')}</button>
+                        <button type="button" className="pcb-mode-button" onClick={() => controller.setBezierHandles(arch)}>{uiText('アーチ', 'Arch')}</button>
+                        <button type="button" className="pcb-mode-button" onClick={() => controller.setBezierHandles(([a,b]) => [[a[0],-a[1]],[b[0],-b[1]]])}>{uiText('反転', 'Flip')}</button>
+                      </div>
+                      {controller.bezierEnd && <>
+                        {controller.bezierBlocked && <p role="alert">{uiText('経路を確保できません。ハンドルか終点を調整してください。', 'No clear route. Adjust the handles or endpoint.')}</p>}
+                        <button type="button" className="pcb-sync-button pcb-sync-button-primary" aria-keyshortcuts="Enter Space" onClick={controller.confirmBezier}
+                          disabled={controller.bezierBlocked || !controller.previewSegments.length}>{uiText('曲線を確定', 'Commit curve')} (Enter / Space)</button>
+                        <button type="button" className="pcb-mode-button" onClick={controller.resetBezierEnd}>{uiText('終点を選び直す', 'Pick another end')}</button>
+                      </>}
+                    </div>
+                  )}
                   {controller.curveMode === 'arc' && (
                     <div className="pcb-setting-stack">
                       <label className="pcb-setting-row" htmlFor="pcb-arc-sweep">

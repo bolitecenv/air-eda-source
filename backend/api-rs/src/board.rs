@@ -845,6 +845,10 @@ fn interactive_route_segments(
     let scene = quick_route_scene(project, pads, resolved);
     let mut leg = engine_leg(pads, resolved);
     use route_preview_rs::curve::{self, Curve};
+    if let Some(Curve::Bezier { handles }) = resolved.curve {
+        return curve::bezier(&scene, resolved.width, (leg.start.x, leg.start.y),
+            (leg.end.x, leg.end.y), handles);
+    }
     if let Some(Curve::Arc { sweep_deg }) = resolved.curve {
         return curve::arc(&scene, resolved.width, (leg.start.x, leg.start.y),
             (leg.end.x, leg.end.y), sweep_deg);

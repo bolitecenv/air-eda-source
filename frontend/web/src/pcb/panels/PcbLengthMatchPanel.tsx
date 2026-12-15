@@ -17,6 +17,74 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
   const cap = (sign: number, turn: number) => `${arc(radius, sign * radius, turn)} h${flat} ${arc(radius, -sign * radius, turn)}`;
   return (
     <>
+      <h4 className="pcb-right-nav-subtitle">{uiText('ミアンダ配線', 'Meander tuning')}</h4>
+      <div className="pcb-length-match">
+        <p className="pcb-setting-hint">
+          {uiText(
+            '直線やベジェ配線をクリックし、配線に沿ってドラッグした区間だけを蛇行させます。配線から離す距離で振幅を調整します。',
+            'Drag along a straight or curved track to choose the span. Drag across it to adjust amplitude.',
+          )}
+        </p>
+        <label className="pcb-setting-row" htmlFor="pcb-tune-target">
+          <span>{uiText('ターゲット長 (mm)', 'Target length (mm)')}</span>
+          <input
+            id="pcb-tune-target"
+            className="pcb-text-input"
+            value={controller.lengthTuneTarget}
+            onChange={(event) => controller.setLengthTuneTarget(event.target.value)}
+            placeholder={uiText('空欄で自由調整','Blank for free tuning')}
+            title={uiText('ネット全長、ネット未指定なら選択した線の長さ', 'Target net length or selected line length if unassigned')}
+          />
+        </label>
+        <label className="pcb-setting-row" htmlFor="pcb-tune-tolerance">
+          <span>Tolerance (mm)</span>
+          <input
+            id="pcb-tune-tolerance"
+            className="pcb-text-input"
+            value={controller.lengthTuneTolerance}
+            onChange={(event) => controller.setLengthTuneTolerance(event.target.value)}
+          />
+        </label>
+        <strong>{uiText('ミアンダ形状', 'Meander geometry')}</strong>
+        {valid && (
+          <svg role="img" aria-label={uiText('円弧折り返しの寸法例', 'Rounded meander dimensions')}
+            width="100%" height="112" viewBox={`${-pitch} ${-height * 1.22} ${span + 2 * pitch} ${height * 2.44}`}>
+            <path d={`M${-pitch} 0 H${span + pitch}`} stroke="currentColor" opacity=".35" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+            <path d={`M${-pitch} 0 H0 ${arc(radius, radius, 1)} v${leg} ${cap(1, 0)}
+              v${-2 * (height - radius)} ${cap(-1, 1)} v${leg} ${arc(radius, radius, 0)} h${pitch}`}
+              fill="none" stroke="#e57551" strokeWidth="5" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          </svg>
+        )}
+        {([
+          ['min_amplitude_mm', uiText('最小振幅 (mm)', 'Min amplitude (mm)')],
+          ['max_amplitude_mm', uiText('最大振幅 (mm)', 'Max amplitude (mm)')],
+          ['spacing_mm', uiText('中心間隔 (mm)', 'Pitch (mm)')],
+          ['radius_percent', uiText('折り返し半径 (%)', 'Bend radius (%)')],
+        ] as const).map(([key, label]) => (
+          <label className="pcb-setting-row" key={key}>
+            <span>{label}</span>
+            <input className="pcb-text-input" type="number" min={key === 'radius_percent' ? 1 : 0.01}
+              max={key === 'radius_percent' ? 100 : undefined} step={key === 'radius_percent' ? 1 : 0.01}
+              value={meander[key]} onChange={event => setMeander({ ...meander, [key]: event.target.value })} />
+          </label>
+        ))}
+        <p className="pcb-setting-hint">{valid
+          ? uiText(`半径 ${radius.toFixed(3)} mm。100% で半円。ドラッグした側から交互に折り返します。`, `Radius ${radius.toFixed(3)} mm. 100% gives semicircles. Drag to choose the first side.`)
+          : uiText('振幅と半径を確認してください。最大振幅は直径以上に設定します。', 'Check amplitude and radius. Maximum amplitude must cover the bend diameter.')}</p>
+        {controller.tunePreview && controller.tunePreview.teeth > 0 && (
+          <output className="pcb-setting-hint">
+            {uiText('選択区間', 'Selected span')} {(controller.tunePreview.runLen / 10).toFixed(2)} mm → {(controller.tunePreview.fullLen / 10).toFixed(2)} mm<br />
+            {uiText('折り返し', 'Turns')} {controller.tunePreview.teeth} · {uiText('振幅', 'Amplitude')} {(controller.tunePreview.amplitude / 10).toFixed(3)} mm
+          </output>
+        )}
+        {controller.tunePreview?.teeth === 0 && (
+          <output className="pcb-setting-hint">
+            {uiText('黄色の点の間に折り返しが入りません。配線に沿って範囲を広げるか、間隔・目標長を調整してください。', 'No turn fits between the yellow markers. Extend the span or adjust the spacing or target.')}
+          </output>
+        )}
+        <p className="pcb-tune-instructions">{uiText('マウスを離して確定 · Esc で中止', 'Release to commit · Esc to cancel')}</p>
+      </div>
+
       <h4 className="pcb-right-nav-subtitle">{uiText('等長配線 (Length Match)', 'Length Match')}</h4>
       <div className="pcb-length-match">
         <p className="pcb-setting-hint">
@@ -128,68 +196,6 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
             </ul>
           </div>
         ) : null}
-      </div>
-
-      <h4 className="pcb-right-nav-subtitle">{uiText('インタラクティブ等長配線 (KiCad風)', 'Interactive Length Tuning (KiCad style)')}</h4>
-      <div className="pcb-length-match">
-        <p className="pcb-setting-hint">
-          {uiText(
-            'ターゲット長を指定し、配線の途中（直線セグメント）をクリック→ドラッグでミアンダに変換。マウス移動で振幅を調整し、現在長/目標/差分をライブ表示します。',
-            'Set a target length, then click and drag along a straight trace segment to insert meanders. Move the mouse to adjust amplitude with live current/target/delta feedback.',
-          )}
-        </p>
-        <label className="pcb-setting-row" htmlFor="pcb-tune-target">
-          <span>{uiText('ターゲット長 (mm)', 'Target length (mm)')}</span>
-          <input
-            id="pcb-tune-target"
-            className="pcb-text-input"
-            value={controller.lengthTuneTarget}
-            onChange={(event) => controller.setLengthTuneTarget(event.target.value)}
-            placeholder="ex: 26"
-            title={uiText('この長さに揃える目標値。クリックしたネットが目標未満のときだけミアンダを追加できます', 'Target length to match. Meanders can only be added when the clicked net is shorter than this target')}
-          />
-        </label>
-        <label className="pcb-setting-row" htmlFor="pcb-tune-tolerance">
-          <span>Tolerance (mm)</span>
-          <input
-            id="pcb-tune-tolerance"
-            className="pcb-text-input"
-            value={controller.lengthTuneTolerance}
-            onChange={(event) => controller.setLengthTuneTolerance(event.target.value)}
-          />
-        </label>
-        <strong>{uiText('ミアンダ形状', 'Meander geometry')}</strong>
-        {valid && (
-          <svg role="img" aria-label={uiText('円弧折り返しの寸法例', 'Rounded meander dimensions')}
-            width="100%" height="112" viewBox={`${-pitch} ${-height * 1.22} ${span + 2 * pitch} ${height * 2.44}`}>
-            <path d={`M${-pitch} 0 H${span + pitch}`} stroke="currentColor" opacity=".35" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
-            <path d={`M${-pitch} 0 H0 ${arc(radius, radius, 1)} v${leg} ${cap(1, 0)}
-              v${-2 * (height - radius)} ${cap(-1, 1)} v${leg} ${arc(radius, radius, 0)} h${pitch}`}
-              fill="none" stroke="#e57551" strokeWidth="5" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-          </svg>
-        )}
-        {([
-          ['min_amplitude_mm', uiText('最小振幅 (mm)', 'Min amplitude (mm)')],
-          ['max_amplitude_mm', uiText('最大振幅 (mm)', 'Max amplitude (mm)')],
-          ['spacing_mm', uiText('中心間隔 (mm)', 'Pitch (mm)')],
-          ['radius_percent', uiText('折り返し半径 (%)', 'Bend radius (%)')],
-        ] as const).map(([key, label]) => (
-          <label className="pcb-setting-row" key={key}>
-            <span>{label}</span>
-            <input className="pcb-text-input" type="number" min={key === 'radius_percent' ? 1 : 0.01}
-              max={key === 'radius_percent' ? 100 : undefined} step={key === 'radius_percent' ? 1 : 0.01}
-              value={meander[key]} onChange={event => setMeander({ ...meander, [key]: event.target.value })} />
-          </label>
-        ))}
-        <p className="pcb-setting-hint">{valid
-          ? uiText(`半径 ${radius.toFixed(3)} mm。100% で半円。ドラッグした側から交互に折り返します。`, `Radius ${radius.toFixed(3)} mm. 100% gives semicircles. Drag to choose the first side.`)
-          : uiText('振幅と半径を確認してください。最大振幅は直径以上に設定します。', 'Check amplitude and radius. Maximum amplitude must cover the bend diameter.')}</p>
-        {controller.tunePreview && controller.tunePreview.teeth > 0 && (
-          <output className="pcb-setting-hint">
-            {uiText('折り返し', 'Turns')} {controller.tunePreview.teeth} · {uiText('振幅', 'Amplitude')} {(controller.tunePreview.amplitude / 10).toFixed(3)} mm
-          </output>
-        )}
-        <p className="pcb-tune-instructions">{uiText('クリック: セグメント選択 · ドラッグ: ミアンダ成長 · リリース: 確定', 'Click: select segment · Drag: grow meanders · Release: commit')}</p>
       </div>
 
       <h4 className="pcb-right-nav-subtitle">{uiText('差動ペア等長配線', 'Differential Pair Length Match')}</h4>

@@ -9,6 +9,7 @@
 // match never creates a short or escapes the outline.
 
 mod reconstruct;
+mod span;
 use super::*;
 use crate::common::footprint::*;
 use crate::common::geometry::*;
@@ -307,6 +308,9 @@ fn arc_pts(center: (f64, f64), from: (f64, f64), to: (f64, f64), steps: usize) -
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MeanderSettings {
+    /// Raw mouse-down in canvas units. Omit for legacy whole-run tuning.
+    #[serde(default)]
+    pub start: Option<[f64; 2]>,
     pub min_amplitude_mm: f64,
     pub max_amplitude_mm: f64,
     pub spacing_mm: f64,
@@ -315,6 +319,7 @@ pub struct MeanderSettings {
 impl Default for MeanderSettings {
     fn default() -> Self {
         Self {
+            start: None,
             min_amplitude_mm: 0.1,
             max_amplitude_mm: 1.,
             spacing_mm: 0.6,
@@ -348,6 +353,7 @@ pub struct LengthTuneRun {
 /// Result of computing the curved meander for one tuning drag.
 #[derive(Debug)]
 pub struct MeanderGeometry {
+    edit: Option<span::Edit>,
     /// Tessellated polyline from run start to run end (canvas units).
     pub points: Vec<(f64, f64)>,
     // Exact centreline for persistence. Samples are display-only.
@@ -391,6 +397,16 @@ pub fn resolve_length_tune_run(
     trace_id: Option<&str>,
     visible_layers: Option<&[String]>,
 ) -> Result<LengthTuneRun, String> {
+    resolve_run(project, pointer, trace_id, visible_layers, false)
+}
+
+fn resolve_run(
+    project: &Project,
+    pointer: (f64, f64),
+    trace_id: Option<&str>,
+    visible_layers: Option<&[String]>,
+    span: bool,
+) -> Result<LengthTuneRun, String> {
     if !pointer.0.is_finite() || !pointer.1.is_finite() {
         return Err("pointer coordinates must be finite".to_string());
     }
@@ -404,37 +420,32 @@ pub fn resolve_length_tune_run(
             .unwrap_or(true)
     };
     let normalise = |trace: &BoardTrace| -> Option<LengthTuneRun> {
-        let net = trace.net_name.clone()?;
-        if trace.bulge != 0.
-            || net.is_empty()
+        let net = trace.net_name.clone().unwrap_or_default();
+        let copper = is_persisted_copper_layer(project, &trace.layer);
+        let silk = matches!(trace.layer.as_str(), "front_silkscreen" | "back_silkscreen");
+        // Unassigned lines require an explicit pick. Never group them as one net.
+        if (!span && trace.bulge != 0.)
             || !is_visible(trace)
-            || !is_persisted_copper_layer(project, &trace.layer)
+            || (net.is_empty() && trace_id.is_none())
+            || !(copper || (silk && net.is_empty()))
+            || !trace.width.is_finite()
+            || trace.width <= 0.
+            || (copper && trace.width < minimum_width)
+            || !trace.length().is_finite()
+            || trace.length()
+                < if span {
+                    1e-6
+                } else {
+                    LENGTH_TUNE_MIN_RUN_LENGTH
+                }
         {
             return None;
         }
-        if !trace.width.is_finite() || trace.width <= 0.0 || trace.width < minimum_width {
-            return None;
-        }
-        let horizontal = trace.y1 == trace.y2;
-        let vertical = trace.x1 == trace.x2;
-        let run_len = trace.length();
-        if (!horizontal && !vertical) || run_len < LENGTH_TUNE_MIN_RUN_LENGTH {
-            return None;
-        }
-        let run = if horizontal {
-            MeanderRun {
-                x0: trace.x1.min(trace.x2),
-                y0: trace.y1,
-                x1: trace.x1.max(trace.x2),
-                y1: trace.y2,
-            }
-        } else {
-            MeanderRun {
-                x0: trace.x1,
-                y0: trace.y1.min(trace.y2),
-                x1: trace.x2,
-                y1: trace.y1.max(trace.y2),
-            }
+        let run = MeanderRun {
+            x0: trace.x1,
+            y0: trace.y1,
+            x1: trace.x2,
+            y1: trace.y2,
         };
         Some(LengthTuneRun {
             trace_id: trace.id.clone(),
@@ -453,7 +464,7 @@ pub fn resolve_length_tune_run(
             .find(|trace| trace.id == trace_id)
             .ok_or_else(|| format!("trace not found: {trace_id}"))?;
         return normalise(trace).ok_or_else(|| {
-            "the selected trace must be a visible, net-bearing, axis-aligned run at least 2 mm long"
+            "the selected trace must be a visible, straight copper or silkscreen line at least 2 mm long"
                 .to_string()
         });
     }
@@ -464,23 +475,18 @@ pub fn resolve_length_tune_run(
         .iter()
         .filter_map(normalise)
         .filter_map(|run| {
-            let distance = if (run.run.y1 - run.run.y0).abs() < 0.01 {
-                (pointer.0 >= run.run.x0 - LENGTH_TUNE_HIT_TOLERANCE
-                    && pointer.0 <= run.run.x1 + LENGTH_TUNE_HIT_TOLERANCE)
-                    .then_some((pointer.1 - run.run.y0).abs())
-            } else {
-                (pointer.1 >= run.run.y0 - LENGTH_TUNE_HIT_TOLERANCE
-                    && pointer.1 <= run.run.y1 + LENGTH_TUNE_HIT_TOLERANCE)
-                    .then_some((pointer.0 - run.run.x0).abs())
-            };
-            distance
-                .filter(|distance| *distance <= LENGTH_TUNE_HIT_TOLERANCE)
-                .map(|distance| (distance, run))
+            let q = closest_point_on_segment(
+                pointer,
+                (run.run.x0, run.run.y0),
+                (run.run.x1, run.run.y1),
+            );
+            let distance = (q.0 - pointer.0).hypot(q.1 - pointer.1);
+            (distance <= LENGTH_TUNE_HIT_TOLERANCE).then_some((distance, run))
         })
         .min_by(|(a, _), (b, _)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
         .map(|(_, run)| run)
         .ok_or_else(|| {
-            "no visible, net-bearing, axis-aligned trace of at least 2 mm was selected".to_string()
+            "no visible, straight copper trace of at least 2 mm was selected".to_string()
         })
 }
 
@@ -513,24 +519,25 @@ pub fn preview_length_tune_with_settings(
     tolerance: f64,
     settings: MeanderSettings,
 ) -> Result<(LengthTuneRun, MeanderGeometry), String> {
-    if !target.is_finite() || target <= 0.0 {
+    // Zero is the free-drag mode, only for an explicitly selected line.
+    let free = target == 0. && trace_id.is_some();
+    if !target.is_finite() || (target <= 0.0 && !free) {
         return Err("target must be a finite positive length".to_string());
     }
     if !tolerance.is_finite() || tolerance < 0.0 {
         return Err("tolerance must be finite and non-negative".to_string());
     }
-    let run = resolve_length_tune_run(project, pointer, trace_id, visible_layers)?;
-    let base = net_total_length(project, &run.net);
-    if base >= target - tolerance {
-        return Err(format!(
-            "{} already reaches the target ({:.1} / {:.1})",
-            run.net, base, target
-        ));
-    }
-    let drag = if (run.run.y1 - run.run.y0).abs() < 0.01 {
-        pointer.1 - run.run.y0
+    let run = resolve_run(
+        project,
+        pointer,
+        trace_id,
+        visible_layers,
+        settings.start.is_some() && trace_id.is_some(),
+    )?;
+    let gap = if is_persisted_copper_layer(project, &run.layer) {
+        project.design_rules.min_clearance
     } else {
-        pointer.0 - run.run.x0
+        0.
     };
     let pitch = settings.spacing_mm * 10.;
     let radius = pitch * settings.radius_percent / 200.;
@@ -545,7 +552,7 @@ pub fn preview_length_tune_with_settings(
         || settings.radius_percent > 100.
         || settings.min_amplitude_mm > settings.max_amplitude_mm
         || settings.max_amplitude_mm * 10. < 2. * radius - 1e-8
-        || pitch < run.width + project.design_rules.min_clearance - 1e-8
+        || pitch < run.width + gap - 1e-8
         || radius < run.width / 2.
     {
         return Err(
@@ -553,7 +560,36 @@ pub fn preview_length_tune_with_settings(
                 .into(),
         );
     }
-    let geometry = styled_wave(base, target, drag, &run.run, settings);
+    if let Some([x, y]) = settings.start {
+        if !x.is_finite() || !y.is_finite() || trace_id.is_none() {
+            return Err("Select a valid start on a trace".into());
+        }
+        return span::plan(project, run, (x, y), pointer, target, tolerance, settings);
+    }
+    let dx = run.run.x1 - run.run.x0;
+    let dy = run.run.y1 - run.run.y0;
+    let base = if run.net.is_empty() {
+        dx.hypot(dy)
+    } else {
+        net_total_length(project, &run.net)
+    };
+    if !free && base >= target - tolerance {
+        return Err(format!(
+            "{} already reaches the target ({:.1} / {:.1})",
+            run.net, base, target
+        ));
+    }
+    let normal = (dx * (pointer.1 - run.run.y0) - dy * (pointer.0 - run.run.x0)) / dx.hypot(dy);
+    let drag = if dx.abs() > dy.abs() { normal } else { -normal };
+    let limit = if free {
+        base + 2. * MAX_TEETH as f64 * settings.max_amplitude_mm * 10.
+    } else {
+        target
+    };
+    let mut geometry = styled_wave(base, limit, drag, &run.run, settings);
+    if free {
+        geometry.delta = 0.;
+    }
     Ok((run, geometry))
 }
 
@@ -605,47 +641,51 @@ pub fn commit_length_tune_with_settings(
         .position(|trace| trace.id == run.trace_id)
         .ok_or_else(|| format!("trace not found: {}", run.trace_id))?;
     let source = &project.board.traces[trace_index];
-    let pads = resolve_board_pads(project, library);
-    let path = &geometry.points;
-    {
-        let clear = reconstruct::clearance(project, source, path, &[], &pads, false);
-        if !path.windows(2).all(|w| clear(w[0], w[1])) {
-            return Err("Meander violates copper or board-edge clearance".into());
-        }
+    if let Some(edit) = &geometry.edit {
+        edit.commit(project, &run, &geometry, library)?;
+        return Ok((run, geometry));
     }
-    // Interior taps cannot be moved together with a single selected run.
-    let start = (source.x1, source.y1);
-    let end = (source.x2, source.y2);
-    let interior = |pt: (f64, f64)| {
-        let q = closest_point_on_segment(pt, start, end);
-        (q.0 - pt.0).hypot(q.1 - pt.1) < 1e-5 && q != start && q != end
-    };
-    if project.board.vias.iter().any(|v| {
-        v.net_name == source.net_name && v.connects_layer(&source.layer) && interior((v.x, v.y))
-    }) || pads
-        .iter()
-        .any(|p| p.net == source.net_name && interior((p.cx, p.cy)))
-    {
-        return Err("Split the run at the interior pad or via before tuning".into());
-    }
-    for t in
-        project.board.traces.iter().filter(|t| {
-            t.id != source.id && t.net_name == source.net_name && t.layer == source.layer
-        })
-    {
-        for segment in t.chords() {
-            let a = (segment.x1, segment.y1);
-            let b = (segment.x2, segment.y2);
-            if interior(a) || interior(b) {
-                return Err("Split the run at the branch before tuning".into());
+    if is_persisted_copper_layer(project, &source.layer) {
+        let pads = resolve_board_pads(project, library);
+        let path = &geometry.points;
+        {
+            let clear = reconstruct::clearance(project, source, path, &[], &pads, false);
+            if !path.windows(2).all(|w| clear(w[0], w[1])) {
+                return Err("Meander violates copper or board-edge clearance".into());
             }
-            if path.windows(2).any(|w| {
-                let (u, v) = closest_points_segment_segment(w[0], w[1], a, b);
-                (u.0 - v.0).hypot(u.1 - v.1) < (source.width + t.width) / 2.
-                    && (u.0 - start.0).hypot(u.1 - start.1) > source.width
-                    && (u.0 - end.0).hypot(u.1 - end.1) > source.width
-            }) {
-                return Err("Meander would touch another segment of this net".into());
+        }
+        // Interior taps cannot be moved together with a single selected run.
+        let start = (source.x1, source.y1);
+        let end = (source.x2, source.y2);
+        let interior = |pt: (f64, f64)| {
+            let q = closest_point_on_segment(pt, start, end);
+            (q.0 - pt.0).hypot(q.1 - pt.1) < 1e-5 && q != start && q != end
+        };
+        if project.board.vias.iter().any(|v| {
+            v.net_name == source.net_name && v.connects_layer(&source.layer) && interior((v.x, v.y))
+        }) || pads
+            .iter()
+            .any(|p| p.net == source.net_name && interior((p.cx, p.cy)))
+        {
+            return Err("Split the run at the interior pad or via before tuning".into());
+        }
+        for t in project.board.traces.iter().filter(|t| {
+            t.id != source.id && t.net_name == source.net_name && t.layer == source.layer
+        }) {
+            for segment in t.chords() {
+                let a = (segment.x1, segment.y1);
+                let b = (segment.x2, segment.y2);
+                if interior(a) || interior(b) {
+                    return Err("Split the run at the branch before tuning".into());
+                }
+                if path.windows(2).any(|w| {
+                    let (u, v) = closest_points_segment_segment(w[0], w[1], a, b);
+                    (u.0 - v.0).hypot(u.1 - v.1) < (source.width + t.width) / 2.
+                        && (u.0 - start.0).hypot(u.1 - start.1) > source.width
+                        && (u.0 - end.0).hypot(u.1 - end.1) > source.width
+                }) {
+                    return Err("Meander would touch another segment of this net".into());
+                }
             }
         }
     }
@@ -659,7 +699,7 @@ pub fn commit_length_tune_with_settings(
             id: format!("lt-{}-{}-{}", run.net, sequence, index + 1),
             layer: run.layer.clone(),
             width: run.width,
-            net_name: Some(run.net.clone()),
+            net_name: source.net_name.clone(),
             x1: points[0].0,
             y1: points[0].1,
             x2: points[1].0,
@@ -724,7 +764,11 @@ fn styled_wave(
     let mut best = None;
     let mut gain = 0.;
     if drag.abs() >= settings.min_amplitude_mm * 10. && len > 0. && ceiling >= floor - 1e-9 {
-        for count in 1..=MAX_TEETH {
+        for count in 1..=if settings.start.is_some() {
+            span::MAX_TURNS
+        } else {
+            MAX_TEETH
+        } {
             let n = count as f64;
             let lead = (len - n * pitch - 2. * r) / 2.;
             if lead < 1e-5 {
@@ -764,6 +808,7 @@ fn styled_wave(
         )
     };
     MeanderGeometry {
+        edit: None,
         points: wave_samples(&local).into_iter().map(world).collect(),
         bulges: wave_bulges(&local).into_iter().map(|b| b * side).collect(),
         vertices: local.into_iter().map(world).collect(),
@@ -1535,6 +1580,34 @@ mod tests {
             "meander does not wave above and below the run (ys {:?})",
             ys
         );
+    }
+
+    #[test]
+    fn free_meander_preserves_unassigned_line_and_its_direction() {
+        for layer in ["front_copper", "back_silkscreen"] {
+            let mut p = Project::default();
+            p.board.traces.push(BoardTrace {
+                id: "line".into(),
+                layer: layer.into(),
+                net_name: None,
+                width: 2.4,
+                bulge: 0.,
+                x1: 130.,
+                y1: 130.,
+                x2: 10.,
+                y2: 10.,
+            });
+            assert!(commit_length_tune(&mut p, (70., 70.), "line", 0., 0.).is_err());
+            let (_, g) = commit_length_tune(&mut p, (80., 60.), "line", 0., 0.).unwrap();
+            assert!(g.teeth > 0 && g.net_len > g.run_len);
+            let ts = &p.board.traces;
+            assert!(ts
+                .iter()
+                .all(|t| t.net_name.is_none() && t.layer == layer && t.width == 2.4));
+            assert_eq!((ts[0].x1, ts[0].y1), (130., 130.));
+            assert_eq!((ts.last().unwrap().x2, ts.last().unwrap().y2), (10., 10.));
+            assert!((ts.iter().map(|t| t.length()).sum::<f64>() - g.net_len).abs() < 1e-6);
+        }
     }
 
     #[test]

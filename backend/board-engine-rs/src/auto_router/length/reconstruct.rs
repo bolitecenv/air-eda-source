@@ -298,8 +298,15 @@ pub(super) fn clearance<'a>(
             obs.push(ob);
         }
     };
+    let unassigned = net.is_empty();
     for u in ts.iter().chain(extra) {
-        if u.layer != *layer || u.net_name == t.net_name {
+        if u.layer != *layer
+            || (if unassigned {
+                u.id == t.id
+            } else {
+                u.net_name == t.net_name
+            })
+        {
             continue;
         }
         let (gap, _) = policy.track_track(
@@ -319,7 +326,7 @@ pub(super) fn clearance<'a>(
     }
     for v in &board.vias {
         let a = (v.x, v.y);
-        if (launch || v.net_name != t.net_name) && v.connects_layer(layer) {
+        if (launch || unassigned || v.net_name != t.net_name) && v.connects_layer(layer) {
             let dia = v.diameter_on(layer);
             add(a, a, dia / 2. + rules.via_trace_gap(dia, v.drill));
         }
@@ -336,7 +343,7 @@ pub(super) fn clearance<'a>(
     let lands: Vec<_> = pads
         .iter()
         .filter(|p| {
-            (launch || p.net != t.net_name)
+            (launch || unassigned || p.net != t.net_name)
                 && (p.plated
                     || (layer == "front_copper" && p.side == "front")
                     || (layer == "back_copper" && p.side == "back"))

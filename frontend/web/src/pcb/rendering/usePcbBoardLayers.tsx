@@ -972,7 +972,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                   ))}
 
                 {authoredSilk.filter(item => controller.visibleLayers.has(item.layer)).map(item => (
-                  <line key={`authored-silk-${item.id}`} x1={item.x1} y1={item.y1} x2={item.x2} y2={item.y2}
+                  <path key={`authored-silk-${item.id}`} d={traceCommand(item)} fill="none"
                     stroke={layerColor(item.layer)} strokeWidth={item.width} strokeLinecap="round"
                     data-graphic-id={item.id}
                     data-selected={isItemSelected('drawing', item.id) || undefined}

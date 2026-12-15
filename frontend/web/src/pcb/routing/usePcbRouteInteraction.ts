@@ -376,7 +376,7 @@ export function startsOnPlatedPad(point:Point, netName:string|null, anchor:NetAn
 export function usePcbRouteInteraction({
   curve,
   projectId,
-  previewCursor,
+  previewCursor: liveCursor,
   routingRevision,
   activeLayer,
   setActiveLayer,
@@ -390,7 +390,7 @@ export function usePcbRouteInteraction({
   setStatus,
 }: {
   projectId: string;
-  curve?: { kind: 'arc'; sweep_deg: number } | { kind: 'rounded'; radius_mm: number };
+  curve?: { kind: 'bezier'; handles: import('./BezierHandles').Handles } | { kind: 'arc'; sweep_deg: number } | { kind: 'rounded'; radius_mm: number };
   /** Snapped pointer position supplied by the UI. */
   previewCursor: RoutingPoint | null;
   /** Changes on board, footprint or design-rule updates. */
@@ -411,6 +411,11 @@ export function usePcbRouteInteraction({
   const uiText = useText();
   const uiTextRef = useRef(uiText);
   uiTextRef.current = uiText;
+  const [bezierEnd, setBezierEnd] = useState<Point | null>(null);
+  const previewCursor = bezierEnd ?? liveCursor;
+  useEffect(() => {
+    if (curve?.kind !== 'bezier') setBezierEnd(null);
+  }, [curve?.kind]);
   const [pendingStart, setPendingStart] = useState<Point | null>(null);
   const [pendingRouteLayer, setPendingRouteLayer] = useState<PcbLayerId | null>(null);
   const [pendingRouteNetName, setPendingRouteNetName] = useState<string | null>(null);
@@ -535,6 +540,7 @@ export function usePcbRouteInteraction({
     setPreviewSegments([]);
     setPreviewBlocked(false);
     setPendingStart(null);
+    setBezierEnd(null);
     setPendingRouteLayer(null);
     setPendingRouteNetName(null);
     setPendingRouteAnchorKey(null);
@@ -711,7 +717,7 @@ export function usePcbRouteInteraction({
   /// via or trace end; grid snapping would move the click off thin copper.
   /// `clickCount` is the press's click count: a double-click ends the route
   /// where its first click put the leg.
-  const routeAt = async (point: Point, hit?: { point: Point; slack: number }, clickCount = 1) => {
+  const routeAt = async (point: Point, hit?: { point: Point; slack: number }, clickCount = 1, confirmCurve = false) => {
     if (layerBusyRef.current) return;
     if (!isCopperLayer(activeLayer)) {
       setStatus(uiText(
@@ -756,6 +762,7 @@ export function usePcbRouteInteraction({
       return;
     }
 
+    if (bezierEnd && !confirmCurve) return;
     const clickedAnchor = nearestAnchor(point.x, point.y);
     if (
       pendingRouteAnchorKey
@@ -796,6 +803,11 @@ export function usePcbRouteInteraction({
       return;
     }
 
+    if (curve?.kind === 'bezier' && !confirmCurve && Math.hypot(point.x - pendingStart.x, point.y - pendingStart.y) > 1e-6) {
+      setBezierEnd(point);
+      setStatus(uiText('水色のハンドルで調整し、Enter・Space・空白のダブルクリックで確定', 'Adjust the handles, then press Enter or Space or double-click empty space'));
+      return;
+    }
     const requestedLayer = pendingRouteLayer ?? activeLayer;
     // WASM candidates are advisory. Send only intent: the backend recomputes
     // from stored geometry and enforces design rules before applying copper.
@@ -855,6 +867,7 @@ export function usePcbRouteInteraction({
       });
       if (!response.ok) throw new Error(await refusalReason(response));
       const result = await response.json() as InteractiveRouteCommitResponse;
+      setBezierEnd(null);
       const legsSoFar = committedLegsRef.current + 1;
       const finishRequested = finishAfterCommitRef.current;
       setPendingStartViaId(null);
@@ -940,6 +953,7 @@ export function usePcbRouteInteraction({
   };
 
   const toggleRouteLayer = async (routeToolActive: boolean) => {
+    if (bezierEnd) return;
     if (layerBusyRef.current) {
       queuedLayerToggleRef.current = !queuedLayerToggleRef.current;
       return;
@@ -1079,6 +1093,9 @@ export function usePcbRouteInteraction({
 
   return {
     previewBlocked,
+    bezierEnd,
+    confirmBezier: () => { if (!previewBlocked && previewSegments.length && bezierEnd && curve?.kind === 'bezier') void routeAt(bezierEnd, undefined, 1, true); },
+    resetBezierEnd: () => setBezierEnd(null),
     pendingStart,
     pendingRouteNetName,
     pendingViaPreview,

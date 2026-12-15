@@ -6539,6 +6539,7 @@ fn manual_curves_match_snapshot_and_preserve_pad_centres() {
     ];
     for curve in [
         serde_json::json!({"kind":"arc","sweep_deg":-90.0}),
+        serde_json::json!({"kind":"bezier","handles":[[0.3,0.4],[0.7,-0.4]]}),
         serde_json::json!({"kind":"rounded","radius_mm":0.5}),
     ] {
         let request: InteractiveRouteRequest = serde_json::from_value(serde_json::json!({

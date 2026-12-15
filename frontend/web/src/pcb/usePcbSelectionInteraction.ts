@@ -10,7 +10,7 @@ import type {
   PcbSelectionFilter,
   PcbVia,
 } from './types';
-import { distancePointToSegment, pointInBox, segmentIntersectsBox } from './pcbGeometry';
+import { pointInBox, segmentIntersectsBox } from './pcbGeometry';
 import { isBackSidePart } from './pcbHelpers';
 import type { SegmentEndpoint } from '../common/routing';
 
@@ -173,7 +173,7 @@ export function usePcbSelectionInteraction({
       }
       for (const drawing of drawings) {
         if (!visibleLayers.has(drawing.layer)) continue;
-        const centre = distancePointToSegment(x, y, drawing.x1, drawing.y1, drawing.x2, drawing.y2);
+        const centre = traceDistance(x, y, drawing);
         const gap = centre - drawing.width / 2;
         if (gap <= slack) candidates.push({ item: { kind: 'drawing', id: drawing.id }, gap, centre, rank: 3 });
       }

@@ -11,82 +11,9 @@ fn unit(v: P) -> Option<P> {
 fn mid(a: P, b: P) -> P {
     step(a, sub(b, a), 0.5)
 }
-fn split([a, b, c, d]: Cubic) -> (Cubic, Cubic) {
-    let e = mid(a, b);
-    let f = mid(b, c);
-    let g = mid(c, d);
-    let h = mid(e, f);
-    let i = mid(f, g);
-    let m = mid(h, i);
-    ([a, e, h, m], [m, i, g, d])
-}
-fn arc(t: &BoardTrace, a: P, b: P, tangent: P, at_end: bool) -> Option<BoardTrace> {
-    let v = unit(sub(b, a))?;
-    let half = cross(tangent, v).atan2(dot(tangent, v)) * if at_end { -1. } else { 1. };
-    if half.abs() > 1.4 {
-        return None;
-    }
-    Some(BoardTrace {
-        x1: a.0,
-        y1: a.1,
-        x2: b.0,
-        y2: b.1,
-        bulge: if half.abs() < 1e-10 {
-            0.
-        } else {
-            (half / 2.).tan()
-        },
-        ..t.clone()
-    })
-}
-// Equal tangent distances at the join give two arcs with a common tangent.
-// Subdivide the cubic with de Casteljau when the approximation strays.
-fn encode(t: &BoardTrace, q: Cubic, depth: u8, out: &mut Vec<BoardTrace>) -> Option<()> {
-    let [a, b, c, d] = q;
-    let u = unit(sub(b, a))?;
-    let v = unit(sub(d, c))?;
-    let chord = sub(d, a);
-    let l = norm(chord);
-    if l < 1e-6 {
-        return None;
-    }
-    let dir = unit(chord)?;
-    if dot(dir, u) > 0.
-        && dot(dir, v) > 0.
-        && cross(dir, u).abs() < 1e-9
-        && cross(dir, v).abs() < 1e-9
-    {
-        out.push(arc(t, a, d, dir, false)?);
-        return Some(());
-    }
-    let (left, right) = split(q);
-    let proj = dot(chord, step(u, v, 1.));
-    let den = proj + (proj * proj + 2. * (1. - dot(u, v)).max(0.) * l * l).sqrt();
-    if den > 1e-8 {
-        let join = step(mid(a, d), sub(u, v), 0.5 * l * l / den);
-        if let (Some(one), Some(two)) = (arc(t, a, join, u, false), arc(t, join, d, v, true)) {
-            let fit = |s: &BoardTrace, p: P| {
-                let [x, y] = ends(s);
-                if let Some([cx, cy]) = s.arc_center() {
-                    (norm(sub(p, (cx, cy))) - norm(sub(x, (cx, cy)))).abs() <= 0.025
-                } else {
-                    norm(sub(p, closest_point_on_segment(p, x, y))) <= 0.025
-                }
-            };
-            if fit(&one, split(left).0[3])
-                && fit(&two, split(right).0[3])
-                && (fit(&one, left[3]) || fit(&two, left[3]))
-            {
-                out.extend([one, two]);
-                return Some(());
-            }
-        }
-    }
-    if depth == 0 {
-        return None;
-    }
-    encode(t, left, depth - 1, out)?;
-    encode(t, right, depth - 1, out)
+fn encode(t: &BoardTrace, q: Cubic, out: &mut Vec<BoardTrace>) -> Option<()> {
+    out.extend(route_preview_rs::bezier::cubic(t, q)?);
+    Some(())
 }
 
 // Uniform cubic B-spline with a free departure and prescribed arrival.
@@ -134,7 +61,7 @@ fn synthesize(
     for w in knots.windows(2) {
         let ((a, u), (b, v)) = (w[0], w[1]);
         let cubic = [a, step(a, u, 1. / 3.), step(b, v, -1. / 3.), b];
-        encode(t, cubic, 6, &mut out)?;
+        encode(t, cubic, &mut out)?;
     }
     Some(out)
 }
@@ -224,7 +151,7 @@ fn relax(path: Vec<BoardTrace>, clear: &impl Fn(P, P) -> bool) -> Vec<BoardTrace
             }
             let mut next = vec![];
             let cubic = [a, step(a, u, len / 3.), step(d, v, -len / 3.), d];
-            if encode(first, cubic, 6, &mut next).is_some() && passes(&next, clear) {
+            if encode(first, cubic, &mut next).is_some() && passes(&next, clear) {
                 replacement = Some((i, next));
                 break;
             }
@@ -532,7 +459,7 @@ mod tests {
     fn free_span_is_curved_throughout_with_exact_terminal_tangents() {
         let q = [(0., 0.), (30., 0.), (30., 40.), (60., 40.)];
         let mut out = vec![];
-        encode(&trace(q[0], q[3]), q, 6, &mut out).unwrap();
+        encode(&trace(q[0], q[3]), q, &mut out).unwrap();
         continuous(&out);
         assert!(out.iter().any(|t| t.bulge > 0.) && out.iter().any(|t| t.bulge < 0.));
         assert!(out.iter().all(|t| t.bulge != 0.));

@@ -37,6 +37,7 @@ import { usePcbHistory } from './usePcbHistory';
 import { usePcbLengthMatching } from './routing/usePcbLengthMatching';
 import { usePcbLengthTuning } from './routing/usePcbLengthTuning';
 import { usePcbOutlineTool } from './usePcbOutlineTool';
+import { sBend, type Handles } from './routing/BezierHandles';
 import { pickRouteStart, usePcbRouteInteraction } from './routing/usePcbRouteInteraction';
 import { usePcbRoutingGestures } from './routing/usePcbRoutingGestures';
 import { usePcbSchematicSync } from './usePcbSchematicSync';
@@ -304,7 +305,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
 
   const effectiveGridSize = snapGridOverride ?? gridSize;
 
-  const [curveMode, setCurveMode] = useState<'arc' | 'rounded' | null>(null);
+  const [curveMode, setCurveMode] = useState<'arc' | 'rounded' | 'bezier' | null>(null);
   // Curve gestures already snap in pointerPoint. A second grid pass would
   // move off-grid copper endpoints away from the preview and commit.
   const snappedCursor = useMemo(
@@ -433,7 +434,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   } = usePcbLengthTuning({
     routingRevision: boardRevision,
     projectId,
-    visibleLayers,
+    flushPendingWrite,
     applyServerBoard,
     clearSelection,
     setStatus,
@@ -441,13 +442,15 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   const routingRevision = useMemo(() => ({}), [
     project, boardState.boardRevision, parts, traces, vias, netSettings, layerCount, designRules.config, libraryParts, boardPads.pads, boardOutline,
   ]);
+  const [bezierHandles, setBezierHandles] = useState<Handles>(sBend);
   const [arcSweep, setArcSweep] = useState(90);
   const [bendRadius, setBendRadius] = useState(5);
   const curve = useMemo(() => {
+    if (curveMode === 'bezier') return { kind: 'bezier' as const, handles: bezierHandles };
     if (curveMode === 'arc') return { kind: 'arc' as const, sweep_deg: arcSweep };
     if (curveMode === 'rounded') return { kind: 'rounded' as const, radius_mm: bendRadius / 10 };
     return undefined;
-  }, [curveMode, arcSweep, bendRadius]);
+  }, [curveMode, arcSweep, bendRadius, bezierHandles]);
   const routeInteraction = usePcbRouteInteraction({
     curve,
     routingRevision,
@@ -826,9 +829,14 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     }
 
     if (activeTool === 'length_match') {
-      // Interactive length tuning: pick an axis-aligned run, then drag to grow a
-      // meander (preview + live length/delta HUD), commit on mouse-up.
-      beginLengthTune(x, y);
+      const hit = hitTestSelection(x, y, unitsPerPixel);
+      const line = hit?.kind === 'trace' ? traces.find(t => t.id === hit.id)
+        : hit?.kind === 'drawing' ? drawings.find(t => t.id === hit.id) : undefined;
+      if (!line || line.layer === 'board_outline') {
+        setStatus(uiText('銅層またはシルク層の線を選択してください', 'Pick a copper or silkscreen line'));
+        return;
+      }
+      beginLengthTune(line, x, y);
       return;
     }
 
@@ -915,6 +923,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     }
 
     if (activeTool === 'route') {
+      if (routeInteraction.bezierEnd) return;
       routingGestures.start(point, { x, y }, unitsPerPixel, additive, clickCount);
       return;
     }
@@ -1002,7 +1011,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       return;
     }
     if (tuneRun) {
-      updateLengthTune(point.x, point.y);
+      updateLengthTune(x, y);
       return;
     }
     movePointerSelection(point);
@@ -1092,13 +1101,13 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   /// found no clear route. It marks intent only and is never committed.
   const routeRubberBand = useMemo(() => {
     const start = routeInteraction.pendingStart;
-    if (activeTool !== 'route' || !start || !snappedCursor) return null;
+    if (routeInteraction.bezierEnd || activeTool !== 'route' || !start || !snappedCursor) return null;
     const preview = routeInteraction.routePreview();
     const last = preview[preview.length - 1];
     const from = last ? { x: last.x2, y: last.y2 } : start;
     if (Math.abs(from.x - snappedCursor.x) < 1e-6 && Math.abs(from.y - snappedCursor.y) < 1e-6) return null;
     return { x1: from.x, y1: from.y, x2: snappedCursor.x, y2: snappedCursor.y, blocked: routeInteraction.previewBlocked };
-  }, [activeTool, routeInteraction.pendingStart, routeInteraction.routePreview, routeInteraction.previewBlocked, snappedCursor]);
+  }, [activeTool, routeInteraction.bezierEnd, routeInteraction.pendingStart, routeInteraction.routePreview, routeInteraction.previewBlocked, snappedCursor]);
 
   // Stable across renders, so the workspace's memoised board layer is only
   // rebuilt when the footprint models change.
@@ -1173,6 +1182,18 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     setActiveLayer,
     activeTool,
     setActiveTool,
+    bezierHandles, setBezierHandles, bezierEnd: routeInteraction.bezierEnd,
+    confirmBezierOnBackground(x: number, y: number, unitsPerPixel: number) {
+      if (hitTestSelection(x, y, unitsPerPixel)) return;
+      if (project?.board?.outline && visibleLayers.has('board_outline')
+        && hitTestBoardOutline(project.board.outline, [x, y], OUTLINE_PICK_SLACK_PX * unitsPerPixel, boardOutline)) return;
+      // A full-board pour leaves its interior available for routing gestures.
+      if (pickZone({ zones: allZones, point: { x, y }, visibleLayers, activeLayer,
+        slack: ZONE_PICK_SLACK_PX * unitsPerPixel, inside: false })) return;
+      routeInteraction.confirmBezier();
+    },
+    confirmBezier: routeInteraction.confirmBezier, resetBezierEnd: routeInteraction.resetBezierEnd,
+    bezierBlocked: routeInteraction.previewBlocked,
     curveMode, setCurveMode, arcSweep, setArcSweep, bendRadius, setBendRadius,
     routeMode,
     setRouteMode,

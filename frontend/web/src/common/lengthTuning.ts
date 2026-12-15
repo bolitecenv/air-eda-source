@@ -80,6 +80,7 @@ async function commandError(response: Response, command: string): Promise<Error>
 }
 
 export type MeanderSettings = {
+  start?: [number, number];
   min_amplitude_mm: number;
   max_amplitude_mm: number;
   spacing_mm: number;
