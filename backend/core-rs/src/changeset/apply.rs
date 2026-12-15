@@ -1321,6 +1321,23 @@ fn apply_changeset_in_place(
                     .retain(|trace| trace.layer != "board_outline");
                 project.board.outline = outline.clone();
             }
+            ChangeSetOperation::SetProjectInfo { name,info } => {
+                if name.trim().is_empty() || name.chars().count()>120 || name.chars().any(char::is_control) {
+                    return Err(ChangeSetError::InvalidProjectInfo("Use a name of 1–120 characters"));
+                }
+                info.validate().map_err(ChangeSetError::InvalidProjectInfo)?;
+                project.name=name.clone();
+                project.info=info.as_ref().clone();
+            }
+            ChangeSetOperation::SetBoardArtworks { artworks } => {
+                let mut ids = BTreeSet::new();
+                for a in artworks {
+                    if !a.valid() || !ids.insert(&a.id) {
+                        return Err(ChangeSetError::InvalidBoardText { id:a.id.clone(), reason:"Invalid artwork or duplicate ID" });
+                    }
+                }
+                project.board.artworks = artworks.clone();
+            }
             ChangeSetOperation::SetBoardTexts { texts } => {
                 let mut ids = BTreeSet::new();
                 for text in texts {

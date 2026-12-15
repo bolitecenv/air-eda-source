@@ -1,3 +1,5 @@
+#[path = "silk_art.rs"]
+mod silk_art;
 #[path = "official_3d/mod.rs"]
 pub(crate) mod official_3d;
 #[path = "library_models.rs"]
@@ -17,8 +19,11 @@ use axum::{
     Router,
 };
 
+#[path="project_info.rs"]
+mod project_info;
 pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
     router
+        .route("/api/v1/projects/:id/info", get(project_info::get).put(project_info::edit))
         .route(
             "/api/v1/analysis/pc/start",
             post(crate::analysis::pc_pair::start),
@@ -263,6 +268,10 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/v1/projects/:id/board",
             post(set_project_board).patch(set_project_board),
+        )
+        .route(
+            "/api/v1/projects/:id/board/artwork",
+            post(silk_art::handle).layer(axum::extract::DefaultBodyLimit::max(6*1024*1024)),
         )
         .route(
             "/api/v1/projects/:id/board/text-geometry",

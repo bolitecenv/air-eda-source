@@ -5,6 +5,7 @@ import type { SchematicPageDto } from './types';
 const UNITS_PER_MM = 20 / 2.54;
 
 type Props = {
+  project?:Partial<import('./types').SchematicProjectDto>|null;
   viewport: Viewport;
   page: SchematicPageDto | null;
   gridStepPx: number;
@@ -57,6 +58,9 @@ export function SchematicCanvasBackground(props: Props) {
             height={Math.max(0, h - margin * 2)}
             className="schematic-page-frame"
           />
+          {props.project?.info && <text x={margin+5} y={h-margin-6} className="schematic-page-label">
+            {[props.project.name,props.project.info.product_number,props.project.info.revision,props.project.info.author,props.project.info.organization].filter(Boolean).join(' · ')}
+          </text>}
           <text x={w - margin - 4} y={h - margin - 6} textAnchor="end" className="schematic-page-label">
             {page.name} · {page.width_mm}×{page.height_mm} mm
           </text>

@@ -4,6 +4,8 @@ use std::fmt;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Project {
+    #[serde(default, skip_serializing_if="crate::project_info::ProjectInfo::empty")]
+    pub info: crate::project_info::ProjectInfo,
     pub id: String,
     pub name: String,
     pub schematic: Schematic,
@@ -1360,6 +1362,8 @@ pub struct Board {
     /// Authored/imported text with portable, font-independent vector geometry.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub texts: Vec<BoardText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artworks: Vec<BoardArtwork>,
     /// Explicit solder-mask openings, independent of pad-derived windows.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mask_graphics: Vec<BoardMaskGraphic>,
@@ -1606,6 +1610,7 @@ impl Default for Board {
             power_paths: Vec::new(),
             dc_analysis_cases: Vec::new(),
             texts: Vec::new(),
+            artworks: Vec::new(),
             mask_graphics: Vec::new(),
             copper_graphics: Vec::new(),
             imported_zone_fills: None,
@@ -2613,3 +2618,25 @@ mod design_rules_config_tests {
 }
 
 fn is_false(value: &bool) -> bool { !*value }
+
+
+/// Source in original orientation. Regions are final board-space polygons
+/// (10 units/mm, top view), each an outer contour followed by its holes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoardArtwork {
+ pub id:String, pub name:String, pub side:String, pub source:String,
+ pub x:f64,pub y:f64,pub width:f64,pub height:f64,pub rotation:f64,
+ pub threshold:u8, pub invert:bool, pub smooth:f64, pub correct:bool,
+ pub locked:bool, pub regions:Vec<Vec<Vec<[f64;2]>>>,
+}
+impl BoardArtwork {
+ pub fn valid(&self)->bool {
+  !self.id.trim().is_empty() && self.id.len()<=128 && self.name.len()<=512 &&
+  matches!(self.side.as_str(),"front"|"back") && self.source.len()<=4_200_000 &&
+  self.source.starts_with("data:image/") && [self.x,self.y,self.rotation].iter().all(|v|v.is_finite()&&v.abs()<1e6) &&
+  [self.width,self.height].iter().all(|v|(1.0..=10000.0).contains(v)) &&
+  (0.0..=1.0).contains(&self.smooth) && !self.regions.is_empty() &&
+  self.regions.iter().flatten().map(Vec::len).sum::<usize>()<=100_000 &&
+  self.regions.iter().all(|s|!s.is_empty()&&s.iter().all(|c|c.len()>=3&&c.iter().flatten().all(|v|v.is_finite()&&v.abs()<1e6)))
+ }
+}

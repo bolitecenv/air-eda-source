@@ -6,6 +6,9 @@ license-file.workspace = true
 authors.workspace = true
 
 [dependencies]
+usvg = { version = "0.50", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png","jpeg","webp"] }
+kurbo = "0.13"
 stroke-text-rs = { path = "../stroke-text-rs" }
 board-engine-rs = { path = "../board-engine-rs" }
 route-preview-rs = { path = "../route-preview-rs" }

@@ -508,6 +508,7 @@ export function usePcbBoardState({
     saveToProjectBoard,
     markBoardPersisted,
     boardRevision,
+    artworks: baseRef.current ? baseRef.current.raw.artworks : serverBoard?.artworks,
     serverBoard,
     serverBoardPartCount,
     connection,

@@ -108,6 +108,7 @@ export type BoardMaskGraphicDto = {
 };
 
 export type BoardDto = {
+  artworks?: import('./Artwork').Artwork[];
   /** Canonical profile; edited through the guarded outline API. */
   outline?: BoardOutline | null;
   imported_zone_fills?: {

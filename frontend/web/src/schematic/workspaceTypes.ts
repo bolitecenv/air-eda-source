@@ -20,6 +20,7 @@ type ComponentDto = {
 };
 
 type ProjectDto = {
+  name?:string;info?:SchematicProjectDto["info"];
   id?: string;
   schematic: {
     components: ComponentDto[];

@@ -68,8 +68,8 @@ function distinctIssues(issues: Issue[]): Issue[] {
   return [...new Map(issues.map(issue => [JSON.stringify(issue), issue])).values()];
 }
 
-export function PcbManufacturing({ projectId, flush, onClose }: {
-  projectId: string; flush: () => Promise<void>; onClose: () => void;
+export function PcbManufacturing({ projectId, output=projectId, flush, onClose }: {
+  projectId: string; output?:string; flush: () => Promise<void>; onClose: () => void;
 }) {
   const language = useLanguage();
   const uiText = useText();
@@ -120,7 +120,7 @@ export function PcbManufacturing({ projectId, flush, onClose }: {
       validation_and_board_issues: result.issues, warning_disposition: disposition.trim() || null,
       release_eligible: result.gerber.release_eligible,
     }, null, 2) };
-    downloadBlob(filesZip(files), `${projectId}-gerber.zip`);
+    downloadBlob(filesZip(files), `${output}-gerber.zip`);
     setChecked(null); setSubmitted(true); setNotice(uiText('✓ 製造リリース提出OK · Gerber・ドリル・製造仕様書・検査報告書をZIPで出力しました。', 'Ready for submission · Exported Gerber, drill files, requirements and inspection reports.'));
   }
   async function checkAndExport() {
@@ -162,11 +162,11 @@ export function PcbManufacturing({ projectId, flush, onClose }: {
         <button className="ws-secondary" disabled={busy} onClick={() => void run(async () => {
           const response = await fetch(`${base}/export/bom`);
           if (!response.ok) throw await apiError(response);
-          downloadBlob(await response.blob(), `${projectId}-bom.csv`); setNotice(uiText('BOMを出力しました。', 'Exported BOM.'));
+          downloadBlob(await response.blob(), `${output}-bom.csv`); setNotice(uiText('BOMを出力しました。', 'Exported BOM.'));
         })}>{uiText('BOM（CSV）', 'BOM (CSV)')}</button>
         <button className="ws-secondary" disabled={busy} onClick={() => void run(async () => {
           const data = await json<{ content: string }>('/export/placement');
-          downloadBlob(new Blob([data.content], { type: 'text/csv;charset=utf-8' }), `${projectId}-placement.csv`); setNotice(uiText('部品配置を出力しました。', 'Exported placement CSV.'));
+          downloadBlob(new Blob([data.content], { type: 'text/csv;charset=utf-8' }), `${output}-placement.csv`); setNotice(uiText('部品配置を出力しました。', 'Exported placement CSV.'));
         })}>{uiText('部品配置（CSV）', 'Placement (CSV)')}</button>
       </div>
       <p className="ws-help">{uiText('実装業者の部品選定・回転角規約に合わせて確認してください。', 'Verify against your assembly house’s component selection and rotation conventions.')}</p>

@@ -25,8 +25,10 @@ import { BomPage } from '../sourcing/BomPage';
 import { projectForActiveModule, type ProjectDto } from './projectModel';
 import { ProjectNavigation, PAGE_TITLES, type NavPage } from './ProjectNavigation';
 import { useProjectSession } from './useProjectSession';
+import {outputName} from './outputName';
 import { exportBomCsv, exportNetlist, exportGerbers } from './projectExports';
 import { ProjectSidebar } from './ProjectSidebar';
+import { ProjectSettings,type Identity } from './ProjectSettings';
 import { ProjectOverview } from './ProjectOverview';
 import { EditorSettingsModal } from './EditorSettingsModal';
 import { WorkspaceDialog } from './WorkspaceDialog';
@@ -48,6 +50,13 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
   const { project, setProject, liveSync, setLiveSync, status, setStatus, busy, setBusy, ensureProjectExists, reloadProject } = useProjectSession(projectId, hierarchyNavigation.refresh);
   const { summary, error: summaryError, reload: reloadSummary } = useProjectSummary(projectId);
   const readOnly = summary?.can_edit !== true;
+  const [infoOpen,setInfoOpen]=useState(false);
+  function infoSaved(result:Identity){
+    setInfoOpen(false);
+    setProject(prev=>prev&&prev.id===result.id?{...prev,name:result.name,info:result.info}:prev);
+    void reloadSummary();
+    void reloadProject();
+  }
   const [sidebarCompact, setSidebarCompact] = useState(false);
   const [activityExpanded, setActivityExpanded] = useActivityTimelinePreference();
   const [activePage, setActivePage] = useState<NavPage>(() => {
@@ -364,7 +373,8 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
 
   return (
     <main className={`app-shell app-shell-with-activity project-workspace ${sidebarCompact ? 'sidebar-compact' : ''} ${activityExpanded ? '' : 'activity-closed'} ${libraryEditorActive ? 'app-shell-library' : ''}`}>
-      <ProjectSidebar accountAction={accountAction} compact={sidebarCompact} onToggleCompact={() => setSidebarCompact((compact) => !compact)} name={projectName} summary={summary}
+      {infoOpen&&!readOnly&&<ProjectSettings id={projectId} onSaved={infoSaved} onClose={()=>setInfoOpen(false)}/>}
+      <ProjectSidebar onSaved={infoSaved} onInfo={()=>setInfoOpen(true)} accountAction={accountAction} compact={sidebarCompact} onToggleCompact={() => setSidebarCompact((compact) => !compact)} name={projectName} summary={summary}
         cloudSyncSlot={cloudSyncSlot}
         onExit={handleExit} onOpenSettings={() => setShowSettings(true)}>
         <p className="project-view-mode" role="status">{summary ? readOnly ? uiText('閲覧のみ', 'Read only') : uiText('編集可能', 'Editable') : summaryError ? uiText('権限を確認できません（閲覧のみ）', 'Access could not be verified (read only)') : uiText('権限を確認中…', 'Checking access…')}</p>
@@ -375,7 +385,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
         <div className={`main-content ${fullHeightEditorActive ? 'main-content-schematic' : ''} ${libraryEditorActive ? 'main-content-library' : ''}`}>
           {readOnly && editingPage ? <p className="panel">{uiText('この画面の操作には編集権限が必要です。回路図・PCB・部品表・保存版は閲覧できます。', 'Edit access is required for this view. You can still view the schematic, PCB, BOM, and saved versions.')}</p> : null}
           {activePage === 'main' ? (
-            <ProjectOverview project={project} projectId={projectId} summary={summary} summaryError={summaryError} liveSync={liveSync} status={status} busy={busy} onLiveSync={setLiveSync} onReload={handleReloadAll} onSelectPage={setActivePage}>
+            <ProjectOverview onInfo={()=>setInfoOpen(true)} project={project} projectId={projectId} summary={summary} summaryError={summaryError} liveSync={liveSync} status={status} busy={busy} onLiveSync={setLiveSync} onReload={handleReloadAll} onSelectPage={setActivePage}>
               {project?.import_report ? <ImportReport report={project.import_report} projectId={readOnly ? undefined : projectId} onUpdated={reloadProject} artwork={{ texts: project.board.texts?.length ?? 0, maskGraphics: project.board.mask_graphics?.length ?? 0, zones: project.board.imported_zone_fills?.zones.length ?? 0, holes: project.board.imported_zone_fills?.zones.reduce((n,z)=>n+z.regions.reduce((m,r)=>m+r.holes.length,0),0) ?? 0 }} zoneSettings={project.board.imported_zone_fills?.zones.map((zone)=>{const placed=project.board.zones?.find((z)=>z.id===zone.zone_id);return {id:zone.zone_id,net:placed?.net_name??'',layer:placed?.layer??'',priority:zone.priority,connection:zone.pad_connection,gap:zone.thermal_gap,spoke:zone.spoke_width,minimum:zone.min_thickness};})} /> : null}
             </ProjectOverview>
           ) : null}
@@ -387,7 +397,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
               key={projectId}
               projectId={projectId}
               exports={[
-                { label: 'BOM CSV', run: () => exportBomCsv(projectId), disabled: componentCount === 0 },
+                { label: 'BOM CSV', run: () => exportBomCsv(projectId,outputName(projectId,project?.name,project?.info)), disabled: componentCount === 0 },
                 { label: uiText('ネットリスト', 'Netlist'), run: () => exportNetlist(projectId), disabled: componentCount === 0 },
                 { label: 'Gerber', run: () => exportGerbers(projectId), disabled: componentCount === 0 },
               ]}

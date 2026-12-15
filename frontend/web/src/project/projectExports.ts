@@ -3,14 +3,14 @@ import { formatGerberExportError } from '../common/gerberExport';
 
 // The backend builds the BOM (same grouping the CLI/MCP see) — the browser
 // just downloads it, so there is no second implementation to drift.
-export async function exportBomCsv(projectId: string): Promise<string> {
+export async function exportBomCsv(projectId: string,output=projectId): Promise<string> {
   const response = await fetch(`/api/v1/projects/${projectId}/export/bom`);
   if (!response.ok) {
     throw new Error(`BOM CSV を書き出せませんでした（HTTP ${response.status}）`);
   }
   const text = await response.text();
-  downloadText(text, `${projectId}-bom.csv`, 'text/csv;charset=utf-8');
-  return `${projectId}-bom.csv を書き出しました。`;
+  downloadText(text, `${output}-bom.csv`, 'text/csv;charset=utf-8');
+  return `${output}-bom.csv を書き出しました。`;
 }
 
 export async function exportNetlist(projectId: string): Promise<string> {

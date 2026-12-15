@@ -48,20 +48,25 @@ pub(crate) async fn text_geometry(
     Json(request): Json<TextGeometryRequest>,
 ) -> axum::response::Response {
     let failure = |status, error: String| (status, Json(ErrorResponse { error })).into_response();
-    if !state.projects.read().await.contains_key(&id) {
-        return failure(StatusCode::NOT_FOUND, "Project not found".into());
+    let expanded = {
+        let projects = state.projects.read().await;
+        let Some(p) = projects.get(&id) else {return failure(StatusCode::NOT_FOUND, "Project not found".into())};
+        p.info.expand(&p.name,&request.text)
+    };
+    if expanded.trim().is_empty() || expanded.chars().count()>512 {
+        return failure(StatusCode::UNPROCESSABLE_ENTITY,"Expanded PCB text must have 1–512 characters".into());
     }
     if let Err(error) = request.validate() {
         return failure(StatusCode::UNPROCESSABLE_ENTITY, error.into());
     }
     match tokio::task::spawn_blocking(move || {
         author_text(
-            &request.text,
+            &expanded,
             request.size,
             request.thickness,
             request.rotation,
             request.mirrored,
-        )
+        ).map(|mut result| { result.text=request.text;result })
     })
     .await
     {

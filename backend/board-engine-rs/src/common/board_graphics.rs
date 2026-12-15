@@ -56,7 +56,7 @@ pub fn authored_silk_drc(
 ) -> Vec<ValidationIssue> {
     let mask = build_project_mask(project, library, &resolve_board_pads(project, library));
     let outline = board_outline_polygon(&project.board);
-    let mut issues = Vec::new();
+    let mut issues = super::silk_art::check(project, &mask);
     if project
         .board
         .soldermask_expansion

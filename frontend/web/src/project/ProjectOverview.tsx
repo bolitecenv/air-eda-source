@@ -6,8 +6,8 @@ import type { ProjectSummary } from './workspaceApi';
 import { WorkspaceIcon, type IconName } from './WorkspaceIcon';
 import { ProjectFolderPanel } from './ProjectFolderPanel';
 
-export function ProjectOverview({ project, projectId, summary, summaryError, liveSync, status, busy, onLiveSync, onReload, onSelectPage, children }: {
-  project: ProjectDto | null; projectId: string; summary: ProjectSummary | null; summaryError: string;
+export function ProjectOverview({ onInfo,project, projectId, summary, summaryError, liveSync, status, busy, onLiveSync, onReload, onSelectPage, children }: {
+  onInfo:()=>void; project: ProjectDto | null; projectId: string; summary: ProjectSummary | null; summaryError: string;
   liveSync: boolean; status: string; busy: boolean; onLiveSync: (value: boolean) => void; onReload: () => void; onSelectPage: (page: NavPage) => void; children?: ReactNode;
 }) {
   const uiText = useText();
@@ -20,7 +20,7 @@ export function ProjectOverview({ project, projectId, summary, summaryError, liv
     { page: 'bom', icon: 'list', title: uiText('部品表', 'Bill of materials'), description: uiText('部品の調達と製造データの出力', 'Source parts and export manufacturing files'), detail: uiText(`${components} 部品`, `${components} parts`) },
   ];
   return <div className="project-overview project-light">
-    <div className="project-overview-heading"><div><h2>{uiText('プロジェクトの概要', 'Project overview')}</h2><p>{summary?.description || uiText('設計データを開いて、作業を続けましょう。', 'Open a design file to continue working.')}</p></div></div>
+    <div className="project-overview-heading"><div><h2>{uiText('プロジェクトの概要', 'Project overview')}</h2><p>{summary?.description || uiText('設計データを開いて、作業を続けましょう。', 'Open a design file to continue working.')}</p><div className="pi-meta">{[project?.info?.product_number,project?.info?.revision,project?.info?.stage,project?.info?.organization,project?.info?.author,...(project?.info?.tags??[])].filter(Boolean).map((v,i)=><span key={i}>{v}</span>)}</div></div>{summary?.can_edit&&<button className="pi-edit" onClick={onInfo}>{uiText('編集','Edit')}</button>}</div>
     <div className="project-overview-columns">
       <div className="project-design-section">
         <section className="project-design-documents" aria-labelledby="project-design-title">

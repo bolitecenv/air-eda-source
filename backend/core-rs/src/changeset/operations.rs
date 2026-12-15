@@ -34,6 +34,7 @@ pub enum NetStyle {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum ChangeSetOperation {
+    SetProjectInfo { name:String, info:Box<crate::project_info::ProjectInfo> },
     SetSourcingPlan {
         plan: Option<crate::model::SourcingPlan>,
     },
@@ -354,6 +355,7 @@ pub enum ChangeSetOperation {
     SetBoardOutline {
         outline: Option<crate::BoardOutline>,
     },
+    SetBoardArtworks { artworks: Vec<crate::model::BoardArtwork> },
     /// Replace portable PCB text, including its authored vector geometry.
     SetBoardTexts {
         texts: Vec<crate::model::BoardText>,
@@ -375,6 +377,8 @@ pub struct ReplacePartPayload {
 
 #[derive(Debug, Error)]
 pub enum ChangeSetError {
+    #[error("Invalid project information: {0}")]
+    InvalidProjectInfo(&'static str),
     #[error("copper graphic ID is reserved: {0}")]
     CopperGraphicIdReserved(String),
     #[error("board quantity must be between 1 and 100000")]

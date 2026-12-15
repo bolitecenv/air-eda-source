@@ -322,6 +322,8 @@ export type PcbSelected =
   | null;
 
 export type PcbProjectInput = {
+  name?:string;
+  info?: import('../project/ProjectSettings').ProjectInfo;
   library?: { footprints?: Record<string, FootprintGeometryResponse> };
   schematic: {
     components: Array<{ id: string; refdes: string; footprint_ref: string | null; symbol_ref?: string | null }>;

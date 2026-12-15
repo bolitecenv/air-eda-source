@@ -22,6 +22,7 @@ import { DrcCounts, PcbDrcPanel, type DrcPanelMode } from './PcbDrcPanel';
 import type { BoardIssueMarker } from './pcbaCheckModel';
 import { BezierHandles, arch, sBend } from './routing/BezierHandles';
 import { PcbLengthMatchPanel } from './panels/PcbLengthMatchPanel';
+import {outputName} from '../project/outputName';
 import { PcbManufacturing } from './panels/PcbManufacturing';
 import { PcbNetlistModal } from './panels/PcbNetlistModal';
 import { PcbAnalysisPanel, PcbAnalysisLegend, PcbRadiationOverlay, useAnalysisNames, type AnalysisKind } from '../analysis/PcbAnalysisPanel';
@@ -44,6 +45,7 @@ import { copperStackup,isCopperLayer,layerLabel } from './types';
 import { usePartTextVisibility } from './usePartTextVisibility';
 import { usePcbBoardLayers } from './rendering/usePcbBoardLayers';
 import { formatViaViolation } from './routing/usePcbRouteInteraction';
+import { useArtwork, ArtworkLayer } from './Artwork';
 import { usePcbController } from './usePcbController';
 import { resolveRouteClearance } from './usePcbDesignRules';
 import { usePcbFocus } from './usePcbFocus';
@@ -295,6 +297,12 @@ export function PcbWorkspace(props: Props) {
   }
   const [showNetlist, setShowNetlist] = useState(false);
   const [pourSettings, setPourSettings] = useState<PourSettings>(DEFAULT_POUR_SETTINGS);
+  const artwork = useArtwork(controller, viewOnly, uiText);
+  const editingArtworkId = !viewOnly && controller.activeTool === 'move' ? artwork.draft?.id : undefined;
+  const placedArtwork = useMemo(
+    () => controller.artworks?.filter(a => a.id !== editingArtworkId) ?? [],
+    [controller.artworks, editingArtworkId],
+  );
   const [showPourModal, setShowPourModal] = useState(false);
   // The pour dialog's clearance is a design-rule default like the trace and via
   // geometry the controller seeds; a rule change reaches the next pour.
@@ -511,6 +519,8 @@ export function PcbWorkspace(props: Props) {
       return;
     }
     setHoveredEndpointHandle(null);
+    if(artwork.saving)return;
+    artwork.deselect();
     controller.startPointerAction(point.x, point.y, event.detail, point.unitsPerPixel, event.shiftKey);
   }
 
@@ -880,8 +890,11 @@ export function PcbWorkspace(props: Props) {
           <ToolbarButton label="3D" icon={toolbarIcons.cube} active={viewMode === 'view_3d'} onClick={() => setViewMode('view_3d')} />
         </ToolbarGroup>
       </EditorToolbar>}
-      {showManufacturing && <PcbManufacturing projectId={controller.projectId} flush={controller.flushPendingWrite} onClose={() => setShowManufacturing(false)} />}
-      <div className="pcb-editor-layout">
+      {showManufacturing && <PcbManufacturing output={outputName(controller.projectId,props.project?.name,props.project?.info)} projectId={controller.projectId} flush={controller.flushPendingWrite} onClose={() => setShowManufacturing(false)} />}
+      <div className="pcb-editor-layout"
+        onDragOver={e => {if (!viewOnly && e.dataTransfer.types.includes('Files')) e.preventDefault()}}
+        onDrop={e => {const f=e.dataTransfer.files[0];if (!viewOnly && f?.type.startsWith('image/')) {e.preventDefault();e.stopPropagation();void artwork.load(f)}}}>
+        {viewMode==='layout_2d' && artwork.panel}
         {viewMode === 'layout_2d' ? (
           <>
             {!viewOnly && <ToolRail
@@ -904,6 +917,11 @@ export function PcbWorkspace(props: Props) {
                   },
                 })),
                 [
+                  {
+                    id: 'artwork', label: uiText('シルク画像', 'Silk artwork'), caption: uiText('画像','Image'),
+                    active: artwork.open, onSelect: () => artwork.begin(null),
+                    icon: <g fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.7"/><path d="M4 18l5-5 3 3 4-5 5 6"/></g>,
+                  },
                   {
                     id: 'auto_place',
                     caption: uiText('自動配置', 'Place'),
@@ -1105,6 +1123,7 @@ export function PcbWorkspace(props: Props) {
               {gpu && <CopperPlane kind="pads" data={glPads} />}
               {glPads && <svg className="pcb-gpu-artwork" viewBox={boardViewBox} aria-hidden="true">{components}</svg>}
               {gpu && <CopperPlane kind="vias" data={glVias} dim={!!controller.selectionFocus} />}
+              {gpu && placedArtwork.length>0 && <ArtworkLayer items={placedArtwork} visible={controller.visibleLayers} focus={focusLayer} gpu />}
               <svg
                 ref={attachCanvas}
                 className={`pcb-editor-canvas${seeThrough.enabled ? ' pcb-see-through' : ''}`}
@@ -1191,6 +1210,7 @@ export function PcbWorkspace(props: Props) {
                 {!glTracks && backArtwork}
                 {!glVias && partArtwork}
                 {boardAboveHandles}
+                {!gpu && placedArtwork.length>0 && <ArtworkLayer items={placedArtwork} visible={controller.visibleLayers} focus={focusLayer} gpu={false}/>}
 
                 {!viewOnly && controller.selectedSegmentEndpoints
                   .filter((handle) => !controller.routeDragRemovedIds.includes(handle.id))
@@ -1629,6 +1649,7 @@ export function PcbWorkspace(props: Props) {
                   />
                 ) : null}
 
+                {artwork.handles(cursorScale)}
                 {/* Tune preview drawn LAST so it stays on top of parts/silk. */}
                 {controller.tuneRun && controller.tunePreview ? (
                   <g className="pcb-tune-preview" pointerEvents="none">
@@ -1999,7 +2020,7 @@ export function PcbWorkspace(props: Props) {
                 </>
               ) : null}
 
-                {controller.activeTool === 'move' && !controller.selectedPart && !controller.textTool.enabled && !controller.zoneTool.editingZoneId ? <p className="pcb-inspector-hint">{uiText('部品を選択すると詳細を表示します。配線や外形などのツールを選ぶと、その編集設定に切り替わります。', 'Select a part to see its properties, or choose a tool to edit its settings.')}</p> : null}
+                {artwork.properties ?? (controller.activeTool === 'move' && !controller.selectedPart && !controller.textTool.enabled && !controller.zoneTool.editingZoneId ? <p className="pcb-inspector-hint">{uiText('部品を選択すると詳細を表示します。配線や外形などのツールを選ぶと、その編集設定に切り替わります。', 'Select a part to see its properties, or choose a tool to edit its settings.')}</p> : null)}
               {controller.allZones.length > 0 ? (
                 <section aria-label={uiText('ゾーンの充填', 'Zone fill')}>
                   <h4 className="pcb-right-nav-subtitle">{uiText('ベタの充填', 'Zone fill')}</h4>
@@ -2042,6 +2063,7 @@ export function PcbWorkspace(props: Props) {
               profilePolygon={controller.boardOutline}
               vias={controller.vias}
               pours={controller.pourRender}
+              artworks={controller.artworks}
               silk={silkWithText}
               mask={controller.maskRender}
               visibleLayers={controller.visibleLayers}

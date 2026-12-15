@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useText } from '../common/language';
 import { useWorkspaceTheme } from '../common/workspaceTheme';
 import { WorkspaceIcon as Icon } from '../project/WorkspaceIcon';
+import {ProjectSettings,type EditMode} from '../project/ProjectSettings';
 import { ProjectPreview, ProjectViewToggle } from '../project/ProjectHome';
 import { WorkspaceDialog } from '../project/WorkspaceDialog';
 import { EditorSettingsModal } from '../project/EditorSettingsModal';
@@ -55,6 +56,15 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const [folderPath, setFolderPath] = useState('');
   const [alsoDeleteCloud, setAlsoDeleteCloud] = useState(false);
   const [folderBrowserMode, setFolderBrowserMode] = useState<'open' | 'create' | null>(null);
+  const [edit,setEdit]=useState<{id:string;mode:EditMode}>();
+  const [archived,showArchived]=useState(false);
+  useEffect(()=>{
+    const dismiss=(e:PointerEvent)=>document.querySelectorAll<HTMLDetailsElement>('.pi-menu[open]').forEach(el=>{
+      if(!el.contains(e.target as Node))el.open=false;
+    });
+    document.addEventListener('pointerdown',dismiss);
+    return ()=>document.removeEventListener('pointerdown',dismiss);
+  },[]);
   const [query, setQuery] = useState('');
   const [layout, setLayout] = useState<'list' | 'grid'>('grid');
   const [error, setError] = useState('');
@@ -156,7 +166,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     catch (cause) { setError((cause as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, '')); }
     finally { setBusy(false); setReload(n => n + 1); }
   }
-  const visible = (projects ?? []).filter(p => (p.name + ' ' + p.owner_name).toLowerCase().includes(query.trim().toLowerCase()));
+  const visible = (projects ?? []).filter(p => (section!=='local'||!!p.info?.archived===archived)&&[p.name,p.id,p.owner_name,p.description,p.info?.product_number,p.info?.revision,p.info?.stage,p.info?.author,p.info?.organization,...(p.info?.tags??[])].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   async function importSample() {
     const response = await fetch(sampleZip);
     if (!response.ok) throw new Error('サンプルを読み込めませんでした。');
@@ -235,7 +245,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       onOpen(result.id);
     });
   }
-  const recent = section === 'local' ? projects?.reduce<ProjectSummary | undefined>(
+  const recent = section === 'local' ? projects?.filter(p=>!p.info?.archived).reduce<ProjectSummary | undefined>(
     (latest, project) => !latest || project.updated_at > latest.updated_at ? project : latest, undefined,
   ) : undefined;
   const firstLaunch = section === 'local' && projects?.length === 0 && !error;
@@ -334,6 +344,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       <div className="ws-breadcrumb">ワークスペース <Icon name="chevron" size={12} /> <strong>{sections[section]}</strong></div>
     </header>
     <section className="ws-main">
+      {edit&&<ProjectSettings id={edit.id} mode={edit.mode} onClose={()=>setEdit(undefined)} onSaved={r=>{setEdit(undefined);if(edit.mode==='duplicate'){onOpen(r.id);return}setProjects(prev=>prev?.map(p=>p.id===r.id?{...p,name:r.name,info:r.info,description:r.info.description,updated_at:Date.now()/1000}:p)??null)}}/>}
       <header className="ws-page-heading"><h1>{section === 'local' ? t('ローカルプロジェクト', 'Local projects') : sections[section]}</h1>
         {section === 'local' && !firstLaunch && <div className="home-actions">{projectActions}</div>}
       </header>
@@ -362,7 +373,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           </section>}
           {firstLaunch ? <div className="home-start-actions">{projectActions}</div> : <div className="home-tools"><h2>{section === 'local' ? 'すべてのプロジェクト' : t('プロジェクト一覧', 'Projects')}</h2>
             <label className="ws-search"><Icon name="search" size={16}/><input type="search" aria-label="プロジェクトを検索" placeholder="プロジェクトを検索" value={query} onChange={e => setQuery(e.target.value)} /></label>
-            <ProjectViewToggle layout={layout} onChange={setLayout} /></div>}
+            {section==='local'&&(archived||projects?.some(p=>p.info?.archived))&&<button className="pi-edit" onClick={()=>showArchived(!archived)}>{archived?t('通常の一覧へ','Active projects'):t('アーカイブ済み','Archived')}</button>}<ProjectViewToggle layout={layout} onChange={setLayout} /></div>}
           {firstLaunch ? null : projects === null ? <p role="status">{t('読み込み中…', 'Loading…')}</p> : !visible.length ? <p className="home-no-results">{query ? t('一致するプロジェクトはありません。', 'No matching projects.') : t('プロジェクトはまだありません。', 'No saved projects yet.')}</p> :
           <ul className={'home-projects ' + layout}>{visible.map(p => {
             const link = cloud.links[p.id];
@@ -373,7 +384,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
             const isLocalCloudSynced = !remote && Boolean(link && !link.fork);
             return <li key={p.id}><button className="home-open" aria-label={title} disabled={busy} onClick={() => isEditableCloud ? void openRemoteInApp(p) : remote ? openWeb(p.id) : onOpen(p.id)}>
               <ProjectPreview project={p} loadRemote={remote ? remotePreview : undefined} />
-              <span className="home-info"><strong>{title}</strong><small>{remote && p.owner_name + ' · '}{p.component_count} 部品 · {p.net_count} ネット</small>
+              <span className="home-info"><strong>{title}</strong>{p.info&&<small>{[p.info.product_number,p.info.revision,p.info.stage,...(p.info.tags??[]).map(tag=>'#'+tag)].filter(Boolean).join(' · ')}</small>}<small>{remote && p.owner_name + ' · '}{p.component_count} 部品 · {p.net_count} ネット</small>
                 {p.folder_path && <small className="home-folder-badge" title={p.folder_path}><Icon name="folder" size={12} /><span>{formatShortFolderPath(p.folder_path)}</span></small>}
                 {isLocalCloudSynced && <small className="home-cloud-badge"><Icon name="refresh" size={12} /><span>{link?.teamId ? t('チーム同期中', 'Team synced') : t('マイクラウド同期中', 'Cloud synced')}</span></small>}
                 {isLinkedOnPc && <small className="home-cloud-badge"><Icon name="refresh" size={12} /><span>{t('このPCと同期中', 'Synced with this PC')}</span></small>}
@@ -429,6 +440,16 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
                     {link && link.fork && <button disabled={busy} onClick={() => transfer('pull', p.id)}>{t('更新を取り込む', 'Pull updates')}</button>}
                     <button disabled={busy} onClick={() => setDialog({kind:'publish',project:p})}>{t('公開する', 'Publish')}</button>
                   </>}
+                  {p.can_edit && <details className="pi-menu" onBlur={e=>{
+                    if(e.relatedTarget && !e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;
+                  }} onKeyDown={e=>{if(e.key==='Escape')e.currentTarget.open=false}}>
+                    <summary aria-label={title+' · '+t('操作','Actions')}>•••</summary>
+                    <div onClick={e=>{e.currentTarget.closest('details')!.open=false}}>
+                      {(['name','settings','duplicate','archive'] as const).map((mode,i)=>
+                        <button key={mode} disabled={busy} onClick={()=>setEdit({id:p.id,mode})}>
+                          {[t('名前を変更','Rename'),t('プロジェクト設定','Project settings'),t('複製','Duplicate'),
+                            p.info?.archived?t('復元','Restore'):t('アーカイブ','Archive')][i]}
+                        </button>)}
                   <button
                     type="button"
                     className="home-card-delete"
@@ -438,6 +459,8 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
                     <Icon name="trash" size={13} />
                     <span>{p.folder_path ? t('一覧から削除', 'Remove') : t('削除', 'Delete')}</span>
                   </button>
+                    </div>
+                  </details>}
                 </div>
               )}
             </li>;

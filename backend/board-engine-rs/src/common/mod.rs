@@ -1,6 +1,7 @@
 pub mod assembly_dfm;
 pub mod board_artwork;
 pub mod board_graphics;
+pub mod silk_art;
 pub mod connectivity;
 pub mod copper_graphics;
 pub mod drc;

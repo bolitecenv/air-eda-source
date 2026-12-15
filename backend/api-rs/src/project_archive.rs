@@ -212,6 +212,10 @@ pub fn project_files(project: &Project) -> Result<Files, String> {
         "sourcing.json",
         &value.get("sourcing").unwrap_or(&Value::Null),
     )?;
+    if !project.info.empty() {
+        project.info.validate().map_err(str::to_string)?;
+        insert(&mut files, "project-info.json", &project.info)?;
+    }
     if let Some(settings) = &project.simulation {
         insert(&mut files, "simulation.json", settings)?;
     }
@@ -311,6 +315,7 @@ pub fn files_project(files: &Files) -> Result<Project, String> {
     }
     let project: Project = serde_json::from_value(json!({
         "id": manifest.project_id, "name": manifest.name,
+        "info": if files.contains_key("project-info.json"){parse(files,"project-info.json")?}else{json!({})},
         "schematic": {"top_module_id": manifest.top_module_id, "modules": modules, "layout": parse(files, "schematic/layout.json")?},
         "board": parse(files, "board.json")?, "constraints": parse(files, "constraints.json")?,
         "design_rules": parse(files, "design-rules.json")?, "sourcing": parse(files, "sourcing.json")?,
@@ -322,6 +327,7 @@ pub fn files_project(files: &Files) -> Result<Project, String> {
     if project_files(&project)? != *files {
         return Err("noncanonical or inconsistent project package (including library lock)".into());
     }
+    project.info.validate().map_err(str::to_string)?;
     if let Some(settings) = &project.simulation {
         core_rs::sim_model::validate_circuit_simulation(settings)?;
     }
@@ -418,6 +424,7 @@ pub(crate) fn files_project_relaxed(files: &Files) -> Result<Project, String> {
     }
     let project: Project = serde_json::from_value(json!({
         "id": manifest.project_id, "name": manifest.name,
+        "info": if files.contains_key("project-info.json"){parse(files,"project-info.json")?}else{json!({})},
         "schematic": {"top_module_id": manifest.top_module_id, "modules": modules, "layout": parse(files, "schematic/layout.json")?},
         "board": parse(files, "board.json")?, "constraints": parse(files, "constraints.json")?,
         "design_rules": parse(files, "design-rules.json")?, "sourcing": parse(files, "sourcing.json")?,
@@ -426,6 +433,7 @@ pub(crate) fn files_project_relaxed(files: &Files) -> Result<Project, String> {
         "library": {"components": components, "footprints": footprints}
     }))
     .map_err(|e| e.to_string())?;
+    project.info.validate().map_err(str::to_string)?;
     if let Some(settings) = &project.simulation {
         core_rs::sim_model::validate_circuit_simulation(settings)?;
     }

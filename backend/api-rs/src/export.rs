@@ -118,11 +118,28 @@ pub(crate) fn csv_escape(field: &str) -> String {
 }
 
 pub(crate) fn generate_bom_csv(project: &Project) -> String {
-    let mut out = String::from("References,Value,Footprint,Quantity\n");
+    // Keep legacy columns unchanged unless a product identity was supplied.
+    let info = &project.info;
+    let extra = !info.product_number.is_empty() || !info.revision.is_empty();
+    let cell = |v: &str| {
+        if v.trim_start().starts_with(['=', '+', '-', '@']) {
+            csv_escape(&format!("'{v}"))
+        } else {
+            csv_escape(v)
+        }
+    };
+    let mut out = String::from("References,Value,Footprint,Quantity");
+    let suffix = if extra {
+        out.push_str(",ProductNumber,Revision");
+        format!(",{},{}", cell(&info.product_number), cell(&info.revision))
+    } else {
+        String::new()
+    };
+    out.push('\n');
     for row in build_bom_rows(project) {
         let references = row.references.join(" ");
         out.push_str(&format!(
-            "{},{},{},{}\n",
+            "{},{},{},{}{suffix}\n",
             csv_escape(&references),
             csv_escape(&row.value),
             csv_escape(&row.footprint),
@@ -1807,6 +1824,21 @@ pub(crate) fn generate_gerber_files_with_process(
     }
 
     // Silkscreen, from the same placed + pad-clipped strokes the viewers draw.
+    // Emit artwork before text and component legends, so transparent
+    // counters cannot erase existing silk. Coordinates already include back mirroring.
+    for side in ["front","back"] {
+        let builder = if side=="back" { &mut silk_back } else { &mut silk_front };
+        let mut shapes = board_engine_rs::common::silk_art::combined(&project.board,side);
+        shapes.sort_by_key(|s|std::cmp::Reverse(contour_area2(&s[0]).abs()));
+        for shape in shapes {
+            for (i,ring) in shape.iter().enumerate() {
+                builder.body.push_str(if i==0 {"%LPD*%\n"}else{"%LPC*%\n"});
+                let points=ring.iter().map(|p|IntPoint::new(output_coord(tx(p.x as f64/1000.)),output_coord(ty(p.y as f64/1000.)))).collect::<Vec<_>>();
+                emit_integer_region(builder,&points);
+            }
+            builder.body.push_str("%LPD*%\n");
+        }
+    }
     for stroke in &model.silk {
         let builder = if stroke.side == "back" {
             &mut silk_back
@@ -2257,7 +2289,7 @@ fn gerber_job_file(
     let mut general = Map::new();
     general.insert(
         "ProjectId".into(),
-        json!({"Name": project.id, "GUID": job_guid(&project.id), "Revision": "rev?"}),
+        json!({"Name": if project.info.product_number.is_empty(){&project.id}else{&project.info.product_number}, "GUID": job_guid(&project.id), "Revision": if project.info.revision.is_empty() {"rev?"}else{project.info.revision.as_str()}}),
     );
     if extent[0].is_finite() {
         general.insert("Size".into(), json!({"X": round((extent[2] - extent[0]) / 10.0), "Y": round((extent[3] - extent[1]) / 10.0)}));

@@ -660,6 +660,7 @@ pub fn build_module_sheet(
     let mut view = Project {
         id: project.id.clone(),
         name: project.name.clone(),
+        info: project.info.clone(),
         schematic: Default::default(),
         board: Default::default(),
         constraints: Default::default(),

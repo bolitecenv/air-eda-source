@@ -104,6 +104,7 @@ pub(crate) async fn list_projects(
     for project in projects.values() {
         if !project.id.to_lowercase().contains(&needle)
             && !project.name.to_lowercase().contains(&needle)
+            && ![&project.info.product_number,&project.info.revision,&project.info.description,&project.info.stage].into_iter().chain(project.info.tags.iter()).any(|s|s.to_lowercase().contains(&needle))
         {
             continue;
         }
@@ -113,7 +114,7 @@ pub(crate) async fn list_projects(
             "board_part_count": project.board.parts.len(), "updated_at": updated.get(&project.id).copied().unwrap_or(0),
             "folder_path": folders.get(&project.id).map(|link| link.folder_path.as_str()),
             "owner_id": state.workspace.account.id, "owner_name": state.workspace.account.name,
-            "visibility": "private", "team_id": null, "team_name": null, "description": "",
+            "visibility": "private", "team_id": null, "team_name": null, "description": project.info.description, "info": project.info,
             "can_edit": true, "can_manage": true, "star_count": 0, "starred": false, "clone_count": 0, "source": null
         }));
     }

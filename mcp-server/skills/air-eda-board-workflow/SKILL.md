@@ -185,3 +185,5 @@ connected; `run_board_integrity_check` shows no new issue.
 **Gate:** the release-gate skill's three gates pass and every warning has a written
 disposition. Never tell the user the board is ready because auto-route finished or one
 check is clean.
+
+For board logos and bitmap or vector legends, read skill://air-eda-silk-artwork/SKILL.md.

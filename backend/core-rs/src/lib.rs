@@ -57,3 +57,4 @@ pub use validation::{
     run_module_hierarchy_validation, run_validation, run_validation_with_context, IssueCollision,
     IssueDetail, IssueLocation, IssueObject, IssueRequirement, ValidationContext, ValidationIssue, ValidationReport, ValidationSeverity,
 };
+pub mod project_info;

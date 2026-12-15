@@ -735,7 +735,7 @@ server.registerTool("list_projects", {
   description: "List projects visible to the authenticated user, including ownership and edit permissions. Use this to find a project ID before reading or editing.",
   annotations: { readOnlyHint: true },
   inputSchema: z.object({}),
-}, tool(async () => ok(await get("/api/v1/projects"))));
+}, tool(async () => ok((await get<Record<string, unknown>[]>("/api/v1/projects")).map(compactInfo))));
 
 server.registerTool(
   "ensure_project",
@@ -2935,6 +2935,58 @@ server.registerTool("apply_board_outline", {
   description:"Apply an exact board profile directly without requiring a DRC pass. Optional expected_revision/expected_plan_hash enforce optimistic concurrency if provided. Atomically replaces legacy Edge.Cuts and records undo/snapshot.",
   inputSchema:z.object({project_id:nonEmptyId,outline:boardOutlineSchema,expected_revision:nonEmptyId.optional(),expected_plan_hash:nonEmptyId.optional()}),
 },tool(async({project_id,...request})=>ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/outline`,request))));
+// Send image bytes explicitly. Do not open arbitrary paths on the MCP host.
+const projectInfoPath=(id:string)=>`/api/v1/projects/${encodeURIComponent(id)}/info`;
+function compactInfo(row:Record<string,unknown>){
+  if(!row.info)return row;
+  const {thumbnail,...fields}=row.info as Record<string,unknown>;
+  return {...row,info:{...fields,has_thumbnail:!!thumbnail}};
+}
+server.registerTool("get_project_info",{
+ description:"Read project name, version and editable metadata. See skill://air-eda-project-settings/SKILL.md.",
+ annotations:{readOnlyHint:true},
+ inputSchema:z.object({project_id:nonEmptyId})
+},tool(async({project_id})=>ok(compactInfo(await get(projectInfoPath(project_id))))));
+const shortField=z.string().max(120).optional();
+server.registerTool("update_project_info",{
+ description:"Preview or save a metadata patch without renaming the project ID. Defaults to preview. Review legend_changes before accepting printed changes.",
+ inputSchema:z.object({project_id:nonEmptyId,expected_version:nonEmptyId,preview:z.boolean().default(true),accept_legend_changes:z.boolean().default(false),name:z.string().trim().min(1).max(120).optional(),info:z.object({
+ description:z.string().max(4000).optional(),product_number:shortField,revision:shortField,stage:z.enum(["","Prototype","EVT","DVT","PVT","MP","EOL"]).optional(),author:shortField,organization:shortField,tags:z.array(z.string().trim().min(1).max(40)).max(24).optional(),archived:z.boolean().optional()
+ }).strict().optional()})
+},tool(async({project_id,...patch})=>ok(compactInfo(await put(projectInfoPath(project_id),patch)))));
+
+const artworkSettings = z.object({
+  source:z.string().max(4200000).optional().describe("Image data URL, base64 encoded SVG/PNG/JPEG/WebP (max 3 MiB). No remote URLs."),
+  name:z.string().max(512).optional(),side:z.enum(["front","back"]).optional(),
+  x:z.number().finite().optional(),y:z.number().finite().optional(),
+  width:z.number().min(1).max(10000).optional(),height:z.number().min(1).max(10000).optional(),
+  rotation:z.number().finite().optional(),threshold:z.number().int().min(0).max(255).optional(),
+  invert:z.boolean().optional(),smooth:z.number().min(0).max(1).optional(),correct:z.boolean().optional(),locked:z.boolean().optional(),
+}).strict();
+const artworkHelp=" Board space is top view, center x/y and dimensions in canvas units (10/mm), clockwise degrees. Back is mirrored automatically. Read skill://air-eda-silk-artwork/SKILL.md.";
+for(const [name,action,description] of [
+  ["preview_board_artwork","preview","Convert and inspect artwork without writing. Omit id for new artwork. Returns revision, areas, errors and possible overlaps."],
+  ["find_artwork_space","find","Find a conservative empty silk rectangle using side, width and height. Returns center x/y."],
+  ["check_board_artwork","check","List artwork IDs and check saved print geometry against the board."],
+  ["import_board_artwork","import","Add a new silk image with the exact settings from preview and its expected_revision."],
+  ["update_board_artwork","update","Reprocess or move an existing silk image by id with the revision from preview. Unlock separately."],
+  ["remove_board_artwork","remove","Remove an unlocked silk image by id with the revision from check_board_artwork."],
+] as const){
+  const write=["import","update","remove"].includes(action);
+  server.registerTool(name,{
+    description:description+artworkHelp,
+    inputSchema:z.object({
+      project_id:nonEmptyId,
+      id:action==="remove"||action==="update"?nonEmptyId:nonEmptyId.optional(),
+      expected_revision:write?nonEmptyId:nonEmptyId.optional(),
+      artwork:artworkSettings.optional(),
+      include_regions:z.boolean().default(false).describe("Return print polygons for a read-only preview. Can be large."),
+    }),
+  },tool(async({project_id,id,expected_revision,artwork,include_regions})=>
+    ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/artwork`,
+      {action,id,expected_revision,artwork:artwork??{},compact:write||!include_regions}))));
+}
+
 server.registerTool("set_board_outline", {
   description:"Set a rectangular native board profile with optional equal C chamfers directly without running a blocking DRC preview. Canvas units: 10 = 1 mm. Legacy corner_radius means C setback, preserved for compatibility. Use apply_board_outline for circles or per-corner C/R.",
   inputSchema:z.object({project_id:nonEmptyId,x:z.number().finite(),y:z.number().finite(),width:z.number().finite().positive(),height:z.number().finite().positive(),corner_radius:z.number().finite().nonnegative().default(0)}),

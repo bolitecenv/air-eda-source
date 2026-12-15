@@ -12,6 +12,7 @@ export type ComponentDto = {
 };
 
 export type SchematicProjectDto = {
+  info?: import('../project/ProjectSettings').ProjectInfo;
   library?: { components?: Record<string, {
     name?: string; shared_library?: { publisher: string; version: number }; footprint?: { name?: string };
     category?: string; symbol?: { designator_prefix?: string; pins?: unknown[] };

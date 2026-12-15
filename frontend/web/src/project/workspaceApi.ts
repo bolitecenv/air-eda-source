@@ -1,6 +1,7 @@
 import { apiError } from '../common/projectTransfer';
 export type Visibility = 'public' | 'private';
 export type ProjectSummary = {
+  info?: import('../project/ProjectSettings').ProjectInfo;
   id: string;
   name: string;
   component_count: number;

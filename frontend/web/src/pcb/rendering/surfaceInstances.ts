@@ -59,7 +59,7 @@ export function pourInstances(planes: readonly RenderPour[], solidLayer: string 
     if (maskEnd === first) continue;
     const fill = parseInt(layerColor(plane.layer).slice(1), 16);
     const opacity = layerOpacity(focusLayer, plane.layer);
-    const solid = plane.layer === solidLayer;
+    const solid = plane.layer === solidLayer || plane.layer === 'silkscreen' || plane.layer === 'silkscreen_back';
     // The stencil provides the exact, binary outline. Do not antialias
     // the bounding rectangle on top of it at adjacent plane seams.
     rect(out, left-1, top-1, right-left+2, bottom-top+2, fill, opacity * (solid ? 1 : 0.3));

@@ -31,6 +31,7 @@ type Props = {
   profilePolygon?: Array<[number,number]>;
   vias: PcbVia[];
   pours: RenderPour[];
+  artworks?: import('../Artwork').Artwork[];
   silk: RenderSilk[];
   mask: RenderMask[];
   visibleLayers: Set<PcbLayerId>;
@@ -203,7 +204,7 @@ function addClippedSegmentMm(
   }
 }
 
-export function Pcb3dView({ onFirstFrame, parts, traces, drawings, profilePolygon, vias, pours, silk, mask, visibleLayers, getPartFootprintGeometry, projectId }: Props) {
+export function Pcb3dView({ artworks, onFirstFrame, parts, traces, drawings, profilePolygon, vias, pours, silk, mask, visibleLayers, getPartFootprintGeometry, projectId }: Props) {
   const uiText = useText();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -361,7 +362,14 @@ export function Pcb3dView({ onFirstFrame, parts, traces, drawings, profilePolygo
     };
     (host as unknown as { __frameBoard?: typeof frameBoard }).__frameBoard = frameBoard;
 
+    renderer.domElement.dataset.pcbThumbnail='true';
+    const captureThumbnail=(event:Event)=>{
+      renderer.render(scene,camera);
+      (event as CustomEvent<(canvas:HTMLCanvasElement)=>void>).detail(renderer.domElement);
+    };
+    window.addEventListener('pcb-thumbnail',captureThumbnail);
     return () => {
+      window.removeEventListener('pcb-thumbnail' ,captureThumbnail);
       clearTimeout(wheelTimer);
       cancelAnimationFrame(raf);
       drawRef.current = () => {};
@@ -631,6 +639,17 @@ export function Pcb3dView({ onFirstFrame, parts, traces, drawings, profilePolygo
       })),
     ];
     const silkMat = new THREE.MeshBasicMaterial({ color: COLOR.silk, side: THREE.DoubleSide });
+    for (const art of artworks ?? []) {
+      const points = (ring: [number,number][]) => ring.map(([x,y]) => new THREE.Vector2(x*MM,-y*MM));
+      const shapes = art.regions.map(([outline,...holes]) => {
+        const shape = new THREE.Shape(points(outline));
+        shape.holes = holes.map(hole => new THREE.Path(points(hole)));
+        return shape;
+      });
+      const ink = new THREE.Mesh(new THREE.ShapeGeometry(shapes), silkMat);
+      ink.position.z = art.side === 'back' ? -BOARD_THICKNESS - SILK_Z : SILK_Z;
+      board.add(ink);
+    }
     for (const stroke of silkStrokes) {
       const z = stroke.side === 'back' ? -BOARD_THICKNESS - SILK_Z : SILK_Z;
       for (const pair of stroke.points.slice(0, -1).map((p, i) => [p, stroke.points[i + 1]])) {
@@ -700,7 +719,7 @@ export function Pcb3dView({ onFirstFrame, parts, traces, drawings, profilePolygo
       framedRef.current = true;
     }
     return () => { scene.remove(board); disposeBoard(board); };
-  }, [parts, traces, drawings, profilePolygon, vias, pours, silk, mask, visibleLayers, getPartFootprintGeometry]);
+  }, [artworks, parts, traces, drawings, profilePolygon, vias, pours, silk, mask, visibleLayers, getPartFootprintGeometry]);
 
   // Load and place the real 3D model for every placed part.
   useEffect(() => {

@@ -857,6 +857,12 @@ fn invert_operation(
                 footprint: before.library.footprints.get(id).cloned(),
             }]
         }
+        ChangeSetOperation::SetProjectInfo { .. } => vec![ChangeSetOperation::SetProjectInfo {
+            name:before.name.clone(),info:Box::new(before.info.clone()),
+        }],
+        ChangeSetOperation::SetBoardArtworks { .. } => vec![ChangeSetOperation::SetBoardArtworks {
+            artworks: before.board.artworks.clone(),
+        }],
         ChangeSetOperation::SetBoardTexts { .. } => {
             vec![ChangeSetOperation::SetBoardTexts {
                 texts: before.board.texts.clone(),

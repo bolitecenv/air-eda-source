@@ -10,6 +10,7 @@ type ComponentDto = {
 };
 
 export type ProjectDto = {
+  info?: import('../project/ProjectSettings').ProjectInfo;
   import_report?: CadImportReport | null;
   id: string;
   name: string;

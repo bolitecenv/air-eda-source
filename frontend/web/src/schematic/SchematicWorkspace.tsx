@@ -1090,7 +1090,7 @@ export function SchematicWorkspace(props: Props) {
                 finishDraggedAnnotation();
               }}
             >
-              <SchematicCanvasBackground
+              <SchematicCanvasBackground project={props.project}
                 viewport={viewport}
                 page={page}
                 gridStepPx={gridStepPx}
