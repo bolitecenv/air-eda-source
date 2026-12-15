@@ -940,7 +940,7 @@ fn render_pours(
         // two crossing spoke bars.
         let mut spokes: Vec<PourSpoke> = Vec::new();
         let mut obstacles: Option<SpokeObstacles> = None;
-        if zone.thermal_relief {
+        if zone.thermal_relief || board.thermal_relief_parts.contains_key(&zone.id) {
             let sw = if zone.spoke_width > 0.0 {
                 zone.spoke_width
             } else {
@@ -952,13 +952,14 @@ fn render_pours(
                 .filter(|p| {
                     pad_on_zone_layer(p, &zone.layer)
                         && p.net.as_deref() == Some(zone.net_name.as_str())
+                        && (zone.thermal_relief || board.has_part_relief(&zone.id, p.component_path.as_deref()))
                 })
                 .map(|p| (p.cx, p.cy, p.w, p.h, p.round))
                 .collect();
             for v in board
                 .vias
                 .iter()
-                .filter(|v| v.connects_layer(&zone.layer) && v.net_name.as_deref() == Some(zone.net_name.as_str()))
+                .filter(|v| zone.thermal_relief && v.connects_layer(&zone.layer) && v.net_name.as_deref() == Some(zone.net_name.as_str()))
             {
                 let d = pour_land_diameter(v, &zone.layer);
                 items.push((v.x, v.y, d, d, true));

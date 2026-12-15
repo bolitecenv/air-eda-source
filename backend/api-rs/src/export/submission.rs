@@ -72,6 +72,9 @@ pub(super) fn documents(project: &Project, checked: &[ValidationIssue], files: &
     }
     let mut spec=format!("# PCB fabrication requirements\n\nCopper layers: {layers}\nMinimum track / clearance: {:.4} / {:.4} mm\nVia-in-pad process: {}\n",
         rules.min_track_width/10.,rules.min_clearance/10.,serde_json::to_value(rules.via_in_pad_plan).unwrap());
+    if let Some(um) = project.board.stencil_thickness_um {
+        spec.push_str(&format!("Assembly stencil thickness: {um} µm. Use supplied paste apertures without additional shrink.\n"));
+    }
     if let Some(profile) = rules.fabrication_profile {
         spec.push_str(&format!("FR-4 · {} · {}\n", rules.preset, profile.finish.name()));
         if let Some(t) = profile.thickness_mm {

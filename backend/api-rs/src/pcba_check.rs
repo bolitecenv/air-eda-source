@@ -296,7 +296,10 @@ pub(crate) fn run_pcba_check(
     library: &HashMap<String, ComponentFootprint>,
     profile: PcbaProfile,
 ) -> PcbaCheckReport {
-    let rules = profile.rules();
+    let mut rules = profile.rules();
+    if let Some(um) = project.board.stencil_thickness_um {
+        rules.stencil_thickness_mm = f64::from(um.get()) / 1000.0;
+    }
     let cat = catalog();
     let reviews = project
         .sourcing
@@ -374,7 +377,7 @@ pub(crate) fn run_pcba_check(
                         .join("/")
                 })
                 .unwrap_or_else(|| part.refdes.clone());
-            if is_mechanical_part(&refdes, &part.footprint_ref) {
+            if crate::export::is_edge_contact(project, &part.footprint_ref) || is_mechanical_part(&refdes, &part.footprint_ref) {
                 continue;
             }
             targets.push(AssembledTarget {
@@ -809,6 +812,7 @@ pub(crate) fn run_pcba_check(
             let solid_pour = project.board.zones.iter().any(|z| {
                 z.layer == copper_layer
                     && !z.thermal_relief
+                    && !project.board.has_part_relief(&z.id, pad.component_path.as_deref())
                     && pad.net.as_deref() == Some(z.net_name.as_str())
                     && point_in_polygon(pad.cx, pad.cy, &z.outline)
             });
@@ -1127,7 +1131,7 @@ pub(crate) fn run_pcba_check(
     let mut worst_area_ratio_by_part: BTreeMap<String, (&GerberFlash, f64)> = BTreeMap::new();
 
     for (flash, is_back) in &smd_flashes {
-        let panes = paste_apertures_for_pad(flash);
+        let panes = paste_apertures_for_pad(&project.board, flash);
         let w_mm = flash.w / 10.0;
         let h_mm = flash.h / 10.0;
         if w_mm >= 2.0 && h_mm >= 2.0 && w_mm * h_mm >= 4.0 && !panes.is_empty() {
@@ -1547,6 +1551,11 @@ mod tests {
         let r_bad = run_pcba_check(&project, &lib, PcbaProfile::JlcpcbEconomic);
         assert!(r_bad.issues.iter().any(|i| i.code == "PCBA_TOMBSTONE_THERMAL_IMBALANCE"), "{:?}", r_bad.issues);
 
+        let path = collect_part_pad_flashes(&project, &lib)[0].0.component_path.clone().unwrap();
+        project.board.thermal_relief_parts.insert("z1".into(), [path].into());
+        let selected = run_pcba_check(&project, &lib, PcbaProfile::JlcpcbEconomic);
+        assert!(!selected.issues.iter().any(|i| i.code == "PCBA_TOMBSTONE_THERMAL_IMBALANCE"));
+        project.board.thermal_relief_parts.clear();
         project.board.zones[0].thermal_relief = true;
         let r_ok = run_pcba_check(&project, &lib, PcbaProfile::JlcpcbEconomic);
         assert!(!r_ok.issues.iter().any(|i| i.code == "PCBA_TOMBSTONE_THERMAL_IMBALANCE"));
@@ -1677,9 +1686,9 @@ mod tests {
         add_part(&mut project, "u1", "U1", "Package_DFN_QFN:QFN-8", 100.0, 100.0, "front");
         project.schematic.synchronize_top_module_from_legacy_view();
         let lib = HashMap::from([("qfn".into(), fp_entry("qfn", "Package_DFN_QFN:QFN-8", 60.0, 60.0, vec![
-            // Tiny 0.25 x 0.25 mm pads on 0.35 mm pitch => area ratio 0.52 < 0.66, web 0.10 mm < 0.15 mm.
+            // Tiny 0.25 x 0.25 mm pads on 0.39 mm pitch => area ratio 0.52 < 0.66, web 0.14 mm < 0.15 mm.
             smd_pad("1", 0.0, 0.0, 2.5, 2.5),
-            smd_pad("2", 3.5, 0.0, 2.5, 2.5),
+            smd_pad("2", 3.9, 0.0, 2.5, 2.5),
             // Large 4.0 x 4.0 mm exposed pad => segmented into windowpanes.
             smd_pad("9", 10.0, 10.0, 40.0, 40.0),
         ]))]);
@@ -1691,6 +1700,14 @@ mod tests {
             "{:?}",
             report.issues
         );
+        project.board.stencil_thickness_um = std::num::NonZeroU16::new(80);
+        let thin = run_pcba_check(&project, &lib, PcbaProfile::JlcpcbEconomic);
+        assert!(!thin.issues.iter().any(|i| i.code == "PCBA_STENCIL_AREA_RATIO"));
+        assert!(thin.issues.iter().any(|i| i.code == "PCBA_STENCIL_BRIDGE"));
+        let path = collect_part_pad_flashes(&project, &lib)[0].0.component_path.clone().unwrap();
+        project.board.paste_inset_um.insert(path, 10);
+        let adjusted = run_pcba_check(&project, &lib, PcbaProfile::JlcpcbEconomic);
+        assert!(!adjusted.issues.iter().any(|i| i.code == "PCBA_STENCIL_BRIDGE"));
     }
 
     #[test]

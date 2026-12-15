@@ -1295,6 +1295,16 @@ pub struct Board {
     /// 0.05 mm expansion; zero is a manufacturer-qualified 1:1 opening.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soldermask_expansion: Option<f64>,
+    /// Physical stencil thickness in micrometres. Omit for the assembly profile default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stencil_thickness_um: Option<std::num::NonZeroU16>,
+    /// Per-side paste inset on ordinary SMD lands, keyed by occurrence path.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paste_inset_um: BTreeMap<String, u16>,
+    /// Opt-in thermal relief on selected component lands in otherwise solid zones.
+    /// Keyed by zone ID, then by schematic occurrence (never by reference prefix).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub thermal_relief_parts: BTreeMap<String, std::collections::BTreeSet<String>>,
     /// Overrides indexed by the exact schematic component occurrence path.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub part_soldermask_expansions: BTreeMap<String, PartSoldermaskExpansion>,
@@ -1563,6 +1573,14 @@ pub struct PlacementGroup {
     pub max_span_mm: Option<f64>,
 }
 
+impl Board {
+    pub fn has_part_relief(&self, zone_id: &str, path: Option<&str>) -> bool {
+        self.thermal_relief_parts.get(zone_id)
+            .zip(path)
+            .is_some_and(|(paths, key)| paths.contains(key))
+    }
+}
+
 impl Default for Board {
     fn default() -> Self {
         Self {
@@ -1570,6 +1588,9 @@ impl Default for Board {
             silkscreen_policy: None,
             soldermask_expansion: None,
             part_soldermask_expansions: BTreeMap::new(),
+            stencil_thickness_um: None,
+            paste_inset_um: BTreeMap::new(),
+            thermal_relief_parts: BTreeMap::new(),
             footprints: Vec::new(),
             parts: Vec::new(),
             traces: Vec::new(),

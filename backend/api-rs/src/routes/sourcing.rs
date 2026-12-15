@@ -288,6 +288,7 @@ pub(crate) fn physical_components_with_options(
         .components
         .into_iter()
         .filter(|c| !c.refdes.starts_with('#'))
+        .filter(|c| !crate::export::is_edge_contact(project, c.footprint_ref.as_deref().unwrap_or_default()))
         .collect();
     if !allow_missing_footprint {
         if let Some(c) = physical.iter().find(|c| {

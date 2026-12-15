@@ -43,6 +43,14 @@ fn hierarchy_export_view(project: &Project) -> Project {
     project
 }
 
+/// PCB edge fingers are copper features. Only an explicit library role
+/// suppresses assembly data; ordinary plug-in connectors still need paste.
+pub(crate) fn is_edge_contact(project: &Project, footprint: &str) -> bool {
+    project.library.footprints.get(footprint)
+        .and_then(|fp| fp.get("fabrication_role"))
+        .and_then(serde_json::Value::as_str) == Some("edge_contact")
+}
+
 fn occurrence_refdes_chain(component: &ExpandedComponent) -> String {
     let mut chain: Vec<&str> = component
         .instance_chain
@@ -67,6 +75,9 @@ pub(crate) fn build_bom_rows(project: &Project) -> Vec<BomRow> {
     let project = hierarchy_export_view(project);
     let mut grouped: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
     for component in expand_components(&project.schematic).components {
+        if is_edge_contact(&project, component.footprint_ref.as_deref().unwrap_or_default()) {
+            continue;
+        }
         let value = if component.value.trim().is_empty() {
             "N/A".to_string()
         } else {
@@ -187,6 +198,9 @@ pub(crate) fn placement_rows_with_options(
     let mut rows = Vec::new();
     let mut unresolved = Vec::new();
     for part in parts {
+        if is_edge_contact(&project, &part.footprint_ref) {
+            continue;
+        }
         let component_path = board_part_component_path(part).ok();
         let component = component_path
             .as_ref()
@@ -1148,7 +1162,7 @@ fn is_non_paste_refdes(refdes: &str) -> bool {
 /// Generate solder-paste stencil apertures for one pad flash.
 /// Excludes PTH/NPTH/mechanical holes, fiducials, and test points, and applies
 /// windowpane segmentation (50–65% coverage) to large exposed/thermal pads.
-pub(crate) fn paste_apertures_for_pad(flash: &GerberFlash) -> Vec<PasteAperture> {
+pub(crate) fn paste_apertures_for_pad(board: &core_rs::Board, flash: &GerberFlash) -> Vec<PasteAperture> {
     if flash.plated || flash.npth || flash.mechanical || is_non_paste_refdes(&flash.refdes) {
         return Vec::new();
     }
@@ -1193,11 +1207,17 @@ pub(crate) fn paste_apertures_for_pad(flash: &GerberFlash) -> Vec<PasteAperture>
         return panes;
     }
 
+    // Windowpanes above have their own margin. Keep at least 80% of
+    // each ordinary land dimension even after a footprint replacement.
+    let inset = flash.component_path.as_ref()
+        .and_then(|path| board.paste_inset_um.get(path))
+        .map_or(0.0, |um| f64::from(*um) / 100.0)
+        .min(flash.w.min(flash.h) * 0.1);
     vec![PasteAperture {
         cx: flash.cx,
         cy: flash.cy,
-        w: flash.w,
-        h: flash.h,
+        w: flash.w - 2.0 * inset,
+        h: flash.h - 2.0 * inset,
         shape: flash.shape.clone(),
         roundrect_rratio: flash.roundrect_rratio,
         angle: flash.angle,
@@ -1677,13 +1697,36 @@ pub(crate) fn generate_gerber_files_with_process(
 
     // Solder paste stencils: positive SMD openings only, with thermal-pad
     // windowpane segmentation. Never emits paste on PTH/NPTH/fiducials.
+    let mut no_paste: std::collections::HashSet<_> = project.board.parts.iter()
+        .filter(|part| is_edge_contact(project, &part.footprint_ref))
+        .filter_map(|part| board_part_component_path(part).ok())
+        .map(|path| path.to_string())
+        .collect();
+    // Never remove a paste aperture on a stale exclusion after a part change.
+    if let Some(plan) = &project.sourcing {
+        for component in expand_components(&project.schematic).components {
+            if let Some(sel) = plan.selections.get(&component.component_path) {
+                if sel.method == core_rs::model::AssemblyMethod::NotAssembled
+                    && sel.expected_value == component.value
+                    && component.footprint_ref.as_ref() == Some(&sel.expected_footprint)
+                    && sel.exclusion_reason.as_deref().is_some_and(|s| !s.trim().is_empty())
+                    && sel.candidate_id.is_none()
+                {
+                    no_paste.insert(component.component_path.to_string());
+                }
+            }
+        }
+    }
     for (flash, is_back) in &pad_flashes {
+        if flash.component_path.as_ref().is_some_and(|path| no_paste.contains(path)) {
+            continue;
+        }
         let builder = if *is_back {
             &mut paste_back
         } else {
             &mut paste_front
         };
-        for ap in paste_apertures_for_pad(flash) {
+        for ap in paste_apertures_for_pad(&project.board, flash) {
             let pane_flash = GerberFlash {
                 cx: ap.cx,
                 cy: ap.cy,
@@ -4226,6 +4269,55 @@ mod tests {
     }
 
     #[test]
+    fn explicit_edge_contact_keeps_copper_and_mask_but_has_no_assembly_outputs() {
+        let mut project = Project::new("edge");
+        project.board.parts.push(part("j", "JP1", 100., 100., "front", 0.));
+        project.schematic.modules.get_mut(&project.schematic.top_module_id).unwrap()
+            .components.push(Component {
+                id: "j".into(),
+                refdes: "JP1".into(),
+                value: "test".into(),
+                footprint_ref: Some("Package:Test".into()),
+                symbol_ref: None,
+            });
+        let mut lib = placement_test_library();
+        let mut pad = pth_pad("1", 0., None, None);
+        pad.plated_through = Some(false);
+        lib.get_mut("test").unwrap().footprint_model.as_mut().unwrap().pads = vec![pad];
+        let before = generate_gerber_files(&project, &lib);
+        assert!(before.contains_key("edge-F_Paste.gtp"));
+        assert_eq!(build_bom_rows(&project).len(), 1);
+        assert_eq!(placement_rows(&project, &lib).unwrap().len(), 1);
+        let path = board_part_component_path(&project.board.parts[0]).unwrap();
+        let selection = core_rs::model::SourcingSelection {
+            expected_value: "test".into(), expected_footprint: "Package:Test".into(),
+            method: core_rs::model::AssemblyMethod::NotAssembled,
+            exclusion_reason: Some("DNP".into()), candidate_id: None,
+            catalog_revision: "test".into(), candidate_fingerprint: None,
+        };
+        project.sourcing = Some(core_rs::model::SourcingPlan {
+            board_quantity: 1, selections: [(path.clone(), selection)].into(),
+            rotation_reviews: vec![],
+        });
+        let dnp = generate_gerber_files(&project, &lib);
+        assert!(!dnp.contains_key("edge-F_Paste.gtp"));
+        assert_eq!(before["edge-F_Cu.gtl"], dnp["edge-F_Cu.gtl"]);
+        project.sourcing.as_mut().unwrap().selections.get_mut(&path).unwrap()
+            .expected_value = "stale".into();
+        assert_eq!(generate_gerber_files(&project, &lib), before);
+        project.sourcing = None;
+        project.library.footprints.insert("Package:Test".into(),
+            serde_json::json!({"fabrication_role":"edge_contact"}));
+        let after = generate_gerber_files(&project, &lib);
+        assert!(!after.contains_key("edge-F_Paste.gtp"));
+        for key in ["edge-F_Cu.gtl", "edge-F_Mask.gts"] {
+            assert_eq!(before[key], after[key]);
+        }
+        assert!(build_bom_rows(&project).is_empty());
+        assert!(placement_rows(&project, &lib).unwrap().is_empty());
+    }
+
+    #[test]
     fn solder_paste_gerber_segments_thermal_pads_and_excludes_fiducials_and_holes() {
         let mut project = Project::new("paste-r1");
         project
@@ -4296,7 +4388,7 @@ mod tests {
             .find(|(f, _)| f.refdes == "U1" && f.pin == "9")
             .unwrap()
             .0;
-        let panes = paste_apertures_for_pad(&thermal_flash);
+        let panes = paste_apertures_for_pad(&project.board, &thermal_flash);
         assert!(panes.len() >= 4, "{panes:?}");
         let coverage: f64 = panes.iter().map(|p| p.w * p.h).sum::<f64>()
             / (thermal_flash.w * thermal_flash.h);
