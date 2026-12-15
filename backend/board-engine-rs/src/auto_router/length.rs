@@ -14,7 +14,9 @@ use crate::common::footprint::*;
 use crate::common::geometry::*;
 use crate::ComponentFootprint;
 use core_rs::{BoardTrace, Project};
-pub use reconstruct::{reconstruct_lengths, round_lengths, tune_dense_groups};
+pub use reconstruct::{
+    reconstruct_lengths, round_lengths, smooth_tuned_lengths, tune_dense_groups,
+};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -140,13 +142,15 @@ fn build_length_grid(
             Some(n) => n != net,
         };
         if block {
-            g.block_segment_with_radius(
-                trace.x1,
-                trace.y1,
-                trace.x2,
-                trace.y2,
-                trace.width / 2.0 + max_w / 2.0 + RRR_CLEARANCE,
-            );
+            for chord in trace.chords() {
+                g.block_segment_with_radius(
+                    chord.x1,
+                    chord.y1,
+                    chord.x2,
+                    chord.y2,
+                    trace.width / 2.0 + max_w / 2.0 + RRR_CLEARANCE + 0.01,
+                );
+            }
         }
     }
     Some(g)
@@ -180,10 +184,10 @@ fn polyline_len(pts: &[(f64, f64)]) -> f64 {
 }
 
 /// Solve for the excursion after replacing each right angle with a
-/// 45-degree chamfer. There are 2*n + 2 chamfers, including both
+/// tangent quarter circle. There are 2*n + 2 arcs, including both
 /// transitions to the baseline. Solve both branches of c = min(a/2, cap).
 fn excursion(extra: f64, n: f64, cap: f64) -> f64 {
-    let loss = (2. * n + 2.) * (2.0 - std::f64::consts::SQRT_2);
+    let loss = (2. * n + 2.) * (2.0 - std::f64::consts::FRAC_PI_2);
     (extra / (2. * n - loss / 2.)).min((extra + loss * cap) / (2. * n))
 }
 
@@ -196,21 +200,20 @@ fn accordion(len: f64, teeth: usize, a: f64, c: f64, flat: f64, lead: f64) -> Ve
         let y = if k % 2 == 0 { a } else { -a };
         if k == 0 {
             x += c;
-            if a > 2. * c {
-                pts.push((x, c));
-            }
+            // Preserve the inflection even when the vertical riser vanishes.
+            pts.push((x, c));
         }
         if k > 0 || a > 2. * c {
             pts.push((x, y - c.copysign(y)));
         }
         x += c;
         pts.push((x, y));
-        x += flat;
-        pts.push((x, y));
-        x += c;
-        if k + 1 < teeth || a > 2. * c {
-            pts.push((x, y - c.copysign(y)));
+        if flat > 0. {
+            x += flat;
+            pts.push((x, y));
         }
+        x += c;
+        pts.push((x, y - c.copysign(y)));
         if k + 1 == teeth {
             if a > 2. * c {
                 pts.push((x, c.copysign(y)));
@@ -222,39 +225,56 @@ fn accordion(len: f64, teeth: usize, a: f64, c: f64, flat: f64, lead: f64) -> Ve
     pts
 }
 
-// ── Curved (∩/∪) interactive meander ────────────────────────────────────────
-// The interactive 等張配線 tool asks the backend for the meander geometry it
-// should preview / commit. The meander alternates a ∩ (inverted-U) wave that
-// rises from the centreline to a flat at +a (A_max) and falls back, and a ∪ (U)
-// wave that falls to a flat at -a_min (A_min) and rises back — every wave is
-// built from STRAIGHT vertical legs + corners that are TRUE CIRCULAR ARCS of
-// radius r (the r in the reference diagram), and consecutive waves connect AT
-// THE CENTRELINE (user: '上にも下にもU字型になるはず'). Both the top and the
-// bottom are proper rounded U-shapes whose corners are genuine arcs of radius r
-// (user: '上下のU字について、円弧rになるはず').
-// Returns a densely-tessellated polyline; consecutive points are short straight
-// segments, so the renderer and the board model (straight segments) show a
-// smooth curve.
+// The accordion's diagonals are chords of quarter circles. Propagate
+// the incoming tangent even when two consecutive arcs share a vertex.
+fn wave_bulges(points: &[(f64, f64)]) -> Vec<f64> {
+    let mut horizontal = true;
+    points
+        .windows(2)
+        .map(|w| {
+            let dx = w[1].0 - w[0].0;
+            let dy = w[1].1 - w[0].1;
+            if dx == 0. || dy == 0. {
+                return 0.;
+            }
+            let sign = if horizontal {
+                dy.signum()
+            } else {
+                -dy.signum()
+            };
+            horizontal = !horizontal;
+            sign * (std::f64::consts::SQRT_2 - 1.)
+        })
+        .collect()
+}
 
-/// Sample a cubic Bezier into `steps`+1 points (including both endpoints).
-fn bezier_curve(
-    p0: (f64, f64),
-    c1: (f64, f64),
-    c2: (f64, f64),
-    p3: (f64, f64),
-    steps: usize,
-) -> Vec<(f64, f64)> {
-    let mut pts = Vec::with_capacity(steps + 1);
-    for i in 0..=steps {
-        let t = i as f64 / steps as f64;
-        let u = 1.0 - t;
-        let x =
-            u * u * u * p0.0 + 3.0 * u * u * t * c1.0 + 3.0 * u * t * t * c2.0 + t * t * t * p3.0;
-        let y =
-            u * u * u * p0.1 + 3.0 * u * u * t * c1.1 + 3.0 * u * t * t * c2.1 + t * t * t * p3.1;
-        pts.push((x, y));
+// Only clearance tests consume the sampled path. Persist exact arcs.
+fn wave_samples(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut out = vec![points[0]];
+    for (w, bulge) in points.windows(2).zip(wave_bulges(points)) {
+        if bulge != 0. {
+            // Quarter circle with bounded sagitta, without allocating trace IDs.
+            let ((ax, ay), (bx, by)) = (w[0], w[1]);
+            let (cx, cy) = if (by - ay) * bulge > 0. {
+                (ax, by)
+            } else {
+                (bx, ay)
+            };
+            let sweep = std::f64::consts::FRAC_PI_2.copysign(bulge);
+            let steps = (sweep.abs() * ((bx - ax) / 0.008).sqrt()).ceil().min(1024.) as usize;
+            for i in 1..steps {
+                let (s, c) = (sweep * i as f64 / steps as f64).sin_cos();
+                out.push((
+                    cx + c * (ax - cx) - s * (ay - cy),
+                    cy + s * (ax - cx) + c * (ay - cy),
+                ));
+            }
+            out.push(w[1]);
+        } else {
+            out.push(w[1]);
+        }
     }
-    pts
+    out
 }
 
 /// Sample a TRUE circular arc of radius `r` centred at `center`, from point
@@ -282,161 +302,24 @@ fn arc_pts(center: (f64, f64), from: (f64, f64), to: (f64, f64), steps: usize) -
     pts
 }
 
-/// Tessellation density for the smooth Bezier exit corner.
-const BEZIER_STEPS: usize = 10;
-
-/// Cubic-Bezier constant for a quarter-circle corner (circle approximation).
-const BEZIER_QUARTER: f64 = 0.5522847498;
-
-/// Number of segments to tessellate a circular-arc U-corner (more = rounder).
-const ARC_STEPS: usize = 12;
-
-/// Corner radius for the ∩/∪ meander (the `r` in the reference diagram).
-/// Set to the maximum allowed (a/2) so the quarter-circle arcs fill the entire
-/// arch — the wave IS the arc, with zero-length straight legs at the top.
-fn meander_corner_r(a: f64) -> f64 {
-    (a * 0.5).max(1.5)
+/// Dimensions in mm, measured to the trace centreline.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeanderSettings {
+    pub min_amplitude_mm: f64,
+    pub max_amplitude_mm: f64,
+    pub spacing_mm: f64,
+    pub radius_percent: f64,
 }
-
-/// Horizontal amplitude-flat length (the width `s` of the Ω loop top).
-/// Set to 0 — the two quarter-circle arcs meet directly at the apex, forming
-/// a pure circular arch (no flat section between them).
-fn meander_flat(_a: f64) -> f64 {
-    0.0
-}
-
-/// Depth BELOW the centreline (A_min) that the ∪ waves reach: the meander
-/// alternates ∩ waves peaking at +a (A_max) and ∪ waves dipping to -a_min.
-fn meander_dip(a: f64) -> f64 {
-    (a * 0.5).max(2.0)
-}
-
-/// Alternating ∩/∪ meander for a horizontal run (x0,y0)->(x1,y0), matching the
-/// reference diagram (A_max / A_min / s / r): the trace rises from the
-/// centreline up a straight leg to the A_max flat (∩ — an inverted U), rounds
-/// the corners with TRUE CIRCULAR ARCS of radius r, falls back to the
-/// centreline, then falls straight down a leg to the A_min flat (∪ — a U),
-/// rounds the corners, and rises back to the centreline — repeating ∩/∪
-/// alternately, each wave connected at the centreline. Both the top and the
-/// bottom are proper rounded U-shapes whose corners are genuine arcs of radius
-/// r. Ends with a straight continuation.
-fn curved_serpentine_h(x0: f64, y0: f64, x1: f64, teeth: usize, a: f64) -> Vec<(f64, f64)> {
-    if teeth == 0 {
-        return vec![(x0, y0), (x1, y0)];
-    }
-    let s = meander_flat(a);
-    let a_min = meander_dip(a);
-    let r = meander_corner_r(a);
-    let top = y0 + a;
-    let bot = y0 - a_min;
-    let kq = BEZIER_QUARTER * r;
-    let mut pts: Vec<(f64, f64)> = vec![(x0, y0)];
-    let mut x = x0;
-    // entry: centreline (going +x) rounds into the first ∩ arc, ending going
-    // DOWN so the ∩ top-left arc (which also starts DOWN) connects smoothly
-    // (a forward true-arc right->down entry doesn't exist, so use a Bezier).
-    pts.extend(
-        bezier_curve(
-            (x, y0),
-            (x + kq, y0),
-            (x + r, y0 + r + kq),
-            (x + r, y0 + r),
-            BEZIER_STEPS,
-        )
-        .into_iter()
-        .skip(1),
-    );
-    x += r;
-    for k in 0..teeth {
-        if k % 2 == 0 {
-            // ∩ (inverted U): rise to the A_max apex, round the corners, fall
-            // back to the centreline.  Both arcs share centre (x+r, top-r),
-            // meeting at the apex with tangent LEFT.
-            pts.push((x, top - r)); // straight up-leg
-            pts.extend(arc_pts(
-                (x + r, top - r),
-                (x, top - r),
-                (x + r, top),
-                ARC_STEPS,
-            ));
-            x += r;
-            pts.push((x + s, top)); // straight flat at A_max (width s)
-            x += s;
-            pts.extend(arc_pts((x, top - r), (x, top), (x + r, top - r), ARC_STEPS));
-            x += r;
-            if k + 1 < teeth {
-                pts.push((x, y0)); // down-leg to the centreline (interior)
-            } else {
-                pts.push((x, y0 + r)); // down-leg ends r above centreline for the exit arc
-            }
-        } else {
-            // ∪ (U): fall to the A_min flat, round the corners, rise back to the
-            // centreline.  Both arcs share centre (x+r, bot+r), meeting at the
-            // dip with tangent RIGHT.
-            pts.push((x, bot + r)); // straight down-leg
-            pts.extend(arc_pts(
-                (x + r, bot + r),
-                (x, bot + r),
-                (x + r, bot),
-                ARC_STEPS,
-            ));
-            x += r;
-            pts.push((x + s, bot)); // straight flat at A_min (width s)
-            x += s;
-            pts.extend(arc_pts((x, bot + r), (x, bot), (x + r, bot + r), ARC_STEPS));
-            x += r;
-            pts.push((x, y0)); // straight up-leg to the centreline
+impl Default for MeanderSettings {
+    fn default() -> Self {
+        Self {
+            min_amplitude_mm: 0.1,
+            max_amplitude_mm: 1.,
+            spacing_mm: 0.6,
+            radius_percent: 100.,
         }
     }
-    // exit: turn the last vertical leg back to +x at the centreline
-    if (teeth - 1).is_multiple_of(2) {
-        // last wave was a ∩: down-leg ended at (x, y0+r) going DOWN; true
-        // quarter-circle arc (radius r, centre (x+r, y0+r)) to (x+r, y0) RIGHT
-        pts.extend(arc_pts(
-            (x + r, y0 + r),
-            (x, y0 + r),
-            (x + r, y0),
-            ARC_STEPS,
-        ));
-    } else {
-        // last wave was a ∪: up-leg at (x, y0) going UP; smooth Bezier corner
-        // to (x+r, y0) RIGHT (a clean forward quarter-circle doesn't exist for
-        // the up→right turn at the centreline)
-        pts.extend(
-            bezier_curve(
-                (x, y0),
-                (x, y0 + kq),
-                (x + r - kq, y0),
-                (x + r, y0),
-                BEZIER_STEPS,
-            )
-            .into_iter()
-            .skip(1),
-        );
-    }
-    pts.push((x1, y0));
-    pts
-}
-
-/// Vertical version of `curved_serpentine_h` for a run (x0,y0)->(x0,y1).
-/// Implemented as the horizontal meander with x/y swapped, which keeps the
-/// meander inside the run's own axis span (the perpendicular only is free).
-fn curved_serpentine_v(x0: f64, y0: f64, y1: f64, teeth: usize, a: f64) -> Vec<(f64, f64)> {
-    let pts = curved_serpentine_h(y0, x0, y1, teeth, a);
-    pts.into_iter().map(|(px, py)| (py, px)).collect()
-}
-
-/// How many ∩/∪ waves fit inside a run of `run_len` at amplitude `a`.
-/// Each wave (∩ or ∪) consumes exactly 2r + s horizontally, plus the entry/exit
-/// corners (2r total), so the total for `t` waves is t*(2r+s) + 2r.
-fn curved_teeth_fit(run_len: f64, a: f64) -> usize {
-    let s = meander_flat(a);
-    let r = meander_corner_r(a);
-    let per = 2.0 * r + s;
-    if per <= 0.0 {
-        return 0;
-    }
-    (((run_len - 2.0 * r) / per).floor().max(0.0) as usize).min(24)
 }
 
 /// A straight run selected for interactive tuning (already normalized so the
@@ -466,6 +349,9 @@ pub struct LengthTuneRun {
 pub struct MeanderGeometry {
     /// Tessellated polyline from run start to run end (canvas units).
     pub points: Vec<(f64, f64)>,
+    // Exact centreline for persistence. Samples are display-only.
+    vertices: Vec<(f64, f64)>,
+    bulges: Vec<f64>,
     pub teeth: usize,
     pub amplitude: f64,
     pub full_len: f64,
@@ -518,15 +404,18 @@ pub fn resolve_length_tune_run(
     };
     let normalise = |trace: &BoardTrace| -> Option<LengthTuneRun> {
         let net = trace.net_name.clone()?;
-        if trace.bulge != 0. || net.is_empty() || !is_visible(trace) || !is_persisted_copper_layer(project, &trace.layer)
+        if trace.bulge != 0.
+            || net.is_empty()
+            || !is_visible(trace)
+            || !is_persisted_copper_layer(project, &trace.layer)
         {
             return None;
         }
         if !trace.width.is_finite() || trace.width <= 0.0 || trace.width < minimum_width {
             return None;
         }
-        let horizontal = (trace.y1 - trace.y2).abs() < 0.01;
-        let vertical = (trace.x1 - trace.x2).abs() < 0.01;
+        let horizontal = trace.y1 == trace.y2;
+        let vertical = trace.x1 == trace.x2;
         let run_len = trace.length();
         if (!horizontal && !vertical) || run_len < LENGTH_TUNE_MIN_RUN_LENGTH {
             return None;
@@ -603,6 +492,26 @@ pub fn preview_length_tune(
     target: f64,
     tolerance: f64,
 ) -> Result<(LengthTuneRun, MeanderGeometry), String> {
+    preview_length_tune_with_settings(
+        project,
+        pointer,
+        trace_id,
+        visible_layers,
+        target,
+        tolerance,
+        MeanderSettings::default(),
+    )
+}
+
+pub fn preview_length_tune_with_settings(
+    project: &Project,
+    pointer: (f64, f64),
+    trace_id: Option<&str>,
+    visible_layers: Option<&[String]>,
+    target: f64,
+    tolerance: f64,
+    settings: MeanderSettings,
+) -> Result<(LengthTuneRun, MeanderGeometry), String> {
     if !target.is_finite() || target <= 0.0 {
         return Err("target must be a finite positive length".to_string());
     }
@@ -617,12 +526,33 @@ pub fn preview_length_tune(
             run.net, base, target
         ));
     }
-    let requested_amplitude = if (run.run.y1 - run.run.y0).abs() < 0.01 {
-        (pointer.1 - run.run.y0).abs()
+    let drag = if (run.run.y1 - run.run.y0).abs() < 0.01 {
+        pointer.1 - run.run.y0
     } else {
-        (pointer.0 - run.run.x0).abs()
+        pointer.0 - run.run.x0
     };
-    let geometry = meander_geometry(project, &run.net, target, requested_amplitude, &run.run);
+    let pitch = settings.spacing_mm * 10.;
+    let radius = pitch * settings.radius_percent / 200.;
+    if ![
+        pitch,
+        radius,
+        settings.min_amplitude_mm,
+        settings.max_amplitude_mm,
+    ]
+    .iter()
+    .all(|v| v.is_finite() && *v > 0.)
+        || settings.radius_percent > 100.
+        || settings.min_amplitude_mm > settings.max_amplitude_mm
+        || settings.max_amplitude_mm * 10. < 2. * radius - 1e-8
+        || pitch < run.width + project.design_rules.min_clearance - 1e-8
+        || radius < run.width / 2.
+    {
+        return Err(
+            "Invalid meander dimensions: check amplitude, pitch, bend radius and copper clearance"
+                .into(),
+        );
+    }
+    let geometry = styled_wave(base, target, drag, &run.run, settings);
     Ok((run, geometry))
 }
 
@@ -635,8 +565,35 @@ pub fn commit_length_tune(
     target: f64,
     tolerance: f64,
 ) -> Result<(LengthTuneRun, MeanderGeometry), String> {
-    let (run, geometry) =
-        preview_length_tune(project, pointer, Some(trace_id), None, target, tolerance)?;
+    commit_length_tune_with_settings(
+        project,
+        pointer,
+        trace_id,
+        target,
+        tolerance,
+        MeanderSettings::default(),
+        &HashMap::new(),
+    )
+}
+
+pub fn commit_length_tune_with_settings(
+    project: &mut Project,
+    pointer: (f64, f64),
+    trace_id: &str,
+    target: f64,
+    tolerance: f64,
+    settings: MeanderSettings,
+    library: &HashMap<String, ComponentFootprint>,
+) -> Result<(LengthTuneRun, MeanderGeometry), String> {
+    let (run, geometry) = preview_length_tune_with_settings(
+        project,
+        pointer,
+        Some(trace_id),
+        None,
+        target,
+        tolerance,
+        settings,
+    )?;
     if geometry.teeth == 0 || geometry.points.len() < 2 {
         return Err("drag farther from the trace to create a meander".to_string());
     }
@@ -646,13 +603,58 @@ pub fn commit_length_tune(
         .iter()
         .position(|trace| trace.id == run.trace_id)
         .ok_or_else(|| format!("trace not found: {}", run.trace_id))?;
+    let source = &project.board.traces[trace_index];
+    let pads = resolve_board_pads(project, library);
+    let path = &geometry.points;
+    {
+        let clear = reconstruct::clearance(project, source, path, &[], &pads, false);
+        if !path.windows(2).all(|w| clear(w[0], w[1])) {
+            return Err("Meander violates copper or board-edge clearance".into());
+        }
+    }
+    // Interior taps cannot be moved together with a single selected run.
+    let start = (source.x1, source.y1);
+    let end = (source.x2, source.y2);
+    let interior = |pt: (f64, f64)| {
+        let q = closest_point_on_segment(pt, start, end);
+        (q.0 - pt.0).hypot(q.1 - pt.1) < 1e-5 && q != start && q != end
+    };
+    if project.board.vias.iter().any(|v| {
+        v.net_name == source.net_name && v.connects_layer(&source.layer) && interior((v.x, v.y))
+    }) || pads
+        .iter()
+        .any(|p| p.net == source.net_name && interior((p.cx, p.cy)))
+    {
+        return Err("Split the run at the interior pad or via before tuning".into());
+    }
+    for t in
+        project.board.traces.iter().filter(|t| {
+            t.id != source.id && t.net_name == source.net_name && t.layer == source.layer
+        })
+    {
+        for segment in t.chords() {
+            let a = (segment.x1, segment.y1);
+            let b = (segment.x2, segment.y2);
+            if interior(a) || interior(b) {
+                return Err("Split the run at the branch before tuning".into());
+            }
+            if path.windows(2).any(|w| {
+                let (u, v) = closest_points_segment_segment(w[0], w[1], a, b);
+                (u.0 - v.0).hypot(u.1 - v.1) < (source.width + t.width) / 2.
+                    && (u.0 - start.0).hypot(u.1 - start.1) > source.width
+                    && (u.0 - end.0).hypot(u.1 - end.1) > source.width
+            }) {
+                return Err("Meander would touch another segment of this net".into());
+            }
+        }
+    }
     let sequence = next_length_tune_sequence(project, &run.net);
     let replacements: Vec<BoardTrace> = geometry
-        .points
+        .vertices
         .windows(2)
         .enumerate()
         .map(|(index, points)| BoardTrace {
-            bulge: 0.0,
+            bulge: geometry.bulges[index],
             id: format!("lt-{}-{}-{}", run.net, sequence, index + 1),
             layer: run.layer.clone(),
             width: run.width,
@@ -685,10 +687,6 @@ fn next_length_tune_sequence(project: &Project, net: &str) -> usize {
     }
 }
 
-/// Compute the curved meander for a drag: the requested amplitude is clamped to
-/// the largest candidate that still fits at least one tooth (so dragging out
-/// saturates the meander instead of collapsing it on short runs), then the
-/// tooth count that lands the net length closest to `target` is chosen.
 pub fn meander_geometry(
     project: &Project,
     net: &str,
@@ -696,84 +694,86 @@ pub fn meander_geometry(
     requested_amp: f64,
     run: &MeanderRun,
 ) -> MeanderGeometry {
-    let base_net_len = if net.is_empty() {
-        0.0
-    } else {
-        net_total_length(project, net)
-    };
-    let run_len = (run.x1 - run.x0).hypot(run.y1 - run.y0).max(0.001);
-    let horizontal = (run.y1 - run.y0).abs() < 0.01;
-    const AMPS: [f64; 10] = [28.0, 24.0, 20.0, 16.0, 12.0, 10.0, 8.0, 6.0, 4.0, 3.0];
-    // Pick the LARGEST candidate at or below the requested drag amplitude that
-    // still fits at least one tooth, so dragging out grows the meander (it
-    // saturates at the biggest amplitude the run can host instead of collapsing
-    // to the smallest).
-    let mut amplitude = 0.0;
-    for &cand in AMPS.iter() {
-        if cand <= requested_amp && curved_teeth_fit(run_len, cand) >= 1 {
-            amplitude = cand;
-            break;
-        }
-    }
-    if amplitude <= 0.0 {
-        let full_len = run_len;
-        return MeanderGeometry {
-            points: vec![(run.x0, run.y0), (run.x1, run.y1)],
-            teeth: 0,
-            amplitude: 0.0,
-            full_len,
-            run_len,
-            net_len: base_net_len,
-            delta: target - base_net_len,
-            horizontal,
-        };
-    }
-    let fit = curved_teeth_fit(run_len, amplitude);
-    let mut best: Option<MeanderGeometry> = None;
-    for teeth in 0..=fit {
-        let pts = if horizontal {
-            curved_serpentine_h(run.x0, run.y0, run.x1, teeth, amplitude)
-        } else {
-            curved_serpentine_v(run.x0, run.y0, run.y1, teeth, amplitude)
-        };
-        let full_len: f64 = pts
-            .windows(2)
-            .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-            .sum();
-        let net_len = base_net_len - run_len + full_len;
-        let delta = target - net_len;
-        let better = match &best {
-            None => true,
-            Some(b) => {
-                // Prefer landing closest to the target; when tied prefer teeth=0
-                // (don't add a meander that overshoots for no gain).
-                delta.abs() < b.delta.abs() - 1e-9
-                    || (delta.abs() - b.delta.abs()).abs() < 1e-9 && teeth < b.teeth
+    styled_wave(
+        net_total_length(project, net),
+        target,
+        requested_amp,
+        run,
+        MeanderSettings::default(),
+    )
+}
+
+// For n extrema, rounding the 2n+2 corners removes (2-π/2)r per
+// corner. Solve the amplitude exactly before constructing any copper.
+fn styled_wave(
+    base: f64,
+    target: f64,
+    drag: f64,
+    run: &MeanderRun,
+    settings: MeanderSettings,
+) -> MeanderGeometry {
+    let dx = run.x1 - run.x0;
+    let dy = run.y1 - run.y0;
+    let len = dx.hypot(dy);
+    let horizontal = dx.abs() > dy.abs();
+    let pitch = settings.spacing_mm * 10.;
+    let r = pitch * (settings.radius_percent / 200.);
+    let floor = (settings.min_amplitude_mm * 10.).max(2. * r);
+    let ceiling = (settings.max_amplitude_mm * 10.).min(drag.abs().max(floor));
+    let mut best = None;
+    let mut gain = 0.;
+    if drag.abs() >= settings.min_amplitude_mm * 10. && len > 0. && ceiling >= floor - 1e-9 {
+        for count in 1..=MAX_TEETH {
+            let n = count as f64;
+            let lead = (len - n * pitch - 2. * r) / 2.;
+            if lead < 1e-5 {
+                break;
             }
-        };
-        if better {
-            best = Some(MeanderGeometry {
-                points: pts,
-                teeth,
-                amplitude,
-                full_len,
-                run_len,
-                net_len,
-                delta,
-                horizontal,
-            });
+            let loss = (2. * n + 2.) * (2. - std::f64::consts::FRAC_PI_2) * r;
+            let a = ((target - base + loss) / (2. * n)).min(ceiling);
+            let extra = 2. * n * a - loss;
+            if a < floor - 1e-9 || extra <= gain + 1e-9 {
+                continue;
+            }
+            best = Some((count, a.max(floor), lead));
+            gain = extra;
         }
     }
-    best.unwrap_or_else(|| MeanderGeometry {
-        points: vec![(run.x0, run.y0), (run.x1, run.y1)],
-        teeth: 0,
-        amplitude: 0.0,
-        full_len: run_len,
-        run_len,
-        net_len: base_net_len,
-        delta: target - base_net_len,
+    let (teeth, amplitude, lead) = best.unwrap_or_default();
+    let local = if teeth == 0 {
+        vec![(0., 0.), (len, 0.)]
+    } else {
+        accordion(len, teeth, amplitude, r, (pitch - 2. * r).max(0.), lead)
+    };
+    let side = if horizontal {
+        drag.signum()
+    } else {
+        -drag.signum()
+    };
+    let world = |(x, y): (f64, f64)| {
+        if x == 0. && y == 0. {
+            return (run.x0, run.y0);
+        }
+        if x == len && y == 0. {
+            return (run.x1, run.y1);
+        }
+        (
+            run.x0 + (dx * x - dy * y * side) / len,
+            run.y0 + (dy * x + dx * y * side) / len,
+        )
+    };
+    MeanderGeometry {
+        points: wave_samples(&local).into_iter().map(world).collect(),
+        bulges: wave_bulges(&local).into_iter().map(|b| b * side).collect(),
+        vertices: local.into_iter().map(world).collect(),
+        teeth,
+        amplitude,
+        full_len: len + gain,
+        run_len: len,
+        net_len: base + gain,
+        delta: target - base - gain,
         horizontal,
-    })
+    }
 }
 
 /// One serpentine-placement pass over a net: for each axis-aligned run (longest
@@ -787,6 +787,30 @@ fn choose_wave(
     spacing: f64,
     mut clear: impl FnMut(&[(f64, f64)]) -> bool,
 ) -> Option<(f64, Vec<(f64, f64)>)> {
+    // Prefer the same uniform, semicircular pattern as the editor
+    // when it can absorb the whole deficit without crowding the run.
+    let pitch = spacing.max(6.);
+    let radius = pitch / 2.;
+    for count in 2..=MAX_TEETH {
+        let n = count as f64;
+        let lead = (len - (n + 1.) * pitch) / 2.;
+        if lead < spacing {
+            break;
+        }
+        let a = (left + (2. * n + 2.) * (2. - std::f64::consts::FRAC_PI_2) * radius) / (2. * n);
+        if a < pitch || a > 10. {
+            continue;
+        }
+        let mut pts = accordion(len, count, a, radius, 0., lead);
+        for _ in 0..2 {
+            if clear(&wave_samples(&pts)) {
+                return Some((left, pts));
+            }
+            for p in &mut pts {
+                p.1 = -p.1;
+            }
+        }
+    }
     let mut best = None;
     let mut gain = 0.;
     for count in 1..=MAX_TEETH {
@@ -806,22 +830,28 @@ fn choose_wave(
             }
             let c = cap.min(a * 0.5);
             let room = len - 2. * spacing - (2. * n + 2.) * c;
-            if room < n * spacing {
+            // Prefer a semicircular cap. Separate the two quarter circles
+            // only when opposite legs require more space or copper blocks it.
+            let min_flat = (spacing - 2. * c).max(0.);
+            if room < n * min_flat {
                 continue;
             }
-            for flat in [(room / n).min(spacing * 3.), spacing] {
+            for flat in [min_flat, spacing, (room / n).min(spacing * 3.)] {
+                if n * flat > room + 1e-9 {
+                    continue;
+                }
                 let slack = room - n * flat;
                 for offset in [0.5, 0., 1.] {
                     let mut pts = accordion(len, count, a, c, flat, spacing + offset * slack);
-                    let extra = polyline_len(&pts) - len;
+                    let extra = 2. * n * a - (2. * n + 2.) * c * (2. - std::f64::consts::FRAC_PI_2);
                     if extra <= gain + 1e-8 || extra > left + 1e-8 {
                         continue;
                     }
-                    if !clear(&pts) {
+                    if !clear(&wave_samples(&pts)) {
                         for p in &mut pts {
                             p.1 = -p.1;
                         }
-                        if !clear(&pts) {
+                        if !clear(&wave_samples(&pts)) {
                             continue;
                         }
                     }
@@ -948,6 +978,7 @@ fn add_serpentine_pass(
                     && t.layer == run.layer
                     && t.net_name == run.net_name
             })
+            .flat_map(BoardTrace::chords)
             .collect();
         let best = choose_wave(run_len, left, spacing, |pts| {
             pts.windows(2).all(|w| {
@@ -958,7 +989,7 @@ fn add_serpentine_pass(
                         let (p, q) =
                             closest_points_segment_segment(a, b, (t.x1, t.y1), (t.x2, t.y2));
                         let distance = (p.0 - q.0).hypot(p.1 - q.1);
-                        !distance.is_finite() || distance < (trace_w + t.width) / 2. + gap
+                        !distance.is_finite() || distance < (trace_w + t.width) / 2. + gap + 0.01
                     })
                 {
                     return false;
@@ -980,13 +1011,14 @@ fn add_serpentine_pass(
             })
         });
         if let Some((added_len, local)) = best {
+            let bulges = wave_bulges(&local);
             let mut pts: Vec<_> = local.into_iter().map(world).collect();
             *pts.last_mut().unwrap() = (run.x2, run.y2);
-            // Commit: replace the straight run with the serpentine polyline.
+            // Commit: replace the straight run with the tangent serpentine.
             removed_ids.insert(run.id.clone());
             consumed_this_pass.insert(run.id.clone());
             let mut prev = pts[0];
-            for &(x, y) in pts.iter().skip(1) {
+            for (&(x, y), bulge) in pts.iter().skip(1).zip(bulges) {
                 let id = loop {
                     let seq = LM_SEQ.fetch_add(1, Ordering::Relaxed);
                     let id = format!("lm-{net}-{seq}");
@@ -1002,7 +1034,7 @@ fn add_serpentine_pass(
                     }
                 };
                 added.push(BoardTrace {
-                    bulge: 0.0,
+                    bulge,
                     id,
                     layer: run.layer.clone(),
                     width: trace_w,
@@ -1148,18 +1180,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exact_wave_uses_only_octilinear_legs() {
+    fn exact_wave_has_continuous_tangents_and_exact_arc_length() {
         for target in [3.1, 12.34, 39.7, 200.] {
             let (gain, p) = choose_wave(200., target, 5., |_| true).unwrap();
             assert!((gain - target).abs() < 1e-8);
             assert_eq!(p[0], (0., 0.));
             assert_eq!(p.last(), Some(&(200., 0.)));
-            for w in p.windows(2) {
+            if target > 10. {
+                assert!(wave_bulges(&p).windows(2).any(|w| w[0] * w[1] > 0.));
+            }
+            let mut heading = 0_f64;
+            let mut length = 0.;
+            for (w, bulge) in p.windows(2).zip(wave_bulges(&p)) {
+                let theta = (w[1].1 - w[0].1).atan2(w[1].0 - w[0].0);
+                assert!((theta - 2. * bulge.atan() - heading).abs() < 1e-8);
+                heading = theta + 2. * bulge.atan();
+                length += BoardTrace {
+                    id: String::new(),
+                    layer: String::new(),
+                    net_name: None,
+                    width: 1.,
+                    x1: w[0].0,
+                    y1: w[0].1,
+                    x2: w[1].0,
+                    y2: w[1].1,
+                    bulge,
+                }
+                .length();
                 let dx = w[1].0 - w[0].0;
                 let dy = (w[1].1 - w[0].1).abs();
                 assert!(dx >= 0. && dx + dy > 1e-8);
                 assert!(dx == 0. || dy == 0. || (dx - dy).abs() < 1e-8);
             }
+            assert!(heading.abs() < 1e-8);
+            assert!((length - 200. - target).abs() < 1e-8);
         }
     }
 
@@ -1172,101 +1226,65 @@ mod tests {
     }
 
     #[test]
-    fn curved_serpentine_is_smooth_and_longer() {
-        // A single Ω loop on a 100-unit run at amplitude 10: the polyline must be
-        // densely tessellated, peak above +a, dip below the centreline (A_min),
-        // and be strictly longer than the run.
-        let pts = curved_serpentine_h(0.0, 0.0, 100.0, 2, 10.0);
-        let len = polyline_len(&pts);
-        assert!(
-            len > 100.0,
-            "curved meander not longer than straight: {len}"
-        );
-        let ys: Vec<f64> = pts.iter().map(|&(_, y)| y).collect();
-        assert!(
-            ys.iter().any(|&y| y > 9.5) && ys.iter().any(|&y| y < -4.5),
-            "Ω meander must peak above +a and dip below the centreline: max={:?} min={:?}",
-            ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
-            ys.iter().cloned().fold(f64::INFINITY, f64::min),
-        );
-        // Tessellation: the S-curves imply many points per tooth.
-        assert!(
-            pts.len() > 20,
-            "expected a dense tessellated polyline, got {}",
-            pts.len()
-        );
+    fn interactive_meander_uses_exact_pitch_and_alternating_tangent_arcs() {
+        for vertical in [true, false] {
+            for sign in [1., -1.] {
+                for percent in [75., 100.] {
+                    let run = MeanderRun {
+                        x0: 0.,
+                        y0: 0.,
+                        x1: if vertical { 0. } else { 100. },
+                        y1: if vertical { 100. } else { 0. },
+                    };
+                    let g = styled_wave(
+                        100.,
+                        125.,
+                        sign * 10.,
+                        &run,
+                        MeanderSettings {
+                            radius_percent: percent,
+                            ..Default::default()
+                        },
+                    );
+                    assert_eq!(g.teeth, 2);
+                    assert!(g.delta.abs() < 1e-8);
+                    let mut heading = if vertical {
+                        std::f64::consts::FRAC_PI_2
+                    } else {
+                        0.
+                    };
+                    let mut total = 0.;
+                    let mut legs = vec![];
+                    for (w, b) in g.vertices.windows(2).zip(&g.bulges) {
+                        let dx = w[1].0 - w[0].0;
+                        let dy = w[1].1 - w[0].1;
+                        let chord = dx.hypot(dy);
+                        let half = 2. * b.atan();
+                        assert!(chord > 1e-6 && (dy.atan2(dx) - half - heading).cos() > 1. - 1e-10);
+                        heading += 2. * half;
+                        if *b != 0. {
+                            let radius = chord / (2. * half.sin().abs());
+                            assert!((radius - 3. * percent / 100.).abs() < 1e-7);
+                            total += radius * 2. * half.abs();
+                        } else {
+                            total += chord;
+                            if if vertical {
+                                dx.abs() > 1e-6
+                            } else {
+                                dy.abs() > 1e-6
+                            } {
+                                legs.push(if vertical { w[0].1 } else { w[0].0 });
+                            }
+                        }
+                    }
+                    assert_eq!(legs.len(), 3);
+                    assert!(legs.windows(2).all(|w| (w[1] - w[0] - 6.).abs() < 1e-8));
+                    assert!((total - g.full_len).abs() < 1e-8);
+                    assert!(g.points.iter().any(|p| p.0.min(p.1) < 0.));
+                }
+            }
+        }
     }
-
-    #[test]
-    fn curved_serpentine_v_stays_inside_the_run() {
-        // Vertical run (0,0)->(0,100): the meander must wave left/right but
-        // stay within the run's own y-span [0, 100].
-        let pts = curved_serpentine_v(0.0, 0.0, 100.0, 2, 10.0);
-        let len = polyline_len(&pts);
-        assert!(
-            len > 100.0,
-            "vertical meander not longer than straight: {len}"
-        );
-        let xs: Vec<f64> = pts.iter().map(|&(x, _)| x).collect();
-        assert!(
-            xs.iter().any(|&x| x > 9.5) && xs.iter().any(|&x| x < -4.5),
-            "vertical meander must wave left of the run and dip right of it"
-        );
-        let ys: Vec<f64> = pts.iter().map(|&(_, y)| y).collect();
-        let max_y = ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-        let min_y = ys.iter().cloned().fold(f64::INFINITY, f64::min);
-        assert!(
-            max_y <= 100.0 + 1e-6,
-            "vertical meander overshoots the run end: {max_y}"
-        );
-        assert!(
-            min_y >= -1e-6,
-            "vertical meander overshoots the run start: {min_y}"
-        );
-    }
-
-    #[test]
-    fn curved_serpentine_stays_within_amplitude() {
-        // The Ω meander must never exceed the peak line +a (A_max): with
-        // centreline y0=0 and amplitude 20 the polyline must stay in
-        // [-a_min, +20] (a 270->0 arc overshoot bug used to reach y0+a+r).
-        let pts = curved_serpentine_h(0.0, 0.0, 300.0, 3, 20.0);
-        let ys: Vec<f64> = pts.iter().map(|&(_, y)| y).collect();
-        let max_y = ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-        let min_y = ys.iter().cloned().fold(f64::INFINITY, f64::min);
-        assert!(
-            max_y <= 20.0 + 1e-6,
-            "meander overshoots +amplitude: {max_y}"
-        );
-        assert!(
-            min_y >= -20.0 - 1e-6,
-            "meander overshoots -amplitude: {min_y}"
-        );
-    }
-
-    #[test]
-    fn curved_serpentine_is_an_omega_loop() {
-        // KiCad Ω-loop shape: every wave peaks at EXACTLY +a (A_max) and the
-        // inter-wave dips go a little below the centreline (A_min), never as
-        // deep as -a. With a=20 the polyline must reach +20, dip below 0, and
-        // stay above -dip; it must also stay inside the run's own x-span.
-        let pts = curved_serpentine_h(0.0, 0.0, 300.0, 3, 20.0);
-        let ys: Vec<f64> = pts.iter().map(|&(_, y)| y).collect();
-        let max_y = ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-        let min_y = ys.iter().cloned().fold(f64::INFINITY, f64::min);
-        assert!(
-            (max_y - 20.0).abs() < 1e-6,
-            "peaks must reach exactly +a: {max_y}"
-        );
-        assert!(min_y < -0.5, "dips must go below the centreline: {min_y}");
-        assert!(min_y >= -10.0 - 1e-6, "dips must not exceed -dip: {min_y}");
-        let xs: Vec<f64> = pts.iter().map(|&(x, _)| x).collect();
-        assert!(
-            xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) <= 300.0 + 1e-6,
-            "Ω meander overshoots the run end"
-        );
-    }
-
     #[test]
     fn curved_meander_geometry_lands_near_target() {
         // A 10.4mm (104-unit) net with a 21.9-unit run, target 260 units.
@@ -1314,9 +1332,7 @@ mod tests {
             x1: 21.9,
             y1: 0.0,
         };
-        // Large requested amplitude gets clamped to the LARGEST that fits (not
-        // the smallest): for a 21.9-unit run the S-curve span (3.5a+2) makes 5
-        // the largest amplitude that still hosts >=1 wave.
+        // Saturate at the configured maximum on a short run.
         let geo = meander_geometry(&project, "SD_D1", 260.0, 40.0, &run);
         assert!(geo.teeth >= 1, "expected at least one tooth");
         assert!(
@@ -1456,6 +1472,7 @@ mod tests {
             assert_eq!((ts[0].x1, ts[0].y1), (x, y));
             let last = ts.last().unwrap();
             assert_eq!((last.x2, last.y2), (50., 50.));
+            assert!(ts.iter().any(|t| t.bulge != 0.));
             assert!(ts.iter().all(|t| t.width == 0.8));
             assert!(ts
                 .windows(2)
@@ -1554,6 +1571,8 @@ mod tests {
             commit_length_tune(&mut project, (50.0, 30.0), "stored-run", 300.0, 5.0)
                 .expect("server should replace the stored run");
         assert!(committed.teeth > 0);
+        assert!(project.board.traces.iter().any(|t| t.bulge != 0.));
+        assert!((net_total_length(&project, "SIG_P") - committed.net_len).abs() < 1e-7);
         assert!(project
             .board
             .traces

@@ -79,20 +79,29 @@ async function commandError(response: Response, command: string): Promise<Error>
   return new Error(`${command} ${response.status}${body ? ` ${body}` : ''}`);
 }
 
+export type MeanderSettings = {
+  min_amplitude_mm: number;
+  max_amplitude_mm: number;
+  spacing_mm: number;
+  radius_percent: number;
+};
+
 export type LengthTuneRequest = {
+  meander?: MeanderSettings;
   x: number; y: number; target: number; tolerance: number;
   traceId?: string; visibleLayers?: string[];
 };
 
 export async function commitLengthTune(
   projectId: string,
-  request: { traceId: string; x: number; y: number; target: number; tolerance: number },
+  request: LengthTuneRequest & { traceId: string },
 ): Promise<LengthTunePreview & { board: unknown }> {
   const response = await fetch(`/api/v1/projects/${projectId}/autoroute/length-tune/commit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       trace_id: request.traceId,
+      meander: request.meander,
       x: request.x,
       y: request.y,
       target: request.target,

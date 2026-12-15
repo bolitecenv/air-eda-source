@@ -8,6 +8,7 @@ use crate::common::{
     reference_plane::{reference_layer, reference_plane_issues},
 };
 mod round;
+mod smooth;
 type P = (f64, f64);
 fn sub(a: P, b: P) -> P {
     (a.0 - b.0, a.1 - b.1)
@@ -275,12 +276,14 @@ pub(super) fn clearance<'a>(
         .and_then(|p| p.reference_layer.as_deref())
         .map(reference_layer);
     let r = t.width / 2.;
+    let policy =
+        core_rs::ClearancePolicy::for_nets(rules, ts.iter().filter_map(|s| s.net_name.as_deref()));
     let mut obs = Vec::new();
     let mut add = |a: P, b: P, gap: f64| {
         let ob = Obstacle {
             a,
             b,
-            r: r + gap + 0.001,
+            r: r + gap - 1e-8,
         };
         if path.windows(2).any(|w| {
             !Obstacle {
@@ -297,21 +300,24 @@ pub(super) fn clearance<'a>(
         if u.layer != *layer || u.net_name == t.net_name {
             continue;
         }
-        let gap =
-            if let (Some(p), Some(o)) = (pair, u.net_name.as_deref().and_then(|s| pairs.get(s))) {
-                p.spacing.max(o.spacing).max(rules.min_clearance)
-            } else {
-                rules.min_clearance
-            };
-        let [a, b] = ends(u);
-        add(a, b, u.width / 2. + gap);
+        let (gap, _) = policy.track_track(
+            t.net_name.as_deref(),
+            u.net_name.as_deref(),
+            &board.diff_pair_constraints,
+        );
+        if u.bulge == 0. {
+            let [a, b] = ends(u);
+            add(a, b, u.width / 2. + gap);
+        } else {
+            for chord in u.chords() {
+                let [a, b] = ends(&chord);
+                add(a, b, u.width / 2. + gap);
+            }
+        }
     }
     for v in &board.vias {
-        if !launch && v.net_name == t.net_name {
-            continue;
-        }
         let a = (v.x, v.y);
-        if v.connects_layer(layer) {
+        if (launch || v.net_name != t.net_name) && v.connects_layer(layer) {
             let dia = v.diameter_on(layer);
             add(a, a, dia / 2. + rules.via_trace_gap(dia, v.drill));
         }
@@ -526,6 +532,17 @@ pub(super) fn commit(
     candidate: &[BoardTrace],
     names: &[String],
 ) -> usize {
+    commit_checked(p, lib, baseline, candidate, names, &|_| true)
+}
+
+fn commit_checked(
+    p: &mut Project,
+    lib: &Lib,
+    baseline: &HashMap<String, usize>,
+    candidate: &[BoardTrace],
+    names: &[String],
+    accept: &dyn Fn(&Project) -> bool,
+) -> usize {
     let names = protect_pairs(p, candidate, names);
     if names.is_empty() {
         return 0;
@@ -543,6 +560,7 @@ pub(super) fn commit(
         if baseline
             .iter()
             .all(|(n, c)| after.get(n).copied().unwrap_or(0) >= *c)
+            && accept(p)
         {
             return names.len();
         }
@@ -552,7 +570,8 @@ pub(super) fn commit(
         return 0;
     }
     let (a, b) = names.split_at(names.len() / 2);
-    commit(p, lib, baseline, candidate, a) + commit(p, lib, baseline, candidate, b)
+    commit_checked(p, lib, baseline, candidate, a, accept)
+        + commit_checked(p, lib, baseline, candidate, b, accept)
 }
 /// Reconstruct existing tuned nets, preserving pin, via and branch endpoints.
 /// Returns the number of modified nets accepted by the board-level checks.
@@ -562,6 +581,11 @@ pub fn reconstruct_lengths(p: &mut Project, lib: &Lib, nets: &[String]) -> usize
 /// Round the tuned nets without moving pads, vias, or branches.
 pub fn round_lengths(p: &mut Project, lib: &Lib, nets: &[String]) -> usize {
     apply_mode(p, lib, nets, true)
+}
+
+/// Smooth a selected set of previously tuned nets without retargeting them.
+pub fn smooth_tuned_lengths(p: &mut Project, lib: &Lib, nets: &[String]) -> usize {
+    smooth::smooth(p, lib, nets)
 }
 fn apply_mode(p: &mut Project, lib: &Lib, nets: &[String], round: bool) -> usize {
     if nets.is_empty() {

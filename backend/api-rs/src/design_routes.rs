@@ -561,6 +561,10 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
         )
         .route("/api/v1/projects/:id/fix-shorts", post(fix_shorts_handler))
         .route(
+            "/api/v1/projects/:id/autoroute/smooth-tuning-preview",
+            post(preview_tuning_smoothing),
+        )
+        .route(
             "/api/v1/projects/:id/autoroute/match-lengths",
             post(match_lengths_handler),
         )

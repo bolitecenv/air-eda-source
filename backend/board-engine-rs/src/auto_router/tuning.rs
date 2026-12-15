@@ -150,6 +150,8 @@ pub fn resolve_diff_pairs(
 
 #[derive(Debug, Deserialize)]
 pub struct LengthTunePreviewRequest {
+    #[serde(default)]
+    pub meander: MeanderSettings,
     pub x: f64,
     pub y: f64,
     pub target: f64,
@@ -163,6 +165,8 @@ pub struct LengthTunePreviewRequest {
 
 #[derive(Debug, Deserialize)]
 pub struct LengthTuneCommitRequest {
+    #[serde(default)]
+    pub meander: MeanderSettings,
     pub trace_id: String,
     pub x: f64,
     pub y: f64,

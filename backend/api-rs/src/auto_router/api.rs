@@ -424,6 +424,63 @@ pub(crate) struct FixShortsResponse {
 
 // ── Equal-length (length-matching) routing ───────────────────────────
 
+#[derive(Deserialize)]
+pub(crate) struct SmoothTuningRequest {
+    nets: Vec<String>,
+}
+
+/// Generate on a snapshot. The normal candidate gate binds the inspected
+/// operations to this revision and the original footprint geometry.
+pub(crate) async fn preview_tuning_smoothing(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Json(request): Json<SmoothTuningRequest>,
+) -> impl IntoResponse {
+    let Some(before) = state.projects.read().await.get(&id).cloned() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if request.nets.is_empty() || request.nets.iter().any(|n| {
+        n.trim().is_empty() || !before.board.traces.iter().any(|t| t.net_name.as_ref()==Some(n))
+    }) {
+        return (StatusCode::BAD_REQUEST, "select existing routed nets").into_response();
+    }
+    let library = state.project_footprints(&before).await;
+    let root = state.paths.root.clone();
+    let job = tokio::task::spawn_blocking(move || {
+        let mut after = before.clone();
+        let nets = request.nets;
+        let changed = smooth_tuned_lengths(&mut after, &library, &nets);
+        if changed == 0 {
+            return Ok::<_, String>(None);
+        }
+        let changeset = core_rs::ChangeSet {
+            id: format!("smooth-{}", crate::project_revision(&before)),
+            author: "pcb-length-smoothing".into(),
+            operations: crate::projects::board_copper_diff_operations(&before, &after),
+            rationale: Some("Smooth residual tuned corners at fixed net lengths".into()),
+            created_at: String::new(),
+        };
+        let preview = crate::projects::preview_board_changeset_for_project(
+            &before, &library, &root, &changeset,
+        )?;
+        let geometry = crate::preview_candidates::geometry_fingerprint(&before,&changeset,&library)?;
+        Ok(Some((before, changeset, preview, geometry)))
+    }).await;
+    match job {
+        Ok(Ok(Some((before, changeset, mut preview, geometry)))) => {
+            let (candidate, revision) = crate::preview_candidates::register_with_geometry(
+                &state, &before, &changeset, preview.safe_to_apply, Some(geometry),
+            );
+            preview.candidate_id = Some(candidate);
+            preview.base_revision = Some(revision.to_string());
+            Json(preview).into_response()
+        }
+        Ok(Ok(None)) => Json(serde_json::json!({"changed_nets":0,"candidate_id":null})).into_response(),
+        Ok(Err(error)) => (StatusCode::UNPROCESSABLE_ENTITY, Json(ErrorResponse{error})).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
 pub(crate) async fn match_lengths_handler(
     Path(id): Path<String>,
     State(state): State<AppState>,
@@ -538,13 +595,14 @@ pub(crate) async fn preview_length_tune_handler(
         )
             .into_response();
     };
-    match preview_length_tune(
+    match preview_length_tune_with_settings(
         project,
         (request.x, request.y),
         request.trace_id.as_deref(),
         request.visible_layers.as_deref(),
         request.target,
         request.tolerance,
+        request.meander,
     ) {
         Ok((run, geometry)) => Json(length_tune_response(run, geometry)).into_response(),
         Err(error) => invalid_length_tune_response(error),
@@ -568,12 +626,15 @@ pub(crate) async fn commit_length_tune_handler(
         )
             .into_response();
     };
-    let (run, geometry) = match commit_length_tune(
+    let library = state.project_footprints(project).await;
+    let (run, geometry) = match commit_length_tune_with_settings(
         project,
         (request.x, request.y),
         &request.trace_id,
         request.target,
         request.tolerance,
+        request.meander,
+        &library,
     ) {
         Ok(result) => result,
         Err(error) => return invalid_length_tune_response(error),

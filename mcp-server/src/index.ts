@@ -35,6 +35,7 @@ import {
 import { assertNoImplicitBoardIdReplacement, hasBoardObjectAdditions } from "./boardIdGuard.js";
 import { readSchematicSheet, schematicSvg, schematicPng } from "./schematicRender.js";
 import { localFiles } from "./runtime.js";
+import { inspectTuning } from "./tuningGeometry.js";
 import { openBundle, stageSkills } from "./skillBundle.js";
 import { describeSkills, registerSkills } from "./skills.js";
 import { WORKFLOW_SUMMARY, registerWorkflowPrompts } from "./prompts.js";
@@ -303,6 +304,7 @@ const manualCopperOperationSchema = z.discriminatedUnion("op", [
     op: z.literal("add_trace"),
     trace: z.object({
       id: nonEmptyId, layer: nonEmptyId, width: z.number().positive(), net_name: nonEmptyId.nullable().optional(),
+      bulge: z.number().finite().min(-1).max(1).optional().describe("Native circular arc, tan(signed sweep / 4), clockwise positive. Omit for a straight segment."),
       x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number(),
     }).strict(),
   }).strict(),
@@ -3853,17 +3855,39 @@ server.registerTool(
 );
 
 server.registerTool(
+  "preview_length_smoothing",
+  {
+    description: "Preview tangent fillets and length compensation on selected previously tuned nets. Does not write copper. Use inspect_length_tuning first. Review new issues, endpoint connectivity and pair metrics before apply_board_candidate. A null candidate means no accepted change.",
+    inputSchema: z.object({ project_id: nonEmptyId, nets: z.array(nonEmptyId).min(1) }),
+  },
+  tool(async ({project_id, nets}) => ok(
+    await post(`/api/v1/projects/${encodeURIComponent(project_id)}/autoroute/smooth-tuning-preview`, {nets}),
+  )),
+);
+
+server.registerTool(
+  "inspect_length_tuning",
+  {
+    description: "Read-only audit of saved AIR-EDA length tuning. Count native arcs and tangent breaks over 2 degrees within lm-/lt- chains, with examples. Run before and after match_lengths. An empty result means no recognized tuning, not a pass.",
+    inputSchema: z.object({ project_id: z.string(), nets: z.array(z.string()).optional() }),
+  },
+  tool(async ({ project_id, nets }) => ok(inspectTuning(
+    await get(`/api/v1/projects/${encodeURIComponent(project_id)}`), nets,
+  ))),
+);
+
+server.registerTool(
   "match_lengths",
   {
     description:
       "Equal-length (length-matching) routing for high-speed nets such as a DRAM bus. Measures each " +
-      "net's routed copper length and inserts serpentine (accordion) detours on open straight runs " +
+      "net's routed copper length and inserts tangent circular-arc meanders on open straight runs " +
       "of the short nets until they reach the group target within tolerance. The target defaults to " +
       "the longest routed net in the group; every serpentine is verified against a clearance grid " +
       "(pads, vias, other nets' copper, board edge) so a match never creates a short. Nets in a " +
       "congested channel that have no room are left short and reported (run this after routing, and " +
       "route buses through inner layers for room). Returns { target, tolerance, nets_matched, " +
-      "traces_added, results: [{net, before, after, traces_added, target}] }; then run_validation.",
+      "traces_added, results: [{net, before, after, traces_added, target}] }. Check inspect_length_tuning for residual corners and verify actual length error, then run_validation.",
     inputSchema: z.object({
       project_id: z.string(),
       nets: z

@@ -608,6 +608,7 @@ pub fn tune_dense_groups(
     restore_planes(p, lib);
     reconstruct_lengths(p, lib, &nets);
     round_lengths(p, lib, &nets);
+    smooth_tuned_lengths(p, lib, &nets);
     verify(p)?;
     if !super::clean(p, lib)
         || !crate::common::drc::diff_pair_constraint_drc(p).is_empty()

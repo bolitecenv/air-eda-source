@@ -922,10 +922,10 @@ export function PcbWorkspace(props: Props) {
                   {
                     id: 'length_match',
                     caption: uiText('等長', 'Match'),
-                    label: uiText('等張配線 (Length Match) — メアンダ等長化 / 差動ペア等長化', 'Length matching for traces and differential pairs'),
+                    label: uiText('等長配線 (Length Match) — ミアンダ等長化 / 差動ペア等長化', 'Length matching for traces and differential pairs'),
                     icon: (
                       <path
-                        d="M3 8 H8 V4 H12 V8 H17 V4 H21 V8 M3 16 H8 V12 H12 V16 H17 V12 H21 V16"
+                        d="M2 12 H4 A2 2 0 0 1 6 14 V17 A3 3 0 0 0 12 17 V7 A3 3 0 0 1 18 7 V10 A2 2 0 0 0 20 12 H22"
                         fill="none"
                         stroke="currentColor"
                         strokeWidth="1.8"

@@ -326,6 +326,7 @@ export interface PowerPath {
 }
 
 export interface BoardTrace {
+  bulge?: number;
   id: string;
   layer: string; // "front_copper" | "back_copper" | ...
   width: number;

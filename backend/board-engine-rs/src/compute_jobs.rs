@@ -185,13 +185,14 @@ pub fn compute_job(
         }
         ComputeKind::LengthPreview => {
             let r: LengthTunePreviewRequest = decode(options)?;
-            let (run, geometry) = preview_length_tune(
+            let (run, geometry) = preview_length_tune_with_settings(
                 before,
                 (r.x, r.y),
                 r.trace_id.as_deref(),
                 r.visible_layers.as_deref(),
                 r.target,
                 r.tolerance,
+                r.meander,
             )?;
             return Ok(ComputeOutput {
                 operations: vec![],
