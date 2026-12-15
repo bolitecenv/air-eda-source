@@ -161,7 +161,12 @@ pub fn compute_job(
             {
                 return Err("invalid length matching target or tolerance".into());
             }
-            if let Some(groups) = r.dense_groups {
+            if r.bezier {
+                if nets.is_empty() || r.dense_groups.is_some() || r.target.is_some() || r.reconstruct_only {
+                    return Err("select tuned nets only for Bezier routing".into());
+                }
+                json!({"reconstructed":route_bezier_lengths(&mut project, library, &nets)})
+            } else if let Some(groups) = r.dense_groups {
                 if r.reconstruct_only || !nets.is_empty() || r.target.is_some() {
                     return Err("dense groups require their own length matching request".into());
                 }

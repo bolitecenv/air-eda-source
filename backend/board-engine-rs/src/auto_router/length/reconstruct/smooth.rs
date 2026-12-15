@@ -373,7 +373,7 @@ fn repair_net(
 
 // Check same-net slots on the actual stroked arcs, not their endpoint chords.
 // Include local via lands and plane fills. The final gate still checks the entire board.
-fn slots_clear(project: &Project, ts: &[BoardTrace]) -> bool {
+pub(super) fn slots_clear(project: &Project, ts: &[BoardTrace]) -> bool {
     let mut local = Project::default();
     local.board.layer_count = project.board.layer_count;
     local.design_rules = project.design_rules.clone();
@@ -403,7 +403,7 @@ fn slots_clear(project: &Project, ts: &[BoardTrace]) -> bool {
 
 // Compare physical anchor partitions, not just the total count. A new
 // pinch on one plane must not be masked by a repair elsewhere.
-fn necks(p: &Project, lib: &Lib) -> BTreeSet<String> {
+pub(super) fn necks(p: &Project, lib: &Lib) -> BTreeSet<String> {
     use crate::common::{
         footprint::collect_part_pad_flashes,
         pour_geometry::{resolved_copper_regions, with_board_copper},

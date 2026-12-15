@@ -70,6 +70,17 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
         <p className="pcb-setting-hint">
           {uiText('Netsで指定した各ネットの長さを保ち、折り返しを減らします。目標長と許容差は使いません。', 'Select nets above to reduce bends while preserving each length. Target and tolerance are ignored.')}
         </p>
+        <button
+          type="button"
+          className="pcb-sync-button"
+          onClick={() => controller.matchLengths("bezier")}
+          disabled={!controller.lengthMatchNets.trim() || controller.lengthMatchBusy || controller.diffPairBusy}
+        >
+          {uiText('ミアンダの両側をベジェ曲線で再配線', 'Route meander approaches with Bézier curves')}
+        </button>
+        <p className="pcb-setting-hint">
+          {uiText('半円ミアンダを含む分岐のない単一層の配線が対象です。配線長と端点を保ち、必要に応じて振幅や折り返し数を調整します。', 'For unbranched single-layer traces with semicircular tuning. Preserves length and endpoints by adjusting amplitude or turn count.')}
+        </p>
         <details>
           <summary>{uiText('高密度基板の一括等長配線', 'Dense group tuning')}</summary>
           <p className="pcb-setting-hint">

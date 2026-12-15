@@ -427,6 +427,8 @@ pub(crate) struct FixShortsResponse {
 #[derive(Deserialize)]
 pub(crate) struct SmoothTuningRequest {
     nets: Vec<String>,
+    #[serde(default)]
+    bezier: bool,
 }
 
 /// Generate on a snapshot. The normal candidate gate binds the inspected
@@ -449,7 +451,11 @@ pub(crate) async fn preview_tuning_smoothing(
     let job = tokio::task::spawn_blocking(move || {
         let mut after = before.clone();
         let nets = request.nets;
-        let changed = smooth_tuned_lengths(&mut after, &library, &nets);
+        let changed = if request.bezier {
+            route_bezier_lengths(&mut after, &library, &nets)
+        } else {
+            smooth_tuned_lengths(&mut after, &library, &nets)
+        };
         if changed == 0 {
             return Ok::<_, String>(None);
         }
@@ -509,7 +515,12 @@ pub(crate) async fn match_lengths_handler(
     };
     let library = state.project_footprints(&project).await;
 
-    let result = if let Some(groups) = req.as_ref().and_then(|r| r.dense_groups.as_ref()) {
+    let result = if req.as_ref().is_some_and(|r| r.bezier) {
+        if nets.is_empty() || target.is_some() || req.as_ref().is_some_and(|r| r.reconstruct_only || r.dense_groups.is_some()) {
+            return (StatusCode::BAD_REQUEST, "select tuned nets only for Bezier routing").into_response();
+        }
+        serde_json::json!({"reconstructed":route_bezier_lengths(&mut project, &library, &nets)})
+    } else if let Some(groups) = req.as_ref().and_then(|r| r.dense_groups.as_ref()) {
         if req.as_ref().is_some_and(|r| r.reconstruct_only) || !nets.is_empty() || target.is_some() {
             return (StatusCode::BAD_REQUEST, "dense groups require their own length matching request").into_response();
         }

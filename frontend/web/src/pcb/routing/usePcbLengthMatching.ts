@@ -68,8 +68,9 @@ export function usePcbLengthMatching({
     setStatus(uiText('計算を中止しました', 'Cancelled calculation'));
   };
 
-  const matchLengths = async (reconstructOnly = false, groupFile?: File) => {
+  const matchLengths = async (mode: boolean | "bezier" = false, groupFile?: File) => {
     if (lengthMatchBusy || diffPairBusy) return;
+    const reconstructOnly = Boolean(mode);
     const raw = lengthMatchNets.trim();
     let nets: string[] | undefined;
     if (raw && !groupFile) {
@@ -115,10 +116,14 @@ export function usePcbLengthMatching({
       }
       if (reconstructOnly) {
         const { result, board } = await compute.current.commit<{ reconstructed: number }>(projectId, {
-          kind: 'match_lengths', options: { nets, reconstruct_only: true },
+          kind: 'match_lengths', options: mode === "bezier" ? { nets, bezier: true } : { nets, reconstruct_only: true },
         });
         if (run !== generation.current) return;
         setLengthMatchResult(null);
+        if (mode === "bezier" && !result.reconstructed) {
+          setStatus(uiText('曲線化できる区間がありません。半円ミアンダと周囲の空きを確認してください。', 'No eligible route. Check semicircular tuning and clearance.'));
+          return;
+        }
         applyServerBoard(board, uiText(
           `配線長を保って${result.reconstructed}ネットを再構成しました`,
           `Reconstructed ${result.reconstructed} net(s) at fixed lengths`,

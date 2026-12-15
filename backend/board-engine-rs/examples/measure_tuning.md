@@ -38,3 +38,26 @@ equal to the JSON array above. Do not pass a manual target, net filter or
 reconstruction-only flag with these groups. The ordinary generator is
 available via `--generate`. With neither switch, the example only simplifies
 existing routes at their individual lengths.
+
+## Bézier approaches
+
+In the PCB editor, select the tuned nets in Length Match and choose
+**Route meander approaches with Bézier curves**. The same operation is
+available on a saved board through the measurement tool.
+
+```sh
+cargo run --release -p board-engine-rs --example measure_tuning -- tuned.json groups.json curved.json --bezier
+cargo run --release -p board-engine-rs --example measure_board -- curved.json --inspect
+```
+
+The generator uses a continuous single-layer trace chain as a guide. It
+requires one centred, semicircular interactive meander (lt- traces) with
+straight leads and copper on both sides. It fits cubic spans between the
+terminals and the tuning window and stores them as tangent circular arcs.
+It can keep a constrained section straight, adjust amplitude, or add up to
+three folds at the existing pitch to recover the original planar length.
+It skips branches, changes of width or layer, and unsupported wave shapes.
+
+Check the saved result for endpoint gaps, pair skew, plane coverage, DRC,
+and changed manufacturing advisories. The fit preserves tangents, with no
+guarantee of continuous curvature or matched electrical propagation delay.

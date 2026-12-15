@@ -3857,11 +3857,11 @@ server.registerTool(
 server.registerTool(
   "preview_length_smoothing",
   {
-    description: "Preview tangent fillets and length compensation on selected previously tuned nets. Does not write copper. Use inspect_length_tuning first. Review new issues, endpoint connectivity and pair metrics before apply_board_candidate. A null candidate means no accepted change.",
-    inputSchema: z.object({ project_id: nonEmptyId, nets: z.array(nonEmptyId).min(1) }),
+    description: "Preview length-preserving fillets on tuned nets. Set bezier=true to regenerate complete approaches on unbranched single-layer routes with a semicircular interactive meander, using cubic curves encoded as tangent arcs. Does not write copper. Use inspect_length_tuning first. Review new issues, endpoint connectivity and pair metrics before apply_board_candidate. A null candidate means no accepted change.",
+    inputSchema: z.object({ project_id: nonEmptyId, nets: z.array(nonEmptyId).min(1), bezier: z.boolean().optional() }),
   },
-  tool(async ({project_id, nets}) => ok(
-    await post(`/api/v1/projects/${encodeURIComponent(project_id)}/autoroute/smooth-tuning-preview`, {nets}),
+  tool(async ({project_id, nets, bezier}) => ok(
+    await post(`/api/v1/projects/${encodeURIComponent(project_id)}/autoroute/smooth-tuning-preview`, {nets, bezier}),
   )),
 );
 

@@ -1,4 +1,4 @@
-//! Usage: measure_tuning input.json groups.json output.json [--generate|--dense|--round|--smooth]
+//! Usage: measure_tuning input.json groups.json output.json [--generate|--dense|--round|--smooth|--bezier]
 //! Groups are arrays of signals. Each signal lists its tunable net first,
 //! followed by optional fixed series segments (e.g. across a resistor).
 use board_engine_rs::{
@@ -22,7 +22,12 @@ fn main() {
     let length = |p: &Project, signal: &Vec<String>| {
         signal.iter().map(|n| net_total_length(p, n)).sum::<f64>()
     };
-    if a.get(4).is_some_and(|x| x == "--smooth") {
+    if a.get(4).is_some_and(|x| x == "--bezier") {
+        eprintln!(
+            "routed {} nets",
+            board_engine_rs::auto_router::route_bezier_lengths(&mut p, &lib, &nets)
+        );
+    } else if a.get(4).is_some_and(|x| x == "--smooth") {
         let mut selected = nets.clone();
         selected.extend(a.iter().skip(5).cloned());
         eprintln!(

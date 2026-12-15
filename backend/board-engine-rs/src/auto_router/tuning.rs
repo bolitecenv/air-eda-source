@@ -12,6 +12,9 @@ pub struct LengthMatchRequest {
     /// Only simplify existing routes at their current individual lengths.
     #[serde(default)]
     pub reconstruct_only: bool,
+    /// Rebuild both meander approaches using cubic splines at fixed length.
+    #[serde(default)]
+    pub bezier: bool,
     /// Restrict length-matching to these nets; when omitted, every routed net
     /// in the project is matched to the group's longest.
     pub nets: Option<Vec<String>>,

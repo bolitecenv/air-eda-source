@@ -7,6 +7,8 @@ use crate::common::{
     drc::board_copper_drc_uncapped,
     reference_plane::{reference_layer, reference_plane_issues},
 };
+mod bezier;
+pub use bezier::route_bezier_lengths;
 mod round;
 mod smooth;
 type P = (f64, f64);
