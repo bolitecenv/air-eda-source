@@ -1,5 +1,5 @@
 import { preparePads, pourInstances, requiresSvgPour } from './surfaceInstances';
-import { traceInstances, viaInstances } from './copperInstances';
+import { traceInstances, viaInstances, layerOpacity, LAYER_DIM } from './copperInstances';
 import { intersectsTrace, intersectsCutout, pourCoverage, type PaintWindow } from './paintWindow';
 import { readableViaLabels, topViaTargets } from './viaLabels';
 import { traceCommand } from '../traceArc';
@@ -116,6 +116,7 @@ type Options = {
   minLabelSize: number;
   box: PaintWindow | null;
   gpu: boolean;
+  focusLayer: PcbLayerId | null;
   transparent: boolean;
 };
 
@@ -124,7 +125,12 @@ type Options = {
 const emptyIds: ReadonlySet<string> = new Set();
 
 /** Memoized board artwork. Pointer previews and edit handles remain in the workspace. */
-export function usePcbBoardLayers({ controller, project, partText, activeSide, hoveredPinNumber, cursorScale, minLabelSize, box, gpu, transparent }: Options) {
+export function usePcbBoardLayers({ controller, project, partText, activeSide, hoveredPinNumber, cursorScale, minLabelSize, box, gpu, transparent, focusLayer }: Options) {
+  const fade = (layer: string) => layerOpacity(focusLayer, layer);
+  const displayLayer = focusLayer ?? controller.activeLayer;
+  const padDim = (rear: boolean, through?: boolean) => !!focusLayer && !(through
+    ? focusLayer.endsWith('_copper') : focusLayer === (rear ? 'back_copper' : 'front_copper'));
+  const viaAlpha = focusLayer ? LAYER_DIM : controller.viaDisplay.dimOffLayer ? OFF_LAYER_VIA_OPACITY : 1;
   const paintedTraces = useMemo(() => box ? controller.traces.filter(t => intersectsTrace(box, t)) : controller.traces,
     [box, controller.traces]);
   // While routing, emphasise only the active net: dim everything that doesn't
@@ -191,19 +197,19 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
   // only change projection uniforms until copper or layer visibility changes.
   const traceLayers = useMemo(() => [...new Set(controller.traces.map(t => t.layer))]
     .filter(layer => controller.visibleLayers.has(layer))
-    .sort((a, b) => Number(a === controller.activeLayer) - Number(b === controller.activeLayer)),
-  [controller.traces, controller.visibleLayers, controller.activeLayer]);
+    .sort((a, b) => Number(a === displayLayer) - Number(b === displayLayer)),
+  [controller.traces, controller.visibleLayers, displayLayer]);
   const glTracks = useMemo(() => accelerate
-    ? traceInstances(traceLayers.flatMap(layer => controller.traces.filter(t => t.layer === layer))) : null,
-  [accelerate, controller.traces, traceLayers]);
+    ? traceInstances(traceLayers.flatMap(layer => controller.traces.filter(t => t.layer === layer)), focusLayer) : null,
+  [accelerate, controller.traces, traceLayers, focusLayer]);
   const planes = useMemo(() => controller.pourRender
     .filter(p => controller.visibleLayers.has(p.layer))
-    .sort((a, b) => Number(a.layer === controller.activeLayer) - Number(b.layer === controller.activeLayer)),
-  [controller.pourRender, controller.visibleLayers, controller.activeLayer]);
+    .sort((a, b) => Number(a.layer === displayLayer) - Number(b.layer === displayLayer)),
+  [controller.pourRender, controller.visibleLayers, displayLayer]);
   // Stale fills must keep their warning outlines at the correct depth.
   const glPours = useMemo(() => accelerate && planes.length && !planes.some(requiresSvgPour)
-    ? pourInstances(planes, controller.solidActivePours ? controller.activeLayer : null) : null,
-  [planes, accelerate, controller.solidActivePours, controller.activeLayer]);
+    ? pourInstances(planes, controller.solidActivePours ? controller.activeLayer : null, focusLayer) : null,
+  [focusLayer, planes, accelerate, controller.solidActivePours, controller.activeLayer]);
   const pours = useMemo(() => (
     <>
                 {!glPours && planes
@@ -216,7 +222,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                     // Translucent enough that this layer's own tracks, drawn
                     // in the same colour, still stand out from the fill.
                     const fillOpacity = solid ? 1 : 0.3;
-                    if (pour.regions) return <g key={`pour-${pour.id}`} className="pcb-pour" data-inactive={pour.layer !== controller.activeLayer || undefined} opacity={routingHighlightActive && pour.net !== routingNetName ? 0.3 : undefined}>
+                    if (pour.regions) return <g key={`pour-${pour.id}`} className="pcb-pour" data-dim-layer={fade(pour.layer) < 1 || undefined} data-inactive={pour.layer !== controller.activeLayer || undefined} opacity={routingHighlightActive && pour.net !== routingNetName ? 0.3 : undefined}>
                       <path d={copperRegionPath(pour.regions)} fill={color} fillRule="evenodd" fillOpacity={fillOpacity} stroke="none">
                         <title>{`${pour.net} · KiCad saved copper · ${layerLongLabel(pour.layer)}`}</title>
                       </path>
@@ -239,7 +245,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                       if (maxX <= minX || maxY <= minY) return null;
                     }
                     return (
-                      <g key={`pour-${pour.id}`} className="pcb-pour" data-inactive={pour.layer !== controller.activeLayer || undefined} opacity={routingHighlightActive && pour.net !== routingNetName ? 0.3 : undefined}>
+                      <g key={`pour-${pour.id}`} className="pcb-pour" data-dim-layer={fade(pour.layer) < 1 || undefined} data-inactive={pour.layer !== controller.activeLayer || undefined} opacity={routingHighlightActive && pour.net !== routingNetName ? 0.3 : undefined}>
                         {/* A pour may be split into adjacent polygons. Stroking
                             each piece draws false copper along internal seams
                             and expands the visible copper beyond its outline.
@@ -285,7 +291,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                   )
                   .map((zone) => (
                     <polygon
-                      key={`pour-fallback-${zone.id}`}
+                      key={`pour-fallback-${zone.id}`} opacity={fade(zone.layer)}
                       points={zone.outline.map(([x, y]) => `${x},${y}`).join(' ')}
                       fill={layerColor(zone.layer)}
                       fillOpacity={0.5}
@@ -304,7 +310,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                     <polygon
                       key={`zone-drawn-${zone.id}`}
                       className="pcb-zone-drawn-outline"
-                      data-zone-id={zone.id}
+                      data-zone-id={zone.id} opacity={fade(zone.layer)}
                       points={zone.drawnOutline!.map(([x, y]) => `${x},${y}`).join(' ')}
                       fill="none"
                       stroke={layerColor(zone.layer)}
@@ -324,7 +330,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                     <polygon
                       key={`zone-unfilled-${zone.id}`}
                       className="pcb-zone-unfilled-outline"
-                      data-zone-id={zone.id}
+                      data-zone-id={zone.id} opacity={fade(zone.layer)}
                       points={(zone.drawnOutline ?? zone.outline).map(([x, y]) => `${x},${y}`).join(' ')}
                       fill={layerColor(zone.layer)}
                       fillOpacity={0.04}
@@ -351,7 +357,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                     return (
                       <polygon
                         key={`keepout-${keepout.id}`}
-                        className="pcb-keepout"
+                        className="pcb-keepout" opacity={focusLayer && !keepout.layers.includes(focusLayer) ? LAYER_DIM : undefined}
                         points={keepout.outline.map(([x, y]) => `${x},${y}`).join(' ')}
                       >
                         <title>{`Keep-out ${keepout.id}: no ${kinds} on ${keepout.layers.join(', ')}${keepout.reason ? ` — ${keepout.reason}` : ''}`}</title>
@@ -360,7 +366,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                   })}
 
     </>
-  ), [planes, glPours, controller.pourRender, controller.visibleLayers, controller.activeLayer, controller.solidActivePours,
+  ), [focusLayer, planes, glPours, controller.pourRender, controller.visibleLayers, controller.activeLayer, controller.solidActivePours,
     controller.zones, controller.unfilledZones, routingHighlightActive, routingNetName, cursorScale, box, project?.board?.keepouts]);
 
   const trackLabels = useMemo(() => partText.netNames ? paintedTraces
@@ -377,7 +383,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                     they join, and the layers below show through it. */}
                 {(!glTracks || !!connectedHighlight?.traceIds.size) && traceLayers
                   .map((layer) => (
-                    <g key={`traces-${layer}`} className="pcb-trace-layer" data-inactive={layer !== controller.activeLayer || undefined}>
+                    <g key={`traces-${layer}`} className="pcb-trace-layer" data-dim-layer={fade(layer) < 1 || undefined} data-inactive={layer !== controller.activeLayer || undefined}>
                       {!glTracks && controller.traces.length > 2000 && tracePaths(paintedTraces.filter(item => item.layer === layer && !controller.routeDragRemovedIds.includes(item.id) && !isItemSelected('trace', item.id)), traceOpacity).map(path => (
                         <path key={path.key} d={path.d} fill="none" stroke={layerColor(layer)} strokeWidth={path.width} opacity={path.opacity} strokeLinecap="round" />
                       ))}
@@ -401,7 +407,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                   ))}
 
                 {controller.copperGraphicsLive.filter(item => controller.visibleLayers.has(item.layer)).map(item => (
-                  <line key={item.id} x1={item.x1} y1={item.y1} x2={item.x2} y2={item.y2}
+                  <line key={item.id} opacity={fade(item.layer)} x1={item.x1} y1={item.y1} x2={item.x2} y2={item.y2}
                     stroke={layerColor(item.layer)} strokeWidth={item.width} strokeLinecap="round" pointerEvents="none">
                     <title>部品内銅箔（ネット間接続は未承認）</title>
                   </line>
@@ -418,7 +424,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                         dominantBaseline="central"
                         className="pcb-track-net-label"
                         style={{ fontSize: `${label.size.toFixed(2)}px` }}
-                        opacity={traceOpacity(item)}
+                        opacity={fade(item.layer) * traceOpacity(item)}
                       >
                         {shortNetName(item.netName!)}
                       </text>
@@ -458,7 +464,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                       stroke={layerColor(item.layer)}
                       strokeWidth={item.width}
                       strokeDasharray={item.layer === 'board_outline' ? '0' : '5 4'}
-                      data-graphic-id={item.id}
+                      data-graphic-id={item.id} opacity={fade(item.layer)}
                       data-selected={isItemSelected('drawing', item.id) || undefined}
                       className={isItemSelected('drawing', item.id) ? 'pcb-segment-selected pcb-graphic-selected' : undefined}
                     />
@@ -467,7 +473,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [
-    controller.activeLayer, controller.autoRouteActiveNets, controller.autoRoutePartial, controller.autoRouteRunning, controller.drawings,
+    focusLayer, controller.activeLayer, controller.autoRouteActiveNets, controller.autoRoutePartial, controller.autoRouteRunning, controller.drawings,
     glTracks, traceLayers, trackLabels, paintedTraces, controller.traces.length, controller.routeDragRemovedIds, controller.copperGraphicsLive, controller.visibleLayers,
     geometrySelection, cursorScale, minLabelSize, routingNetName, authoredSilkIds, connectedHighlight, partText.netNames,
   ]);
@@ -495,7 +501,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
               data-trace-id={entry.trace_id}
               points={`${entry.x},${entry.y - h} ${entry.x + h},${entry.y} ${entry.x},${entry.y + h} ${entry.x - h},${entry.y}`}
               strokeWidth={outline}
-              opacity={traceOpacity({ id: entry.trace_id, netName: entry.net })}
+              opacity={fade(entry.layer) * traceOpacity({ id: entry.trace_id, netName: entry.net })}
             >
               <title>{pourEntryTitle(entry, layerLongLabel(entry.layer))}</title>
             </polygon>
@@ -506,7 +512,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     controller.pourEntryMarkers, controller.pourEntries, controller.traces, controller.visibleLayers,
-    controller.activeLayer, cursorScale, routingNetName, connectedHighlight,
+    focusLayer, controller.activeLayer, cursorScale, routingNetName, connectedHighlight,
   ]);
 
   const pin1Marks = useMemo(() => controller.parts
@@ -537,10 +543,10 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
     const byPosition = new Map<string, BoardView['shownVias'][number]>();
     for (const via of controller.shownVias) {
       const key = [via.x, via.y, via.diameter, via.drill].join(',');
-      if (!byPosition.has(key) || viaReachesLayer(via, controller.activeLayer)) byPosition.set(key, via);
+      if (!byPosition.has(key) || viaReachesLayer(via, displayLayer)) byPosition.set(key, via);
     }
     return [...byPosition.values()];
-  }, [compactVias, controller.shownVias, controller.activeLayer]);
+  }, [compactVias, controller.shownVias, displayLayer]);
   const overview = useMemo(() => {
     if (!stacks || accelerate) return null;
     const groups = new Map<string, { left: string[]; right: string[]; holes: string[]; rings: string[];
@@ -549,7 +555,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
       const { x, y } = via;
       const kind = viaDisplayKind(via);
       const [start, end] = viaLayerSpan(via);
-      const dim = controller.viaDisplay.dimOffLayer && !viaReachesLayer(via, controller.activeLayer);
+      const dim = viaAlpha < 1 && !viaReachesLayer(via, displayLayer);
       const r = Math.max(1.5, (via.diameter ?? 12) / 2);
       const h = Math.max(0.6, Math.min(r - 0.8, (via.drill ?? 5) / 2));
       const key = [kind, start, end, dim, r].join(',');
@@ -565,7 +571,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
       }
     }
     return [...groups].sort(([,a],[,b]) => Number(b.dim) - Number(a.dim)).map(([key, g]) =>
-      <g key={key} opacity={g.dim ? OFF_LAYER_VIA_OPACITY : undefined}>
+      <g key={key} opacity={g.dim ? viaAlpha : undefined}>
         {g.kind === 'through' ? <path d={g.rings.join('')} className="pcb-via-ring" /> : <>
           <path d={g.left.join('')} fill={layerColor(g.start)} className="pcb-via-land" />
           <path d={g.right.join('')} fill={layerColor(g.end)} className="pcb-via-land" />
@@ -573,18 +579,18 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
         </>}
         <path d={g.holes.join('')} className="pcb-via-hole" />
       </g>);
-  }, [stacks, accelerate, controller.activeLayer, controller.viaDisplay.dimOffLayer]);
+  }, [stacks, accelerate, displayLayer, viaAlpha]);
 
   // Keep full via titles and net text at reading scale, but mount only
   // nearby detail. Quantize the bounds so small pans can reuse the artwork.
   const viaLabels = useMemo(() => controller.shownVias.length > 1000 && !compactVias && partText.netNames
-    ? readableViaLabels(controller.shownVias, controller.activeLayer) : null,
-  [controller.shownVias, compactVias, partText.netNames, controller.activeLayer]);
+    ? readableViaLabels(controller.shownVias, displayLayer) : null,
+  [controller.shownVias, compactVias, partText.netNames, displayLayer]);
 
   const orderedVias = useMemo(() => (stacks ?? controller.shownVias)
-    .map(via => ({ via, onLayer: viaReachesLayer(via, controller.activeLayer) }))
+    .map(via => ({ via, onLayer: viaReachesLayer(via, displayLayer) }))
     .sort((a, b) => Number(a.onLayer) - Number(b.onLayer)),
-  [stacks, controller.shownVias, controller.activeLayer]);
+  [stacks, controller.shownVias, displayLayer]);
   // Changing the selected trace preserves via geometry and label visibility.
   // Only the first copper selection (or clearing it) changes the fade.
   const viaSelection = JSON.stringify([
@@ -598,7 +604,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
       // A selected via may be buried below another member of the stack.
       return viaFocus ? controller.shownVias
         .filter(via => viaFocus.has(via.id))
-        .map(via => ({ via, onLayer: viaReachesLayer(via, controller.activeLayer) })) : [];
+        .map(via => ({ via, onLayer: viaReachesLayer(via, displayLayer) })) : [];
     }
     if (!box) return orderedVias;
     return orderedVias.filter(({ via: v }) => {
@@ -609,11 +615,11 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
         v.y >= box.top - margin && v.y <= box.bottom + margin;
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderedVias, compactVias, box, partText.netNames, viaLabels, viaSelection, viaFocus, controller.shownVias, controller.activeLayer]);
+  }, [orderedVias, compactVias, box, partText.netNames, viaLabels, viaSelection, viaFocus, controller.shownVias, displayLayer]);
 
   const glVias = useMemo(() => accelerate
-    ? viaInstances(orderedVias, controller.viaDisplay.dimOffLayer ? OFF_LAYER_VIA_OPACITY : 1) : null,
-  [accelerate, orderedVias, controller.viaDisplay.dimOffLayer]);
+    ? viaInstances(orderedVias, viaAlpha) : null,
+  [accelerate, orderedVias, viaAlpha]);
 
   // Keep the part order identical in both renderers, including drills and
   // overlapping footprints. Only text and missing-part markers stay in SVG.
@@ -631,8 +637,8 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
   const padBuffer = useMemo(() => accelerate && visibleParts.length
     ? preparePads(visibleParts, controller.getPartFootprintGeometry, controller.visibleLayers.has('front_copper'),
       controller.visibleLayers.has('back_copper'), activeSide === 'back',
-      { selectedParts, hoveredPinNumber }) : null,
-  [accelerate, visibleParts, controller.getPartFootprintGeometry, controller.visibleLayers, activeSide, selectedParts, hoveredPinNumber]);
+      { selectedParts, hoveredPinNumber, layer: focusLayer }) : null,
+  [focusLayer, accelerate, visibleParts, controller.getPartFootprintGeometry, controller.visibleLayers, activeSide, selectedParts, hoveredPinNumber]);
   const glPads = useMemo(() => padBuffer?.(routingPadKeys) ?? null, [padBuffer, routingPadKeys]);
   // A new copper selection changes label opacity, never the pin layout.
   // Reuse SVG elements so React can skip unchanged labels on dense BGAs.
@@ -691,7 +697,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
           {number}{name}
         </g>;
         if (!normal) return null;
-        return { padKey, normal, dim: cloneElement(normal, { opacity: 0.16 }) };
+        return { padKey, rear: isBackSidePart(item) !== !!pad.oppositeSide, through: pad.platedThrough, normal, dim: cloneElement(normal, { opacity: LAYER_DIM }) };
       });
       return { item, layout: { shape, bounds, nearPad, artwork, labels } };
     }), [visibleParts, controller.getPartFootprintGeometry, controller.visibleLayers, activeSide,
@@ -713,7 +719,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                             {unassigned ? '—' : failed ? '⚠' : '⏳'}
                           </text>
                           {partText.refdes && !project?.board?.texts?.some((text) => text.owner_part_id === item.id && text.role === 'reference') ? (
-                            <text x={0} y={20} textAnchor="middle" className="pcb-layer-subtext">
+                            <text x={0} y={20} textAnchor="middle" className="pcb-layer-subtext" opacity={fade('parts_name')}>
                               {item.refdes}
                             </text>
                           ) : null}
@@ -760,7 +766,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                           width={shape.bodyW}
                           height={shape.bodyH}
                           rx={shape.bodyRound}
-                          className="pcb-part-body"
+                          className="pcb-part-body" opacity={fade('parts_name')}
                         />
                         <g className="pcb-part-pads">
                         {artwork.copper.map((pad, index) => {
@@ -769,7 +775,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                           const padDimmed = routingPadKeys !== null
                             && !routingPadKeys.has(`${item.componentPath ?? item.componentId}:${String(pad.pin).trim()}`);
                           const backCopper = !pad.platedThrough && isBackSidePart(item) !== Boolean(pad.oppositeSide);
-                          const padClass = `pcb-part-pad ${pad.platedThrough ? 'pcb-part-pad-through' : 'pcb-part-pad-smd'}${backCopper ? ' pcb-pad-back-copper' : ''}${artwork.compound.has(pad) ? ' pcb-pad-compound' : ''} ${isHoveredPad ? 'pcb-part-pad-hovered' : ''}${padDimmed ? ' pcb-part-pad-dimmed' : ''}`;
+                          const padClass = `pcb-part-pad ${pad.platedThrough ? 'pcb-part-pad-through' : 'pcb-part-pad-smd'}${backCopper ? ' pcb-pad-back-copper' : ''}${artwork.compound.has(pad) ? ' pcb-pad-compound' : ''} ${isHoveredPad ? 'pcb-part-pad-hovered' : ''}${padDimmed || padDim(backCopper, pad.platedThrough) ? ' pcb-part-pad-dimmed' : ''}`;
                           const cx = pad.x + pad.w / 2;
                           const cy = pad.y + pad.h / 2;
                           const rotation = pad.angle ?? 0;
@@ -855,15 +861,15 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                         </g>
                       </g>}
                       <g transform={`translate(${item.x}, ${item.y})`}>
-                        {labels.map(label => label && (routingPadKeys && !routingPadKeys.has(label.padKey)
+                        {labels.map(label => label && (padDim(label.rear, label.through) || routingPadKeys && !routingPadKeys.has(label.padKey)
                           ? label.dim : label.normal))}
                         {partText.refdes && !project?.board?.texts?.some((text) => text.owner_part_id === item.id && text.role === 'reference') ? (
-                          <text x={bounds.minX} y={bounds.minY - 3} className="pcb-layer-text">
+                          <text x={bounds.minX} y={bounds.minY - 3} className="pcb-layer-text" opacity={fade('parts_name')}>
                             {item.refdes}
                           </text>
                         ) : null}
                         {partText.footprint && !project?.board?.texts?.some((text) => text.owner_part_id === item.id) ? (
-                          <text x={bounds.minX} y={bounds.maxY + 6} className="pcb-layer-subtext">
+                          <text x={bounds.minX} y={bounds.maxY + 6} className="pcb-layer-subtext" opacity={fade('parts_name')}>
                             <title>{item.footprint}</title>
                             {item.footprint.includes(':') ? item.footprint.split(':').slice(1).join(':') : item.footprint}
                           </text>
@@ -875,7 +881,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
 
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [partLayouts, glPads, selectedParts, controller.geometryErrors, hoveredPinNumber,
+  ), [focusLayer, partLayouts, glPads, selectedParts, controller.geometryErrors, hoveredPinNumber,
     partText, routingPadKeys, activeSide, partLabels]);
 
   const viaTargets = useMemo(() => glVias && !compactVias ? topViaTargets(detailVias) : null,
@@ -891,7 +897,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                     // Selection fade, then KiCad's high-contrast dim for a via
                     // that does not reach the working layer.
                     const focusOpacity = dimVias && !viaFocus?.has(via.id) ? 0.16 : 1;
-                    const opacity = focusOpacity * (controller.viaDisplay.dimOffLayer && !onLayer && !viaSelected ? OFF_LAYER_VIA_OPACITY : 1);
+                    const opacity = focusOpacity * (!onLayer && !viaSelected ? viaAlpha : 1);
                     const showLabel = partText.netNames && (viaSelected || (3.5 >= minLabelSize && (!viaLabels || viaLabels.has(via.id))));
                     const target = viaSelected || !viaTargets || viaTargets.has(via.id);
                     if (!target && !(showLabel && via.netName)) return null;
@@ -918,7 +924,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [
     viaTargets, glVias, compactVias, detailVias, overview, viaLabels, controller.autoRoutePartial, viaSelection,
-    controller.viaDisplay.dimOffLayer, partText.netNames, minLabelSize, dimVias, viaFocus,
+    viaAlpha, partText.netNames, minLabelSize, dimVias, viaFocus,
   ]);
 
   const boardAboveHandles = useMemo(() => (
@@ -935,11 +941,11 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                   const shape = part ? controller.getPartFootprintGeometry(part.footprint) : undefined;
                   const cx = (shape?.width ?? 0) / 2, cy = (shape?.height ?? 0) / 2;
                   const transform = part ? `translate(${part.x},${part.y}) rotate(${part.rotation ?? 0} ${cx} ${cy}) ${part.flipped ? `translate(${2 * cx} 0) scale(-1 1)` : ''}` : undefined;
-                  return <g key={text.id} transform={transform}><title>{text.shown_text}</title>{text.strokes.map((stroke,i) => <polyline key={i} points={stroke.points.map(([x,y]) => `${x},${y}`).join(' ')} fill="none" stroke="#b9c4ce" strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" />)}</g>;
+                  return <g key={text.id} opacity={fade(layer)} transform={transform}><title>{text.shown_text}</title>{text.strokes.map((stroke,i) => <polyline key={i} points={stroke.points.map(([x,y]) => `${x},${y}`).join(' ')} fill="none" stroke="#b9c4ce" strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" />)}</g>;
                 })}
 
                 {controller.texts.filter((text)=>isEditableText(text) && !text.hidden && controller.visibleLayers.has(textLayerId(text.layer))).map((text)=>(
-                  <g key={text.id} className={`pcb-board-text${isItemSelected('text',text.id) ? ' pcb-board-text-selected pcb-graphic-selected' : ''}`} data-selected={isItemSelected('text',text.id) || undefined} data-text-id={text.id} data-layer={text.layer}>
+                  <g key={text.id} className={`pcb-board-text${isItemSelected('text',text.id) ? ' pcb-board-text-selected pcb-graphic-selected' : ''}`} data-selected={isItemSelected('text',text.id) || undefined} data-text-id={text.id} opacity={fade(textLayerId(text.layer))} data-layer={text.layer}>
                     <title>{text.shown_text}</title>
                     {text.strokes.map((stroke,i)=><polyline key={i} points={stroke.points.map(([x,y])=>`${x},${y}`).join(' ')} fill="none" stroke={layerColor(textLayerId(text.layer))} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" />)}
                   </g>
@@ -967,14 +973,14 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                       strokeWidth={stroke.width}
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      opacity={0.9}
+                      opacity={0.9 * fade(stroke.side === 'back' ? 'silkscreen_back' : 'silkscreen')}
                     />
                   ))}
 
                 {authoredSilk.filter(item => controller.visibleLayers.has(item.layer)).map(item => (
                   <path key={`authored-silk-${item.id}`} d={traceCommand(item)} fill="none"
                     stroke={layerColor(item.layer)} strokeWidth={item.width} strokeLinecap="round"
-                    data-graphic-id={item.id}
+                    data-graphic-id={item.id} opacity={fade(item.layer)}
                     data-selected={isItemSelected('drawing', item.id) || undefined}
                     className={isItemSelected('drawing', item.id) ? 'pcb-segment-selected pcb-graphic-selected' : undefined} />
                 ))}
@@ -982,7 +988,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [
-    viaArt, controller.selected, controller.selectedItems, controller.parts, controller.texts,
+    focusLayer, viaArt, controller.selected, controller.selectedItems, controller.parts, controller.texts,
     controller.silkRenderLive, controller.visibleLayers, controller.getPartFootprintGeometry,
     controller.partSides, authoredSilk, authoredSilkIds, hiddenPartKeys,
   ]);

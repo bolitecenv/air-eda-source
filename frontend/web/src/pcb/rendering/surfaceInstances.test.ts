@@ -32,7 +32,7 @@ it('keeps mitered inner corners and stale outlines in SVG', () => {
 
 it('mirrors before rotating and keeps drills visible with hidden copper', () => {
   const part = { id:'a', componentId:'c', refdes:'J1', sourceKey:'k', footprint:'test',
-    layer:'back' as const, x:100, y:10, flipped:true, rotation:90 };
+    layer:'parts_name' as const, x:100, y:10, flipped:true, rotation:90 };
   const pad = { pin:'1', x:1, y:2, w:4, h:2, round:false, shape:'right_triangle', angle:30 };
   const shape = { width:20, height:10, bodyX:0, bodyY:0, bodyW:0, bodyH:0, bodyRound:0,
     pads:[pad, { ...pad, pin:'', x:9, holeWidth:4, holeHeight:2 }] };
@@ -48,11 +48,13 @@ it('mirrors before rotating and keeps drills visible with hidden copper', () => 
 
 it('highlights selected parts and hovered pins, using hierarchical paths for pad focus', () => {
   const part = { id:'p', componentId:'u', componentPath:'/A/u', refdes:'U1', sourceKey:'k',
-    footprint:'test', layer:'front' as const, x:0, y:0 };
+    footprint:'test', layer:'parts_name' as const, x:0, y:0 };
   const pad = { pin:'1', x:1, y:2, w:4, h:2, round:false };
   const geometry = { width:20, height:10, bodyX:0, bodyY:0, bodyW:20, bodyH:10, bodyRound:0,
     pads:[pad, { ...pad, pin:'2', x:9 }] };
   const focus = { selectedParts:new Set(['p']), hoveredPinNumber:'2' };
+  const focused = preparePads([part], () => geometry, true, true, false, { ...focus, layer: 'back_copper' });
+  expect(focused(new Set(['/A/u:1']))[STRIDE + 10]).toBeCloseTo(-0.16);
   const data = preparePads([part], () => geometry, true, true, false, focus)(null);
   expect(data[8]).toBe(0xd6e5f0);
   expect(data[STRIDE + 8]).toBe(0xf4d578);
@@ -67,7 +69,7 @@ it('highlights selected parts and hovered pins, using hierarchical paths for pad
 
 it('switches focus across compound lands without mutating previous GPU buffers', () => {
   const part = { id:'p', componentId:'u', refdes:'U1', sourceKey:'k', footprint:'test',
-    layer:'front' as const, x:0, y:0 };
+    layer:'parts_name' as const, x:0, y:0 };
   const land = { pin:'1', x:0, y:0, w:4, h:4, round:false };
   const geometry = { width:12, height:6, bodyX:0, bodyY:0, bodyW:0, bodyH:0, bodyRound:0,
     pads:[land, { ...land, x:1, w:2 }, { ...land, pin:'2', x:7 }] };
@@ -81,4 +83,12 @@ it('switches focus across compound lands without mutating previous GPU buffers',
   expect(first[2*STRIDE + 10]).toBeCloseTo(-0.16);
   expect(second[2*STRIDE + 10]).toBe(0);
   expect(prepare(null)[10]).toBe(0);
+});
+
+it('dims only off-layer zone fills and spokes without changing their masks', () => {
+  const planes = [plane, { ...plane, id: 'b', layer: 'back_copper' as const }];
+  const { data, pours } = pourInstances(planes, 'front_copper', 'back_copper');
+  expect(data[pours[0].maskEnd * STRIDE + 11]).toBeCloseTo(0.16);
+  expect(data[pours[1].maskEnd * STRIDE + 11]).toBeCloseTo(0.3);
+  expect(pours).toEqual(pourInstances(planes, 'front_copper').pours);
 });

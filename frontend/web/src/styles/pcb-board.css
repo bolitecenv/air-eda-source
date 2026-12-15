@@ -474,3 +474,9 @@
 .pcb-gpu-artwork text { font-family: var(--font-canvas); }
 .pcb-gpu-canvas { will-change: transform; }
 .pcb-navigation-surface > .pcb-editor-canvas { position: relative; }
+
+/* Focus is independent of working-layer selection and visibility. */
+.pcb-editor-canvas .pcb-trace-layer[data-dim-layer],
+.pcb-editor-canvas .pcb-pour[data-dim-layer] { opacity: .16; }
+.pcb-editor-canvas.pcb-see-through .pcb-trace-layer[data-dim-layer] { opacity: calc(var(--pcb-see-tracks) * .16); }
+.pcb-editor-canvas.pcb-see-through .pcb-pour[data-dim-layer] { opacity: calc(var(--pcb-see-zones) * .16); }

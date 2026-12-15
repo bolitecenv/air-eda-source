@@ -25,3 +25,14 @@ it('preserves the stack order, landing colors, dimming and non-scaling through r
   expect(data[STRIDE + 7]).toBe(-1);
   expect(data[STRIDE + 11]).toBe(1);
 });
+
+it('dims other copper layers without changing geometry, color or visibility', () => {
+  const t = { id: 't', x1: 1, y1: 2, x2: 3, y2: 4, width: 2, layer: 'front_copper' as const };
+  const traces = [t, { ...t, id: 'b', layer: 'back_copper' as const, bulge: 0.5 }];
+  const focused = traceInstances(traces, 'back_copper');
+  const normal = traceInstances(traces);
+  expect(focused[11]).toBeCloseTo(0.16);
+  expect(normal[11]).toBe(1);
+  focused[11] = 1;
+  expect(focused).toEqual(normal);
+});

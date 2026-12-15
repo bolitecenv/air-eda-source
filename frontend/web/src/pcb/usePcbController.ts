@@ -46,11 +46,10 @@ import { usePcbSelectionInteraction } from './usePcbSelectionInteraction';
 import { usePcbTextTool } from './usePcbTextTool';
 import { hitTestBoardOutline } from './boardOutline';
 import { pickZone, usePcbZoneTool } from './usePcbZoneTool';
-import { VIA_DISPLAY_DEFAULTS, isViaShown, loadViaDisplay, type ViaDisplaySettings } from './viaDisplay';
+import { usePartSides, useViaDisplay, usePourDisplay } from './displayPreferences';
+import { isViaShown } from './viaDisplay';
 import { useUnconnectedCopper } from './routing/useUnconnectedCopper';
 
-const PART_SIDES_KEY = 'air-eda:pcb:part-sides';
-const VIA_DISPLAY_KEY = 'air-eda:pcb:via-display';
 /// Screen-pixel tolerance around a zone outline for picking the zone.
 const ZONE_PICK_SLACK_PX = 5;
 /// Screen-pixel tolerance around a board outline edge or vertex for picking/dragging.
@@ -86,13 +85,10 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     setGridVisible,
     autoViaEnabled,
     setAutoViaEnabled,
-    pourEntryMarkers,
-    setPourEntryMarkers,
-    solidActivePours,
-    setSolidActivePours,
     selectionFilter,
     setSelectionFilter,
   } = usePcbEditorPreferences(projectId);
+  const [{ pourEntryMarkers, solidActivePours }] = usePourDisplay();
   const designRules = usePcbDesignRules(projectId);
   const [pendingDrawStart, setPendingDrawStart] = useState<{ x: number; y: number } | null>(null);
   const [drawChainStart, setDrawChainStart] = useState<{ x: number; y: number } | null>(null);
@@ -331,40 +327,13 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
   );
   // Which sides' parts are drawn (and pickable), KiCad's Footprints
   // Front/Back. A viewer preference, kept per browser.
-  const [partSides, setPartSides] = useState<{ front: boolean; back: boolean }>(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem(PART_SIDES_KEY) ?? '{}') as Partial<{ front: boolean; back: boolean }>;
-      return { front: stored.front !== false, back: stored.back !== false };
-    } catch {
-      return { front: true, back: true };
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(PART_SIDES_KEY, JSON.stringify(partSides));
-    } catch {
-      // Storage blocked: the choice lasts for this session.
-    }
-  }, [partSides]);
+  const [partSides, setPartSides] = usePartSides();
   const togglePartSide = (side: 'front' | 'back') =>
     setPartSides((previous) => ({ ...previous, [side]: !previous[side] }));
   const isPartShown = (part: PcbPart) => (isBackSidePart(part) ? partSides.back : partSides.front);
   // Which via kinds are drawn, and whether vias off the working layer dim.
   // A viewer preference, kept per browser like the part sides.
-  const [viaDisplay, setViaDisplay] = useState<ViaDisplaySettings>(() => {
-    try {
-      return loadViaDisplay(localStorage.getItem(VIA_DISPLAY_KEY));
-    } catch {
-      return VIA_DISPLAY_DEFAULTS;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(VIA_DISPLAY_KEY, JSON.stringify(viaDisplay));
-    } catch {
-      // Storage blocked: the choice lasts for this session.
-    }
-  }, [viaDisplay]);
+  const [viaDisplay] = useViaDisplay();
   // The vias drawn and pickable: their kind is shown and they reach a
   // visible copper layer. A microvia between two hidden inner layers is gone.
   const shownVias = useMemo(
@@ -1216,9 +1185,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     autoViaEnabled,
     setAutoViaEnabled,
     pourEntryMarkers,
-    setPourEntryMarkers,
     solidActivePours,
-    setSolidActivePours,
     visibleLayers,
     parts,
     traces,
@@ -1265,7 +1232,6 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     partSides,
     togglePartSide,
     viaDisplay,
-    setViaDisplay,
     shownVias,
     isPartShown,
     partWorldBounds,

@@ -1017,3 +1017,18 @@
 .cloud-conflict-primary:hover:not(:disabled) {
   filter: brightness(1.06);
 }
+
+.editor-settings-tabs { flex-wrap: wrap; }
+.editor-pcb-display { color: var(--ink); accent-color: var(--copper); }
+.editor-pcb-display .editor-settings-group { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.editor-pcb-display h3, .editor-pcb-renderer, .editor-pcb-opacity { grid-column: 1 / -1; }
+.editor-pcb-renderer, .editor-pcb-renderer label, .editor-pcb-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.editor-pcb-renderer { gap: 24px; flex-wrap: wrap; }
+.editor-pcb-display input { margin: 0; cursor: pointer; }
+.editor-pcb-opacity { display: grid; grid-template-columns: 100px 1fr 40px; align-items: center; gap: 12px; font-size: 12px; }
+.editor-pcb-opacity span { text-align: right; font-variant-numeric: tabular-nums; }
+.editor-pcb-reset { justify-self: end; color: var(--copper); background: none; border: 0; cursor: pointer; }
+@media (max-width: 540px) {
+  .editor-pcb-display .editor-settings-group { grid-template-columns: 1fr; }
+  .editor-settings-tabs .editor-settings-tab { padding: 8px; }
+}

@@ -39,7 +39,7 @@ import { adaptiveGridStep,layerColor } from './pcbHelpers';
 import { outlineEdgeCursor } from './boardOutline';
 import { pickSelectedSegmentEndpoint } from './dragConnectedTrace';
 import type { SegmentEndpointHandle } from './usePcbSelectionDetails';
-import type { DrcIssue, PcbRouteMode,PcbSelectionFilterKind,PcbTool } from './types';
+import type { DrcIssue, PcbLayerId, PcbRouteMode,PcbSelectionFilterKind,PcbTool } from './types';
 import { copperStackup,isCopperLayer,layerLabel } from './types';
 import { usePartTextVisibility } from './usePartTextVisibility';
 import { usePcbBoardLayers } from './rendering/usePcbBoardLayers';
@@ -47,8 +47,8 @@ import { formatViaViolation } from './routing/usePcbRouteInteraction';
 import { usePcbController } from './usePcbController';
 import { resolveRouteClearance } from './usePcbDesignRules';
 import { usePcbFocus } from './usePcbFocus';
-import { seeThroughStyle,usePcbSeeThrough,type SeeThroughOpacity } from './usePcbSeeThrough';
-import { VIA_DISPLAY_KINDS } from './viaDisplay';
+import { seeThroughStyle,usePcbSeeThrough } from './usePcbSeeThrough';
+import { useRenderer } from './displayPreferences';
 import { usePcbWorkspaceShortcuts } from './usePcbWorkspaceShortcuts';
 import { zoneDraftPreview } from './usePcbZoneTool';
 import type { PcbWorkspaceProps as Props } from './workspaceTypes';
@@ -283,7 +283,7 @@ export function PcbWorkspace(props: Props) {
     return [];
   }, [showDrc, showAllIssueMarkers, drcPanelMode, drcMarkers, pcbaMarkers]);
   const { partText, togglePartText } = usePartTextVisibility();
-  const { seeThrough, toggleSeeThrough, setSeeThroughOpacity, resetSeeThrough } = usePcbSeeThrough();
+  const { seeThrough, toggleSeeThrough } = usePcbSeeThrough();
   const [drcRunning, setDrcRunning] = useState(false);
   async function runDrc() {
     setDrcRunning(true);
@@ -374,25 +374,20 @@ export function PcbWorkspace(props: Props) {
 
   const routingNetName = controller.routingNetName;
   const routingHighlightActive = routingNetName != null;
-  const [preferGL, setPreferGL] = useState<boolean | null>(() => {
-    try {
-      const saved = localStorage.getItem('air-eda:pcb:webgl2');
-      return saved === null ? null : saved === 'on';
-    } catch { return null; }
-  });
+  const [preferGL] = useRenderer();
+  const [focusLayer, setFocusLayer] = useState<PcbLayerId | null>(null);
+  useEffect(() => setFocusLayer(null), [props.projectId]);
+  useEffect(() => {
+    if (focusLayer && !controller.visibleLayers.has(focusLayer)) setFocusLayer(null);
+  }, [focusLayer, controller.visibleLayers]);
   const [glFailed, setGLFailed] = useState(false);
   const fallback = useCallback(() => setGLFailed(true), []);
   const copperView = useMemo(() => ({ viewport, screenWidth, previews, fallback }),
     [viewport, screenWidth, previews, fallback]);
   const gpu = (preferGL ?? denseBoard) && !glFailed && !viewOnly && screenWidth > 0;
-  function toggleGPU() {
-    setGLFailed(false);
-    setPreferGL(!gpu);
-    try { localStorage.setItem('air-eda:pcb:webgl2', gpu ? 'off' : 'on'); }
-    catch { /* Session-only preference. */ }
-  }
+  useEffect(() => setGLFailed(false), [preferGL]);
   const { pours, glPours, glPads, glTracks, glVias, components, boardBelowHandles, boardAboveHandles, pourEntryMarks, pin1Marks, silkWithText } = usePcbBoardLayers({
-    controller, project: props.project, partText, activeSide, hoveredPinNumber, cursorScale, box: denseBoard ? paintBox : null, gpu, transparent: seeThrough.enabled,
+    controller, project: props.project, partText, activeSide, hoveredPinNumber, cursorScale, box: denseBoard ? paintBox : null, gpu, focusLayer, transparent: seeThrough.enabled,
     // Below five screen pixels, dense-board pin and net labels are illegible.
     // Their strings and the underlying electrical geometry stay in the model.
     minLabelSize: denseBoard
@@ -1255,7 +1250,7 @@ export function PcbWorkspace(props: Props) {
                 {/* Pin-1 dots: a fixed few pixels at any zoom, so they sit outside
                     the zoom-independent board memo and cost one circle a part. */}
                 {partText.pin1Marks ? (
-                  <g className="pcb-pin1-marks" pointerEvents="none">
+                  <g className="pcb-pin1-marks" opacity={focusLayer && focusLayer !== 'parts_name' ? 0.16 : undefined} pointerEvents="none">
                     {pin1Marks.map((mark) => (
                       <circle key={mark.key} cx={mark.x} cy={mark.y} r={pin1MarkRadius} className="pcb-pin1-mark" />
                     ))}
@@ -1266,7 +1261,7 @@ export function PcbWorkspace(props: Props) {
                     silk — so a missing link is never hidden under what it joins.
                     Only the live editing overlays below draw above it, and it
                     never takes a click away from what it covers. */}
-                {controller.visibleLayers.has('board_outline') && controller.outlinePath ? <path className="pcb-native-outline" d={controller.outlinePath} fill="none" stroke="#e2e8f0" strokeWidth={1.5*cursorScale} pointerEvents="none"/>:null}
+                {controller.visibleLayers.has('board_outline') && controller.outlinePath ? <path className="pcb-native-outline" opacity={focusLayer && focusLayer !== 'board_outline' ? 0.16 : undefined} d={controller.outlinePath} fill="none" stroke="#e2e8f0" strokeWidth={1.5*cursorScale} pointerEvents="none"/>:null}
                 {controller.activeTool==='outline'?<g className="pcb-outline-draft">
                   {controller.outlineTool.draftPath?<path data-testid="outline-preview" d={controller.outlineTool.draftPath} fill="#35c4bd0c" stroke="#35c4bd" strokeWidth={2*cursorScale} strokeDasharray={`${8*cursorScale} ${4*cursorScale}`} pointerEvents="none"/>:null}
                   {controller.outlineTool.draft.kind==='polygon'?<>
@@ -1823,198 +1818,14 @@ export function PcbWorkspace(props: Props) {
               ) : null}
             </div>
 
-            {props.readOnly && <aside className="pcb-right-nav" aria-label={uiText('表示レイヤー', 'Visible layers')}><PcbLayerPanel layers={controller.layers} activeLayer={controller.activeLayer} onSelect={controller.selectLayer} onToggle={controller.toggleLayer} /></aside>}
+            {props.readOnly && <aside className="pcb-right-nav" aria-label={uiText('表示レイヤー', 'Visible layers')}><PcbLayerPanel focus={focusLayer} onFocusLayer={setFocusLayer} layers={controller.layers} activeLayer={controller.activeLayer} onSelect={controller.selectLayer} onToggle={controller.toggleLayer} /></aside>}
             {!viewOnly && <PcbInspector
               activeTool={controller.activeTool}
               contextKey={controller.activeTool !== 'move' ? controller.activeTool : controller.textTool.editingText?.id ?? controller.zoneTool.editingZoneId ?? controller.selectedPart?.id ?? ''}
               activeLayer={controller.activeLayer}
               layerIds={controller.layers.map(layer => layer.id)}
               onSelectLayer={controller.selectLayer}
-              layers={<PcbLayerPanel layers={controller.layers} activeLayer={controller.activeLayer} onSelect={controller.selectLayer} onToggle={controller.toggleLayer} />}
-              display={<>
-              <h4 className="pcb-right-nav-subtitle">{uiText('描画方式', 'Renderer')}</h4>
-              <div className="pcb-layer-list">
-                <button type="button" className="pcb-layer-button" aria-pressed={gpu}
-                  title={glFailed
-                    ? uiText('GPUを利用できないためSVGで表示しています。クリックで再試行します。', 'GPU unavailable. Using SVG. Click to retry.')
-                    : uiText('配線・ビア・ベタ・パッドのGPU描画。透過表示や選択時はSVGを使用します。', 'GPU traces, vias, pours and pads. Selection and see-through use SVG.')}
-                  onClick={toggleGPU}>
-                  <span className="pcb-layer-button-name">WebGL 2</span>
-                  <span className={`pcb-layer-visibility ${gpu ? 'pcb-layer-visibility-on' : 'pcb-layer-visibility-off'}`}>
-                    {glFailed ? 'SVG' : gpu ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-              </div>
-              <h4 className="pcb-right-nav-subtitle">{uiText('パーツ表示', 'Part display')}</h4>
-              <div className="pcb-layer-list" role="group" aria-label="Part text">
-                {(
-                  [
-                    ['front', uiText('表の部品', 'Front parts')],
-                    ['back', uiText('裏の部品', 'Back parts')],
-                  ] as const
-                ).map(([side, label]) => (
-                  <button
-                    key={side}
-                    type="button"
-                    className="pcb-layer-button"
-                    aria-pressed={controller.partSides[side]}
-                    onClick={() => controller.togglePartSide(side)}
-                  >
-                    <span className="pcb-layer-button-name">{label}</span>
-                    <span className={`pcb-layer-visibility ${controller.partSides[side] ? 'pcb-layer-visibility-on' : 'pcb-layer-visibility-off'}`}>
-                      {controller.partSides[side] ? 'ON' : 'OFF'}
-                    </span>
-                  </button>
-                ))}
-                {(
-                  [
-                    ['refdes', uiText('リファレンス', 'RefDes')],
-                    ['footprint', uiText('フットプリント名', 'Footprint')],
-                    ['padNumbers', uiText('パッド番号', 'Pad numbers')],
-                    ['netNames', uiText('ネット名', 'Net names')],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className="pcb-layer-button"
-                    aria-pressed={partText[key]}
-                    onClick={() => togglePartText(key)}
-                  >
-                    <span className="pcb-layer-button-name">{label}</span>
-                    <span className={`pcb-layer-visibility ${partText[key] ? 'pcb-layer-visibility-on' : 'pcb-layer-visibility-off'}`}>
-                      {partText[key] ? 'ON' : 'OFF'}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <h4 className="pcb-right-nav-subtitle">{uiText('ビア表示', 'Via display')}</h4>
-              <div className="pcb-layer-list" role="group" aria-label="Via display">
-                {VIA_DISPLAY_KINDS.map(({ kind, label, enLabel, color }) => {
-                  const on = controller.viaDisplay[kind];
-                  const kindLabel = uiText(label, enLabel);
-                  return (
-                    <button
-                      key={kind}
-                      type="button"
-                      className="pcb-layer-button"
-                      aria-pressed={on}
-                      title={uiText(
-                        `${label}を${on ? '非表示' : '表示'}にする。ブラインド/ベリードとマイクロは、つなぐ最初と最後の層の色で塗り分けます`,
-                        `${on ? 'Hide' : 'Show'} ${enLabel}. Blind/buried and microvias are colored by their start and end layers.`,
-                      )}
-                      onClick={() => controller.setViaDisplay((previous) => ({ ...previous, [kind]: !previous[kind] }))}
-                    >
-                      <span className="pcb-layer-button-name">
-                        <i aria-hidden="true" className="pcb-via-kind-swatch" style={{ color }} />
-                        {kindLabel}
-                      </span>
-                      <span className={`pcb-layer-visibility ${on ? 'pcb-layer-visibility-on' : 'pcb-layer-visibility-off'}`}>
-                        {on ? 'ON' : 'OFF'}
-                      </span>
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  className="pcb-layer-button"
-                  aria-pressed={controller.viaDisplay.dimOffLayer}
-                  title={uiText(
-                    '作業レイヤーに届かないビアを暗く描く（KiCad のハイコントラスト表示）',
-                    'Dim vias that do not reach the active layer (KiCad high-contrast mode)',
-                  )}
-                  onClick={() => controller.setViaDisplay((previous) => ({ ...previous, dimOffLayer: !previous.dimOffLayer }))}
-                >
-                  <span className="pcb-layer-button-name">{uiText('作業層以外のビアを暗く', 'Dim vias outside the active layer')}</span>
-                  <span className={`pcb-layer-visibility ${controller.viaDisplay.dimOffLayer ? 'pcb-layer-visibility-on' : 'pcb-layer-visibility-off'}`}>
-                    {controller.viaDisplay.dimOffLayer ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-              </div>
-              <h4 className="pcb-right-nav-subtitle">{uiText('ベタ表示', 'Zone display')}</h4>
-              <div className="pcb-layer-list" role="group" aria-label="Pour display">
-                {(
-                  [
-                    [
-                      uiText('ベタ接続マーカー', 'Zone entry markers'),
-                      uiText('ベタだけに接続する配線端に印を付ける', 'Mark trace ends that connect only to a zone pour'),
-                      controller.pourEntryMarkers,
-                      controller.setPourEntryMarkers,
-                    ],
-                    [
-                      uiText('アクティブ層ベタを不透明', 'Solid active-layer zones'),
-                      uiText(
-                        'アクティブ層のベタを配線と同じ不透明度で描く（KiCad の塗りつぶしゾーン）',
-                        'Draw active-layer zones opaque like tracks (KiCad solid zones)',
-                      ),
-                      controller.solidActivePours,
-                      controller.setSolidActivePours,
-                    ],
-                  ] as Array<[string, string, boolean, (next: boolean) => void]>
-                ).map(([label, title, on, set]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    className="pcb-layer-button"
-                    aria-pressed={on}
-                    title={title}
-                    onClick={() => set(!on)}
-                  >
-                    <span className="pcb-layer-button-name">{label}</span>
-                    <span className={`pcb-layer-visibility ${on ? 'pcb-layer-visibility-on' : 'pcb-layer-visibility-off'}`}>
-                      {on ? 'ON' : 'OFF'}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <h4 className="pcb-right-nav-subtitle">{uiText('透過表示', 'See-through view')}</h4>
-              <div className="pcb-layer-list" role="group" aria-label="See-through view">
-                <button
-                  type="button"
-                  className="pcb-layer-button"
-                  aria-pressed={seeThrough.enabled}
-                  onClick={toggleSeeThrough}
-                  title={uiText(`切替: ${seeThroughKey.toUpperCase()}`, `Toggle: ${seeThroughKey.toUpperCase()}`)}
-                >
-                  <span className="pcb-layer-button-name">{uiText('透過表示', 'See-through view')}</span>
-                  <span className={`pcb-layer-visibility ${seeThrough.enabled ? 'pcb-layer-visibility-on' : 'pcb-layer-visibility-off'}`}>
-                    {seeThrough.enabled ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-                {seeThrough.enabled ? (
-                  <>
-                    {(
-                      [
-                        ['tracks', uiText('配線', 'Route')],
-                        ['vias', uiText('ビア', 'Via')],
-                        ['pads', uiText('パッド', 'Pads')],
-                        ['zones', uiText('ベタ', 'Zone')],
-                        ['bodies', uiText('部品ボディ', 'Part bodies')],
-                        ['inactive', uiText('非アクティブ', 'Inactive')],
-                      ] as Array<[SeeThroughOpacity, string]>
-                    ).map(([key, label]) => (
-                      <label key={key} className="pcb-opacity-row">
-                        <span>{label}</span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          step={5}
-                          value={Math.round(seeThrough[key] * 100)}
-                          onChange={(event) => setSeeThroughOpacity(key, Number(event.target.value) / 100)}
-                        />
-                        <span className="pcb-opacity-value">{Math.round(seeThrough[key] * 100)}%</span>
-                      </label>
-                    ))}
-                    <button type="button" className="pcb-mode-button" onClick={resetSeeThrough}>
-                      {uiText('既定値に戻す', 'Reset defaults')}
-                    </button>
-                  </>
-                ) : null}
-              </div>
-              <p className="pcb-layer-help">{uiText('ズーム:', 'Zoom:')} {zoomLevel.toFixed(2)}{uiText('x（Shift + ホイール）', 'x (Shift + wheel)')}</p>
-              <p className="pcb-layer-help">{uiText('スナップ/グリッド:', 'Snap/grid:')} {(visibleGridStep / 10).toFixed(2)} mm{autoGridSnapByZoom ? uiText('（自動）', ' (auto)') : ''}</p>
-              </>}
+              layers={<PcbLayerPanel focus={focusLayer} onFocusLayer={setFocusLayer} layers={controller.layers} activeLayer={controller.activeLayer} onSelect={controller.selectLayer} onToggle={controller.toggleLayer} />}
               edit={<>
               {controller.activeTool === 'via_place' ? <><h4>{uiText('ビアを配置', 'Place a via')}</h4><p className="pcb-inspector-hint">{uiText('銅層を選び、基板上をクリックして配置します。Escで終了します。', 'Choose a copper layer and click the board to place a via. Esc to finish.')}</p></> : null}
               {controller.activeTool === 'draw_line' ? <><h4>{uiText('線を描く', 'Draw a line')}</h4><p className="pcb-inspector-hint">{uiText('作業レイヤーに始点・終点をクリックして線を描きます。Escで終了します。', 'Click start and end points on the active layer to draw a line. Esc to finish.')}</p></> : null}

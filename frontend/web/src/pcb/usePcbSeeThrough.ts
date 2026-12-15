@@ -1,4 +1,5 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
+import { displayPreference } from './displayPreferences';
 
 /// KiCad's object opacity: each kind of copper and the part bodies drawn
 /// translucent, so what lies underneath — the other side's tracks, a part on
@@ -64,21 +65,9 @@ export function seeThroughStyle(settings: SeeThroughSettings): CSSProperties | u
 }
 
 /// A viewer preference, the same on every board, so it is kept per browser.
+const usePreference = displayPreference(STORAGE_KEY, loadSeeThrough);
 export function usePcbSeeThrough() {
-  const [seeThrough, setSeeThrough] = useState<SeeThroughSettings>(() => {
-    try {
-      return loadSeeThrough(localStorage.getItem(STORAGE_KEY));
-    } catch {
-      return SEE_THROUGH_DEFAULTS;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(seeThrough));
-    } catch {
-      // Storage blocked: the choice simply lasts for this session.
-    }
-  }, [seeThrough]);
+  const [seeThrough, setSeeThrough] = usePreference();
   const toggleSeeThrough = () => setSeeThrough((previous) => ({ ...previous, enabled: !previous.enabled }));
   const setSeeThroughOpacity = (key: SeeThroughOpacity, value: number) =>
     setSeeThrough((previous) => ({ ...previous, [key]: clampOpacity(value, previous[key]) }));

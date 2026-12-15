@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { POUR_DISPLAY_KEY, usePourDisplay } from './displayPreferences';
 import { copperStackup, layerLabel } from './types';
 import type {
   PcbLayer,
@@ -46,12 +47,14 @@ type StoredPreferences = {
   gridSnapEnabled?: boolean;
   gridVisible?: boolean;
   autoViaEnabled?: boolean;
+  // Legacy per-board values, read once when upgrading to shared display settings.
   pourEntryMarkers?: boolean;
   solidActivePours?: boolean;
   selectionFilter?: PcbSelectionFilter;
 };
 
 export function usePcbEditorPreferences(projectId: string) {
+  const [, setPours] = usePourDisplay();
   const storageKey = `air-eda:pcb:${projectId}`;
   const [layerCount, setLayerCountState] = useState<number>(DEFAULT_COPPER_LAYERS);
   const [layers, setLayers] = useState<PcbLayer[]>(() => buildPcbLayers(DEFAULT_COPPER_LAYERS));
@@ -69,12 +72,6 @@ export function usePcbEditorPreferences(projectId: string) {
   const [gridSnapEnabled, setGridSnapEnabled] = useState(true);
   const [gridVisible, setGridVisible] = useState(true);
   const [autoViaEnabled, setAutoViaEnabled] = useState(true);
-  // Mark trace ends that connect only through a pour, so a track entering
-  // its zone does not read as a wire stopping in empty board.
-  const [pourEntryMarkers, setPourEntryMarkers] = useState(true);
-  // Draw active-layer pours as solid as their tracks, as KiCad shows filled
-  // zones, so a track visibly merges into the copper it feeds.
-  const [solidActivePours, setSolidActivePours] = useState(false);
   const [selectionFilter, setSelectionFilter] = useState<PcbSelectionFilter>({
     footprints: true,
     tracks: true,
@@ -104,6 +101,10 @@ export function usePcbEditorPreferences(projectId: string) {
       const cached = localStorage.getItem(storageKey);
       if (cached) {
         const parsed = JSON.parse(cached) as StoredPreferences;
+        if (localStorage.getItem(POUR_DISPLAY_KEY) === null &&
+            (typeof parsed.pourEntryMarkers === 'boolean' || typeof parsed.solidActivePours === 'boolean')) {
+          setPours({ pourEntryMarkers: parsed.pourEntryMarkers !== false, solidActivePours: parsed.solidActivePours === true });
+        }
         if (typeof parsed.layerCount === 'number') {
           const count = normalizeLayerCount(parsed.layerCount);
           setLayerCountState(count);
@@ -134,8 +135,6 @@ export function usePcbEditorPreferences(projectId: string) {
         if (typeof parsed.gridSnapEnabled === 'boolean') setGridSnapEnabled(parsed.gridSnapEnabled);
         if (typeof parsed.gridVisible === 'boolean') setGridVisible(parsed.gridVisible);
         if (typeof parsed.autoViaEnabled === 'boolean') setAutoViaEnabled(parsed.autoViaEnabled);
-        if (typeof parsed.pourEntryMarkers === 'boolean') setPourEntryMarkers(parsed.pourEntryMarkers);
-        if (typeof parsed.solidActivePours === 'boolean') setSolidActivePours(parsed.solidActivePours);
         if (parsed.selectionFilter) {
           setSelectionFilter({
             footprints: parsed.selectionFilter.footprints !== false,
@@ -149,7 +148,7 @@ export function usePcbEditorPreferences(projectId: string) {
       localStorage.removeItem(storageKey);
     }
     setHydratedStorageKey(storageKey);
-  }, [storageKey]);
+  }, [storageKey, setPours]);
 
   useEffect(() => {
     if (hydratedStorageKey !== storageKey) return;
@@ -163,8 +162,6 @@ export function usePcbEditorPreferences(projectId: string) {
       gridSnapEnabled,
       gridVisible,
       autoViaEnabled,
-      pourEntryMarkers,
-      solidActivePours,
       selectionFilter,
     };
     localStorage.setItem(storageKey, JSON.stringify(preferences));
@@ -178,10 +175,8 @@ export function usePcbEditorPreferences(projectId: string) {
     hydratedStorageKey,
     layerCount,
     layers,
-    pourEntryMarkers,
     routeMode,
     selectionFilter,
-    solidActivePours,
     storageKey,
   ]);
 
@@ -214,10 +209,6 @@ export function usePcbEditorPreferences(projectId: string) {
     setGridVisible,
     autoViaEnabled,
     setAutoViaEnabled,
-    pourEntryMarkers,
-    setPourEntryMarkers,
-    solidActivePours,
-    setSolidActivePours,
     selectionFilter,
     setSelectionFilter,
   };

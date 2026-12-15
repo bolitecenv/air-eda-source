@@ -28,7 +28,7 @@
 .pcb-inspector-heading { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; flex-shrink: 0; }
 .pcb-inspector-heading h3 { font-size: 13px; font-weight: 600; margin: 0; }
 .pcb-inspector-heading button { border-color: transparent; background: transparent; padding: 0; width: 28px; height: 28px; font-size: 20px; line-height: 1; color: var(--ink-muted); }
-.pcb-inspector-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex-shrink: 0; border-bottom: 1px solid var(--line); padding: 0 8px; }
+.pcb-inspector-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex-shrink: 0; border-bottom: 1px solid var(--line); padding: 0 8px; }
 .pcb-inspector .pcb-inspector-tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; min-height: 36px; padding: 6px 0; color: var(--ink-muted); }
 .pcb-inspector .pcb-inspector-tab[aria-selected=true] { color: var(--copper-bright); background: var(--active-bg); border-bottom-color: var(--copper); }
 .pcb-inspector .pcb-inspector-tab:focus-visible { outline-offset: -3px; }
@@ -83,3 +83,9 @@
 .pcb-inspector-reopen { position: absolute; top: 12px; right: 12px; z-index: 8; display: flex; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--ink); font-size: 12px; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16); }
 :root[data-workspace-theme="graphite"] .pcb-inspector-reopen { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
 @media (max-width: 720px) { .pcb-right-nav.pcb-inspector { width: min(284px, calc(100% - 24px)); right: 12px; top: 12px; } }
+
+.pcb-layer-focus { display:flex; justify-content:space-between; align-items:center; margin:0 2px 8px; color:var(--ink-muted); }
+.pcb-layer-focus label, .pcb-layer-focus-choice { display:flex; align-items:center; gap:6px; cursor:pointer; }
+.pcb-layer-focus-choice { padding:0 3px 0 10px; }
+.pcb-layer-focus input, .pcb-layer-focus-choice input { margin:0; accent-color:var(--copper); cursor:pointer; }
+.pcb-inspector-layer-row:has(.pcb-layer-focus-choice input:checked) { box-shadow: inset 3px 0 var(--copper); }

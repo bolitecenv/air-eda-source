@@ -1,7 +1,7 @@
 import { type FootprintGeometry, isNonPlatedHole, transformFootprintPoint } from '../footprints';
 import { isBackSidePart, layerColor, resolvePadShape } from '../pcbHelpers';
 import type { PcbPart, RenderPour } from '../types';
-import { STRIDE } from './copperInstances';
+import { STRIDE, layerOpacity, LAYER_DIM } from './copperInstances';
 import { footprintPadArtwork } from './footprintPadArtwork';
 
 // Negative shape.z distinguishes planar geometry from traces (0) and vias
@@ -38,7 +38,7 @@ export function requiresSvgPour(plane: RenderPour) {
 
 // Triangle fans accumulate signed winding in the stencil. This also works
 // for concave outlines; saved KiCad regions use parity across all rings.
-export function pourInstances(planes: readonly RenderPour[], solidLayer: string | null): SurfaceBatch {
+export function pourInstances(planes: readonly RenderPour[], solidLayer: string | null, focusLayer: string | null = null): SurfaceBatch {
   const out: number[] = [];
   const pours: SurfaceBatch['pours'] = [];
   for (const plane of planes) {
@@ -58,10 +58,11 @@ export function pourInstances(planes: readonly RenderPour[], solidLayer: string 
     const maskEnd = out.length / STRIDE;
     if (maskEnd === first) continue;
     const fill = parseInt(layerColor(plane.layer).slice(1), 16);
+    const opacity = layerOpacity(focusLayer, plane.layer);
     const solid = plane.layer === solidLayer;
     // The stencil provides the exact, binary outline. Do not antialias
     // the bounding rectangle on top of it at adjacent plane seams.
-    rect(out, left-1, top-1, right-left+2, bottom-top+2, fill, solid ? 1 : 0.3);
+    rect(out, left-1, top-1, right-left+2, bottom-top+2, fill, opacity * (solid ? 1 : 0.3));
     if (!plane.regions) {
       if (plane.edgeClearance > 0) {
         plane.outline.forEach(([x,y],i,ring) => {
@@ -75,7 +76,7 @@ export function pourInstances(planes: readonly RenderPour[], solidLayer: string 
       }
     }
     const clippedEnd = out.length / STRIDE;
-    if (!plane.regions) for (const s of plane.spokes) rect(out, s.x,s.y,s.w,s.h,fill,solid ? 1 : 0.9);
+    if (!plane.regions) for (const s of plane.spokes) rect(out, s.x,s.y,s.w,s.h,fill,opacity * (solid ? 1 : 0.9));
     const outline = rings.length === 1 ? rings[0] : undefined;
     const corners = outline?.length === 5 && outline[0][0] === outline[4][0] && outline[0][1] === outline[4][1]
       ? outline.slice(0, 4) : outline;
@@ -93,22 +94,23 @@ export function pourInstances(planes: readonly RenderPour[], solidLayer: string 
 
 export function preparePads(parts: readonly PcbPart[], geometry: (name: string) => FootprintGeometry | null | undefined,
   front: boolean, back: boolean, backOnTop: boolean,
-  focus?: { selectedParts: ReadonlySet<string>; hoveredPinNumber: string | null }) {
+  focus?: { selectedParts: ReadonlySet<string>; hoveredPinNumber: string | null; layer?: string | null }) {
   const offsets = new Map<string, number[]>();
   const out: number[] = [];
   for (const part of parts) {
     const shape = geometry(part.footprint);
     if (!shape) continue;
     const rear = isBackSidePart(part);
+    const layer = focus?.layer;
     const selected = focus?.selectedParts.has(part.id);
     const artwork = footprintPadArtwork(shape.pads, rear, front, back, backOnTop);
     const flip = part.flipped ? -1 : 1;
     const place = (x: number, y: number, w: number, h: number, angle: number, radius: number,
-      kind: number, stroke: number, fill: number, border: number, alpha = 1, dash = 0) => {
+      kind: number, stroke: number, fill: number, border: number, alpha = 1, dash = 0, dim = !!layer && layer !== 'parts_name') => {
       if (w <= 0 || h <= 0) return;
       const c = transformFootprintPoint(shape, part, x, y);
       const radians = ((part.rotation ?? 0) + flip * angle) * Math.PI / 180;
-      out.push(part.x+c.x, part.y+c.y, flip*w/2, h/2, radius, radians, kind, stroke, fill, border, dash, alpha);
+      out.push(part.x+c.x, part.y+c.y, flip*w/2, h/2, radius, radians, kind, stroke, fill, border, dim ? -LAYER_DIM : dash, alpha);
     };
     if (part.locked) place(shape.width/2, shape.height/2, shape.width-2, shape.height-2, 0, 8, RECT, -1.2, 0, 0xf59e0b, 0);
     place(shape.bodyX+shape.bodyW/2, shape.bodyY+shape.bodyH/2, shape.bodyW, shape.bodyH,
@@ -136,7 +138,7 @@ export function preparePads(parts: readonly PcbPart[], geometry: (name: string) 
         : kind === 'circle' || kind === 'oval' ? size/2 : 0;
       place(pad.x+pad.w/2, pad.y+pad.h/2, kind === 'circle' ? size : pad.w, kind === 'circle' ? size : pad.h,
         pad.angle ?? 0, radius, kind === 'right_triangle' ? TRIANGLE : RECT, artwork.compound.has(pad) ? 0 : hovered ? -1.4 : -1,
-        fill, border);
+        fill, border, 1, 0, !!layer && !(pad.platedThrough ? layer.endsWith('_copper') : layer === (rearPad ? 'back_copper' : 'front_copper')));
     }
     for (const pad of shape.pads) {
       if (!pad.platedThrough && !isNonPlatedHole(pad)) continue;
@@ -154,7 +156,7 @@ export function preparePads(parts: readonly PcbPart[], geometry: (name: string) 
     if (!keys) return normal;
     if (!keys.size) return dimmed;
     const data = dimmed.slice();
-    for (const key of keys) for (const slot of offsets.get(key) ?? []) data[slot] = 0;
+    for (const key of keys) for (const slot of offsets.get(key) ?? []) data[slot] = normal[slot];
     return data;
   };
 }

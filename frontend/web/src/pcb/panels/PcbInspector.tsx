@@ -5,7 +5,7 @@ import { layerColor } from '../pcbHelpers';
 import { layerLabel, type PcbLayerId } from '../types';
 import '../pcb-inspector.css';
 
-type Section = 'layers' | 'display' | 'edit';
+type Section = 'layers' | 'edit';
 
 type Props = {
   contextKey: string;
@@ -14,14 +14,13 @@ type Props = {
   layerIds: PcbLayerId[];
   onSelectLayer: (layer: PcbLayerId) => void;
   layers: ReactNode;
-  display: ReactNode;
   edit: ReactNode;
 };
 
 export function PcbInspector(props: Props) {
   const uiText = useText();
   const sections: Array<{ id: Section; label: string }> = [
-    { id: 'layers', label: uiText('レイヤ', 'Layers') }, { id: 'display', label: uiText('表示', 'Display') },
+    { id: 'layers', label: uiText('レイヤ', 'Layers') },
     { id: 'edit', label: uiText('編集', 'Edit') },
   ];
   const [open, setOpen] = useState(() => !window.matchMedia('(max-width: 720px)').matches);

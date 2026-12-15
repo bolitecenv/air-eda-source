@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useText } from '../../common/language';
+import { layerColor } from '../pcbHelpers';
 import { Modal } from '../../common/Modal';
 import { copperStackup, layerLabel, layerLongLabel, type PcbLayerId } from '../types';
 
@@ -60,6 +61,10 @@ export function CopperPourModal(props: Props) {
     setModeState(next);
   };
   const { settings } = props;
+  const selectedLayer = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    selectedLayer.current?.scrollIntoView({ block: 'nearest' });
+  }, [settings.layer]);
   const net = settings.net || props.netNames[0] || '';
   const set = (patch: Partial<PourSettings>) => props.onChange({ ...settings, ...patch });
 
@@ -78,7 +83,7 @@ export function CopperPourModal(props: Props) {
   }
 
   return (
-    <Modal title={uiText('ベタ（ゾーン）', 'Copper Pour (Zone)')} onClose={props.onClose} className="pcb-pour-dialog">
+    <Modal title={uiText('ベタ（ゾーン）', 'Copper Pour (Zone)')} onClose={props.onClose} className="pcb-pour-dialog project-light">
       <form
         className="overlay-content pcb-pour-form"
         onSubmit={(event) => {
@@ -108,14 +113,19 @@ export function CopperPourModal(props: Props) {
               ))}
             </select>
           </label>
-          <label className="pcb-pour-field">
-            <span>{uiText('層', 'Layer')}</span>
-            <select value={settings.layer} onChange={(event) => set({ layer: event.target.value as PcbLayerId })}>
-              {copperStackup(props.layerCount).map((id) => (
-                <option key={id} value={id}>{layerLabel(id)} · {layerLongLabel(id)}</option>
+          <fieldset className="pcb-pour-layers">
+            <legend>{uiText('レイヤー', 'Layer')}</legend>
+            <div className="pcb-inspector-layer-list">
+              {copperStackup(props.layerCount).map(id => (
+                <label key={id} className={`pcb-inspector-layer-row pcb-inspector-layer-select${id === settings.layer ? ' is-active' : ''}`} title={layerLongLabel(id)}>
+                  <input type="radio" name="pour-layer" ref={id === settings.layer ? selectedLayer : undefined} value={id} checked={id === settings.layer} onChange={() => set({ layer: id })} />
+                  <i aria-hidden="true" style={{ background: layerColor(id) }} />
+                  {layerLabel(id)}
+                  <small>{layerLongLabel(id) === layerLabel(id) ? uiText('内層', 'Inner copper') : layerLongLabel(id)}</small>
+                </label>
               ))}
-            </select>
-          </label>
+            </div>
+          </fieldset>
           <label className="pcb-pour-field">
             <span>{uiText('クリアランス', 'Clearance')}</span>
             <span className="pcb-pour-unit">

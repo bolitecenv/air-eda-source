@@ -7,11 +7,16 @@ import { viaDisplayKind, viaKindColor, viaLayerSpan } from '../viaDisplay';
 export const STRIDE = 12;
 const rgb = (color: string) => parseInt(color.slice(1), 16);
 
-export function traceInstances(traces: readonly PcbSegment[]) {
+export const LAYER_DIM = 0.16;
+export function layerOpacity(focus: string | null, layer: string) {
+  return focus && focus !== layer ? LAYER_DIM : 1;
+}
+
+export function traceInstances(traces: readonly PcbSegment[], focus: string | null = null) {
   const data = new Float32Array(traces.length * STRIDE);
   traces.forEach((t, i) => {
     data.set([t.x1, t.y1, t.x2, t.y2, t.width / 2, t.bulge ?? 0, 0, 0,
-      rgb(layerColor(t.layer)), 0, 0, 1], i * STRIDE);
+      rgb(layerColor(t.layer)), 0, 0, layerOpacity(focus, t.layer)], i * STRIDE);
   });
   return data;
 }

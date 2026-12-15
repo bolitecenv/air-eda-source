@@ -8,11 +8,12 @@ import {
   useLiveSyncPreference,
   useWorkspaceTheme,
 } from '../common/workspaceTheme';
+import { PcbDisplaySettings } from './PcbDisplaySettings';
 import { WorkspaceDialog } from './WorkspaceDialog';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import '../styles/project-workspace.css';
 
-type SettingsTab = 'display' | 'keybindings' | 'sync';
+type SettingsTab = 'pcb' | 'display' | 'keybindings' | 'sync';
 
 type Props = {
   projectSync?: {
@@ -62,6 +63,12 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
             <WorkspaceIcon name="globe" size={15} />
             <span>{uiText('表示設定', 'Display')}</span>
           </button>
+          <button type="button" role="tab" id="editor-settings-tab-pcb" aria-selected={tab === 'pcb'}
+            aria-controls="editor-settings-panel-pcb" className={`editor-settings-tab ${tab === 'pcb' ? 'is-active' : ''}`}
+            onClick={() => setTab('pcb')}>
+            <WorkspaceIcon name="board" size={15} />
+            <span>{uiText('PCB表示', 'PCB display')}</span>
+          </button>
           <button
             type="button"
             role="tab"
@@ -88,7 +95,7 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
           </button>
         </div>
 
-        {tab === 'display' ? (
+        {tab === 'pcb' ? <PcbDisplaySettings /> : tab === 'display' ? (
           <div
             role="tabpanel"
             id="editor-settings-panel-display"
