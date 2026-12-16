@@ -1,3 +1,4 @@
+import type { ViaInPadPlan } from './usePcbDesignRules';
 export type Face = 'front' | 'back';
 type Palette = { base: string; ink: string };
 export type ColorSilk = Record<Face, Palette> & {
@@ -35,4 +36,26 @@ export function constraints(c: ColorSilk, layers: number) {
     c.outer_oz !== 1 && 'silk.copper',
     [c.front, c.back].some((p) => lowContrast(p.ink, p.base)) && 'silk.contrast',
   ].filter((k): k is string => !!k);
+}
+
+// Keep vendor ordering constraints separate from the geometry transfer.
+export function colorTransferLimits(
+  layers: number,
+  vias: ReadonlyArray<{ stack?: { filling?: boolean | null; capping?: boolean | null } | null }>,
+  plan?: ViaInPadPlan,
+) {
+  const limits: string[] = [];
+  if (layers > 4) limits.push('silk.layers');
+  if ((plan && plan !== 'unspecified') || vias.some((v) => v.stack?.filling || v.stack?.capping))
+    limits.push('bridge.filled');
+  return limits;
+}
+export function isColorLayerIssue(issue: unknown) {
+  if (!issue || typeof issue !== 'object') return false;
+  return (
+    'code' in issue &&
+    issue.code === 'BOARD_COLOR_SILK' &&
+    'message' in issue &&
+    issue.message === 'Color silkscreen: layers'
+  );
 }

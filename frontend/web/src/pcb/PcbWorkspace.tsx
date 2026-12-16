@@ -887,7 +887,7 @@ export function PcbWorkspace(props: Props) {
           <ToolbarButton label="3D" icon={toolbarIcons.cube} active={viewMode === 'view_3d'} onClick={() => setViewMode('view_3d')} />
         </ToolbarGroup>
       </EditorToolbar>}
-      {showManufacturing && <PcbManufacturing color={!!controller.colorSilk} output={outputName(controller.projectId,props.project?.name,props.project?.info)} projectId={controller.projectId} flush={controller.flushPendingWrite} onClose={() => setShowManufacturing(false)} />}
+      {showManufacturing && <PcbManufacturing viaPlan={controller.designRules.config?.via_in_pad_plan} layers={controller.layerCount} vias={controller.vias} color={!!controller.colorSilk} output={outputName(controller.projectId,props.project?.name,props.project?.info)} projectId={controller.projectId} flush={controller.flushPendingWrite} onClose={() => setShowManufacturing(false)} />}
       <div className="pcb-editor-layout"
         onDragOver={e => {if (!viewOnly && e.dataTransfer.types.includes('Files')) e.preventDefault()}}
         onDrop={e => {const f=e.dataTransfer.files[0];if (!viewOnly && f?.type.startsWith('image/')) {e.preventDefault();e.stopPropagation();void artwork.load(f)}}}>

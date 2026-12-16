@@ -1,3 +1,5 @@
+import { copperStackup } from './types';
+import { colorTransferLimits, isColorLayerIssue } from './colorSilk';
 import type { BoardDto } from './boardDtos';
 import type { BoardPadDto } from './useBoardPads';
 import type { RenderMask, RenderSilk } from './types';
@@ -14,6 +16,7 @@ type Land = {
   hole_height?: number;
 };
 export type ProjectSnapshot = {
+  design_rules?: Pick<import('./usePcbDesignRules').DesignRulesConfig, 'via_in_pad_plan'>;
   board: BoardDto & { copper_graphics?: unknown[]; paste_inset_um?: Record<string, number> };
   library: { footprints: Record<string, { pads: Land[] }> };
 };
@@ -25,6 +28,7 @@ export type PrintModel = {
   pours: unknown[];
 };
 export type Registration = {
+  layers?: number;
   copper_polygons_01um?: { id: string; layer: string; net: string; polygons: Point[][] }[] | null;
   profile: Point[];
   origin: Point;
@@ -42,19 +46,36 @@ const mil = (v: number) => {
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-5;
 
 export function convertBoard(
-  { board: b, library }: ProjectSnapshot,
+  { board: b, library, design_rules }: ProjectSnapshot,
   pads: ResolvedPad[],
   model: PrintModel,
   reg: Registration,
 ) {
-  requireFeature(b.layer_count === 2 || b.layer_count === 4, 'layers');
-  requireFeature(b.color_silk && !reg.problems.length && !reg.issues.length, 'rules');
+  const layers = b.layer_count;
+  requireFeature(
+    layers !== undefined && Number.isInteger(layers) && layers >= 2 && layers <= 20 && layers % 2 === 0,
+    'layers',
+  );
+  const stack: string[] = copperStackup(layers);
+  const viaPlan = design_rules?.via_in_pad_plan ?? 'unspecified';
+  const limits = colorTransferLimits(layers, b.vias ?? [], viaPlan);
+  const previewLayers =
+    layers > 4 && reg.layers === layers && reg.problems.length === 1 && reg.problems[0] === 'layers';
+  requireFeature(
+    (reg.layers === undefined || reg.layers === layers) && (layers <= 4 || previewLayers),
+    'layers',
+  );
+  requireFeature(
+    b.color_silk &&
+      (previewLayers
+        ? reg.issues.length === 1 && isColorLayerIssue(reg.issues[0])
+        : !reg.problems.length && !reg.issues.length),
+    'rules',
+  );
   const layerId = (layer: string) => {
-    if (layer === 'front_copper') return 1;
-    if (layer === 'back_copper') return 2;
-    if (b.layer_count === 4 && layer === 'in1_copper') return 15;
-    if (b.layer_count === 4 && layer === 'in2_copper') return 16;
-    throw Error('bridge.layers');
+    const index = stack.indexOf(layer);
+    requireFeature(index >= 0, 'layers');
+    return index === 0 ? 1 : index === layers - 1 ? 2 : 14 + index;
   };
   const zones = b.zones ?? [];
   const copper = reg.copper_polygons_01um ?? [];
@@ -112,10 +133,6 @@ export function convertBoard(
   const first = xy(...profile[0]);
   const outline = [...first, 'L', ...profile.slice(1).flatMap((p) => xy(...p)), ...first];
   const image = [...xy(x, y), mil(r - x), mil(bottom - y)];
-  const stack =
-    b.layer_count === 4
-      ? ['front_copper', 'in1_copper', 'in2_copper', 'back_copper']
-      : ['front_copper', 'back_copper'];
   const spans = new Map<string, { name: string; startLayer: number; endLayer: number }>();
   const processes = [];
   const vias = [];
@@ -155,8 +172,12 @@ export function convertBoard(
     vias.push(args);
     // Use the smallest barrel land and add copper only on enlarged layers.
     lands.forEach((d, i) => {
-      if (d > diameter)
-        fills.push([layerId(span[i]), v.net_name ?? '', ['CIRCLE', ...xy(v.x, v.y), mil(d / 2)]]);
+      if (d <= diameter) return;
+      // A CIRCLE fill adds a 0.2 mil stroke in EasyEDA Pro 4.1.128.
+      // A closed two-arc contour keeps the requested diameter.
+      const right = xy(v.x + d / 2, v.y),
+        left = xy(v.x - d / 2, v.y);
+      fills.push([layerId(span[i]), v.net_name ?? '', [...right, 'ARC', 180, ...left, 'ARC', 180, ...right]]);
     });
     if (!through || s?.filling || s?.capping || s?.layer_diameters)
       processes.push({
@@ -325,7 +346,9 @@ export function convertBoard(
   return {
     bounds,
     data: {
-      layers: b.layer_count,
+      layers,
+      limits,
+      viaPlan,
       holes,
       lines,
       arcs,
@@ -351,7 +374,10 @@ export function bridgePackage(
   );
   requireFeature(/^\d+$/.test(revision), 'geometry');
   const suffix = revision.slice(-8);
-  const name = 'AIR-Color-' + suffix;
+  const name = (data.limits.length ? 'AIR-Preview-' : 'AIR-Color-') + suffix;
+  const command = data.limits.length
+    ? 'Create PCB for review only - do not submit'
+    : 'Create PCB and export color Gerber';
   const uuid = Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) =>
     v.toString(16).padStart(2, '0'),
   ).join('');
@@ -359,7 +385,7 @@ export function bridgePackage(
     name: name.toLowerCase(),
     uuid,
     displayName: name,
-    description: 'Create a new PCB and export color Gerber',
+    description: command,
     version: '1.1.0',
     publisher: 'AIR-EDA',
     engines: { eda: '^4.1.0' },
@@ -372,9 +398,7 @@ export function bridgePackage(
         {
           id: 'air' + suffix,
           title: name,
-          menuItems: [
-            { id: 'export' + suffix, title: 'Create PCB and export color Gerber', registerFn: 'create' },
-          ],
+          menuItems: [{ id: 'export' + suffix, title: command, registerFn: 'create' }],
         },
       ],
     },
@@ -386,23 +410,26 @@ export function bridgePackage(
  catch(error){eda.sys_Dialog.showInformationMessage(String(error),'${name}');}
  }};
  })();`;
-  const process = data.processes.length
-    ? JSON.stringify(
-        {
-          revision,
-          layers: data.layers,
-          release_eligible: false,
-          coordinate_system: 'Gerber mm, Y up',
-          vias: data.processes,
-        },
-        null,
-        2,
-      )
-    : null;
+  const process =
+    data.processes.length || data.viaPlan !== 'unspecified'
+      ? JSON.stringify(
+          {
+            revision,
+            layers: data.layers,
+            release_eligible: false,
+            review_reasons: data.limits,
+            via_in_pad_plan: data.viaPlan,
+            coordinate_system: 'Gerber mm, Y up',
+            vias: data.processes,
+          },
+          null,
+          2,
+        )
+      : null;
   const files: Record<string, string> = {
     'extension.json': JSON.stringify(manifest),
     'dist/index.js': source,
   };
   if (process) files['via-process.json'] = process;
-  return { file: filesZip(files), process };
+  return { file: filesZip(files), process, name, limits: data.limits };
 }

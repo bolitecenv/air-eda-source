@@ -1,3 +1,6 @@
+import {colorTransferLimits,isColorLayerIssue} from '../colorSilk';
+import type { ViaInPadPlan } from '../usePcbDesignRules';
+import type { PcbVia } from '../types';
 import { diagnosticMessage, diagnosticHint, diagnosticSeverity } from '../../common/diagnostics';
 import { useState } from 'react';
 import { drcCodeMeta } from '../drcCheckModel';
@@ -57,15 +60,16 @@ function distinctIssues(issues: Issue[]): Issue[] {
   return [...new Map(issues.map(issue => [JSON.stringify(issue), issue])).values()];
 }
 
-export function PcbManufacturing({ color, projectId, output=projectId, flush, onClose }: {
-  color?:boolean; projectId: string; output?:string; flush: () => Promise<void>; onClose: () => void;
+export function PcbManufacturing({ layers,vias,viaPlan,color, projectId, output=projectId, flush, onClose }: {
+  layers:number;viaPlan?:ViaInPadPlan;vias:readonly PcbVia[];color?:boolean; projectId: string; output?:string; flush: () => Promise<void>; onClose: () => void;
 }) {
+  const limits=colorTransferLimits(layers,vias,viaPlan);
   const language = useLanguage();
   const hint = (issue: Issue) => diagnosticHint(issue, language, drcCodeMeta(issue.code,language).description);
   const uiText = useText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [viaProcess,setViaProcess]=useState<{revision:string;content:string}|null>(null);
+  const [viaProcess,setViaProcess]=useState<{revision:string;content:string;name:string}|null>(null);
   const [notice, setNotice] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [issues, setIssues] = useState<Issue[]>([]);
@@ -120,18 +124,19 @@ export function PcbManufacturing({ color, projectId, output=projectId, flush, on
     const combined = distinctIssues([...validation.report.issues, ...board.report.issues]);
     setIssues(combined);
     const errors = combined.filter(issue => issue.severity?.toLowerCase() === 'error');
-    if (errors.length) {
+    if (errors.length && !(bridge && layers>4 && errors.every(isColorLayerIssue))) {
       setBlockers(errors);
       throw new Error(uiText('ui.0_verification_error_s_found_fix_them', errors.length));
     }
     if (bridge) {
       try {
         const {exportColor} = await import('../exportColor');
-        const {file,suffix,process} = await exportColor(base,json,revision);
+        const {file,name,process,limits:actualLimits} = await exportColor(base,json,revision);
         if (await revision()!==before) throw Error('silk.retry');
-        downloadBlob(file, 'AIR-Color-'+suffix+'.eext');
-        if(process)setViaProcess({revision:before,content:process});
-        setNotice(uiText('bridge.done',suffix));
+        if(JSON.stringify(limits)!==JSON.stringify(actualLimits))throw Error('silk.retry');
+        downloadBlob(file, name+'.eext');
+        if(process)setViaProcess({revision:before,content:process,name});
+        setNotice(uiText('bridge.done',name));
       } catch (e) {
         const key=e instanceof Error ? e.message : '';
         throw Error(uiText(/^(bridge\.|silk\.)/.test(key)?key:'silk.retry'));
@@ -164,12 +169,13 @@ export function PcbManufacturing({ color, projectId, output=projectId, flush, on
       {color && <section>
         <h3>{uiText('silk.title')} · EasyEDA Pro</h3>
         <p className="ws-help">{uiText('bridge.info')}</p>
-        <button className="ws-secondary" disabled={busy} onClick={()=>void run(()=>checkAndExport(true))}>{uiText('bridge.button')}</button>
+        {limits.map(key=><p key={key} role="alert">{uiText(key)}</p>)}
+        <button className="ws-secondary" disabled={busy} onClick={()=>void run(()=>checkAndExport(true))}>{uiText(limits.length?'bridge.preview':'bridge.button')}</button>
         {viaProcess && <>
           <p className="ws-help">{uiText('bridge.processInfo')}</p>
           <button className="ws-secondary" disabled={busy} onClick={()=>void run(async()=>{
             if(await revision()!==viaProcess.revision)throw Error(uiText('silk.retry'));
-            downloadBlob(new Blob([viaProcess.content],{type:'application/json'}),'AIR-Color-'+viaProcess.revision.slice(-8)+'-via-process.json');
+            downloadBlob(new Blob([viaProcess.content],{type:'application/json'}),viaProcess.name+'-via-process.json');
           })}>{uiText('bridge.process')}</button>
         </>}
       </section>}

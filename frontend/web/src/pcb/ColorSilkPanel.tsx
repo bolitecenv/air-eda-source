@@ -2,7 +2,15 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { TextLookup } from '../common/catalog';
 import { copperRegionPath, type RenderSilk } from './types';
 import type { usePcbController } from './usePcbController';
-import { type ColorSilk, type Face, ink, standardInk, constraints, lowContrast } from './colorSilk';
+import {
+  type ColorSilk,
+  type Face,
+  ink,
+  standardInk,
+  colorTransferLimits,
+  constraints,
+  lowContrast,
+} from './colorSilk';
 import { type Artwork } from './Artwork';
 import { traceCommand } from './traceArc';
 import { proof } from './silkProof';
@@ -182,7 +190,12 @@ export function ColorSilkPanel({
       wait(false);
     }
   }
-  const problems = constraints(colors, c.layerCount);
+  const problems = [
+    ...new Set([
+      ...constraints(colors, c.layerCount),
+      ...colorTransferLimits(c.layerCount, c.vias, c.designRules.config?.via_in_pad_plan),
+    ]),
+  ];
   if (
     [...labels.keys()].some((key) => lowContrast(ink(colors, side, key), face.base)) &&
     !problems.includes('silk.contrast')

@@ -11,7 +11,7 @@ export async function createCoupon(eda, data, images, filename = 'AIR-Color-Alig
     if (!item) throw Error('EasyEDA operation failed. Discard the incomplete coupon.');
     return item;
   }
-  if (data.layers === 4) await checked(() => eda.pcb_Layer.setTheNumberOfCopperLayers(4));
+  if (data.layers > 2) await checked(() => eda.pcb_Layer.setTheNumberOfCopperLayers(data.layers));
   if (data.layers && (await checked(() => eda.pcb_Layer.getTheNumberOfCopperLayers())) !== data.layers)
     throw Error('Copper layer count mismatch');
   if (data.spans?.length) {

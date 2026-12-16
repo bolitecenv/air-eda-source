@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  bridgePackage,
   convertBoard,
   type PrintModel,
   type ProjectSnapshot,
@@ -215,7 +216,14 @@ it('transfers blind, buried and micro vias with layer-specific lands and process
     [1, '2-3'],
     [1, '3-4'],
   ]);
-  expect(data.fills).toEqual([[15, '', ['CIRCLE', 393.7007874, 511.8110236, 5.9055118]]]);
+  expect(data.fills).toEqual([
+    [
+      15,
+      '',
+      [399.6062992, 511.8110236, 'ARC', 180, 387.7952756, 511.8110236, 'ARC', 180, 399.6062992, 511.8110236],
+    ],
+  ]);
+  expect(data.limits).toEqual(['bridge.filled']);
   expect(data.processes[0]).toMatchObject({
     span: '1-2',
     drill_mm: 0.1,
@@ -257,4 +265,56 @@ it('separates rotated back pad expansion from extra front and back openings', ()
   expect(data.fills.map((f) => f[0])).toEqual([5, 6]);
   model.mask[1].openings.pop();
   expect(convert).toThrow('bridge.mask');
+});
+
+describe('review-only color exports', () => {
+  const layerError = { code: 'BOARD_COLOR_SILK', severity: 'error', message: 'Color silkscreen: layers' };
+  const images = ['data:image/png;base64,AAAA', 'data:image/png;base64,AAAA'];
+  it.each([6, 8, 10, 12, 14, 16, 18, 20])(
+    'maps all copper layers for %i layers without clearing the release error',
+    (layers) => {
+      const {
+        project: { board },
+        reg,
+        convert,
+      } = fixture();
+      board.layer_count = layers;
+      Object.assign(reg, { layers, problems: ['layers'], issues: [layerError] });
+      board.traces![0].layer = 'in' + (layers - 2) + '_copper';
+      board.vias = [
+        {
+          id: 'b',
+          x: 150,
+          y: 70,
+          diameter: 5,
+          drill: 2,
+          stack: { kind: 'buried', start_layer: 'in1_copper', end_layer: board.traces![0].layer },
+        },
+      ];
+      const { data } = convert();
+      expect(data.lines[0][1]).toBe(12 + layers);
+      expect(data.spans).toEqual([{ name: '2-' + (layers - 1), startLayer: 15, endLayer: 12 + layers }]);
+      expect(bridgePackage(data, images, '123').name).toBe('AIR-Preview-123');
+      expect(reg.issues).toEqual([layerError]);
+      reg.issues.push({ code: 'BOARD_OTHER' });
+      expect(convert).toThrow('bridge.rules');
+      reg.issues = [{ ...layerError, message: 'Color silkscreen: mask' }];
+      expect(convert).toThrow('bridge.rules');
+      reg.issues = [layerError];
+      board.traces![0].layer = 'in' + (layers - 1) + '_copper';
+      expect(convert).toThrow('bridge.layers');
+    },
+  );
+  it('marks a board-level process plan for review without modifying it', () => {
+    const { project, convert } = fixture();
+    expect(convert().data.limits).toEqual([]);
+    project.design_rules = { via_in_pad_plan: 'epoxy_filled_capped' };
+    const bundle = bridgePackage(convert().data, images, '321');
+    expect(bundle.name).toBe('AIR-Preview-321');
+    expect(JSON.parse(bundle.process!)).toMatchObject({
+      release_eligible: false,
+      via_in_pad_plan: 'epoxy_filled_capped',
+      review_reasons: ['bridge.filled'],
+    });
+  });
 });
