@@ -3,7 +3,7 @@ title: LTS & License
 description: LTS notes and summary of the AIR-eda Source-Available License 1.0.
 ---
 
-## v0.1.49 LTS
+## v0.1.50 LTS
 
 Maintenance prioritizes critical bugs, security fixes and project compatibility. No end-of-support date has been set.
 

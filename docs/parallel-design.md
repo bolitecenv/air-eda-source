@@ -1,6 +1,6 @@
 # 複数の AI Agent で基板を並列設計する
 
-ローカルの開発版 API と MCP を同じ版で起動する。v0.1.49 LTS の配布版には未搭載。Agent 向けの手順は [air-eda-parallel-design](../mcp-server/skills/air-eda-parallel-design/SKILL.md) を参照。
+v0.1.50 LTS 以降のローカル API と MCP を同じ版で起動する。Agent 向けの手順は [air-eda-parallel-design](../mcp-server/skills/air-eda-parallel-design/SKILL.md) を参照。
 
 ## 別々の基板を担当する
 
