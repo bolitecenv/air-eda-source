@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyLivePinLabelPlacements } from './hierarchyCanvas';
+import { applyLivePinLabelPlacements, portCaption } from './hierarchyCanvas';
 import type { HierarchySheet } from './useSchematicSheet';
 
 const sheet: HierarchySheet = {
@@ -37,4 +37,10 @@ describe('applyLivePinLabelPlacements', () => {
   it('keeps the server DTO unchanged when there is no local drag delta', () => {
     expect(applyLivePinLabelPlacements(sheet, {})).toBe(sheet);
   });
+});
+
+it('shows a bit or range only once and keeps the width of a whole bus', () => {
+  expect(portCaption({ id: 'p[3]', name: 'DQ[3]', width: 1 })).toBe('DQ[3]');
+  expect(portCaption({ id: 'p[2:3]', name: 'DQ[2:3]', width: 2 })).toBe('DQ[2:3]');
+  expect(portCaption({ id: 'p', name: 'DQ', width: 4 })).toBe('DQ[4]');
 });

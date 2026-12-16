@@ -127,6 +127,9 @@ pub struct HierarchyBoxDto {
 /// in the sheet's primary `wires` list.
 #[derive(Debug, Clone, Serialize)]
 pub struct HierarchySheetDto {
+    /// View keys -> logical endpoints. Never inferred by parsing arbitrary IDs.
+    #[serde(skip)]
+    pub selected_endpoints: HashMap<String, NetEndpoint>,
     pub instances: Vec<HierarchyInstanceDto>,
     pub terminals: Vec<HierarchyTerminalDto>,
     /// Only read by the one-time legacy migration before serialization. New
@@ -225,10 +228,11 @@ fn module_port_draws_pin_labels(
                 !matches!(
                     port.signal_type,
                     core_rs::SignalType::Power | core_rs::SignalType::Ground
-                ) && !module
-                    .layout
-                    .labels
-                    .contains_key(&format!("module-port:{}", port.id))
+                ) && !module.layout.labels.contains_key(&format!(
+                    "module-port:{}{}",
+                    port.id,
+                    endpoint_selection_label(endpoint)
+                ))
             })
     })
 }
@@ -259,6 +263,116 @@ fn ordered_ports(ports: &[ModulePort]) -> Vec<ModulePort> {
     sorted
 }
 
+/// Expand only the sheet-side views of a split port. The physical module still
+/// has a single port, and another occurrence can wire the whole bus. Retain
+/// explicitly placed taps even when their last wire is removed.
+fn drawing_ports(
+    ports: &[ModulePort],
+    module: &core_rs::SchematicModule,
+    instance: Option<&str>,
+    selected: &mut HashMap<String, NetEndpoint>,
+    placements: &mut std::borrow::Cow<'_, std::collections::BTreeMap<String, WirePoint>>,
+) -> Vec<ModulePort> {
+    use core_rs::PortSelection;
+    let mut views = Vec::new();
+    for port in ordered_ports(ports) {
+        if port.width <= 1 {
+            views.push(port);
+            continue;
+        }
+        let id = &port.id;
+        let (anchor, placement) = match instance {
+            Some(i) => (
+                format!("instance:{i}:{id}"),
+                format!("instance-port:{i}:{id}"),
+            ),
+            None => (format!("module:{id}"), format!("module-port:{id}")),
+        };
+        let mut taps = std::collections::BTreeMap::new();
+        for ep in module.nets.iter().flat_map(|n| &n.endpoints) {
+            if endpoint_key(ep) == anchor {
+                let suffix = endpoint_selection_label(ep);
+                if !suffix.is_empty() {
+                    taps.insert(suffix, ep.clone());
+                }
+            }
+        }
+        for key in module.layout.labels.keys() {
+            let Some(suffix) = key.strip_prefix(&placement) else {
+                continue;
+            };
+            let Some(spec) = suffix.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
+                continue;
+            };
+            let selection = match spec.split_once(':') {
+                Some((a, b)) => match (a.parse(), b.parse()) {
+                    (Ok(start), Ok(end)) if start <= end && end < port.width => {
+                        PortSelection::Range { start, end }
+                    }
+                    _ => continue,
+                },
+                None => match spec.parse() {
+                    Ok(index) if index < port.width => PortSelection::Bit { index },
+                    _ => continue,
+                },
+            };
+            let endpoint = match instance {
+                Some(i) => NetEndpoint::InstancePort {
+                    instance_id: i.into(),
+                    port_id: id.clone(),
+                    selection,
+                },
+                None => NetEndpoint::ModulePort {
+                    port_id: id.clone(),
+                    selection,
+                },
+            };
+            if endpoint_selection_label(&endpoint) == suffix {
+                taps.insert(suffix.to_owned(), endpoint);
+            }
+        }
+        if taps.is_empty() {
+            views.push(port);
+            continue;
+        }
+        // A legacy unsuffixed placement is unambiguous for one selected tap.
+        if taps.len() == 1 {
+            if let Some(point) = module.layout.labels.get(&placement) {
+                let key = format!("{placement}{}", taps.keys().next().unwrap());
+                if !placements.contains_key(&key) {
+                    placements.to_mut().insert(key, point.clone());
+                }
+            }
+        }
+        // Keep numeric bit order for default (unplaced) taps.
+        let mut taps: Vec<_> = taps.into_iter().collect();
+        taps.sort_by_key(|(_, ep)| match ep {
+            NetEndpoint::ModulePort { selection, .. }
+            | NetEndpoint::InstancePort { selection, .. } => match selection {
+                PortSelection::Bit { index } => *index,
+                PortSelection::Range { start, .. } => *start,
+                PortSelection::Whole => 0,
+            },
+            _ => 0,
+        });
+        for (suffix, ep) in taps {
+            let mut view = port.clone();
+            view.id.push_str(&suffix);
+            // A literal ID such as "P[1]" is never a selection on "P".
+            if ports.iter().any(|other| other.id == view.id) {
+                continue;
+            }
+            view.name.push_str(&suffix);
+            view.width = ep
+                .expand_port_bits(port.width)
+                .map_or(1, |bits| bits.len() as u32);
+            selected.insert(endpoint_link_key(&ep), ep);
+            views.push(view);
+        }
+    }
+    views
+}
+
 fn endpoint_key(endpoint: &NetEndpoint) -> String {
     match endpoint {
         NetEndpoint::ComponentPin { component_id, pin } => {
@@ -274,7 +388,7 @@ fn endpoint_key(endpoint: &NetEndpoint) -> String {
 }
 
 /// The bit or range an endpoint takes of its port, as it is written on the
-/// sheet: `[0]`, `[7:0]`, or nothing for the whole port.
+/// sheet: `[0]`, `[0:7]`, or nothing for the whole port.
 fn endpoint_selection_label(endpoint: &NetEndpoint) -> String {
     match endpoint {
         NetEndpoint::ComponentPin { .. } => String::new(),
@@ -291,7 +405,7 @@ fn endpoint_selection_label(endpoint: &NetEndpoint) -> String {
 /// How an endpoint is named in a recorded link. The selection is part of it:
 /// `module:BUS` alone cannot say whether the line was drawn to bit 0 or bit 1,
 /// and those can be on different nets.
-fn endpoint_link_key(endpoint: &NetEndpoint) -> String {
+pub(crate) fn endpoint_link_key(endpoint: &NetEndpoint) -> String {
     format!(
         "{}{}",
         endpoint_key(endpoint),
@@ -299,8 +413,7 @@ fn endpoint_link_key(endpoint: &NetEndpoint) -> String {
     )
 }
 
-/// The anchor a link key points at. Anchors are per port, not per bit, so the
-/// selection is stripped to find where the line actually lands.
+/// Fall back to the unsplit port for legacy links without a dedicated tap.
 fn link_key_anchor(key: &str) -> &str {
     match key.find('[') {
         Some(at) if key.ends_with(']') => &key[..at],
@@ -328,7 +441,7 @@ pub fn build_module_hierarchy_sheet(
     let module = project.schematic.modules.get(module_id)?;
     let sheet: Sheet = build_module_sheet(project, module_id, graphics)?;
     let placements = &module.layout.instances;
-    let label_placements = &module.layout.labels;
+    let mut label_placements = std::borrow::Cow::Borrowed(&module.layout.labels);
     let page = module.layout.page.as_ref();
 
     // Component pins as the placed sheet knows them.
@@ -337,6 +450,15 @@ pub fn build_module_hierarchy_sheet(
         anchors.insert(format!("component:{}", pin.token), (pin.x, pin.y));
     }
 
+    // Which net each endpoint belongs to, so a drawn line can be named.
+    let mut net_of_endpoint: HashMap<String, &str> = HashMap::new();
+    for net in &module.nets {
+        for endpoint in &net.endpoints {
+            net_of_endpoint.insert(endpoint_link_key(endpoint), net.name.as_str());
+        }
+    }
+
+    let mut selected_endpoints = HashMap::new();
     let instances: Vec<HierarchyInstanceDto> = module
         .instances
         .iter()
@@ -347,7 +469,13 @@ pub fn build_module_hierarchy_sheet(
             let x = snap(placement.map(|p| p.x).unwrap_or(fallback.0));
             let y = snap(placement.map(|p| p.y).unwrap_or(fallback.1));
             let child = project.schematic.modules.get(&instance.module_id);
-            let ports = ordered_ports(&child.map(|c| c.ports.clone()).unwrap_or_default());
+            let ports = drawing_ports(
+                child.map_or(&[], |c| c.ports.as_slice()),
+                module,
+                Some(&instance.id),
+                &mut selected_endpoints,
+                &mut label_placements,
+            );
             let left_ports: Vec<&ModulePort> =
                 ports.iter().filter(|p| port_side(p) == "left").collect();
             let right_ports: Vec<&ModulePort> =
@@ -432,18 +560,8 @@ pub fn build_module_hierarchy_sheet(
                         format!("instance:{}:{}", instance.id, port.id),
                         (port_x, port_y),
                     );
-                    let connected = module.nets.iter().any(|net| {
-                        net.endpoints.iter().any(|endpoint| {
-                            matches!(
-                                endpoint,
-                                NetEndpoint::InstancePort {
-                                    instance_id,
-                                    port_id,
-                                    ..
-                                } if instance_id == &instance.id && port_id == &port.id
-                            )
-                        })
-                    });
+                    let key = format!("instance:{}:{}", instance.id, port.id);
+                    let connected = net_of_endpoint.contains_key(&key);
                     HierarchyInstancePortDto {
                         port: port.clone(),
                         x: port_x,
@@ -477,47 +595,41 @@ pub fn build_module_hierarchy_sheet(
     } else {
         canvas_width - RIGHT_TERMINAL_MARGIN
     };
-    let terminals: Vec<HierarchyTerminalDto> = ordered_ports(&module.ports)
-        .iter()
-        .enumerate()
-        .map(|(index, port)| {
-            let side = port_side(port);
-            let key = format!("module-port:{}", port.id);
-            let saved = label_placements.get(&key);
-            let x = saved.map(|p| p.x).unwrap_or(if side == "left" {
-                left_boundary
-            } else {
-                right_boundary
-            });
-            let y = saved
-                .map(|p| p.y)
-                .unwrap_or(TERMINAL_ORIGIN_Y + index as f64 * TERMINAL_PITCH);
-            anchors.insert(format!("module:{}", port.id), (x, y));
-            let net_name = module.nets.iter().find_map(|net| {
-                net.endpoints
-                    .iter()
-                    .any(|endpoint| {
-                        matches!(
-                            endpoint,
-                            NetEndpoint::ModulePort {
-                                port_id: candidate,
-                                ..
-                            } if candidate == &port.id
-                        )
-                    })
-                    .then_some(net.name.clone())
-            });
-            HierarchyTerminalDto {
-                port: port.clone(),
-                key,
-                x,
-                y,
-                side,
-                connected: net_name.is_some(),
-                net_name,
-            }
-        })
-        .collect();
+    let terminals: Vec<HierarchyTerminalDto> = drawing_ports(
+        &module.ports,
+        module,
+        None,
+        &mut selected_endpoints,
+        &mut label_placements,
+    )
+    .iter()
+    .enumerate()
+    .map(|(index, port)| {
+        let side = port_side(port);
+        let key = format!("module-port:{}", port.id);
+        let saved = label_placements.get(&key);
+        let x = saved.map(|p| p.x).unwrap_or(if side == "left" {
+            left_boundary
+        } else {
+            right_boundary
+        });
+        let y = saved
+            .map(|p| p.y)
+            .unwrap_or(TERMINAL_ORIGIN_Y + index as f64 * TERMINAL_PITCH);
+        anchors.insert(format!("module:{}", port.id), (x, y));
+        let anchor = format!("module:{}", port.id);
+        let net_name = net_of_endpoint.get(&anchor).map(|s| s.to_string());
+        HierarchyTerminalDto {
+            port: port.clone(),
+            key,
+            x,
+            y,
+            side,
+            connected: net_name.is_some(),
+            net_name,
+        }
+    })
+    .collect();
     // Preserve only real electrical endpoints before filing free labels as
     // route endpoints below. Otherwise each label would find itself here and
     // appear connected just because it exists.
@@ -594,14 +706,6 @@ pub fn build_module_hierarchy_sheet(
         }
     }
 
-    // Which net each endpoint belongs to, so a drawn line can be named.
-    let mut net_of_endpoint: HashMap<String, &str> = HashMap::new();
-    for net in &module.nets {
-        for endpoint in &net.endpoints {
-            net_of_endpoint.insert(endpoint_link_key(endpoint), net.name.as_str());
-        }
-    }
-
     let mut routes: Vec<HierarchyRouteDto> = Vec::new();
     for (index, (a, b)) in module.layout.wire_links.iter().enumerate() {
         // Once any line on the sheet has been frozen into `layout.wires`, the
@@ -617,8 +721,8 @@ pub fn build_module_hierarchy_sheet(
             continue;
         }
         let (Some((ax, ay)), Some((bx, by))) = (
-            anchors.get(link_key_anchor(a)),
-            anchors.get(link_key_anchor(b)),
+            anchors.get(a).or_else(|| anchors.get(link_key_anchor(a))),
+            anchors.get(b).or_else(|| anchors.get(link_key_anchor(b))),
         ) else {
             continue;
         };
@@ -686,6 +790,7 @@ pub fn build_module_hierarchy_sheet(
         .collect();
 
     Some(HierarchySheetDto {
+        selected_endpoints,
         instances,
         terminals,
         routes,

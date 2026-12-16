@@ -1,6 +1,6 @@
 import { useText } from '../common/language';
 import type { MouseEvent } from 'react';
-import type { HierarchyCanvasModel } from './hierarchyCanvas';
+import { portCaption, type HierarchyCanvasModel } from './hierarchyCanvas';
 import { modulePortMarkerPath, movableLabelHitBox, truncateLabel } from './schematicHelpers';
 import { SheetNetLabel, type LabelDragTarget } from './SheetNetLabels';
 import type { SchematicPoint } from './types';
@@ -65,7 +65,7 @@ export function SchematicLabels(props: Props) {
         {(() => {
           const textX = port.side === 'left' ? port.x + 14 : port.x - 14;
           const textY = port.y - 8;
-          const hit = movableLabelHitBox(textX, textY, `${port.name}[${port.width}]`, port.side === 'left' ? 'start' : 'end');
+          const hit = movableLabelHitBox(textX, textY, portCaption(port), port.side === 'left' ? 'start' : 'end');
           return <rect x={hit.x} y={hit.y} width={hit.width} height={hit.height} className="schematic-label-hit-target" />;
         })()}
         {/* The connection point, and a lead from it to the name.
@@ -89,7 +89,7 @@ export function SchematicLabels(props: Props) {
           className={`module-port-anchor ${port.connected || annotationConnectedLabels.has(`module-port:${port.id}`) ? '' : 'module-port-anchor-open'}`}
         />
         <text x={port.side === 'left' ? port.x + 14 : port.x - 14} y={port.y - 8} textAnchor={port.side === 'left' ? 'start' : 'end'}>
-          {truncateLabel(`${port.name}[${port.width}]`, 18)}
+          {truncateLabel(portCaption(port), 18)}
         </text>
         {port.net_name && port.net_name !== port.name ? (
           <text

@@ -43,7 +43,10 @@ export function useSchematicDialogs({ props, hierarchyCanvas, sheetSelection, fl
     if (key) {
       if (key.startsWith('module-port:') && props.activeModule) {
         const portId = key.slice('module-port:'.length);
-        const port = props.activeModule.ports.find((candidate) => candidate.id === portId);
+        const ports = props.activeModule.ports;
+        const baseId = portId.replace(/\[\d+(?::\d+)?\]$/, '');
+        const port = ports.find((candidate) => candidate.id === portId)
+          ?? ports.find((candidate) => candidate.width > 1 && candidate.id === baseId);
         if (port) {
           return { kind: 'port', moduleId: props.activeModule.id, port };
         }

@@ -4,7 +4,7 @@ use crate::kicad_symbol;
 use crate::{ComponentFootprint, FootprintModel};
 use core_rs::{board_part_component_path, BoardPart, ComponentInstancePath, NetEndpoint, Project};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Debug, Serialize)]
@@ -873,89 +873,140 @@ pub struct BoardPad {
     pub round: bool,
 }
 
-#[derive(Clone)]
 struct ResolvedNetIdentity {
-    key: String,
-    preferred_name: String,
-    occurrence_name: String,
+    name: String,
+    occurrence: String,
+    // A whole bus has no scalar PCB name of its own. Keep the existing
+    // breakout name only if all leaves using this lane agree on it.
+    breakout_names: Option<std::collections::BTreeSet<String>>,
 }
 
-/// Resolve hierarchical component pins to electrical board nets. A child
-/// module's local net inherits the parent net identity through ModulePort /
-/// InstancePort endpoints, even when the two nets use different names.
+type PortLanes = HashMap<(String, u32), usize>;
+
+/// One entry per lane in net order. Indexing the result by lane (rather
+/// than by the absolute bit number) also handles e.g. P[4:7] -> Q[0:3].
+fn endpoint_bits(
+    schematic: &core_rs::Schematic,
+    module: &core_rs::SchematicModule,
+    endpoint: &NetEndpoint,
+) -> Vec<u32> {
+    let (owner, id, selection) = match endpoint {
+        NetEndpoint::ComponentPin { .. } => return vec![0],
+        NetEndpoint::ModulePort { port_id, selection } => (Some(module), port_id, selection),
+        NetEndpoint::InstancePort {
+            instance_id,
+            port_id,
+            selection,
+        } => {
+            let child = module
+                .instances
+                .iter()
+                .find(|i| i.id == *instance_id)
+                .and_then(|i| schematic.modules.get(&i.module_id));
+            (child, port_id, selection)
+        }
+    };
+    // Legacy scalar designs can refer to an undeclared port. Preserve their
+    // one-lane behaviour; hierarchy ERC still reports the missing definition.
+    let width = owner
+        .and_then(|m| m.ports.iter().find(|p| p.id == *id))
+        .map_or(1, |p| p.width);
+    selection.expand(width).unwrap_or_default()
+}
+
+/// Resolve each occurrence separately. A port transfers one identity per
+/// selected bit, while a physical component pin always has exactly one lane.
 pub fn resolve_schematic_pin_nets(project: &Project) -> HashMap<String, String> {
     let mut schematic = project.schematic.clone();
     schematic.synchronize_top_module_from_legacy_view();
-    let mut pin_identities = HashMap::<String, String>::new();
-    let mut identities = HashMap::<String, ResolvedNetIdentity>::new();
+    let mut pins = HashMap::new();
+    let mut identities = Vec::new();
 
     fn visit(
         schematic: &core_rs::Schematic,
         module_id: &str,
         instance_ids: &[String],
-        parent_ports: &HashMap<String, ResolvedNetIdentity>,
-        pin_identities: &mut HashMap<String, String>,
-        identities: &mut HashMap<String, ResolvedNetIdentity>,
+        parent_ports: &PortLanes,
+        pins: &mut HashMap<String, usize>,
+        identities: &mut Vec<ResolvedNetIdentity>,
     ) {
         let Some(module) = schematic.modules.get(module_id) else {
             return;
         };
-        let occurrence_name = if instance_ids.is_empty() {
-            "top".to_string()
+        let occurrence = if instance_ids.is_empty() {
+            "top".into()
         } else {
             instance_ids.join("/")
         };
-        let mut child_ports = HashMap::<String, HashMap<String, ResolvedNetIdentity>>::new();
+        let mut child_ports: HashMap<&str, PortLanes> = HashMap::new();
 
-        for (net_index, net) in module.nets.iter().enumerate() {
-            let inherited = net.endpoints.iter().find_map(|endpoint| match endpoint {
-                NetEndpoint::ModulePort { port_id, .. } => parent_ports.get(port_id).cloned(),
-                _ => None,
-            });
-            let identity = inherited.unwrap_or_else(|| ResolvedNetIdentity {
-                key: format!("{occurrence_name}/net/{net_index}"),
-                preferred_name: net.name.clone(),
-                occurrence_name: occurrence_name.clone(),
-            });
-            identities
-                .entry(identity.key.clone())
-                .or_insert_with(|| identity.clone());
-
-            for endpoint in &net.endpoints {
-                match endpoint {
-                    NetEndpoint::ComponentPin { component_id, pin } => {
-                        if let Ok(path) = ComponentInstancePath::new(
-                            instance_ids.iter().cloned(),
-                            component_id.clone(),
-                        ) {
-                            pin_identities
-                                .insert(format!("{}:{}", path, pin.trim()), identity.key.clone());
+        for net in &module.nets {
+            let ends: Vec<_> = net
+                .endpoints
+                .iter()
+                .map(|ep| (ep, endpoint_bits(schematic, module, ep)))
+                .collect();
+            let width = ends.iter().map(|(_, bits)| bits.len()).max().unwrap_or(0);
+            for lane in 0..width {
+                let inherited = ends.iter().find_map(|(ep, bits)| {
+                    let NetEndpoint::ModulePort { port_id, .. } = ep else {
+                        return None;
+                    };
+                    parent_ports
+                        .get(&(port_id.clone(), *bits.get(lane)?))
+                        .copied()
+                });
+                let key = inherited.unwrap_or_else(|| {
+                    let name = if width == 1 {
+                        net.name.clone()
+                    } else {
+                        format!("{}[{lane}]", net.name)
+                    };
+                    identities.push(ResolvedNetIdentity {
+                        name,
+                        occurrence: occurrence.clone(),
+                        breakout_names: (width > 1).then(Default::default),
+                    });
+                    identities.len() - 1
+                });
+                for (ep, bits) in &ends {
+                    let Some(&bit) = bits.get(lane) else { continue };
+                    match ep {
+                        NetEndpoint::ComponentPin { component_id, pin } => {
+                            if let Ok(path) = ComponentInstancePath::new(
+                                instance_ids.to_vec(),
+                                component_id.clone(),
+                            ) {
+                                pins.insert(format!("{}:{}", path, pin.trim()), key);
+                                if let Some(names) = &mut identities[key].breakout_names {
+                                    names.insert(net.name.clone());
+                                }
+                            }
                         }
+                        NetEndpoint::InstancePort {
+                            instance_id,
+                            port_id,
+                            ..
+                        } => {
+                            child_ports
+                                .entry(instance_id)
+                                .or_default()
+                                .insert((port_id.clone(), bit), key);
+                        }
+                        NetEndpoint::ModulePort { .. } => {}
                     }
-                    NetEndpoint::InstancePort {
-                        instance_id,
-                        port_id,
-                        ..
-                    } => {
-                        child_ports
-                            .entry(instance_id.clone())
-                            .or_default()
-                            .insert(port_id.clone(), identity.clone());
-                    }
-                    NetEndpoint::ModulePort { .. } => {}
                 }
             }
         }
-
         for instance in &module.instances {
-            let mut child_ids = instance_ids.to_vec();
-            child_ids.push(instance.id.clone());
+            let mut path = instance_ids.to_vec();
+            path.push(instance.id.clone());
             visit(
                 schematic,
                 &instance.module_id,
-                &child_ids,
-                child_ports.get(&instance.id).unwrap_or(&HashMap::new()),
-                pin_identities,
+                &path,
+                &child_ports.remove(instance.id.as_str()).unwrap_or_default(),
+                pins,
                 identities,
             );
         }
@@ -965,32 +1016,43 @@ pub fn resolve_schematic_pin_nets(project: &Project) -> HashMap<String, String> 
         &schematic,
         &schematic.top_module_id,
         &[],
-        &HashMap::new(),
-        &mut pin_identities,
+        &PortLanes::new(),
+        &mut pins,
         &mut identities,
     );
-
-    let mut keys_by_name = BTreeMap::<String, Vec<String>>::new();
-    for identity in identities.values() {
-        keys_by_name
-            .entry(identity.preferred_name.clone())
-            .or_default()
-            .push(identity.key.clone());
+    // An alias must never join two unrelated lanes, even inside one occurrence.
+    let mut counts = HashMap::<String, usize>::new();
+    let mut alias_counts = HashMap::<String, usize>::new();
+    for identity in &identities {
+        *counts.entry(identity.name.clone()).or_default() += 1;
+        if let Some(names) = &identity.breakout_names {
+            if names.len() == 1 {
+                *alias_counts
+                    .entry(names.first().unwrap().clone())
+                    .or_default() += 1;
+            }
+        }
     }
-    pin_identities
+    let names: Vec<_> = identities
         .into_iter()
-        .filter_map(|(pin, key)| {
-            let identity = identities.get(&key)?;
-            let name = if keys_by_name
-                .get(&identity.preferred_name)
-                .is_some_and(|keys| keys.len() > 1)
-            {
-                format!("{}/{}", identity.occurrence_name, identity.preferred_name)
+        .map(|identity| {
+            if let Some(aliases) = identity.breakout_names {
+                if aliases.len() == 1 {
+                    let name = aliases.into_iter().next().unwrap();
+                    if alias_counts[&name] == 1 && !counts.contains_key(&name) {
+                        return name;
+                    }
+                }
+            }
+            if counts[&identity.name] > 1 {
+                format!("{}/{}", identity.occurrence, identity.name)
             } else {
-                identity.preferred_name.clone()
-            };
-            Some((pin, name))
+                identity.name
+            }
         })
+        .collect();
+    pins.into_iter()
+        .map(|(pin, key)| (pin, names[key].clone()))
         .collect()
 }
 
@@ -1643,5 +1705,83 @@ mod tests {
         // y = -10.8..30.8 in local space maps to world x = 120 + (10 - 30.8) .. 120 + (10 - (-10.8)) = 99.2..140.8
         assert!((bbox.0 - 99.2).abs() < 1e-6);
         assert!((bbox.2 - 140.8).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod bus_tests {
+    use super::*;
+    use core_rs::PortSelection::{Bit, Range, Whole};
+    use serde_json::json;
+
+    #[test]
+    fn bus_bits_remain_distinct_through_ranges_and_repeated_instances() {
+        let mut project = Project::new("lane-map");
+        let top = project.schematic.top_module_id.clone();
+        let port = json!({"id":"p","name":"DATA","direction":"bidirectional","signal_type":"digital","width":4,"required":true});
+        let mut leaf: core_rs::SchematicModule = serde_json::from_value(json!({
+            "id":"leaf","name":"leaf","ports":[port],"layout":{},
+            "components":[{"id":"U","refdes":"U1","value":"IO"}]
+        }))
+        .unwrap();
+        for index in 0..4 {
+            leaf.nets.push(core_rs::HierarchicalNet {
+                name: format!("DQ{index}"),
+                endpoints: vec![
+                    NetEndpoint::ModulePort {
+                        port_id: "p".into(),
+                        selection: Bit { index },
+                    },
+                    NetEndpoint::ComponentPin {
+                        component_id: "U".into(),
+                        pin: index.to_string(),
+                    },
+                ],
+            });
+        }
+        project.schematic.modules.insert("leaf".into(), leaf);
+        let parent = project.schematic.modules.get_mut(&top).unwrap();
+        let endpoint = |id: &str, selection| NetEndpoint::InstancePort {
+            instance_id: id.into(),
+            port_id: "p".into(),
+            selection,
+        };
+        for id in ["A", "B"] {
+            parent.instances.push(
+                serde_json::from_value(json!({"id":id,"refdes":id,"module_id":"leaf"})).unwrap(),
+            );
+        }
+        parent.nets.push(core_rs::HierarchicalNet {
+            name: "DATA".into(),
+            endpoints: vec![endpoint("A", Whole), endpoint("B", Whole)],
+        });
+        project.schematic.synchronize_legacy_view_from_top();
+        let pins = resolve_schematic_pin_nets(&project);
+        assert_eq!(pins.len(), 8);
+        for i in 0..4 {
+            assert_eq!(pins[&format!("/top/i/A/c/U:{i}")], format!("DQ{i}"));
+            assert_eq!(pins[&format!("/top/i/B/c/U:{i}")], format!("DQ{i}"));
+        }
+        let parent = project.schematic.modules.get_mut(&top).unwrap();
+        parent.nets[0].endpoints = vec![
+            endpoint("A", Range { start: 2, end: 3 }),
+            endpoint("B", Range { start: 0, end: 1 }),
+        ];
+        parent.nets.push(core_rs::HierarchicalNet {
+            name: "SYNC".into(),
+            endpoints: vec![
+                endpoint("A", Bit { index: 0 }),
+                endpoint("B", Bit { index: 3 }),
+            ],
+        });
+        project.schematic.synchronize_legacy_view_from_top();
+        let pins = resolve_schematic_pin_nets(&project);
+        let net = |id: &str, i| &pins[&format!("/top/i/{id}/c/U:{i}")];
+        assert_eq!(net("A", 2), net("B", 0));
+        assert_eq!(net("A", 3), net("B", 1));
+        assert_ne!(net("A", 2), net("A", 3));
+        assert_eq!(net("A", 0), "SYNC");
+        assert_eq!(net("B", 3), "SYNC");
+        assert_ne!(net("A", 1), net("B", 1));
     }
 }

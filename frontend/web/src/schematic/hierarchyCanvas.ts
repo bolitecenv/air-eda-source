@@ -2,6 +2,12 @@ import type { SchematicPoint } from './types';
 import type { ModuleInstancePlacementDto } from './types';
 import type { HierarchyNetLabel, HierarchyPinLabel, HierarchySheet } from './useSchematicSheet';
 
+// A split port view already carries its bit or range in the display name.
+export function portCaption(port: { id: string; name: string; width: number }): string {
+  const suffix = port.id.match(/\[\d+(?::\d+)?\]$/)?.[0];
+  return suffix && port.name.endsWith(suffix) ? port.name : `${port.name}[${port.width}]`;
+}
+
 const GRID = 20;
 /// How close to the top or bottom of a block one of its ports may be dragged.
 /// Mirrors `sheet/hierarchy.rs`: a port rides the block's edge like a KiCad

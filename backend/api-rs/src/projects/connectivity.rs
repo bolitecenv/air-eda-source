@@ -55,7 +55,7 @@ pub(super) fn refresh_geometric_nets(
         let points = connectivity_points(&sheet.pins, hierarchy.as_ref());
         let labels = placed_labels(&sheet, &module.layout);
         let next = persisted_nets(&points, &module.layout.wires, &labels, &previous);
-        let next = hierarchical_nets_from_geometry(next);
+        let next = decode_geometry(next, hierarchy.as_ref());
         if same_hierarchical_nets(&module.nets, &next) {
             continue;
         }
@@ -350,12 +350,10 @@ pub(super) const INSTANCE_ENDPOINT_PREFIX: &str = "geometry:instance:";
 pub(super) fn endpoint_geometry_token(endpoint: &NetEndpoint) -> String {
     match endpoint {
         NetEndpoint::ComponentPin { component_id, pin } => format!("{component_id}:{pin}"),
-        NetEndpoint::ModulePort { port_id, .. } => format!("{MODULE_ENDPOINT_PREFIX}{port_id}"),
-        NetEndpoint::InstancePort {
-            instance_id,
-            port_id,
-            ..
-        } => format!("{INSTANCE_ENDPOINT_PREFIX}{instance_id}:{port_id}"),
+        _ => format!(
+            "geometry:{}",
+            crate::sheet::hierarchy::endpoint_link_key(endpoint)
+        ),
     }
 }
 
@@ -408,7 +406,15 @@ fn hierarchy_endpoint_key(endpoint: &NetEndpoint) -> String {
 /// the sole connection source. In particular, no endpoint from a previous
 /// netlist is carried forward: doing so would reconnect wires the operator has
 /// deliberately split or deleted.
+#[cfg(test)]
 pub(super) fn hierarchical_nets_from_geometry(geometric: Vec<Net>) -> Vec<HierarchicalNet> {
+    decode_geometry(geometric, None)
+}
+
+fn decode_geometry(
+    geometric: Vec<Net>,
+    hierarchy: Option<&crate::sheet::hierarchy::HierarchySheetDto>,
+) -> Vec<HierarchicalNet> {
     let mut merged: Vec<HierarchicalNet> = geometric
         .into_iter()
         .map(|net| HierarchicalNet {
@@ -416,7 +422,14 @@ pub(super) fn hierarchical_nets_from_geometry(geometric: Vec<Net>) -> Vec<Hierar
             endpoints: net
                 .pins
                 .into_iter()
-                .filter_map(|token| endpoint_from_geometry_token(&token))
+                .filter_map(|token| {
+                    // Decode only anchors reached by the current geometric solver.
+                    // In particular, deleting a wire must not resurrect its old net.
+                    token
+                        .strip_prefix("geometry:")
+                        .and_then(|key| hierarchy?.selected_endpoints.get(key).cloned())
+                        .or_else(|| endpoint_from_geometry_token(&token))
+                })
                 .collect(),
         })
         .collect();
@@ -446,11 +459,13 @@ pub(super) fn same_hierarchical_nets(left: &[HierarchicalNet], right: &[Hierarch
 fn module_has_geometric_connectivity(module: &SchematicModule) -> bool {
     !module.layout.wires.is_empty()
         || !module.layout.label_nets.is_empty()
-        || module
-            .layout
-            .labels
-            .keys()
-            .any(|key| key.starts_with("label:") || free_label_name(key).is_some())
+        || module.layout.labels.keys().any(|key| {
+            key.starts_with("label:")
+                || free_label_name(key).is_some()
+                || ((key.starts_with("module-port:") || key.starts_with("instance-port:"))
+                    && key.contains('[')
+                    && key.ends_with(']'))
+        })
 }
 
 pub(crate) fn refresh_geometric_nets_for_project(state: &AppState, project: &mut Project) -> bool {
@@ -718,6 +733,7 @@ mod review_tests {
             description: None,
         };
         let hierarchy = HierarchySheetDto {
+            selected_endpoints: HashMap::new(),
             terminals: vec![HierarchyTerminalDto {
                 port: port("IN"),
                 key: "module-port:IN".into(),
@@ -812,5 +828,70 @@ mod review_tests {
         module.layout.wires[0].points[1].x = 99.0;
         let points = connectivity_points(&[], Some(&hierarchy));
         assert!(persisted_nets(&points, &module.layout.wires[..1], &[], &[]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod bus_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn split_port_anchors_preserve_selections_only_while_wired() {
+        let mut p = Project::new("bus");
+        let top = p.schematic.top_module_id.clone();
+        let port = json!({"id":"p","name":"DATA","direction":"bidirectional","signal_type":"digital","width":4,"required":true});
+        p.schematic.modules.insert(
+            "child".into(),
+            serde_json::from_value(json!({
+                "id":"child","name":"Child","ports":[port],"layout":{}
+            }))
+            .unwrap(),
+        );
+        p.schematic.modules.insert(top.clone(),serde_json::from_value(json!({
+            "id":top,"name":"Parent","ports":[port],
+            "instances":[{"id":"u","refdes":"U","module_id":"child"}],
+            "layout":{
+                "instances":{"u":{"x":600,"y":100,"width":300,"height":200}},
+                "labels":{"module-port:p[0:1]":{"x":100,"y":160},"instance-port:u:p[2:3]":{"x":0,"y":60},
+                          "module-port:p[2]":{"x":100,"y":220},"instance-port:u:p[1]":{"x":0,"y":120}},
+                "wires":[{"id":"range","points":[{"x":100,"y":160},{"x":600,"y":160}]},
+                         {"id":"bit","points":[{"x":100,"y":220},{"x":600,"y":220}]}]
+            }
+        })).unwrap());
+        p.schematic.synchronize_legacy_view_from_top();
+        assert!(refresh_geometric_nets(&mut p, &HashMap::new()));
+        let pairs = |p: &Project| {
+            let mut nets: Vec<_> = p.schematic.modules[&top]
+                .nets
+                .iter()
+                .map(|n| {
+                    let mut ends: Vec<_> = n
+                        .endpoints
+                        .iter()
+                        .map(crate::sheet::hierarchy::endpoint_link_key)
+                        .collect();
+                    ends.sort();
+                    ends.join(" ")
+                })
+                .collect();
+            nets.sort();
+            nets
+        };
+        assert_eq!(
+            pairs(&p),
+            [
+                "instance:u:p[1] module:p[2]",
+                "instance:u:p[2:3] module:p[0:1]"
+            ]
+        );
+        let mut p: Project = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        assert!(!refresh_geometric_nets(&mut p, &HashMap::new()));
+        p.schematic.layout.wires.pop();
+        assert!(refresh_geometric_nets(&mut p, &HashMap::new()));
+        assert_eq!(pairs(&p), ["instance:u:p[2:3] module:p[0:1]"]);
+        p.schematic.layout.wires.clear();
+        assert!(refresh_geometric_nets(&mut p, &HashMap::new()));
+        assert!(pairs(&p).is_empty());
     }
 }

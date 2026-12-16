@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import { instancePortPlacementKey, type HierarchyCanvasModel } from './hierarchyCanvas';
+import { instancePortPlacementKey, portCaption, type HierarchyCanvasModel } from './hierarchyCanvas';
 import { modulePortMarkerPath, truncateLabel } from './schematicHelpers';
 import type { useCanvasInteraction } from './useCanvasInteraction';
 import type { useInstancePortPlacementDrag } from './useInstancePortPlacementDrag';
@@ -125,7 +125,7 @@ export function SchematicModuleInstances(props: Props) {
                 y={nameY}
                 textAnchor={vertical?'middle':port.side === 'left' ? 'start' : 'end'}
               >
-                {truncateLabel(port.width === 1 ? port.name : `${port.name}[${port.width}]`, 14)}
+                {truncateLabel(port.width === 1 ? port.name : portCaption(port), 14)}
               </text>
               <title>{port.name} · {port.direction} · {port.signal_type} · {port.width} bit</title>
             </g>
