@@ -1,6 +1,6 @@
 ---
 title: LTS & License
-description: LTS notes and summary of the AIR-eda Source-Available License 1.0.
+description: Commercial use of current source, branding, earlier releases and third-party materials.
 ---
 
 ## v0.1.50 LTS
@@ -14,19 +14,22 @@ Maintenance prioritizes critical bugs, security fixes and project compatibility.
 
 ---
 
-## License (AIR-eda Source-Available License 1.0)
+## Current source
 
-All source code is public on [GitHub](https://github.com/bolitecenv/air-eda-source). Key terms:
+Individuals and companies may use AIR-eda's original code, documentation, MCP tools and Skills commercially under either [MIT](https://github.com/bolitecenv/air-eda-source/blob/main/LICENSE-MIT) or [Apache-2.0](https://github.com/bolitecenv/air-eda-source/blob/main/LICENSE-APACHE). No separate commercial contract is required.
 
-| Scope | Terms |
+| Use | Conditions |
 | --- | --- |
-| **Individuals** | Free to use, copy, modify, and redistribute on your own behalf—including commercially (freelance design, selling manufactured boards, or distributing modified builds). |
-| **Companies (non-commercial)** | Free for non-commercial use. |
-| **Companies (commercial)** | Commercial use by companies requires separate permission from the AIR-eda rights holders. |
-| **Redistribution & derivatives** | Include the full license and copyright notices. When distributing a modified build or offering it as a service, identify AIR-eda as the source where users can see it. |
-| **No warranty** | Provided as-is without warranty. |
+| In-house design, consulting and board sales | Using AIR-eda alone requires no credit on boards or Gerber files. |
+| MIT redistribution | Keep the copyright and permission notices in copies or substantial portions of the software. |
+| Apache-2.0 redistribution | Include the license, mark changed files and preserve applicable notices, including attribution from NOTICE. |
+| Public forks | Use your own name and logo. See [LICENSE-BRAND](https://github.com/bolitecenv/air-eda-source/blob/main/LICENSE-BRAND) for the name, logo and app icon. |
 
-Read the complete terms in [LICENSE](https://github.com/bolitecenv/air-eda-source/blob/main/LICENSE).
+See [scope](https://github.com/bolitecenv/air-eda-source/blob/main/LICENSE) and the [asset inventory](https://github.com/bolitecenv/air-eda-source/blob/main/ATTRIBUTION.md).
+
+## Previously published packages
+
+[v0.2.0](https://github.com/bolitecenv/air-eda-source/blob/v0.2.0/LICENSE) and [v0.1.50 LTS](https://github.com/bolitecenv/air-eda-source/blob/v0.1.50/LICENSE) retain their original terms, which require separate permission for corporate commercial use. To use the new terms, build from the updated source or use a distribution that includes the new licenses.
 
 ---
 

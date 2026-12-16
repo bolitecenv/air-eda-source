@@ -1,6 +1,6 @@
 ---
 title: LTS とライセンス
-description: LTS 版の注意事項および AIR-eda ソース公開版 利用許諾条件 1.0 の要点。
+description: 現行ソースの商用利用、ブランド、旧配布版と第三者素材の条件。
 ---
 
 ## 長期サポート版（`v0.1.50 LTS`）の注意点
@@ -14,19 +14,22 @@ description: LTS 版の注意事項および AIR-eda ソース公開版 利用�
 
 ---
 
-## ライセンス（AIR-eda ソース公開版 利用許諾条件 1.0）
+## 現行ソースの利用条件
 
-ソースコードはすべて [GitHub](https://github.com/bolitecenv/air-eda-source) で公開しています。利用条件は次の通りです。
+個人・企業ともに、AIR-eda の自作コード、文書、MCP、Skills を [MIT](https://github.com/bolitecenv/air-eda-source/blob/main/LICENSE-MIT) または [Apache-2.0](https://github.com/bolitecenv/air-eda-source/blob/main/LICENSE-APACHE) のいずれかで利用できます。商用利用に個別契約は不要です。
 
-| 対象 | 条件 |
+| 利用場面 | 条件 |
 | --- | --- |
-| **個人** | 営利・非営利を問わず無償で使用・複製・改変・公衆送信・再配布できます（個人事業での設計、基板販売、改変版配布を含む）。 |
-| **企業（非商用）** | 非商用目的であれば無償で利用できます。 |
-| **企業（商用）** | 商用利用には AIR-eda の権利者からの別途許諾が必要です。 |
-| **再配布・派生版** | 再配布時は本条件全文と著作権表示を添付してください。改変版を配布・サービス提供する場合は、元が AIR-eda である旨を確認できる場所に表示してください。 |
-| **無保証** | 現状のまま提供され、権利者は損害の責任を負いません。 |
+| 社内設計・受託開発・基板販売 | AIR-eda を使ったことによる基板や Gerber への表示義務はありません。 |
+| MIT で再配布 | ソフトウェアの複製や実質的な部分に著作権表示と許諾文を残します。 |
+| Apache-2.0 で再配布 | ライセンス全文を添付し、変更ファイルに変更を明記します。該当する著作権表示や NOTICE の帰属表示を維持します。 |
+| 派生製品の公開 | 独自の製品名とロゴを使います。AIR-eda の名称・ロゴ・アプリアイコンの使用条件は [LICENSE-BRAND](https://github.com/bolitecenv/air-eda-source/blob/main/LICENSE-BRAND) を参照してください。 |
 
-全文は [LICENSE](https://github.com/bolitecenv/air-eda-source/blob/main/LICENSE) を参照してください。
+[適用範囲](https://github.com/bolitecenv/air-eda-source/blob/main/LICENSE)と[素材別の権利表示](https://github.com/bolitecenv/air-eda-source/blob/main/ATTRIBUTION.md)もご確認ください。
+
+## すでに公開された配布版
+
+[v0.2.0](https://github.com/bolitecenv/air-eda-source/blob/v0.2.0/LICENSE) と [v0.1.50 LTS](https://github.com/bolitecenv/air-eda-source/blob/v0.1.50/LICENSE) には各版の同梱条件が適用されます。これらの版の企業による商用利用には別途許諾が必要です。新しい条件で使うには、変更を含むソースからビルドするか、新条件を同梱した配布版を使用してください。
 
 ---
 

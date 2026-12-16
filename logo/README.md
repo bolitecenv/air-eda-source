@@ -14,3 +14,5 @@ Official brand mark assets shared across the desktop app, web UI, and GitHub Pag
 | Background | `#22533e` |
 | Package & pins | `#f4f6ff` |
 | Copper trace & pad | `#e6b774` |
+
+The marks in this directory are covered by [LICENSE-BRAND](../LICENSE-BRAND).

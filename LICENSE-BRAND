@@ -1,0 +1,43 @@
+AIR-eda Brand License 1.0
+SPDX-License-Identifier: LicenseRef-AIR-eda-Brand
+Copyright (c) 2026 AIR-eda contributors
+
+1. Scope
+
+This license covers the AIR-eda name as a product or service mark, the
+AIR-eda logo and application icon, and the branded artwork identified in
+ATTRIBUTION.md, including reproductions of those marks. It does not cover
+program code, ordinary interface controls or generic UI icons. The code
+licenses apply independently, including to code that displays the marks.
+
+2. Permitted uses
+
+You may use, build and run AIR-eda with its branding, including for paid
+work. You may share unaltered official releases and mirror the unmodified
+source with its notices. You may retain and adapt the artwork for internal
+builds, development, testing and contributions to AIR-eda.
+
+You may identify AIR-eda accurately in text, including in attribution,
+compatibility statements and descriptions of forks. You may illustrate
+reviews, documentation, teaching and demonstrations with screenshots or
+recordings of AIR-eda. Do not imply official sponsorship or endorsement.
+
+3. Other uses
+
+Obtain prior written permission from the AIR-eda brand owners before
+marketing or distributing a modified product or operating a third-party
+service under the AIR-eda name or marks, or distributing the artwork on
+its own or as part of another product. For a public fork, choose your own
+product name and replace the brand artwork. Keep the notices required by
+your chosen code license. You may distribute the code commercially under
+that license without using the marks.
+
+To request permission, open an issue at
+https://github.com/bolitecenv/air-eda-source/issues
+
+4. Limitations
+
+Other rights are reserved. Nothing here limits rights under applicable
+law or permissions already granted for earlier copies. Third-party marks
+belong to their respective owners. Brand materials are supplied as is,
+without warranty or liability to the extent allowed by law.

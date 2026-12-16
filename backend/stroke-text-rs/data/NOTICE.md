@@ -1,6 +1,6 @@
 # Font data
 
-The code of this crate is MIT licensed, like the rest of AIR-eda. The font
+Original crate code is MIT OR Apache-2.0. See LICENSE-WHATWG for the generated JIS data. The font
 data in this directory keeps its own terms. Its files are kept byte-identical
 to the source distributions listed below.
 

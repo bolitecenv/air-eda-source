@@ -18,7 +18,8 @@ async function main() {
     throw new Error('Usage: node build.cjs <server-bundle-directory> <version> <output-directory> [built-mcp-directory]');
   }
   const exe = process.platform === 'win32' ? 'air-eda.exe' : 'air-eda';
-  for (const name of [exe, 'LICENSE', 'ThirdPartyNotices']) {
+  for (const name of [exe, 'LICENSE', 'LICENSE-MIT', 'LICENSE-APACHE', 'LICENSE-BRAND',
+    'NOTICE', 'ATTRIBUTION.md', 'THIRD-PARTY-LICENSES.txt', 'ThirdPartyNotices']) {
     fs.accessSync(path.join(server, name));
   }
   for (const name of ['dist/index.js', 'dist/circuitSimWorker.js', 'generated/circuit-sim.wasm',

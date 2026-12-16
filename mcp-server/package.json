@@ -1,6 +1,7 @@
 {
   "name": "air-eda-mcp",
   "version": "0.1.0",
+  "license": "(MIT OR Apache-2.0)",
   "private": true,
   "type": "module",
   "description": "MCP server for AIR-eda: schematic design, parts/library search, and ERC/DRC over the api-rs HTTP API.",

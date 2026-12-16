@@ -22,3 +22,12 @@ code belong in the private repository.
 Desktop and local-server releases use a version tag (`vMAJOR.MINOR.PATCH`) on
 the main branch's history. Ordinary source commits run CI independently of
 installer publication.
+
+## Licensing contributions
+
+Submit original code, documentation and Skills under both the MIT and
+Apache-2.0 licenses so recipients can choose either. Submit brand artwork
+under [LICENSE-BRAND](LICENSE-BRAND). Only contribute material you are
+authorized to license. Identify third-party work, preserve its notices and
+update [ATTRIBUTION.md](ATTRIBUTION.md) when adding assets or changing their
+origin. See [LICENSE](LICENSE) for the boundaries between these categories.

@@ -2,7 +2,7 @@
 name = "emc-fdtd-rs"
 version = "0.1.0"
 edition.workspace = true
-license-file.workspace = true
+license.workspace = true
 description = "Bare-PCB radiation by FDTD and near-to-far-field transformation: PEC copper sheets, layered dielectrics, a lumped port, CPML. Pure Rust."
 
 [dependencies]

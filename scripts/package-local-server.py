@@ -14,7 +14,7 @@ def notices(dest):
     copy_licenses(library, dest / 'KiCad')
     copy_licenses(library.parent / 'registry', dest / 'air-eda-libraries')
     fonts = ROOT / 'backend/stroke-text-rs/data'
-    for name in ('NOTICE.md', 'hershey/hershey.txt', 'kst32b/KST32B.MAN', 'kst32b/KST32B.RDM'):
+    for name in ('NOTICE.md', 'LICENSE-WHATWG', 'hershey/hershey.txt', 'kst32b/KST32B.MAN', 'kst32b/KST32B.RDM'):
         target = dest / 'fonts' / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(fonts / name, target)
@@ -31,8 +31,16 @@ def notices(dest):
     ], cwd=ROOT / 'backend'))
     for package in metadata['packages']:
         if package['source']:
-            copy_licenses(Path(package['manifest_path']).parent,
-                          dest / 'crates' / (package['name'] + '-' + package['version']))
+            name = package['name'] + '-' + package['version']
+            target = dest / 'crates' / name
+            copy_licenses(Path(package['manifest_path']).parent, target)
+            if not target.exists():
+                supplement = name
+                if package['name'] in ('winapi-i686-pc-windows-gnu', 'winapi-x86_64-pc-windows-gnu'):
+                    supplement = 'winapi-gnu-' + package['version']
+                copy_licenses(ROOT / 'third-party' / supplement, target)
+            if not target.exists():
+                raise RuntimeError(f'Missing license material for {name}')
 
 
 def copy_licenses(source, dest):
@@ -56,7 +64,9 @@ def main():
         bundle = Path(tmp) / name
         bundle.mkdir()
         shutil.copy2(args.binary, bundle / exe)
-        shutil.copyfile(ROOT / 'LICENSE', bundle / 'LICENSE')
+        for filename in ('LICENSE', 'LICENSE-MIT', 'LICENSE-APACHE', 'LICENSE-BRAND',
+                         'NOTICE', 'ATTRIBUTION.md', 'THIRD-PARTY-LICENSES.txt'):
+            shutil.copyfile(ROOT / filename, bundle / filename)
         notices(bundle / 'ThirdPartyNotices')
         archive = shutil.make_archive(str(args.output.resolve() / name),
                                       'gztar' if args.platform == 'linux-x64' else 'zip', tmp, name)

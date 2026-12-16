@@ -4,13 +4,13 @@
 
 # AIR-eda
 
-**AI-Native EDA — Open-Source (Source-Available) Local EDA Built in Rust**
+**AI-Native EDA — Open-Source Local EDA Built in Rust**
 
 [Website](https://bolitecenv.github.io/air-eda-source/en/) · [Docs](https://bolitecenv.github.io/air-eda-source/en/docs/overview/) · [Releases](https://github.com/bolitecenv/air-eda-source/releases) · [日本語](README.ja.md)
 
 [![Status: Stable](https://img.shields.io/badge/status-stable-1b4d3e?style=flat-square)](https://github.com/bolitecenv/air-eda-source/releases)
 [![Built in Rust](https://img.shields.io/badge/built%20in-Rust%20%2B%20WASM-343e39?style=flat-square)](backend/Cargo.toml)
-[![License: Source-Available](https://img.shields.io/badge/license-source--available-b4622a?style=flat-square)](LICENSE)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-247452?style=flat-square)](LICENSE)
 
 <br />
 
@@ -112,6 +112,11 @@ bash scripts/test-projects.sh
 
 ## License
 
-- **AIR-eda**: [AIR-eda Source-Available License 1.0](LICENSE) — free for individuals (including commercial use); corporate commercial use requires separate permission; derivatives must credit AIR-eda.
+**Individuals and companies can use this source commercially.** Choose [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) for AIR-eda's original code, documentation, MCP tools and Skills. Follow the chosen license when redistributing. Boards and manufacturing files need no AIR-eda credit merely because you designed them with the editor.
+
+The [new terms](LICENSE) cover this revision and distributions made under them. Existing [v0.2.0](https://github.com/bolitecenv/air-eda-source/blob/v0.2.0/LICENSE) and [v0.1.50 LTS](https://github.com/bolitecenv/air-eda-source/blob/v0.1.50/LICENSE) downloads keep the licenses shipped with them.
+
+- The name, logo and app icon are covered by [LICENSE-BRAND](LICENSE-BRAND). Use your own branding for a distributed fork.
+- See [ATTRIBUTION.md](ATTRIBUTION.md) and [third-party licenses](THIRD-PARTY-LICENSES.txt) for material with separate terms.
 - **KiCad libraries & 3D models**: **CC BY-SA 4.0 with the KiCad design exception** ([NOTICE](backend/api-rs/src/local/kicad/NOTICE.txt) · [LICENSE-KiCad](backend/api-rs/src/local/kicad/LICENSE-KiCad.md)).
 - **Bundled fonts**: [backend/stroke-text-rs/data/NOTICE.md](backend/stroke-text-rs/data/NOTICE.md).

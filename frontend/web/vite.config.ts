@@ -1,10 +1,17 @@
 /// <reference types="vitest" />
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), {
     name: 'oss-entry',
+    generateBundle() {
+      for (const fileName of ['LICENSE-MIT', 'LICENSE-APACHE', 'LICENSE-BRAND', 'NOTICE',
+        'ATTRIBUTION.md', 'THIRD-PARTY-LICENSES.txt']) {
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(new URL('../../' + fileName, import.meta.url)) });
+      }
+    },
     transformIndexHtml: {
       order: 'pre',
       handler: (html) => mode === 'oss' ? html.replace('/src/main.tsx', '/src/local/main.tsx') : html,

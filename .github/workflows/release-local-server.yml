@@ -53,6 +53,9 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           cmp ../../LICENSE dist-oss/LICENSE.txt
+          for name in LICENSE-MIT LICENSE-APACHE LICENSE-BRAND NOTICE ATTRIBUTION.md THIRD-PARTY-LICENSES.txt; do
+            cmp "../../$name" "dist-oss/$name"
+          done
           tar -czf "$RUNNER_TEMP/local-web.tar.gz" dist-oss src/simulation/generated/circuit-sim.wasm
       - uses: actions/upload-artifact@v4
         with:

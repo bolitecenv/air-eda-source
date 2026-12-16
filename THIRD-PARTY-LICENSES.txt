@@ -1,0 +1,48 @@
+AIR-eda third-party license guide
+
+Read ATTRIBUTION.md for library data, fonts, samples and branding. The
+following source references correspond to the versions in the lockfiles.
+The applicable license texts and notices remain with each dependency.
+The server package collects notices under ThirdPartyNotices. Desktop also
+ships the MCP dependencies in mcp/node_modules and Electron's own notices.
+
+Web editor (frontend/web/package-lock.json)
+  React, React DOM, scheduler, loose-envify, js-tokens and Three.js: MIT.
+  occt-import-js 0.0.23: LGPL-2.1, including its WebAssembly distribution.
+  Source and build instructions for the upstream library:
+  https://github.com/kovacsv/occt-import-js/tree/c2148e54b456b571238d35cac037d304053d64b2
+  Preserve the library terms, including the ability to modify the library
+  and reverse engineer for debugging such modifications. Rebuild the web
+  editor with a replacement library using npm run build in frontend/web.
+
+MCP (mcp-server/package-lock.json)
+  @modelcontextprotocol/core and server: Apache-2.0.
+  @resvg/resvg-js 2.6.2 and platform bindings: MPL-2.0.
+  Source for these unmodified packages is available at
+  https://github.com/yisibl/resvg-js/tree/9ca058462ac529120c8cc84ddcd6fef644cc5406
+  https://www.mozilla.org/MPL/2.0/
+
+Backend (backend/Cargo.lock)
+  See ThirdPartyNotices/crates for dependency notices by crate and version.
+  The Rust toolchain and upstream libraries are not covered by the AIR-eda
+  licensing change.
+
+Desktop and site (desktop/package-lock.json and site/package-lock.json)
+  Electron and Chromium include their own license notices. Site build tools
+  such as sharp and libvips have independent terms. Build dependencies and
+  alternate platform packages in lockfiles need not ship in every release.
+
+For a versioned inventory of dependency license declarations in the source
+checkout, run python3 scripts/license-inventory.py with Cargo installed.
+
+Rust notice supplements (third-party/ in the source tree)
+  The crates below omit a license file from their published crate archives.
+  We distribute the upstream MIT text for each, choosing MIT where offered.
+  i_key_sort 0.11.0
+    https://github.com/iShape-Rust/iKeySort/blob/d8c914dc29afd4d4824dacd2c134dbc16168e78c/LICENSE
+  i_overlay 9.0.1
+    https://github.com/iShape-Rust/iOverlay/blob/7a9e659a0355af272cb26383be169557a78e5ea4/LICENSE-MIT
+  valuable 0.1.1
+    https://github.com/tokio-rs/valuable/blob/9efc29b6e58cef28f6566a47aa7e142a55fead77/LICENSE
+  winapi-i686-pc-windows-gnu and winapi-x86_64-pc-windows-gnu 0.4.0
+    https://github.com/retep998/winapi-rs/blob/0.3.9/LICENSE-MIT

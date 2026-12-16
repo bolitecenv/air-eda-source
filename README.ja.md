@@ -4,13 +4,13 @@
 
 # AIR-eda
 
-**AI nativeなEDA — OSS（ソース公開版）の Rust 製ローカル EDA**
+**AI nativeなEDA — Rust 製のオープンソース・ローカル EDA**
 
 [紹介ページ](https://bolitecenv.github.io/air-eda-source/) · [ドキュメント](https://bolitecenv.github.io/air-eda-source/docs/overview/) · [リリース](https://github.com/bolitecenv/air-eda-source/releases) · [English](README.md)
 
 [![Status: Stable](https://img.shields.io/badge/status-stable-1b4d3e?style=flat-square)](https://github.com/bolitecenv/air-eda-source/releases)
 [![Built in Rust](https://img.shields.io/badge/built%20in-Rust%20%2B%20WASM-343e39?style=flat-square)](backend/Cargo.toml)
-[![License: Source-Available](https://img.shields.io/badge/license-source--available-b4622a?style=flat-square)](LICENSE)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-247452?style=flat-square)](LICENSE)
 
 <br />
 
@@ -112,6 +112,11 @@ bash scripts/test-projects.sh
 
 ## 利用条件
 
-- **AIR-eda 本体**：[AIR-eda ソース公開版 利用許諾条件 1.0](LICENSE) — 個人は商用を含め無償利用・改変・再配布可。企業の商用利用には別途許諾が必要。派生版は由来表示が必要。
+**個人・企業ともに商用利用できます。** このリポジトリの自作コード、ドキュメント、MCP、Skills は [MIT](LICENSE-MIT) または [Apache-2.0](LICENSE-APACHE) のいずれかを選んで利用・改変・再配布できます。再配布時には選択したライセンスに従ってください。設計した基板や製造データに AIR-eda の表示は不要です。
+
+[適用範囲](LICENSE)はこの変更を含むソースとその条件で提供する配布物です。公開済みの [v0.2.0](https://github.com/bolitecenv/air-eda-source/blob/v0.2.0/LICENSE) と [v0.1.50 LTS](https://github.com/bolitecenv/air-eda-source/blob/v0.1.50/LICENSE) には各版の同梱条件が適用されます。
+
+- **製品名・ロゴ・アプリアイコン**は [LICENSE-BRAND](LICENSE-BRAND) の対象です。派生製品は独自の名称とロゴで配布してください。
+- **第三者の素材・依存ライブラリー**の条件は [ATTRIBUTION.md](ATTRIBUTION.md) と [第三者ライセンス一覧](THIRD-PARTY-LICENSES.txt) を参照してください。
 - **KiCad 由来部品・3D モデル**：**CC BY-SA 4.0（KiCad の設計例外付き）**（[NOTICE](backend/api-rs/src/local/kicad/NOTICE.txt) · [LICENSE-KiCad](backend/api-rs/src/local/kicad/LICENSE-KiCad.md)）。
 - **同梱フォント**：[backend/stroke-text-rs/data/NOTICE.md](backend/stroke-text-rs/data/NOTICE.md)。
