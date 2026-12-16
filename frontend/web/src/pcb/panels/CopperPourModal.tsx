@@ -1,3 +1,4 @@
+import { useLabel } from '../../common/labels';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useText } from '../../common/language';
 import { layerColor } from '../pcbHelpers';
@@ -52,6 +53,7 @@ let lastOutlineMode: PourOutlineMode = 'rectangle';
 /// KiCad's zone properties are. The pour itself — outline, clearances, thermal
 /// spokes — is computed by the server; this only collects what to ask for.
 export function CopperPourModal(props: Props) {
+  const labelText = useLabel();
   const uiText = useText();
   const [applying, setApplying] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -107,7 +109,7 @@ export function CopperPourModal(props: Props) {
           <label className="pcb-pour-field">
             <span>{uiText('ネット', 'Net')}</span>
             <select value={net} onChange={(event) => set({ net: event.target.value })} disabled={props.netNames.length === 0}>
-              {props.netNames.length === 0 ? <option value="">(no nets)</option> : null}
+              {props.netNames.length === 0 ? <option value="">{labelText('noNets')}</option> : null}
               {props.netNames.map((name) => (
                 <option key={name} value={name}>{name}</option>
               ))}

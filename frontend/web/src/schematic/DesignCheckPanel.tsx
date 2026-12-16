@@ -1,5 +1,7 @@
+import { diagnosticMessage, diagnosticHint, schematicCheckLabel } from '../common/diagnostics';
+import { useLabel } from '../common/labels';
 import { useEffect, useMemo, useState } from 'react';
-import { useText } from '../common/language';
+import { useLanguage, useText } from '../common/language';
 import { HelpTip } from '../pcb/HelpTip';
 import { DrcCounts } from '../pcb/PcbDrcPanel';
 import type { DesignCheckIssueDto } from './types';
@@ -47,10 +49,6 @@ function severityPillClass(severity: 'error' | 'warning' | 'info'): string {
   return 'pcb-dfm-pill-info';
 }
 
-function formatCodeLabel(code: string): string {
-  return code.replace(/^(ERC|DRC|HIER|SCH)_/, '').replace(/_/g, ' ');
-}
-
 function hasJumpTarget(issue: DesignCheckIssueDto): boolean {
   const loc = issue.location;
   if (!loc) return false;
@@ -63,7 +61,9 @@ function hasJumpTarget(issue: DesignCheckIssueDto): boolean {
 
 /// Design-check results drawer docked on the right edge, matching the PCB DRC panel.
 export function DesignCheckPanel(props: Props) {
+  const labelText = useLabel();
   const uiText = useText();
+  const language = useLanguage();
   const [collapsedCodes, setCollapsedCodes] = useState<Set<string>>(() => new Set());
 
   const groups = useMemo<IssueGroup[]>(() => {
@@ -81,13 +81,13 @@ export function DesignCheckPanel(props: Props) {
           existing.highestSeverity = issue.severity;
         }
         if (!existing.hint && issue.hint) {
-          existing.hint = issue.hint;
+          existing.hint = diagnosticHint(issue, language);
         }
       } else {
         byCode.set(issue.code, {
           code: issue.code,
-          label: formatCodeLabel(issue.code),
-          hint: issue.hint ?? undefined,
+          label: schematicCheckLabel(issue.code, language),
+          hint: diagnosticHint(issue, language),
           highestSeverity: issue.severity,
           entries: [entry],
         });
@@ -97,7 +97,7 @@ export function DesignCheckPanel(props: Props) {
     return Array.from(byCode.values()).sort(
       (a, b) => SEVERITY_RANK[a.highestSeverity] - SEVERITY_RANK[b.highestSeverity] || a.code.localeCompare(b.code),
     );
-  }, [props.issues, props.severityFilter]);
+  }, [props.issues, props.severityFilter, language]);
 
   useEffect(() => {
     const collapsed = new Set<string>();
@@ -140,10 +140,10 @@ export function DesignCheckPanel(props: Props) {
     <div
       className="pcb-drc-popover pcb-drc-popover-dfm pcb-drc-popover-pcba project-light schematic-drc-panel"
       role="region"
-      aria-label="Design check"
+      aria-label={labelText('checkDesign')}
     >
       <header className="pcb-drc-head">
-        <span className="pcb-drc-title">Design Check</span>
+        <span className="pcb-drc-title">{labelText('designCheck')}</span>
         {props.hasRun ? <DrcCounts errors={errors} warnings={warnings} /> : null}
         <span className="pcb-drc-head-spacer" />
         <button
@@ -270,11 +270,11 @@ export function DesignCheckPanel(props: Props) {
                                   type="button"
                                   className={`pcb-pcba-row schematic-drc-row ${active ? 'pcb-pcba-row-active' : ''}`}
                                   onClick={() => props.onSelectIssue(issue, index)}
-                                  title={issue.hint ?? issue.message}
+                                  title={diagnosticHint(issue, language) ?? diagnosticMessage(issue, language)}
                                 >
                                   <span className={`pcb-dfm-dot pcb-dfm-dot-${issue.severity}`} />
                                   {target ? <span className="pcb-pcba-target">{target}</span> : null}
-                                  <span className="schematic-drc-message">{issue.message}</span>
+                                  <span className="schematic-drc-message">{diagnosticMessage(issue, language)}</span>
                                   <span className="pcb-pcba-arrow">{jumpable ? '›' : ''}</span>
                                 </button>
                               </li>

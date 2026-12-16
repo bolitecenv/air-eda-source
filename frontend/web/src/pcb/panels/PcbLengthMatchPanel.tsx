@@ -1,9 +1,11 @@
+import { useLabel } from '../../common/labels';
 import { useText } from '../../common/language';
 import type { usePcbController } from '../usePcbController';
 
 type Controller = ReturnType<typeof usePcbController>;
 
 export function PcbLengthMatchPanel({ controller }: { controller: Controller }) {
+  const labelText = useLabel();
   const uiText = useText();
   const { meander, setMeander } = controller;
   const pitch = Number(meander.spacing_mm);
@@ -37,7 +39,7 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
           />
         </label>
         <label className="pcb-setting-row" htmlFor="pcb-tune-tolerance">
-          <span>Tolerance (mm)</span>
+          <span>{labelText('toleranceMm')}</span>
           <input
             id="pcb-tune-tolerance"
             className="pcb-text-input"
@@ -91,27 +93,27 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
           {uiText('短いネットの直線ランにミアンダ（蛇行）を挿入して、グループ内で長さを揃えます。', 'Inserts meanders on straight segments of shorter nets to equalize lengths within the group.')}
         </p>
         <label className="pcb-setting-row" htmlFor="pcb-length-nets">
-          <span>Nets</span>
+          <span>{labelText('nets')}</span>
           <input
             id="pcb-length-nets"
             className="pcb-text-input"
             value={controller.lengthMatchNets}
             onChange={(event) => controller.setLengthMatchNets(event.target.value)}
-            placeholder="prefix or comma list (e.g. SD_)"
+            placeholder={labelText('prefixOrCommaListE')}
           />
         </label>
         <label className="pcb-setting-row" htmlFor="pcb-length-target">
-          <span>Target (mm)</span>
+          <span>{labelText('targetMm')}</span>
           <input
             id="pcb-length-target"
             className="pcb-text-input"
             value={controller.lengthMatchTarget}
             onChange={(event) => controller.setLengthMatchTarget(event.target.value)}
-            placeholder="auto = longest"
+            placeholder={labelText('autoLongest')}
           />
         </label>
         <label className="pcb-setting-row" htmlFor="pcb-length-tolerance">
-          <span>Tolerance (mm)</span>
+          <span>{labelText('toleranceMm')}</span>
           <input
             id="pcb-length-tolerance"
             className="pcb-text-input"
@@ -228,7 +230,7 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
             className="pcb-text-input"
             value={controller.diffPairManual}
             onChange={(event) => controller.setDiffPairManual(event.target.value)}
-            placeholder="ex: USB_D_P,USB_D_N"
+            placeholder={labelText('exUSBDPUSB')}
             title={uiText('カンマ区切りのネット名。2個ずつが1ペアになります（ペア検出後に反映）', 'Comma-separated net names paired two at a time (applied after pair detection)')}
           />
         </label>
@@ -244,7 +246,7 @@ export function PcbLengthMatchPanel({ controller }: { controller: Controller }) 
             />
           </label>
           <label className="pcb-setting-row" htmlFor="pcb-diff-tolerance">
-            <span>Tolerance (mm)</span>
+            <span>{labelText('toleranceMm')}</span>
             <input
               id="pcb-diff-tolerance"
               className="pcb-text-input"

@@ -1,3 +1,4 @@
+import { describeFailure } from '../../common/messages';
 import { useEffect, useRef, useState } from 'react';
 import { useText } from '../../common/language';
 import { LocalBoardCompute } from '../compute/localBoardCompute';
@@ -109,7 +110,7 @@ export function usePcbAutoRoute({
       const { result, board } = await compute.current.commit<{ placed: number; skipped_unresolved: string[] }>(projectId, { kind: 'auto_place', options: { replace: true } });
       if (run !== generation.current) return;
       applyServerBoard(board, uiText(`自動配置完了: ${result.placed} 部品`, `Auto-placement finished: ${result.placed} parts`));
-    } catch (error) { if (run === generation.current) setStatus(uiText(`自動配置に失敗: ${(error as Error).message}`, `Auto-placement failed: ${(error as Error).message}`)); }
+    } catch (error) { if (run === generation.current) setStatus(uiText(`自動配置に失敗: ${describeFailure('ja', error)}`, `Auto-placement failed: ${describeFailure('en', error)}`)); }
     finally { if (run === generation.current) setAutoRouteRunning(false); }
   };
 
@@ -270,7 +271,7 @@ export function usePcbAutoRoute({
     } catch (error) {
       nativeRunning.current = false;
       if (run === generation.current) {
-        const errorMessage = uiText(`自動配線に失敗: ${(error as Error).message}`, `Auto-route failed: ${(error as Error).message}`);
+        const errorMessage = uiText(`自動配線に失敗: ${describeFailure('ja', error)}`, `Auto-route failed: ${describeFailure('en', error)}`);
         if ((error as Error).name === 'AbortError') {
           setAutoRouteProgress(null);
         } else {

@@ -5,7 +5,7 @@ import type { ModulePortDto } from './types';
 export { normalizeRotation };
 export const toPath = pathFromPoints;
 
-export function renderUnresolvedSymbol() {
+export function renderUnresolvedSymbol(label: string) {
   return (
     <g>
       <rect
@@ -20,7 +20,7 @@ export function renderUnresolvedSymbol() {
         strokeDasharray="4 3"
       />
       <text x="60" y="24" textAnchor="middle" fontSize="11" fill="#94a3b8">
-        シンボル未取得
+        {label}
       </text>
     </g>
   );

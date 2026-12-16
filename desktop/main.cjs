@@ -15,8 +15,17 @@ let editor;
 let quitting = false;
 let pendingZipPath = null;
 
+// The local server port can change on every launch, so localStorage alone
+// cannot carry the user's display language across desktop sessions.
+const languagePath = path.join(app.getPath('userData'), 'display-language');
+let displayLanguage;
+try {
+  const value = fs.readFileSync(languagePath, 'utf8');
+  if (value === 'ja' || value === 'en') displayLanguage = value;
+} catch { /* First launch uses the editor preference. */ }
+
 function isJapanese() {
-  return app.getLocale().startsWith('ja');
+  return displayLanguage ? displayLanguage === 'ja' : app.getLocale().startsWith('ja');
 }
 
 function fail(message) {
@@ -198,6 +207,19 @@ function buildAppMenu(origin, window) {
     }
   };
 
+  // Electron localizes role-only items to the OS. Explicit captions keep
+  // their native shortcuts and actions while following the editor locale.
+  const roleLabels = {
+    services: ['サービス', 'Services'], hide: ['AIR-eda を隠す', 'Hide AIR-eda'],
+    hideOthers: ['ほかを隠す', 'Hide Others'], unhide: ['すべてを表示', 'Show All'],
+    quit: ['AIR-eda を終了', 'Quit AIR-eda'], close: ['閉じる', 'Close'],
+    undo: ['元に戻す', 'Undo'], redo: ['やり直す', 'Redo'], cut: ['切り取り', 'Cut'],
+    copy: ['コピー', 'Copy'], paste: ['貼り付け', 'Paste'], delete: ['削除', 'Delete'],
+    selectAll: ['すべて選択', 'Select All'], togglefullscreen: ['フルスクリーン切替', 'Toggle Full Screen'],
+    reload: ['再読み込み', 'Reload'], forceReload: ['強制再読み込み', 'Force Reload'],
+    toggleDevTools: ['開発者ツールの切替', 'Toggle Developer Tools'],
+    minimize: ['最小化', 'Minimize'], zoom: ['拡大／縮小', 'Zoom'], front: ['すべてを手前に移動', 'Bring All to Front'],
+  };
   const template = [];
   if (process.platform === 'darwin') {
     template.push({
@@ -294,6 +316,11 @@ function buildAppMenu(origin, window) {
       ],
     });
   }
+  for (const group of template) {
+    for (const item of group.submenu) {
+      if (item.role && roleLabels[item.role]) item.label = roleLabels[item.role][ja ? 0 : 1];
+    }
+  }
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
@@ -356,6 +383,19 @@ async function openEditor(origin) {
     return theme;
   });
   buildAppMenu(origin, window);
+  ipcMain.handle('air-display-language', (event, value) => {
+    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
+    if (value === undefined) return displayLanguage;
+    if (value !== 'ja' && value !== 'en') throw new Error('Invalid display language');
+    if (value === displayLanguage) return value;
+    displayLanguage = value;
+    buildAppMenu(origin, window);
+    const temp = languagePath + '.' + process.pid;
+    fs.writeFileSync(temp, value);
+    fs.renameSync(temp, languagePath);
+    return value;
+  });
   const updater = require('./update-controller.cjs').createUpdater(window);
   ipcMain.handle('air-update', (event, action) => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||

@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useMemo, useRef } from 'react';
 import { connectedCopper, padsTouchedBy } from './routing/connectedCopper';
 import { getFootprintGeometry, transformFootprintPoint } from './footprints';
@@ -91,6 +92,7 @@ export function usePcbSelectionDetails({
   selected, selectedItems, selectedPartIds, selectItems, parts, traces, drawings, vias, livePads,
   activeTool, footprintModelMap, libraryParts, setStatus,
 }: Params) {
+  const uiText = useText();
   // Use resolved physical-pad ownership, including the hierarchy occurrence:
   // two instances of the same component can belong to different nets.
   const selectedPartNetNames = useMemo(() => {
@@ -131,7 +133,7 @@ export function usePcbSelectionDetails({
       viaIds: current.filter((item) => item.kind === 'via').map((item) => item.id),
     };
     if (seed.traceIds.length === 0 && seed.viaIds.length === 0) {
-      setStatus('配線かビアを選択してから U を押してください');
+      setStatus(uiText('配線かビアを選択してから U を押してください', 'Select a track or via before pressing U.'));
       return;
     }
     const mode = lastConnectedSelectionRef.current === selectionSignature(current) ? 'net' : 'run';

@@ -1,3 +1,5 @@
+import { useErrorText } from '../common/language';
+import { useLabel } from '../common/labels';
 import { useEffect, useMemo, useState } from 'react';
 import { WorkspaceIcon as Icon } from '../project/WorkspaceIcon';
 import { workspaceApi } from '../project/workspaceApi';
@@ -27,8 +29,8 @@ type Plan = { records: Item[]; result: Review };
 const local: Source = { place: 'pc', hosted: false };
 const message = (e: unknown) =>
   e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : String(e);
-const placeName = { pc: 'このPC', server: 'AIR-edaサーバー', project: 'プロジェクト内' };
-const kindName = { symbol: 'シンボル', footprint: 'フットプリント' };
+const placeName = (t: ReturnType<typeof useLabel>) => ({ pc: t('thisComputer'), server: t('serverLibrary'), project: t('inProject') });
+const kindName = (t: ReturnType<typeof useLabel>) => ({ symbol: t('symbol'), footprint: t('footprint') });
 
 export function LibraryManager({
   hosted = false,
@@ -41,6 +43,8 @@ export function LibraryManager({
   connected?: boolean;
   connect?: () => void;
 }) {
+  const labelText = useLabel();
+  const describeError = useErrorText();
   const [kind, setKind] = useState<'symbol' | 'footprint' | 'model'>('symbol');
   const [place, setPlace] = useState<Place>(hosted ? 'server' : 'pc');
   const [project, setProject] = useState('');
@@ -70,9 +74,9 @@ export function LibraryManager({
   }, [place]);
   const source = useMemo(() => ({ place, hosted, project }), [place, hosted, project]);
   return (
-    <section className="lm" aria-label="ライブラリー管理">
+    <section className="lm" aria-label={labelText('libraryManager')}>
       <div className="lm-nav">
-        <div className="lm-tabs" aria-label="ライブラリーの場所">
+        <div className="lm-tabs" aria-label={labelText('libraryLocation')}>
           {(hosted
             ? (['server','project'] as const)
             : desktop
@@ -90,16 +94,16 @@ export function LibraryManager({
               }}
             >
               <Icon name={p === 'server' ? 'globe' : p === 'pc' ? 'folder' : 'board'} size={16} />
-              {placeName[p]}
+              {placeName(labelText)[p]}
             </button>
           ))}
           {(hosted || desktop && connected) && (['team','public'] as const).map(tab =>
             <button key={tab} aria-pressed={shared===tab} onClick={()=>{setShared(tab);}}>
-              <Icon name={tab==='team'?'team':'globe'} size={16}/>{tab==='team'?'チームライブラリー':'公開共有ライブラリー'}
+              <Icon name={tab==='team'?'team':'globe'} size={16}/>{tab==='team'?labelText('uiTeamLibrary'):labelText('uiPublicLibrary')}
             </button>)}
         </div>
         {!shared && (
-          <div className="lm-tabs lm-kinds" role="group" aria-label="ライブラリーの種類">
+          <div className="lm-tabs lm-kinds" role="group" aria-label={labelText('libraryType')}>
             {(['symbol', 'footprint', 'model'] as const).map((k) => (
               <button
                 key={k}
@@ -109,7 +113,7 @@ export function LibraryManager({
                   setOpenedFamily('');
                 }}
               >
-                {k === 'model' ? '3Dモデル' : kindName[k]}
+                {k === 'model' ? labelText('ui3DModels') : kindName(labelText)[k]}
               </button>
             ))}
           </div>
@@ -127,9 +131,9 @@ export function LibraryManager({
       )}
       {place === 'project' && (
         <label className="lm-project">
-          プロジェクト{' '}
+          {labelText('project')}{' '}
           <select value={project} onChange={(e) => setProject(e.target.value)}>
-            {!projects.length && <option value="">プロジェクトがありません</option>}
+            {!projects.length && <option value="">{labelText('noProjects')}</option>}
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name || p.id}
@@ -140,10 +144,10 @@ export function LibraryManager({
       )}
       {place === 'server' && desktop && !connected && (
         <button className="lm-connect" onClick={connect}>
-          ログイン
+          {labelText('signIn')}
         </button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{describeError(error)}</p>}
       {kind === 'model' ? (
         <ModelBrowser
           key={[place, project, connected, catalogRevision].join('/')}
@@ -173,6 +177,8 @@ function CatalogBrowser({
   kind: Row['kind'];
   canShare: boolean;
 }) {
+  const labelText = useLabel();
+  const describeError = useErrorText();
   const [data, setData] = useState<Data>();
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
@@ -230,25 +236,25 @@ function CatalogBrowser({
   if (error && !data)
     return (
       <div role="alert" className="lm-feedback">
-        {error} <button onClick={() => setRefresh((n) => n + 1)}>再読み込み</button>
+        {describeError(error)} <button onClick={() => setRefresh((n) => n + 1)}>{labelText('reload')}</button>
       </div>
     );
-  if (!data) return <p role="status">ライブラリーを読み込み中…</p>;
+  if (!data) return <p role="status">{labelText('loadingLibraries')}</p>;
   return (
     <div className="lm-browser">
-      <aside className="lm-families" aria-label="ライブラリー一覧">
+      <aside className="lm-families" aria-label={labelText('libraryList')}>
         <h2>
-          ライブラリー <span>{families.length}</span>
+          {labelText('library')} <span>{families.length}</span>
         </h2>
         <button aria-pressed={!activeFamily} onClick={() => selectFamily('')}>
-          すべての{kindName[kind]} <b>{typedRows.length}</b>
+          {labelText(kind === 'symbol' ? 'allSymbols' : 'allFootprints')} <b>{typedRows.length}</b>
         </button>
         {families.map(([f, n]) => (
           <button key={f} aria-pressed={family === f} onClick={() => selectFamily(f)}>
             <span>
               {f}
               <small>
-                {n} {kindName[kind]}
+                {n} {kindName(labelText)[kind]}
               </small>
             </span>
           </button>
@@ -256,17 +262,17 @@ function CatalogBrowser({
       </aside>
       <div className="lm-list">
         <div className="lm-list-head">
-          <h2>{activeFamily || 'すべての' + kindName[kind]}</h2>
+          <h2>{activeFamily || labelText(kind === 'symbol' ? 'allSymbols' : 'allFootprints')}</h2>
           {activeFamily && source.place !== 'pc' && !source.hosted && (
-            <button onClick={() => setBatch(true)}>系列をこのPCに追加</button>
+            <button onClick={() => setBatch(true)}>{labelText('seriesToThisComputer')}</button>
           )}
         </div>
         <label className="lm-search">
           <Icon name="search" size={16} />
           <input
-            aria-label="部品を検索"
+            aria-label={labelText('searchParts')}
             type="search"
-            placeholder="名前・部品ID・フットプリントで検索"
+            placeholder={labelText('searchByNamePartID')}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -275,7 +281,7 @@ function CatalogBrowser({
             }}
           />
         </label>
-        <small>{visible.length.toLocaleString()} 件</small>
+        <small>{visible.length.toLocaleString()} {labelText('results')}</small>
         <ul>
           {visible.slice(0, limit).map((r) => (
             <li key={rowKey(r)}>
@@ -290,19 +296,19 @@ function CatalogBrowser({
                 <span>
                   {r.name}
                   <small>
-                    {kindName[r.kind]} · {r.origin}
+                    {kindName(labelText)[r.kind]} · {r.origin}
                   </small>
                 </span>
               </button>
             </li>
           ))}
         </ul>
-        {visible.length > limit && <button onClick={() => setLimit((n) => n + 80)}>続きを表示</button>}
+        {visible.length > limit && <button onClick={() => setLimit((n) => n + 80)}>{labelText('showMore')}</button>}
         {!visible.length && (
-          <p>{query ? '一致する部品がありません。' : 'この場所に登録された部品はありません。'}</p>
+          <p>{query ? labelText('uiNoMatchingParts') : labelText('uiNoPartsAtThisLocation')}</p>
         )}
       </div>
-      <section className="lm-detail" aria-label="部品の詳細">
+      <section className="lm-detail" aria-label={labelText('partDetails')}>
         {batch && activeFamily ? (
           <ImportReview
             key={'batch' + activeFamily + kind}
@@ -320,6 +326,8 @@ function CatalogBrowser({
 }
 
 function PartDetail({ row, source, data, canShare }: { canShare: boolean; row: Row; source: Source; data: Data }) {
+  const labelText = useLabel();
+  const describeError = useErrorText();
   const [details, setDetails] = useState<{ record: Definition; fp?: Definition; missing?: string }>();
   const [error, setError] = useState('');
 
@@ -343,13 +351,13 @@ function PartDetail({ row, source, data, canShare }: { canShare: boolean; row: R
       live = false;
     };
   }, [source, row, data]);
-  if (error) return <p role="alert">{error}</p>;
-  if (!details) return <p role="status">部品情報を読み込み中…</p>;
+  if (error) return <p role="alert">{describeError(error)}</p>;
+  if (!details) return <p role="status">{labelText('loadingPartDetails')}</p>;
   const { record, fp, missing } = details;
   return (
     <>
       <small>
-        {row.family} / {kindName[row.kind]}
+        {row.family} / {kindName(labelText)[row.kind]}
       </small>
       <h2>{row.name}</h2>
       <div className="lm-copy-row">
@@ -358,30 +366,30 @@ function PartDetail({ row, source, data, canShare }: { canShare: boolean; row: R
           type="button"
           className="lm-copy-btn"
           onClick={() => { void navigator.clipboard?.writeText(row.id); }}
-          title="ID をコピー"
+          title={labelText('copyID')}
         >
-          コピー
+          {labelText('copy')}
         </button>
       </div>
       <LibraryGeometry symbol={row.kind === 'symbol' ? record : undefined} fp={fp} hosted={source.hosted} />
-      {missing && <p role="alert">対応フットプリントの読み込みに失敗しました。{missing}</p>}
+      {missing && <p role="alert">{labelText('couldNotLoadCompatibleFootprints')}{missing}</p>}
       <dl>
-        <dt>保存場所</dt>
-        <dd>{placeName[source.place]}</dd>
-        <dt>原典</dt>
-        <dd>{record.attribution?.source || record.symbol?.source || '出典未登録'}</dd>
+        <dt>{labelText('location')}</dt>
+        <dd>{placeName(labelText)[source.place]}</dd>
+        <dt>{labelText('originalSource')}</dt>
+        <dd>{record.attribution?.source || record.symbol?.source || labelText('uiSourceNotSpecified')}</dd>
         {record.distribution?.repository === 'bolitecenv/air-eda-libraries' && (
-          <><dt>配布元</dt><dd>air-eda-libraries {record.distribution.version}</dd></>
+          <><dt>{labelText('distributor')}</dt><dd>air-eda-libraries {record.distribution.version}</dd></>
         )}
         {record.attribution?.license && (
           <>
-            <dt>ライセンス</dt>
+            <dt>{labelText('license')}</dt>
             <dd>{record.attribution.license}</dd>
           </>
         )}
         {row.kind === 'symbol' && (
           <>
-            <dt>フットプリント</dt>
+            <dt>{labelText('footprint')}</dt>
             <dd className="lm-fp-value">
               {record.footprint?.name ? (
                 <span className="lm-copy-row">
@@ -390,12 +398,12 @@ function PartDetail({ row, source, data, canShare }: { canShare: boolean; row: R
                     type="button"
                     className="lm-copy-btn"
                     onClick={() => { void navigator.clipboard?.writeText(record.footprint!.name); }}
-                    title="フットプリント名をコピー"
+                    title={labelText('copyFootprintName')}
                   >
-                    コピー
+                    {labelText('copy')}
                   </button>
                 </span>
-              ) : '未割り当て'}
+              ) : labelText('uiUnassigned')}
             </dd>
           </>
         )}
@@ -431,6 +439,8 @@ function ImportReview({
   onClose?: () => void;
   loaded?: Item[];
 }) {
+  const labelText = useLabel();
+  const describeError = useErrorText();
   const [plan, setPlan] = useState<Plan>();
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
@@ -471,19 +481,19 @@ function ImportReview({
   }
   return (
     <div className="lm-review">
-      <h3>{selection.length > 1 ? '系列の取り込み' : '取り込み内容'}</h3>
+      <h3>{selection.length > 1 ? labelText('uiImportSeries') : labelText('uiImportDetails')}</h3>
       {error ? (
         <p role="alert">
-          {error} <button onClick={() => setAttempt((n) => n + 1)}>差分を再確認</button>
+          {describeError(error)} <button onClick={() => setAttempt((n) => n + 1)}>{labelText('reviewChanges')}</button>
         </p>
       ) : done ? (
-        <p role="status">このPCに保存しました。</p>
+        <p role="status">{labelText('savedToThisComputer')}</p>
       ) : plan ? (
         <>
           <ul>
             {plan.result.items.map((r, i) => (
               <li key={rowKey(r)}>
-                <strong>{r.status === 'same' ? '追加済み' : r.status === 'new' ? '新規' : '差分あり'}</strong>{' '}
+                <strong>{r.status === 'same' ? labelText('uiAlreadyAdded') : r.status === 'new' ? labelText('uiNew') : labelText('uiChanged')}</strong>{' '}
                 {r.id}
                 {r.status === 'changed' && (
                   <ChangedFields
@@ -499,17 +509,17 @@ function ImportReview({
           {plan.result.items.some((r) => r.status !== 'same') && (
             <button className="home-primary" disabled={busy} onClick={apply}>
               {plan.result.items.some((r) => r.status === 'changed')
-                ? '確認した差分で更新する'
-                : 'このPCに追加する'}
+                ? labelText('uiApplyReviewedChanges')
+                : labelText('uiAddToThisComputer')}
             </button>
           )}
         </>
       ) : (
-        <p role="status">依存部品と差分を確認中…</p>
+        <p role="status">{labelText('checkingDependenciesAndChanges')}</p>
       )}
       {onClose && (
         <button disabled={busy} onClick={onClose}>
-          閉じる
+          {labelText('close')}
         </button>
       )}
     </div>
@@ -526,6 +536,8 @@ function ChangedFields({
   incoming: Definition;
   fields: string[];
 }) {
+  const labelText = useLabel();
+  const describeError = useErrorText();
   const [before, setBefore] = useState<Definition>();
   const [error, setError] = useState('');
   return (
@@ -537,16 +549,16 @@ function ChangedFields({
             .catch((e) => setError(message(e)));
       }}
     >
-      <summary>変更項目 · {fields.join(', ')}</summary>
-      {error && <p role="alert">{error}</p>}
+      <summary>{labelText('changes')} {fields.join(', ')}</summary>
+      {error && <p role="alert">{describeError(error)}</p>}
       {before &&
         fields.map((f) => (
           <div key={f}>
             <b>{f}</b>
-            <small>このPC</small>
-            <pre>{JSON.stringify(before[f], null, 2) ?? '未登録'}</pre>
-            <small>取り込み元</small>
-            <pre>{JSON.stringify(incoming[f], null, 2) ?? '未登録'}</pre>
+            <small>{labelText('thisComputer')}</small>
+            <pre>{JSON.stringify(before[f], null, 2) ?? labelText('uiNotRegistered')}</pre>
+            <small>{labelText('importSource')}</small>
+            <pre>{JSON.stringify(incoming[f], null, 2) ?? labelText('uiNotRegistered')}</pre>
           </div>
         ))}
     </details>

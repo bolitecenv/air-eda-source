@@ -1,3 +1,4 @@
+import { describeFailure } from '../../common/messages';
 import { LocalBoardCompute } from '../compute/localBoardCompute';
 import { useEffect, useRef, useState } from 'react';
 import { useText } from '../../common/language';
@@ -141,7 +142,7 @@ export function usePcbLengthMatching({
         ),
       );
     } catch (error) {
-      if (run === generation.current) setStatus(uiText(`等長配線失敗: ${(error as Error).message}`, `Length matching failed: ${(error as Error).message}`));
+      if (run === generation.current) setStatus(uiText(`等長配線失敗: ${describeFailure('ja', error)}`, `Length matching failed: ${describeFailure('en', error)}`));
     } finally {
       if (run === generation.current) setLengthMatchBusy(false);
     }
@@ -213,7 +214,7 @@ export function usePcbLengthMatching({
         lenMinus: result.afterMinus,
       })));
     } catch (error) {
-      if (run === generation.current) setStatus(uiText(`差動ペア等長化失敗: ${(error as Error).message}`, `Diff-pair matching failed: ${(error as Error).message}`));
+      if (run === generation.current) setStatus(uiText(`差動ペア等長化失敗: ${describeFailure('ja', error)}`, `Diff-pair matching failed: ${describeFailure('en', error)}`));
     } finally {
       if (run === generation.current) setDiffPairBusy(false);
     }

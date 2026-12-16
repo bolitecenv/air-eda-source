@@ -56,7 +56,7 @@ export function ProjectOverview({ onInfo,project, projectId, summary, summaryErr
         <h3 id="project-information-title">{uiText('プロジェクト情報', 'Project information')}</h3>
         <dl><div><dt>{uiText('プロジェクトID', 'Project ID')}</dt><dd>{projectId}</dd></div>
           <div><dt>{uiText('公開範囲', 'Visibility')}</dt><dd>{summary?.visibility ? <><WorkspaceIcon name={summary.visibility === 'public' ? 'globe' : 'lock'} size={15} />{summary.visibility === 'public' ? uiText('公開プロジェクト', 'Public projects') : uiText('非公開プロジェクト', 'Private project')}</> : uiText('取得できていません', 'Unavailable')}</dd></div>
-          <div><dt>{uiText('所有者', 'Owner')}</dt><dd>{summary?.owner_name || '—'}</dd></div>
+          <div><dt>{uiText('所有者', 'Owner')}</dt><dd>{summary?.owner_id === 'local' && summary.owner_name === 'ローカルユーザー' ? uiText('ローカルユーザー','Local user') : summary?.owner_name || '—'}</dd></div>
           <div><dt>{uiText('ワークスペース', 'Workspace')}</dt><dd>{summary ? summary.team_name || uiText('個人', 'Personal') : '—'}</dd></div>
           {summary?.team_id ? <div><dt>{uiText('チームへの参加', 'Team membership')}</dt><dd>{uiText('招待されたメンバーのみ', 'Invited members only')}</dd></div> : null}
           {summary?.updated_at ? <div><dt>{uiText('更新日時', 'Last updated')}</dt><dd><time dateTime={new Date(summary.updated_at * 1000).toISOString()}>{new Date(summary.updated_at * 1000).toLocaleString(uiText('ja-JP', 'en'))}</time></dd></div> : null}

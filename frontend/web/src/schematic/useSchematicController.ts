@@ -1,3 +1,5 @@
+import { describeFailure } from '../common/messages';
+import type { LocalizedMessage } from '../common/language';
 import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createSchematicPlacementCommands } from './schematicPlacementCommands';
 import { createSchematicWireCommands } from './schematicWireCommands';
@@ -35,7 +37,7 @@ type Params = {
   setProject: Dispatch<SetStateAction<SchematicProjectDto | null>>;
   ensureProjectExists: () => Promise<SchematicProjectDto>;
   setBusy: Dispatch<SetStateAction<boolean>>;
-  setStatus: (message: string) => void;
+  setStatus: (message: LocalizedMessage) => void;
 };
 
 export function useSchematicController({
@@ -165,7 +167,7 @@ export function useSchematicController({
   // shown is the previous one — say so rather than letting it pass for current.
   useEffect(() => {
     if (sheet.staleError) {
-      setStatus(`図面を更新できませんでした (${sheet.staleError}) — 表示は最新ではありません`);
+      setStatus({ ja: `図面を更新できませんでした (${sheet.staleError}) — 表示は最新ではありません`, en: `Could not refresh the schematic (${sheet.staleError}). The displayed version is out of date.` });
     }
   }, [sheet.staleError, setStatus]);
 
@@ -277,7 +279,7 @@ export function useSchematicController({
           setProject(updated);
         }
       } catch (error) {
-        setStatus(`回路の移動を保存できませんでした: ${(error as Error).message}`);
+        setStatus({ ja: `回路の移動を保存できませんでした: ${describeFailure('ja', error)}`, en: `Could not save the move: ${describeFailure('en', error)}` });
       }
     };
     const request = write();
@@ -293,7 +295,7 @@ export function useSchematicController({
   async function toggleNoConnect(pin: string) {
     const marked = (project?.schematic.layout?.no_connects ?? []).includes(pin);
     if (!marked && findNetNameForPin(pin)) {
-      setStatus(`${pin} は接続済みのため未接続マークを付けられません`);
+      setStatus({ ja: `${pin} は接続済みのため未接続マークを付けられません`, en: `Pin ${pin} is already connected. Disconnect it before marking it as unconnected.` });
       return;
     }
     const draft = changeSets.draft(
@@ -302,9 +304,9 @@ export function useSchematicController({
     );
     try {
       await changeSets.send(draft);
-      setStatus(marked ? `未接続マークを外しました: ${pin}` : `未接続マーク: ${pin}`);
+      setStatus(marked ? { ja: `未接続マークを外しました: ${pin}`, en: `No-connect mark removed: ${pin}` } : { ja: `未接続マーク: ${pin}`, en: `No-connect mark added: ${pin}` });
     } catch (error) {
-      setStatus(`エラー: ${(error as Error).message}`);
+      setStatus({ ja: `エラー: ${describeFailure('ja', error)}`, en: `Error: ${describeFailure('en', error)}` });
     }
   }
 

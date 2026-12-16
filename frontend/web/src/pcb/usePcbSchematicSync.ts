@@ -1,3 +1,5 @@
+import { describeFailure } from '../common/messages';
+import { useText } from '../common/language';
 import { useEffect, useMemo, useRef } from 'react';
 import type { BoardDto } from './boardSync';
 import type { PcbControllerParams } from './types';
@@ -11,9 +13,10 @@ type Params = Pick<PcbControllerParams, 'projectId' | 'project'>
 
 /** Synchronizes schematic parts while keeping automatic refresh read-only. */
 export function usePcbSchematicSync({ projectId, project, hydrated, applyServerBoard, mergeServerBoardParts, retainSelectedPart, setStatus, enabled = true }: Params) {
+  const uiText = useText();
   async function syncPartsFromSchematic(strategy: 'replace' | 'merge' = 'replace', options?: { apply?: boolean }) {
     if (!project?.schematic) {
-      setStatus('同期をスキップしました: プロジェクトのデータがまだ読み込まれていません');
+      setStatus(uiText('同期をスキップしました: プロジェクトのデータがまだ読み込まれていません', 'Sync skipped. The project has not loaded yet.'));
       return;
     }
     const apply = options?.apply !== false;
@@ -34,8 +37,8 @@ export function usePcbSchematicSync({ projectId, project, hydrated, applyServerB
         applied: boolean;
         board: BoardDto;
       };
-      const status = `同期: +${result.added} / 維持 ${result.kept} / -${result.removed}`
-        + (result.traces_pruned > 0 ? `（配線削除 ${result.traces_pruned}）` : '');
+      const status = uiText(`同期: +${result.added} / 維持 ${result.kept} / -${result.removed}`, `Synced: +${result.added} / kept ${result.kept} / -${result.removed}`)
+        + (result.traces_pruned > 0 ? uiText(`（配線削除 ${result.traces_pruned}）`, ` (tracks removed: ${result.traces_pruned})`) : '');
       if (result.applied) {
         // The server wrote it, so the editor takes the board it wrote.
         applyServerBoard(result.board, status);
@@ -49,7 +52,7 @@ export function usePcbSchematicSync({ projectId, project, hydrated, applyServerB
       }
       retainSelectedPart((partId) => (result.board.parts ?? []).some((part) => part.id === partId));
     } catch (error) {
-      setStatus(`回路図から同期できませんでした: ${(error as Error).message}`);
+      setStatus(uiText(`回路図から同期できませんでした: ${describeFailure('ja', error)}`, `Could not sync from schematic: ${describeFailure('en', error)}`));
     }
   }
 

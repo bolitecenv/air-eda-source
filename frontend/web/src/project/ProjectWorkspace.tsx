@@ -1,3 +1,4 @@
+import { useErrorText } from '../common/language';
 import { useText } from '../common/language';
 import { useActivityTimelinePreference, useWorkspaceTheme } from '../common/workspaceTheme';
 import { useModuleOperations } from './useModuleOperations';
@@ -45,6 +46,7 @@ type ProjectWorkspaceProps = {
 
 export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWorkspaceProps) {
   useWorkspaceTheme();
+  const describeError = useErrorText();
   const uiText = useText();
   const hierarchyNavigation = useHierarchyNavigation(projectId);
   const { project, setProject, liveSync, setLiveSync, status, setStatus, busy, setBusy, ensureProjectExists, reloadProject } = useProjectSession(projectId, hierarchyNavigation.refresh);
@@ -332,9 +334,9 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
       : cloudSync.syncState === 'offline' ? uiText('オフライン', 'Offline')
       : uiText('同期エラー（再試行）', 'Sync error (retry)');
     const syncTime = cloudSync.lastSyncedAt
-      ? new Intl.DateTimeFormat('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(cloudSync.lastSyncedAt)
+      ? new Intl.DateTimeFormat(uiText('ja-JP', 'en-US'), { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(cloudSync.lastSyncedAt)
       : '';
-    const title = cloudSync.errorMessage
+    const title = describeError(cloudSync.errorMessage)
       || (cloudSync.syncState === 'conflict'
         ? uiText('この PC とクラウドの両方で変更があります。クリックして解決方法を選んでください。', 'Both this PC and cloud changed. Click to resolve.')
         : `${label}${syncTime ? ` (${syncTime})` : ''} · ${uiText('クリックで今すぐ同期', 'Click to sync now')}`);
@@ -397,9 +399,9 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
               key={projectId}
               projectId={projectId}
               exports={[
-                { label: 'BOM CSV', run: () => exportBomCsv(projectId,outputName(projectId,project?.name,project?.info)), disabled: componentCount === 0 },
-                { label: uiText('ネットリスト', 'Netlist'), run: () => exportNetlist(projectId), disabled: componentCount === 0 },
-                { label: 'Gerber', run: () => exportGerbers(projectId), disabled: componentCount === 0 },
+                { label: 'BOM CSV', run: () => exportBomCsv(projectId, uiText, outputName(projectId,project?.name,project?.info)), disabled: componentCount === 0 },
+                { label: uiText('ネットリスト', 'Netlist'), run: () => exportNetlist(projectId, uiText), disabled: componentCount === 0 },
+                { label: 'Gerber', run: () => exportGerbers(projectId, uiText), disabled: componentCount === 0 },
               ]}
             />
           ) : null}
@@ -558,7 +560,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
                 'Both this PC and the cloud version have changes, so automatic sync paused. Choose how to resolve this conflict.',
               )}
             </p>
-            {cloudSync.errorMessage ? <p className="editor-settings-error" role="alert">{cloudSync.errorMessage}</p> : null}
+            {cloudSync.errorMessage ? <p className="editor-settings-error" role="alert">{describeError(cloudSync.errorMessage)}</p> : null}
             <div className="cloud-conflict-actions">
               <button
                 type="button"

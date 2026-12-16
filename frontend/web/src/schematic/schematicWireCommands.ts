@@ -1,3 +1,5 @@
+import { describeFailure } from '../common/messages';
+import type { LocalizedMessage } from '../common/language';
 import type { Dispatch, SetStateAction } from 'react';
 import type { ChangeSetDraft, SchematicNetLine, SchematicPoint, SchematicProjectDto } from './types';
 import type { useChangeSets } from './useChangeSets';
@@ -10,7 +12,7 @@ type Params = {
   setProject: Dispatch<SetStateAction<SchematicProjectDto | null>>;
   setSheetRevision: Dispatch<SetStateAction<number>>;
   setBusy: (busy: boolean) => void;
-  setStatus: (status: string) => void;
+  setStatus: (status: LocalizedMessage) => void;
   changeSets: Pick<ReturnType<typeof useChangeSets>, 'apply' | 'draft' | 'send'>;
   sheet: Pick<ReturnType<typeof useSchematicSheet>, 'pinAnchors'>;
   allSchematicNetLines: SchematicNetLine[];
@@ -49,13 +51,13 @@ export function createSchematicWireCommands({
 
     const line = allSchematicNetLines.find((candidate) => candidate.key === lineKey);
     if (!line?.authored) {
-      setStatus('この配線は幾何情報を持たないため削除できません');
+      setStatus({ ja: 'この配線は幾何情報を持たないため削除できません', en: 'Cannot delete a wire with no geometry.' });
       return;
     }
 
     const moduleId = circuitModuleId ?? 'module-top';
     setBusy(true);
-    setStatus(`配線を削除中: ${line.name || lineKey}`);
+    setStatus({ ja: `配線を削除中: ${line.name || lineKey}`, en: `Deleting wire: ${line.name || lineKey}` });
     try {
       await changeSets.apply(`remove drawn wire ${lineKey}`, [{
         op: 'remove_schematic_wire',
@@ -63,9 +65,9 @@ export function createSchematicWireCommands({
         wire_id: lineKey,
       }]);
       setSelectedNetLineKey(null);
-      setStatus(`配線を削除しました: ${line.name || lineKey}`);
+      setStatus({ ja: `配線を削除しました: ${line.name || lineKey}`, en: `Wire deleted: ${line.name || lineKey}` });
     } catch (error) {
-      setStatus(`配線の削除に失敗: ${(error as Error).message}`);
+      setStatus({ ja: `配線の削除に失敗: ${describeFailure('ja', error)}`, en: `Could not delete the wire: ${describeFailure('en', error)}` });
     } finally {
       setBusy(false);
     }
@@ -106,14 +108,14 @@ export function createSchematicWireCommands({
       return false;
     }
     setBusy(true);
-    setStatus('配線を保存中');
+    setStatus({ ja: '配線を保存中', en: 'Saving wire…' });
     try {
       const data = await commitWireCommand({ kind: 'add', points });
       setSelectedPins([]);
-      setStatus(`配線完了 (${data.applied_changeset_id})`);
+      setStatus({ ja: `配線完了 (${data.applied_changeset_id})`, en: `Wire saved (${data.applied_changeset_id})` });
       return true;
     } catch (error) {
-      setStatus(`配線の保存に失敗: ${(error as Error).message}`);
+      setStatus({ ja: `配線の保存に失敗: ${describeFailure('ja', error)}`, en: `Could not save the wire: ${describeFailure('en', error)}` });
       return false;
     } finally {
       setBusy(false);
@@ -124,13 +126,13 @@ export function createSchematicWireCommands({
   /// never derives replacement vertices for a bend, detour or removed run.
   async function editSchematicWire(wireId: string, intent: SchematicWireEditIntent) {
     setBusy(true);
-    setStatus('配線形状を更新中');
+    setStatus({ ja: '配線形状を更新中', en: 'Updating wire geometry…' });
     try {
       const data = await commitWireCommand({ kind: 'edit', wire_id: wireId, intent });
-      setStatus(`配線形状を更新しました (${data.applied_changeset_id})`);
+      setStatus({ ja: `配線形状を更新しました (${data.applied_changeset_id})`, en: `Wire geometry updated (${data.applied_changeset_id})` });
       return true;
     } catch (error) {
-      setStatus(`配線形状の更新に失敗: ${(error as Error).message}`);
+      setStatus({ ja: `配線形状の更新に失敗: ${describeFailure('ja', error)}`, en: `Could not update the wire geometry: ${describeFailure('en', error)}` });
       return false;
     } finally {
       setBusy(false);
@@ -146,13 +148,13 @@ export function createSchematicWireCommands({
     pin: string | null,
   ): Promise<boolean> {
     setBusy(true);
-    setStatus('ネットラベルを配置中');
+    setStatus({ ja: 'ネットラベルを配置中', en: 'Placing net label…' });
     try {
       await commitWireCommand({ kind: 'place_label', name, at, pin });
-      setStatus(`ネットラベル: ${name}`);
+      setStatus({ ja: `ネットラベル: ${name}`, en: `Net label: ${name}` });
       return true;
     } catch (error) {
-      setStatus(`ネットラベル配置に失敗: ${(error as Error).message}`);
+      setStatus({ ja: `ネットラベル配置に失敗: ${describeFailure('ja', error)}`, en: `Could not place the net label: ${describeFailure('en', error)}` });
       return false;
     } finally {
       setBusy(false);
@@ -165,13 +167,13 @@ export function createSchematicWireCommands({
     pin: string | null,
   ): Promise<boolean> {
     setBusy(true);
-    setStatus('階層ラベルを配置中');
+    setStatus({ ja: '階層ラベルを配置中', en: 'Placing hierarchical label…' });
     try {
       await commitWireCommand({ kind: 'place_hier_label', name, at, pin });
-      setStatus(`階層ラベル: ${name}`);
+      setStatus({ ja: `階層ラベル: ${name}`, en: `Hierarchical label: ${name}` });
       return true;
     } catch (error) {
-      setStatus(`階層ラベル配置に失敗: ${(error as Error).message}`);
+      setStatus({ ja: `階層ラベル配置に失敗: ${describeFailure('ja', error)}`, en: `Could not place the hierarchical label: ${describeFailure('en', error)}` });
       return false;
     } finally {
       setBusy(false);
@@ -189,7 +191,7 @@ export function createSchematicWireCommands({
     }
 
     setBusy(true);
-    setStatus(name ? `ラベル設定中: ${pin} → ${name}` : `ラベル解除中: ${pin}`);
+    setStatus(name ? { ja: `ラベル設定中: ${pin} → ${name}`, en: `Setting label: ${pin} → ${name}` } : { ja: `ラベル解除中: ${pin}`, en: `Removing label: ${pin}` });
     const operations: ChangeSetDraft['operations'] = [
       { op: 'set_pin_net' as const, net_name: name, pin },
     ];
@@ -206,9 +208,9 @@ export function createSchematicWireCommands({
 
     try {
       await changeSets.send(draft);
-      setStatus(name ? `ラベル: ${pin} → ${name}` : `ラベルを解除: ${pin}`);
+      setStatus(name ? { ja: `ラベル: ${pin} → ${name}`, en: `Label: ${pin} → ${name}` } : { ja: `ラベルを解除: ${pin}`, en: `Label removed: ${pin}` });
     } catch (error) {
-      setStatus(`ラベル設定に失敗: ${(error as Error).message}`);
+      setStatus({ ja: `ラベル設定に失敗: ${describeFailure('ja', error)}`, en: `Could not set the label: ${describeFailure('en', error)}` });
     } finally {
       setBusy(false);
     }
@@ -236,13 +238,13 @@ export function createSchematicWireCommands({
       ];
 
     setBusy(true);
-    setStatus(`ラベル再接続中: ${name} → ${newPin}`);
+    setStatus({ ja: `ラベル再接続中: ${name} → ${newPin}`, en: `Reconnecting label: ${name} → ${newPin}` });
     try {
       await changeSets.apply(`move label ${name} from ${oldPin} to ${newPin}`, operations);
-      setStatus(`ラベル再接続: ${name} → ${newPin}`);
+      setStatus({ ja: `ラベル再接続: ${name} → ${newPin}`, en: `Label reconnected: ${name} → ${newPin}` });
       return true;
     } catch (error) {
-      setStatus(`ラベル再接続に失敗: ${(error as Error).message}`);
+      setStatus({ ja: `ラベル再接続に失敗: ${describeFailure('ja', error)}`, en: `Could not reconnect the label: ${describeFailure('en', error)}` });
       return false;
     } finally {
       setBusy(false);

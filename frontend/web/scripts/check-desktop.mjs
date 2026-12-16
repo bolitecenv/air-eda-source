@@ -144,6 +144,14 @@ try {
   await expect(dashboard.getByRole('button', { name: '新規プロジェクト', exact: true })).toHaveCount(1);
   await dashboard.getByRole('button', { name: '設定', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '設定' });
+  const language = page.locator('.display-language-select select');
+  const menuLabels = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.flatMap(
+    group => [group.label, ...(group.submenu?.items ?? []).map(item => item.label)]
+  ));
+  await language.selectOption('en');
+  await expect.poll(menuLabels).toEqual(expect.arrayContaining(['File', 'Edit', 'Copy', 'Undo']));
+  await language.selectOption('ja');
+  await expect.poll(menuLabels).toEqual(expect.arrayContaining(['ファイル', '編集', 'コピー', '元に戻す']));
   await expect(settings.getByLabel('白磁色と深緑')).toBeChecked();
   await settings.getByLabel('グラファイトと銅色').check();
   await expect(dashboard).toHaveCSS('background-color', 'rgb(36, 38, 40)');
@@ -183,7 +191,7 @@ try {
   const graphicRequested = page.waitForRequest(graphicUrl);
   await page.locator('.library-browser-row').filter({ has: page.getByText('Device:R', { exact: true }) }).click();
   await graphicRequested;
-  await page.getByRole('img', { name: 'Schematic canvas' }).click({ position: { x: 250, y: 160 } });
+  await page.getByRole('img', { name: /^(Schematic canvas|回路図キャンバス)$/ }).click({ position: { x: 250, y: 160 } });
   releaseGraphic();
   await expect(page.locator('.comp-ref')).toHaveText('R1');
   await page.unroute(graphicUrl);

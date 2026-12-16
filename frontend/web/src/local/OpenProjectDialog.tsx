@@ -1,10 +1,11 @@
+import { useErrorText } from '../common/language';
 import { useEffect, useMemo, useState } from 'react';
 import { useText } from '../common/language';
 import { WorkspaceDialog } from '../project/WorkspaceDialog';
 import { WorkspaceIcon as Icon } from '../project/WorkspaceIcon';
 import { workspaceApi, type ProjectSummary } from '../project/workspaceApi';
 
-const formatTime = new Intl.DateTimeFormat('ja-JP', {
+const timeFormat = (locale:string) => new Intl.DateTimeFormat(locale, {
   month: 'short',
   day: 'numeric',
   hour: '2-digit',
@@ -20,7 +21,9 @@ export function OpenProjectDialog({
   onSelect: (id: string) => void;
   onClose: () => void;
 }) {
+  const describeError = useErrorText();
   const t = useText();
+  const formatTime = timeFormat(t('ja-JP', 'en-US'));
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -88,7 +91,7 @@ export function OpenProjectDialog({
             }}
           />
         </label>
-        {error ? <p className="home-error" role="alert">{error}</p> : null}
+        {error ? <p className="home-error" role="alert">{describeError(error)}</p> : null}
         {projects === null ? (
           <p className="open-project-empty" role="status">{t('読み込み中…', 'Loading…')}</p>
         ) : filtered.length === 0 ? (

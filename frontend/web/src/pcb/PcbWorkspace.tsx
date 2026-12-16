@@ -1,8 +1,10 @@
+import { diagnosticMessage } from '../common/diagnostics';
+import { useLabel } from '../common/labels';
 import { CopperView, CopperPlane } from './rendering/CopperPlane';
 import { frameWriter } from './rendering/frameWriter';
 import { usePcbNavigation } from './usePcbNavigation';
 import { traceCommand, traceChords } from './traceArc';
-import { useText } from '../common/language';
+import { useLanguage, useText } from '../common/language';
 import { MouseEvent,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react';
 import { EditorToolbar,ToolbarButton,ToolbarGroup,ToolbarSpacer,toolbarIcons } from '../common/EditorToolbar';
 import { GridSettings,type GridPreset } from '../common/GridSettings';
@@ -77,8 +79,10 @@ const ZOOM_WHEEL_SENSITIVITY = 0.0022;
 
 
 export function PcbWorkspace(props: Props) {
+  const labelText = useLabel();
   const analysisNames = useAnalysisNames();
   const uiText = useText();
+  const language = useLanguage();
   const analysis = props.mode === 'analysis';
   const viewOnly = analysis || !!props.readOnly;
   const [analysisKind, setAnalysisKind] = useState<AnalysisKind>(() => resultAdapter(savedAnalysisResult(props.projectId)?.extension ?? '')?.kind ?? 'dc');
@@ -265,7 +269,7 @@ export function PcbWorkspace(props: Props) {
     const x = issue.location?.x;
     const y = issue.location?.y;
     if (typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y)) {
-      setDrcHighlight({ x, y, severity: issue.severity, label: issue.message });
+      setDrcHighlight({ x, y, severity: issue.severity, label: diagnosticMessage(issue,language) });
       setViewport((previous) => {
         const aspect = previous.height / previous.width;
         const targetW = Math.min(previous.width, 180);
@@ -797,17 +801,17 @@ export function PcbWorkspace(props: Props) {
         <ToolbarGroup><strong>{uiText('解析', 'Analysis')}</strong><span className="pcb-analysis-type-buttons">{(Object.keys(analysisNames) as AnalysisKind[]).map(kind => <ToolbarButton key={kind} label={analysisNames[kind]} active={analysisKind === kind} icon={toolbarIcons.layers} onClick={() => { setAnalysisKind(kind); setAnalysisPanelOpen(true); }} />)}</span><select className="pcb-analysis-type-select" aria-label={uiText('解析の種類', 'Analysis type')} value={analysisKind} onChange={e => { setAnalysisKind(e.target.value as AnalysisKind); setAnalysisPanelOpen(true); }}>{(Object.keys(analysisNames) as AnalysisKind[]).map(kind => <option key={kind} value={kind}>{analysisNames[kind]}</option>)}</select></ToolbarGroup>
         <ToolbarSpacer />
         <ToolbarGroup><ToolbarButton label={uiText('全体表示', 'Fit to view')} icon={toolbarIcons.preview} onClick={fitBoard} /><ToolbarButton id="pcb-analysis-results-button" label={uiText('解析結果', 'Analysis results')} icon={toolbarIcons.netlist} active={analysisResultsOpen} onClick={() => { setAnalysisPanelOpen(false); setAnalysisResultsOpen(true); }} />{showRunnerSetup && <ToolbarButton label={uiText('PCを接続・管理する', 'Manage connected computers')} icon={toolbarIcons.setup} onClick={() => { setRunnerSetupOpen(true); setAnalysisResultsOpen(false); setAnalysisPanelOpen(true); }} />}<ToolbarButton id="pcb-analysis-settings-button" label={uiText('解析条件', 'Analysis settings')} icon={toolbarIcons.setup} active={analysisPanelOpen} onClick={() => { setRunnerSetupOpen(false); setAnalysisResultsOpen(false); setAnalysisPanelOpen(true); }} /><ToolbarButton label={uiText('PCBで編集', 'Edit in PCB')} icon={toolbarIcons.layers} onClick={() => props.onEditBoard?.()} /></ToolbarGroup>
-      </EditorToolbar> : <EditorToolbar label="PCB toolbar">
+      </EditorToolbar> : <EditorToolbar label={labelText('pCBToolbar')}>
         {viewMode === 'layout_2d' ? (
           <>
-            <ToolbarGroup label="History">
-              <ToolbarButton iconOnly label="Undo" title="Undo (Ctrl/Cmd+Z)" icon={toolbarIcons.undo} onClick={() => { void controller.undo(); }} />
-              <ToolbarButton iconOnly label="Redo" title="Redo (Ctrl+Y / Ctrl/Cmd+Shift+Z)" icon={toolbarIcons.redo} onClick={() => { void controller.redo(); }} />
+            <ToolbarGroup label={labelText('history')}>
+              <ToolbarButton iconOnly label={labelText('undo')} title={labelText('undoCtrlCmdZ')} icon={toolbarIcons.undo} onClick={() => { void controller.undo(); }} />
+              <ToolbarButton iconOnly label={labelText('redo')} title={labelText('redoCtrlYCtrlCmd')} icon={toolbarIcons.redo} onClick={() => { void controller.redo(); }} />
             </ToolbarGroup>
-            <ToolbarGroup label="Board" compact>
+            <ToolbarGroup label={labelText('board')} compact>
               <ToolbarButton
                 label={uiText('回路図から更新', 'Update from schematic')}
-                title="Update PCB from Schematic"
+                title={labelText('updatePCBFromSchematic')}
                 icon={toolbarIcons.sync}
                 onClick={() => controller.syncPartsFromSchematic('replace')}
               />
@@ -815,7 +819,7 @@ export function PcbWorkspace(props: Props) {
             <ToolbarGroup>
               <ToolbarButton
                 label="DRC"
-                title="Design Rule Check"
+                title={labelText('designRuleCheck')}
                 icon={toolbarIcons.check}
                 active={showDrc && drcPanelMode === 'manufacturing'}
                 onClick={() => {
@@ -884,7 +888,7 @@ export function PcbWorkspace(props: Props) {
           </>
         ) : null}
         <ToolbarSpacer />
-        <ToolbarGroup label="View">
+        <ToolbarGroup label={labelText('view')}>
           <ToolbarButton label={uiText('製造出力', 'Manufacturing outputs')} icon={toolbarIcons.netlist} onClick={() => setShowManufacturing(true)} />
           <ToolbarButton label="2D" icon={toolbarIcons.view2d} active={viewMode === 'layout_2d'} onClick={() => setViewMode('layout_2d')} />
           <ToolbarButton label="3D" icon={toolbarIcons.cube} active={viewMode === 'view_3d'} onClick={() => setViewMode('view_3d')} />
@@ -1635,7 +1639,7 @@ export function PcbWorkspace(props: Props) {
                     strokeDasharray={`${Math.max(1, 4 * cursorScale)} ${Math.max(1, 3 * cursorScale)}`}
                     pointerEvents="none"
                   >
-                    {controller.routeRubberBand.blocked ? <title>No clear route to here</title> : null}
+                    {controller.routeRubberBand.blocked ? <title>{labelText('noClearRouteToHere')}</title> : null}
                   </line>
                 ) : null}
 
@@ -1686,7 +1690,7 @@ export function PcbWorkspace(props: Props) {
                         handleSelectDrcIssue(marker.primaryIssue);
                       }}
                     >
-                      <title>{marker.count > 1 ? `(${uiText(`${marker.count}件`, `${marker.count}`)}) ${marker.primaryIssue.message}` : marker.primaryIssue.message}</title>
+                      <title>{marker.count > 1 ? `(${uiText(`${marker.count}件`, `${marker.count}`)}) ${diagnosticMessage(marker.primaryIssue,language)}` : diagnosticMessage(marker.primaryIssue,language)}</title>
                       <circle
                         cx={marker.x}
                         cy={marker.y}
@@ -1803,14 +1807,14 @@ export function PcbWorkspace(props: Props) {
               ) : null}
 
               {sharedItems.length > 0 ? (
-                <div className="pcb-selection-summary" role="status" aria-label="PCB selection">
+                <div className="pcb-selection-summary" role="status" aria-label={labelText('pCBSelection')}>
                   <strong>{uiText(`${sharedItems.length}件選択中`, `${sharedItems.length} selected`)}</strong>
                   <span>{selectionKinds.join(' · ')}</span>
                 </div>
               ) : null}
 
               {!viewOnly && showSelectionFilter ? (
-                <div className="pcb-select-filter" role="group" aria-label="Selection Filter">
+                <div className="pcb-select-filter" role="group" aria-label={labelText('selectionFilter')}>
                   <span className="pcb-select-filter-title">{uiText('選択フィルター', 'Selection filter')}</span>
                   <label className="pcb-select-filter-row pcb-select-filter-all">
                     <input
@@ -1997,7 +2001,7 @@ export function PcbWorkspace(props: Props) {
                   <div className="pcb-pin-map-panel">
                     <p className="pcb-pin-map-title">{controller.selectedPart.refdes} / {controller.selectedPart.footprint}</p>
                     {controller.selectedPartPinPadMap.length === 0 ? (
-                      <p className="pcb-pin-map-empty">No pin data</p>
+                      <p className="pcb-pin-map-empty">{labelText('noPinData')}</p>
                     ) : (
                       <div className="pcb-pin-map-list">
                         {controller.selectedPartPinPadMap.map((row, index) => (
@@ -2119,9 +2123,9 @@ export function PcbWorkspace(props: Props) {
                 </label>
               </div>
               <div className="pcb-settings-section">
-                <span className="pcb-settings-title">Board Stackup</span>
+                <span className="pcb-settings-title">{labelText('boardStackup')}</span>
                 <label className="pcb-settings-row">
-                  <span>Copper Layers</span>
+                  <span>{labelText('copperLayers')}</span>
                   <input
                     type="number"
                     min="2"
@@ -2146,7 +2150,7 @@ export function PcbWorkspace(props: Props) {
                 </div>
               </div>
               <div className="pcb-settings-section">
-                <span className="pcb-settings-title">Design Rules</span>
+                <span className="pcb-settings-title">{labelText('designRules')}</span>
                 <PcbDesignRulesPanel
                   rules={controller.designRules}
                   layerCount={controller.layerCount}

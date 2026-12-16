@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { KeyBindingsEditor } from '../common/keyboard';
-import { LanguageSelect, useText } from '../common/language';
+import { LanguageSelect, useErrorText, useText } from '../common/language';
 import { SHEET_COLOR_PRESETS, useSheetColors } from '../common/sheetColors';
 import {
   useActivityTimelinePreference,
@@ -26,6 +26,7 @@ type Props = {
 
 export function EditorSettingsModal({ projectSync, onClose }: Props) {
   const uiText = useText();
+  const describeError = useErrorText();
   const { theme, saving: savingTheme, error: themeError, setTheme } = useWorkspaceTheme();
   const [sheetColors, setSheetColors] = useSheetColors();
   const [activityExpanded, setActivityExpanded] = useActivityTimelinePreference();
@@ -127,7 +128,7 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
                   </label>
                 ))}
               </fieldset>
-              {themeError ? <p className="editor-settings-error" role="alert">{themeError}</p> : null}
+              {themeError ? <p className="editor-settings-error" role="alert">{describeError(themeError)}</p> : null}
             </section>
 
             <section className="editor-settings-group">

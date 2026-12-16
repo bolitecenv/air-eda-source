@@ -1,3 +1,6 @@
+import { useErrorText } from '../common/language';
+import { useText } from '../common/language';
+import { useLabel } from '../common/labels';
 import { useCallback, useEffect, useState } from 'react';
 import { WorkspaceDialog } from '../project/WorkspaceDialog';
 import desktopMark from './desktop-mark.svg';
@@ -56,17 +59,17 @@ function formatBytes(bytes?: number): string {
   return `${bytes} B`;
 }
 
-function busyLabel(action?: UpdateState['busyAction']): string {
+function busyLabel(labelText: ReturnType<typeof useLabel>, action?: UpdateState['busyAction']): string {
   switch (action) {
-    case 'download': return 'インストーラーをダウンロード中…';
-    case 'install': return '更新ファイルを検証して起動中…';
-    case 'channel': return 'チャンネルを切り替えて確認中…';
-    case 'migrate': return '旧版を退避しています…';
-    case 'canonical': return '標準の AIR-eda を起動中…';
+    case 'download': return labelText('uiDownloadingInstaller');
+    case 'install': return labelText('uiVerifyingAndLaunchingTheUpdate');
+    case 'channel': return labelText('uiCheckingTheNewChannel');
+    case 'migrate': return labelText('uiArchivingOlderVersions');
+    case 'canonical': return labelText('uiLaunchingTheDefaultAIREdaInstallation');
     case 'check':
     case 'init':
     default:
-      return 'アップデートを確認中…';
+      return labelText('uiCheckingForUpdates');
   }
 }
 
@@ -89,6 +92,9 @@ async function waitForHomeUrl(): Promise<void> {
 }
 
 export function DesktopUpdates() {
+  const labelText = useLabel();
+  const describeError = useErrorText();
+  const t = useText();
   const desktop = window.airDesktop;
   const [state, setState] = useState<UpdateState>();
   const [open, setOpen] = useState(false);
@@ -134,7 +140,7 @@ export function DesktopUpdates() {
     setProjectSave((prev) => ({ ...prev, loading: true, saveError: '' }));
     try {
       const response = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/versions`);
-      if (!response.ok) throw new Error(`保存状態の確認に失敗しました (HTTP ${response.status})`);
+      if (!response.ok) throw new Error(t(`保存状態の確認に失敗しました (HTTP ${response.status})`, `Could not check save status (HTTP ${response.status})`));
       const data = await response.json() as {
         current_hash: string | null;
         has_changes: boolean;
@@ -200,11 +206,11 @@ export function DesktopUpdates() {
       if (!latest) return false;
       if (latest.has_changes) {
         if (!latest.current_hash) {
-          throw new Error(latest.snapshot_error || '保存用ハッシュを取得できませんでした。');
+          throw new Error(latest.snapshot_error || labelText('uiCouldNotGetTheSaveHash'));
         }
         const label = state?.available
-          ? `v${state.available} へのアップデート前の保存`
-          : 'アップデート前の保存';
+          ? t(`v${state.available} へのアップデート前の保存`, `Save before updating to v${state.available}`)
+          : labelText('uiSaveBeforeUpdate');
         const res = await fetch(`/api/v1/projects/${encodeURIComponent(id)}/versions`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -212,20 +218,20 @@ export function DesktopUpdates() {
         });
         if (!res.ok) {
           const text = await res.text().catch(() => '');
-          throw new Error(text || `保存に失敗しました (HTTP ${res.status})`);
+          throw new Error(text || t(`保存に失敗しました (HTTP ${res.status})`, `Save failed (HTTP ${res.status})`));
         }
         await refreshProjectSaveStatus(id);
         setProjectSave((prev) => ({
           ...prev,
           saving: false,
           hasChanges: false,
-          savedNotice: 'チェックポイントを保存しました。',
+          savedNotice: labelText('uiCheckpointSaved'),
         }));
       } else {
         setProjectSave((prev) => ({
           ...prev,
           saving: false,
-          savedNotice: '最新の状態が保存済みです。',
+          savedNotice: labelText('uiAllChangesAreSaved'),
         }));
       }
       return true;
@@ -270,19 +276,19 @@ export function DesktopUpdates() {
   const hasNotes = Boolean(state?.notes && state.notes.trim().length > 0);
 
   let statusKind: 'busy' | 'ready' | 'available' | 'latest' | 'idle' = 'idle';
-  let statusText = 'バージョン情報を取得しています';
+  let statusText = labelText('uiGettingVersionInformation');
   if (state?.busy) {
     statusKind = 'busy';
-    statusText = busyLabel(state.busyAction);
+    statusText = busyLabel(labelText, state.busyAction);
   } else if (state?.available && state.ready) {
     statusKind = 'ready';
-    statusText = `v${state.available} のインストール準備完了`;
+    statusText = t(`v${state.available} のインストール準備完了`, `Ready to install v${state.available}`);
   } else if (state?.available) {
     statusKind = 'available';
-    statusText = `新しいバージョン v${state.available} があります`;
+    statusText = t(`新しいバージョン v${state.available} があります`, `v${state.available} is available`);
   } else if (state?.checked && !errorMessage) {
     statusKind = 'latest';
-    statusText = '最新バージョンです';
+    statusText = labelText('uiYouAreUpToDate');
   }
 
   return (
@@ -292,7 +298,7 @@ export function DesktopUpdates() {
           <span className="desktop-window-name">AIR-eda</span>
           <button
             className="desktop-version"
-            title={state?.available ? `v${state.available} に更新` : 'バージョンと更新を確認'}
+            title={state?.available ? t(`v${state.available} に更新`, `Update to v${state.available}`) : labelText('uiCheckVersionAndUpdates')}
             aria-haspopup="dialog"
             onClick={() => {
               setOpenProjectId(readOpenProjectId());
@@ -300,13 +306,13 @@ export function DesktopUpdates() {
             }}
           >
             {state ? `v${state.version}` : 'バージョン'}
-            {state?.available && <strong>更新あり</strong>}
+            {state?.available && <strong>{labelText('updateAvailable')}</strong>}
           </button>
         </div>
       </header>
       {open && (
         <WorkspaceDialog
-          title="AIR-eda アップデート"
+          title={labelText('aIREdaUpdates')}
           busy={isBusy}
           onClose={() => setOpen(false)}
         >
@@ -359,12 +365,12 @@ export function DesktopUpdates() {
                         strokeLinejoin="round"
                       />
                     </svg>
-                    <span>再確認</span>
+                    <span>{labelText('checkAgain')}</span>
                   </button>
                 </div>
 
                 {state.available && (
-                  <section className="air-upd-card" aria-label="利用可能なアップデート">
+                  <section className="air-upd-card" aria-label={labelText('availableUpdates')}>
                     <div className="air-upd-card-head">
                       <div className="air-upd-version-flow">
                         <span className="air-upd-ver-from">v{state.version}</span>
@@ -377,7 +383,7 @@ export function DesktopUpdates() {
                     </div>
 
                     <div className="air-upd-notes">
-                      {hasNotes ? state.notes : '最新の機能改善・不具合修正が含まれています。'}
+                      {hasNotes ? state.notes : labelText('uiIncludesTheLatestImprovementsAndFixes')}
                     </div>
 
                     {state.busy && state.busyAction === 'download' && (
@@ -389,7 +395,7 @@ export function DesktopUpdates() {
                           />
                         </div>
                         <div className="air-upd-progress-meta">
-                          <span>ダウンロード中…</span>
+                          <span>{labelText('downloading')}</span>
                           <span>
                             {progress?.percent ?? 0}%
                             {progress?.total ? ` · ${formatBytes(progress.received)} / ${formatBytes(progress.total)}` : ''}
@@ -402,19 +408,19 @@ export function DesktopUpdates() {
                       <div className={`air-upd-save-banner ${projectSave.hasChanges ? 'has-changes' : 'is-clean'}`}>
                         <div className="air-upd-save-copy">
                           <div className="air-upd-save-head">
-                            <strong>編集中のプロジェクト: {openProjectId}</strong>
+                            <strong>{labelText('editing')} {openProjectId}</strong>
                             <span className={`air-upd-save-badge ${projectSave.hasChanges ? 'is-dirty' : 'is-saved'}`}>
                               {projectSave.loading
-                                ? '確認中…'
+                                ? labelText('uiChecking')
                                 : projectSave.hasChanges
-                                  ? '未保存の変更あり'
-                                  : '保存済み'}
+                                  ? labelText('uiUnsavedChanges')
+                                  : labelText('uiSaved')}
                             </span>
                           </div>
                           <p>
                             {projectSave.hasChanges
-                              ? '更新を適用する前に変更を保存し、ホーム画面へ戻ります。'
-                              : '最新の状態が保存されています。ホームへ戻ってそのまま更新できます。'}
+                              ? labelText('uiSaveChangesAndReturnHomeBefore')
+                              : labelText('uiAllChangesAreSavedReturnHome')}
                           </p>
                           {projectSave.savedNotice && (
                             <p className="air-upd-save-ok" role="status">{projectSave.savedNotice}</p>
@@ -430,7 +436,7 @@ export function DesktopUpdates() {
                             disabled={isBusy || projectSave.loading}
                             onClick={() => void saveCurrentProject()}
                           >
-                            {projectSave.saving ? '保存中…' : '今すぐ保存'}
+                            {projectSave.saving ? labelText('uiSaving') : labelText('uiSaveNow')}
                           </button>
                           <button
                             type="button"
@@ -438,7 +444,7 @@ export function DesktopUpdates() {
                             disabled={isBusy}
                             onClick={() => void returnToHome()}
                           >
-                            ホームへ戻る
+                            {labelText('backToHome')}
                           </button>
                         </div>
                       </div>
@@ -454,9 +460,9 @@ export function DesktopUpdates() {
                         >
                           {openProjectId
                             ? projectSave.hasChanges
-                              ? `保存して終了・v${state.available} に更新`
-                              : `ホームに戻って v${state.available} に更新`
-                            : `終了して v${state.available} に更新する`}
+                              ? t(`保存して終了・v${state.available} に更新`, `Save, quit and update to v${state.available}`)
+                              : t(`ホームに戻って v${state.available} に更新`, `Return home and update to v${state.available}`)
+                            : t(`終了して v${state.available} に更新する`, `Quit and update to v${state.available}`)}
                         </button>
                       ) : (
                         <button
@@ -466,8 +472,8 @@ export function DesktopUpdates() {
                           onClick={() => void run('download')}
                         >
                           {state.busy && state.busyAction === 'download'
-                            ? 'ダウンロード中…'
-                            : `v${state.available} をダウンロード`}
+                            ? labelText('uiDownloading')
+                            : t(`v${state.available} をダウンロード`, `Download v${state.available}`)}
                         </button>
                       )}
                     </div>
@@ -478,16 +484,16 @@ export function DesktopUpdates() {
                   <div className={`air-upd-save-banner ${projectSave.hasChanges ? 'has-changes' : 'is-clean'}`}>
                     <div className="air-upd-save-copy">
                       <div className="air-upd-save-head">
-                        <strong>編集中のプロジェクト: {openProjectId}</strong>
+                        <strong>{labelText('editing')} {openProjectId}</strong>
                         <span className={`air-upd-save-badge ${projectSave.hasChanges ? 'is-dirty' : 'is-saved'}`}>
                           {projectSave.loading
-                            ? '確認中…'
+                            ? labelText('uiChecking')
                             : projectSave.hasChanges
-                              ? '未保存の変更あり'
-                              : '保存済み'}
+                              ? labelText('uiUnsavedChanges')
+                              : labelText('uiSaved')}
                         </span>
                       </div>
-                      <p>インストール先の切り替え・旧版退避は保存してホームに戻ってから実行できます。</p>
+                      <p>{labelText('saveAndReturnHomeBefore')}</p>
                       {projectSave.savedNotice && (
                         <p className="air-upd-save-ok" role="status">{projectSave.savedNotice}</p>
                       )}
@@ -502,7 +508,7 @@ export function DesktopUpdates() {
                         disabled={isBusy || projectSave.loading}
                         onClick={() => void saveCurrentProject()}
                       >
-                        {projectSave.saving ? '保存中…' : '今すぐ保存'}
+                        {projectSave.saving ? labelText('uiSaving') : labelText('uiSaveNow')}
                       </button>
                       <button
                         type="button"
@@ -510,7 +516,7 @@ export function DesktopUpdates() {
                         disabled={isBusy}
                         onClick={() => void returnToHome()}
                       >
-                        ホームへ戻る
+                        {labelText('backToHome')}
                       </button>
                     </div>
                   </div>
@@ -519,10 +525,10 @@ export function DesktopUpdates() {
                 {outside && (
                   <div className="air-upd-callout">
                     <div>
-                      <strong>標準インストール先以外から起動中</strong>
+                      <strong>{labelText('runningOutsideTheDefaultInstall')}</strong>
                       <p>
-                        標準のインストール先は <code>{location.canonical}</code> です。
-                        {!location.installed && ' PKG からインストールしてください。'}
+                        {labelText('defaultInstallation')} <code>{location.canonical}</code> {labelText('period')}
+                        {!location.installed && labelText('uiInstallFromThePKGFile')}
                       </p>
                     </div>
                     {location.installed && (
@@ -532,7 +538,7 @@ export function DesktopUpdates() {
                         disabled={isBusy}
                         onClick={() => void run('canonical')}
                       >
-                        インストール済みの AIR-eda を開く
+                        {labelText('openInstalledAIREda')}
                       </button>
                     )}
                   </div>
@@ -541,8 +547,8 @@ export function DesktopUpdates() {
                 {!!location?.old.length && (
                   <div className="air-upd-callout">
                     <div>
-                      <strong>旧版アプリを整理できます</strong>
-                      <p>退避後の起動先は <code>{location.canonical}</code> に統一されます。</p>
+                      <strong>{labelText('olderVersionsCanBeArchived')}</strong>
+                      <p>{labelText('afterArchivingLaunchFrom')} <code>{location.canonical}</code> {labelText('endSentence')}</p>
                       <ul className="air-upd-old-list">
                         {location.old.map((p) => <li key={p}>{p}</li>)}
                       </ul>
@@ -553,14 +559,14 @@ export function DesktopUpdates() {
                       disabled={isBusy}
                       onClick={() => void run('migrate')}
                     >
-                      旧版を退避して起動先を統一
+                      {labelText('archiveOlderVersionsAndUpdate')}
                     </button>
                   </div>
                 )}
 
                 <div className="air-upd-meta">
                   <div className="air-upd-channel-row">
-                    <span className="air-upd-meta-label" id="air-upd-channel-label">更新チャンネル</span>
+                    <span className="air-upd-meta-label" id="air-upd-channel-label">{labelText('updateChannel')}</span>
                     <div className="air-upd-segmented" role="group" aria-labelledby="air-upd-channel-label">
                       <button
                         type="button"
@@ -569,7 +575,7 @@ export function DesktopUpdates() {
                         disabled={isBusy}
                         onClick={() => { if (state.channel !== 'stable') void run('stable'); }}
                       >
-                        安定版
+                        {labelText('stable')}
                       </button>
                       <button
                         type="button"
@@ -578,13 +584,13 @@ export function DesktopUpdates() {
                         disabled={isBusy}
                         onClick={() => { if (state.channel !== 'preview') void run('preview'); }}
                       >
-                        プレビュー版を含む
+                        {labelText('includePreviews')}
                       </button>
                     </div>
                   </div>
 
                   <details className="air-upd-details">
-                    <summary>実行ファイルと環境情報</summary>
+                    <summary>{labelText('executableAndEnvironment')}</summary>
                     <p className="air-upd-path">{state.running}</p>
                   </details>
                 </div>
@@ -597,7 +603,7 @@ export function DesktopUpdates() {
                   <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.4" />
                   <path d="M8 4.8v3.7M8 11.2h.01" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
                 </svg>
-                <span>{errorMessage}</span>
+                <span>{describeError(errorMessage)}</span>
               </div>
             )}
           </div>

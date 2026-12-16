@@ -1,4 +1,5 @@
-import { useText } from '../common/language';
+import { useLabel } from '../common/labels';
+import { useErrorText, useText } from '../common/language';
 import { downloadBlob } from '../common/downloadFiles';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -14,14 +15,6 @@ export type BomExport = { label: string; run: () => Promise<string>; disabled?: 
 /// Where a group stands, derived from the local edit rather than the saved
 /// status so the row reacts as soon as the picker changes.
 type RowState = 'selected' | 'hand' | 'excluded' | 'stale' | 'candidates' | 'open';
-const STATE_LABEL: Record<RowState, string> = {
-  open: '候補なし',
-  candidates: '候補あり',
-  stale: '要再確認',
-  selected: '選定済み',
-  hand: '手はんだ',
-  excluded: '実装対象外',
-};
 const FILTERS: Array<RowState | 'all'> = ['all', 'open', 'candidates', 'stale', 'selected', 'hand', 'excluded'];
 
 /// A mounting hole or wire land is not a purchased part. It leaves both the
@@ -58,7 +51,17 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export function BomPage({ projectId, exports, readOnly = false }: { projectId: string; exports: BomExport[]; readOnly?: boolean }) {
+  const labelText = useLabel();
   const uiText = useText();
+  const describeError = useErrorText();
+  const STATE_LABEL: Record<RowState, string> = {
+    open: uiText('候補なし', 'No candidates'),
+    candidates: uiText('候補あり', 'Candidates'),
+    stale: uiText('要再確認', 'Review required'),
+    selected: uiText('選定済み','Selected'),
+    hand: uiText('手はんだ','Hand solder'),
+    excluded: uiText('実装対象外', 'Excluded'),
+  };
   const [view, setView] = useState<View | null>(null);
   const [catalog, setCatalog] = useState<Candidate[]>([]);
   const [quantity, setQuantity] = useState(5);
@@ -106,15 +109,15 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
       const init = (apply: boolean): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, apply }) });
       await request(url, init(false));
       await request(url, init(true));
-      setMessage('選定を保存しました。'); setDirty(false); setReload(n => n + 1);
-    } catch (e) { setError(`${(e as Error).message}　変更が競合した場合は再読込して選び直してください。`); }
+      setMessage(uiText('選定を保存しました。', 'Selections saved.')); setDirty(false); setReload(n => n + 1);
+    } catch (e) { setError(`${describeError((e as Error).message)} ${uiText('変更が競合した場合は再読込して選び直してください。', 'If there is a conflict, reload and select the parts again.')}`); }
     finally { setBusy(false); }
   }
 
   async function downloadJlcpcb(): Promise<string> {
     const result = await request<{ filename: string; content: string }>(`/api/v1/projects/${encodeURIComponent(projectId)}/export/jlcpcb-bom?draft=true`);
     downloadBlob(new Blob(['﻿', result.content], { type: 'text/csv;charset=utf-8' }), result.filename);
-    return `${result.filename} を書き出しました（未選定の行は空欄）。`;
+    return uiText(`${result.filename} を書き出しました（未選定の行は空欄）。`, `Exported ${result.filename}. Unselected rows are blank.`);
   }
 
   /// Gerber, BOM, CPL, pin-1 checklist and manifest for one revision, as a
@@ -128,8 +131,8 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
     const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? `${projectId}-jlcpcb.zip`;
     downloadBlob(await response.blob(), name);
     return draft
-      ? `${name} を書き出しました（ドラフト：発注には使えません）。`
-      : `${name} を書き出しました。README と assembly-checklist の未確認項目を確認してください。`;
+      ? uiText(`${name} を書き出しました（ドラフト：発注には使えません）。`, `Exported ${name}. This draft cannot be used for ordering.`)
+      : uiText(`${name} を書き出しました。README と assembly-checklist の未確認項目を確認してください。`, `Exported ${name}. Review outstanding items in the README and assembly checklist.`);
   }
 
   async function runExport(run: () => Promise<string>) {
@@ -179,11 +182,11 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
         <label className="bom-quantity">
           {uiText('基板', 'Board')}
           <input type="number" min="1" max="100000" value={quantity} onChange={e => { setQuantity(Number(e.target.value)); setDirty(true); }} disabled={readOnly || busy || !view} />
-          枚
+          {labelText('boards')}
         </label>
         {dirty ? <span className="bom-unsaved">{uiText('未保存の変更', 'Unsaved changes')}</span> : null}
         <button type="button" className="bom-save" onClick={() => void save()} disabled={readOnly || busy || !view || !dirty || !quantityValid || missingReason}
-          title={missingReason ? '実装対象外には理由が必要です' : undefined}>{uiText('選定を保存', 'Save selections')}</button>
+          title={missingReason ? uiText('実装対象外には理由が必要です', 'Enter a reason for excluding this part') : undefined}>{uiText('選定を保存', 'Save selections')}</button>
       </div>
     </header>
 
@@ -191,7 +194,7 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
       <div className="bom-progress">
         <div className="bom-progress-text">
           <strong>{decided}</strong> / {groups.length} {uiText('グループ決定', 'groups decided')}
-          <span className="bom-progress-detail">{uiText('選定済み', 'Selected')} {counts.selected}・手はんだ {counts.hand}{counts.excluded ? `・実装対象外 ${counts.excluded}` : ''}</span>
+          <span className="bom-progress-detail">{uiText('選定済み', 'Selected')} {counts.selected}{labelText('handSolder')} {counts.hand}{counts.excluded ? uiText(`・実装対象外 ${counts.excluded}`, ` · Excluded ${counts.excluded}`) : ''}</span>
         </div>
         <div className="bom-progress-bar" role="progressbar" aria-valuemin={0} aria-valuemax={groups.length} aria-valuenow={decided}>
           <span style={{ width: `${groups.length ? (counts.selected / groups.length) * 100 : 0}%` }} />
@@ -199,12 +202,12 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
         </div>
       </div>
       <dl className="bom-facts">
-        <div><dt>{uiText('実装', 'Assembly')}</dt><dd>{uiText('表', 'Front')} {front}・裏 {back}{handCount ? `・手はんだ ${handCount}` : ''}</dd></div>
+        <div><dt>{uiText('実装', 'Assembly')}</dt><dd>{uiText('表', 'Front')} {front}{labelText('captionBack')} {back}{handCount ? uiText(`・手はんだ ${handCount}`, ` · Hand solder ${handCount}`) : ''}</dd></div>
         <div>
           <dt>{uiText('サービス', 'Service')}</dt>
           <dd>{front > 0 && back > 0
             ? <a href="https://jlcpcb.com/capabilities/pcb-assembly-capabilities" target="_blank" rel="noreferrer">{uiText('両面実装：Standard PCBA', 'Double-sided assembly: Standard PCBA')}</a>
-            : '片面実装'}</dd>
+            : uiText('片面実装', 'Single-sided assembly')}</dd>
         </div>
         {unplaced > 0 ? <div className="bom-fact-warn"><dt>{uiText('配置', 'Placement')}</dt><dd>{uiText('未確認', 'Unchecked')} {unplaced}</dd></div> : null}
       </dl>
@@ -212,7 +215,7 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
         <span className="bom-exports-label">{uiText('出力', 'Export')}</span>
         {allExports.map((item) => (
           <button key={item.label} type="button" onClick={() => void runExport(item.run)} disabled={busy || item.disabled}
-            title={item.label === 'JLCPCB BOM' && dirty ? '保存してから書き出せます' : undefined}>
+            title={item.label === 'JLCPCB BOM' && dirty ? uiText('保存してから書き出せます', 'Save before exporting') : undefined}>
             {item.label}
           </button>
         ))}
@@ -220,14 +223,14 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
     </section> : null}
 
     {error && view ? <p role="alert" className="bom-alert bom-alert-error">
-      {error}
+      {describeError(error)}
       <button type="button" onClick={() => { setReload(n => n + 1); setMessage(''); }} disabled={busy}>{uiText('再読込', 'Reload')}</button>
     </p> : null}
     {message ? <p role="status" className="bom-alert">{message}</p> : null}
-    {view && view.summary.orphaned > 0 ? <p className="bom-alert bom-alert-warn">削除済み部品の選定が {view.summary.orphaned} 件残っています。保存すると整理されます。</p> : null}
+    {view && view.summary.orphaned > 0 ? <p className="bom-alert bom-alert-warn">{labelText('selectionsForRemovedParts')} {view.summary.orphaned} {labelText('savingWillRemoveThem')}</p> : null}
 
     {!view ? <p role={error ? 'alert' : 'status'} className="bom-loading">
-      {error ? `部品選定を読み込めませんでした（${error}）。` : '部品と実装面を確認中…'}
+      {error ? uiText(`部品選定を読み込めませんでした（${describeError(error)}）。`, `Could not load selections (${describeError(error)}).`) : uiText('部品と実装面を確認中…', 'Checking parts and assembly sides…')}
       {error ? <button type="button" onClick={() => setReload(n => n + 1)}>{uiText('再読込', 'Reload')}</button> : null}
     </p> : <>
       <div className="bom-toolbar">
@@ -252,7 +255,7 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
             <th>{uiText('フットプリント', 'Footprints')}</th>
             <th>{uiText('実装部品', 'Assembly part')}</th>
             <th>{uiText('仕様', 'Specifications')}</th>
-            <th className="bom-col-qty">{quantity}枚分</th>
+            <th className="bom-col-qty">{quantity}{labelText('captionBoards')}</th>
           </tr></thead>
           <tbody>{visible.map(({ group: g, index }) => {
             const state = rowState(g);
@@ -267,12 +270,12 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
               <td className="bom-footprint" title={g.footprint_ref}>{shortFootprint(g.footprint_ref)}</td>
               <td className="bom-pick"><div className="bom-pick-row">
                 <label>
-                  <span className="sr-only">{refs.full} の実装部品</span>
+                  <span className="sr-only">{refs.full} {labelText('fittedComponents')}</span>
                   <select value={g.method !== 'jlcpcb' ? g.method : g.candidate_id || ''} disabled={readOnly || busy} onChange={e => edit(index, e.target.value)}>
-                    <option value="">{options.length ? `未選定（候補 ${options.length}）` : '未選定（候補なし）'}</option>
+                    <option value="">{options.length ? uiText(`未選定（候補 ${options.length}）`, `Not selected (candidates: ${options.length})`) : uiText('未選定（候補なし）', 'Not selected (no candidates)')}</option>
                     <option value="hand">{uiText('手はんだ', 'Hand solder')}</option>
                     <option value="not_assembled">{uiText('実装対象外（穴・電線ランドなど）', 'Exclude from assembly (holes, wire pads, etc.)')}</option>
-                    {g.candidate_id && !options.some(c => c.id === g.candidate_id) && <option value={g.candidate_id}>再確認が必要：{g.candidate_id}</option>}
+                    {g.candidate_id && !options.some(c => c.id === g.candidate_id) && <option value={g.candidate_id}>{labelText('reviewRequired')}{g.candidate_id}</option>}
                     {options.map(c => <option key={c.id} value={c.id}>{c.id} · {c.mpn}</option>)}
                   </select>
                 </label>
@@ -285,14 +288,14 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
                     <input type="text" value={g.exclusion_reason ?? ''} disabled={readOnly || busy} placeholder={uiText('例：M3 取付穴', 'e.g. M3 mounting hole')}
                       aria-invalid={needsReason(g) || undefined} onChange={e => editReason(index, e.target.value)} />
                   </label>
-                  : state === 'stale' ? <span className="bom-warn-text">値・パッケージが変わりました。候補を選び直してください。</span>
+                  : state === 'stale' ? <span className="bom-warn-text">{labelText('theValueOrPackageHas')}</span>
                   : selected ? <>
                     <span className={`bom-tier${selected.tier === 'Basic' ? ' bom-tier-basic' : ''}`}>{selected.tier}</span>
                     <span>{selected.specification}</span>
                     <a href={selected.source_url} target="_blank" rel="noreferrer" title={selected.note || undefined}>{selected.manufacturer}</a>
                   </> : <span className="bom-muted">—</span>}
               </td>
-              <td className="bom-col-qty"><strong>{g.quantity_per_board * quantity}</strong><small>{g.quantity_per_board}/枚</small></td>
+              <td className="bom-col-qty"><strong>{g.quantity_per_board * quantity}</strong><small>{g.quantity_per_board}{labelText('captionBoard')}</small></td>
             </tr>;
           })}</tbody>
         </table>
@@ -300,8 +303,7 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
       </div>
 
       <p className="bom-footnote">
-        在庫と価格は未確認です（部品区分は 2026-10-01 時点）。発注前に CPL の回転、在庫、実効容量、基板の製造条件を確認してください。
-        自動更新には <a href="https://jlcpcb.com/help/article/jlcpcb-online-api-available-now" target="_blank" rel="noreferrer">JLCPCB API の利用申請</a> が必要です。
+        {labelText('stockAndPricesAreUnverified')} <a href="https://jlcpcb.com/help/article/jlcpcb-online-api-available-now" target="_blank" rel="noreferrer">{labelText('jLCPCBAPIAccess')}</a> {labelText('endNote')}
       </p>
     </>}
   </div>;

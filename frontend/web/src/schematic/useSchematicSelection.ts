@@ -1,3 +1,4 @@
+import type { LocalizedMessage } from '../common/language';
 import { useEffect, useState } from 'react';
 import { physicalComponentId } from './symbolUnits';
 import type { SchematicNetLine, SchematicProjectDto } from './types';
@@ -7,7 +8,7 @@ type Params = {
   project: SchematicProjectDto | null;
   moduleInstanceIds: string[];
   schematicNetLines: SchematicNetLine[];
-  setStatus: (status: string) => void;
+  setStatus: (status: LocalizedMessage) => void;
 };
 
 /// Selection key prefix for a module placed on the sheet, which is an instance
@@ -66,25 +67,25 @@ export function useSchematicSelection({ stateScopeKey, project, moduleInstanceId
     setSelectedPins((previous) => {
       if (previous.includes(pin)) {
         const next = previous.filter((value) => value !== pin);
-        setStatus(`ピン選択: ${next.length}件`);
+        setStatus({ ja: `ピン選択: ${next.length}件`, en: `Selected pins: ${next.length}` });
         return next;
       }
 
       if (previous.length >= 2) {
         const next = [previous[1], pin];
-        setStatus(`ピン選択: ${next.join(' ↔ ')}`);
+        setStatus({ ja: `ピン選択: ${next.join(' ↔ ')}`, en: `Selected pins: ${next.join(' ↔ ')}` });
         return next;
       }
 
       const next = [...previous, pin];
-      setStatus(`ピン選択: ${next.length}件`);
+      setStatus({ ja: `ピン選択: ${next.length}件`, en: `Selected pins: ${next.length}` });
       return next;
     });
   }
 
   function clearSelectedPins() {
     setSelectedPins([]);
-    setStatus('ピン選択をクリアしました');
+    setStatus({ ja: 'ピン選択をクリアしました', en: 'Pin selection cleared.' });
   }
 
   return {

@@ -1,3 +1,4 @@
+import { useErrorText } from '../common/language';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useText } from '../common/language';
 import { WorkspaceDialog } from '../project/WorkspaceDialog';
@@ -42,6 +43,7 @@ export function FolderBrowserDialog({
   onSelect,
   onClose,
 }: Props) {
+  const describeError = useErrorText();
   const uiText = useText();
   const [data, setData] = useState<FolderBrowseResult | null>(null);
   const [selected, setSelected] = useState<FolderEntry | null>(null);
@@ -160,7 +162,7 @@ export function FolderBrowserDialog({
           </form>
         ) : null}
 
-        {error ? <p className="folder-browser-error" role="alert">{error}</p> : null}
+        {error ? <p className="folder-browser-error" role="alert">{describeError(error)}</p> : null}
 
         <div className="folder-browser-body">
           {data?.shortcuts.length ? (

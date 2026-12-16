@@ -11,6 +11,7 @@
     "pretest": "npm run build:wasm",
     "test": "vitest run",
     "test:watch": "vitest",
+    "audit:i18n": "node scripts/audit-i18n.mjs",
     "build:wasm": "node scripts/build-route-wasm.mjs",
     "preview": "vite preview --mode oss"
   },

@@ -66,7 +66,7 @@ describe('schematic wire command boundary', () => {
     expect(params.setProject).not.toHaveBeenCalled();
     expect(params.setSelectedPins).not.toHaveBeenCalled();
     expect(params.onChildCircuitCommitted).not.toHaveBeenCalled();
-    expect(params.setStatus).toHaveBeenLastCalledWith(expect.stringContaining('422 invalid endpoint'));
+    expect(params.setStatus).toHaveBeenLastCalledWith({ ja: expect.stringContaining('422 invalid endpoint'), en: expect.stringContaining('422 invalid endpoint') });
     expect(params.setBusy).toHaveBeenLastCalledWith(false);
   });
 

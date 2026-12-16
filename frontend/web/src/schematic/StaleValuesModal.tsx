@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import { useText } from '../common/language';
 import { Modal } from '../common/Modal';
 
@@ -14,19 +15,20 @@ type Props = {
 /// first because it rewrites many parts at once; the whole batch is one
 /// ChangeSet, so a single Undo takes it back.
 export function StaleValuesModal({ fixes, busy, onApply, onClose }: Props) {
+  const labelText = useLabel();
   const uiText = useText();
   return (
-    <Modal title="Value の整理" onClose={onClose} className="key-bindings-panel">
+    <Modal title={labelText('cleanUpValues')} onClose={onClose} className="key-bindings-panel">
       <div className="overlay-content">
         <p className="hint">
-          ライブラリ ID がそのまま入っている Value を、品番・シンボル名・受動部品の記号（R / C / L / FB）に置き換えます。
+          {labelText('replaceLibraryIDsInThe')}
         </p>
         <table className="key-bindings-table">
           <thead>
             <tr>
               <th>Ref</th>
-              <th>現在</th>
-              <th>変更後</th>
+              <th>{labelText('current')}</th>
+              <th>{labelText('proposed')}</th>
             </tr>
           </thead>
           <tbody>
@@ -50,7 +52,7 @@ export function StaleValuesModal({ fixes, busy, onApply, onClose }: Props) {
               });
             }}
           >
-            {fixes.length}件を適用
+            {fixes.length}{labelText('changesToApply')}
           </button>
         </div>
       </div>

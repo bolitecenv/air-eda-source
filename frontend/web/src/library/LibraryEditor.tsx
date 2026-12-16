@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import { useText } from '../common/language';
 import {
   createElement,
@@ -132,6 +133,7 @@ function storeGrid(kind: LibraryKind, grid: GridState) {
 }
 
 export function LibraryEditor({ projectId, kind }: { projectId: string; kind: LibraryKind }) {
+  const labelText = useLabel();
   const uiText = useText();
   const { copy, tools } = useMemo(() => libraryEditorConfig(kind, uiText), [kind, uiText]);
   const base = `/api/v1/projects/${encodeURIComponent(projectId)}/editor-libraries/${kind}`;
@@ -568,7 +570,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
       <header className="libed-bar">
         <div className="libed-bar-actions">
           <button type="button" className="libed-bar-button" onClick={() => guarded('別の項目を開く', () => showDialog('open'))} title={uiText(`${copy.noun}を開く（O）`, `Open ${copy.noun} (O)`)}>
-            {copy.noun}を開く<kbd>O</kbd>
+            {uiText(`${copy.noun}を開く`, `Open ${copy.noun}`)}<kbd>O</kbd>
           </button>
           <button type="button" className="libed-bar-button" onClick={() => guarded(uiText('新規作成', 'Create new'), () => showDialog('create'))} title={uiText(`新しい${copy.noun}（N）`, `New ${copy.noun} (N)`)}>
             {uiText('＋ 新規', '＋ New')}<kbd>N</kbd>
@@ -726,7 +728,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
       {pendingAction ? (
         <Modal title={uiText('未保存の変更があります', 'Unsaved changes')} onClose={() => setPendingAction(null)} className="libed-create-panel">
           <div className="overlay-content libed-create">
-            <p className="libed-create-note">「{draft?.name}」の変更はまだライブラリに保存されていません。{pendingAction.label}前にどうしますか？</p>
+            <p className="libed-create-note">{uiText(`「${draft?.name}」の変更はまだライブラリに保存されていません。${pendingAction.label}前にどうしますか？`, `Save changes to “${draft?.name}” in the library before continuing?`)}</p>
             <div className="libed-create-actions">
               <button type="button" className="libed-bar-button" onClick={() => setPendingAction(null)}>{uiText('キャンセル', 'Cancel')}</button>
               <button
@@ -734,14 +736,14 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
                 className="libed-bar-button libed-danger"
                 onClick={async () => { const action = pendingAction; setPendingAction(null); await doc.revert(); action.run(); }}
               >
-                保存せずに続ける
+                {labelText('continueWithoutSaving')}
               </button>
               <button
                 type="button"
                 className="libed-primary"
                 onClick={async () => { const action = pendingAction; setPendingAction(null); if (await doc.save()) action.run(); }}
               >
-                保存して続ける
+                {labelText('saveAndContinue')}
               </button>
             </div>
           </div>

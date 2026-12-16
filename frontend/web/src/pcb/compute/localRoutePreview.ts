@@ -1,5 +1,5 @@
 import { apiError } from '../../common/projectTransfer';
-import { computeError } from './computeError';
+import { ComputeError, computeError } from './computeError';
 import type { RoutingSegment } from '../../common/routing';
 import type { ViaClearanceViolation } from './routePreviewWasm';
 
@@ -136,7 +136,7 @@ export class LocalRoutePreview<T = RoutingSegment[]> {
       return segments;
     } catch (error) {
       if (epoch !== this.epoch) return null;
-      const failure = this.failure ?? (error instanceof Error && error.message.includes("再試行") ? error : computeError());
+      const failure = this.failure ?? (error instanceof ComputeError ? error : computeError());
       this.fail(failure);
       throw failure;
     }

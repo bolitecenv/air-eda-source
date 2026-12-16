@@ -1,3 +1,6 @@
+import { useErrorText } from '../common/language';
+import { useText } from '../common/language';
+import { useLabel } from '../common/labels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cloudCall } from '../local/cloudWorkspace';
 import { officialBytes, validStep } from '../pcb/rendering/officialStep';
@@ -5,6 +8,9 @@ import type { Source } from './managedCatalog';
 import { modelsFor, previewBytes, type LibraryModel } from './modelCatalog';
 
 export function ModelBrowser({ source, connected = false }: { source: Source; connected?: boolean }) {
+  const labelText = useLabel();
+  const describeError = useErrorText();
+  const t = useText();
   const [models, setModels] = useState<LibraryModel[]>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -24,8 +30,8 @@ export function ModelBrowser({ source, connected = false }: { source: Source; co
       );
       setSyncNote(
         res.imported > 0
-          ? `クラウド共有モデル ${res.imported} 件を取り込みました（全 ${res.total} 件）`
-          : `最新の状態です（共有モデル ${res.total} 件）`,
+          ? t(`クラウド共有モデル ${res.imported} 件を取り込みました（全 ${res.total} 件）`, `Imported ${res.imported} of ${res.total} shared models.`)
+          : t(`最新の状態です（共有モデル ${res.total} 件）`, `All ${res.total} shared models are up to date.`),
       );
       setRetry((n) => n + 1);
     } catch (e) {
@@ -60,30 +66,30 @@ export function ModelBrowser({ source, connected = false }: { source: Source; co
   if (error)
     return (
       <p role="alert">
-        {error} <button onClick={() => setRetry((n) => n + 1)}>再読み込み</button>
+        {describeError(error)} <button onClick={() => setRetry((n) => n + 1)}>{labelText('reload')}</button>
       </p>
     );
-  if (!models) return <p role="status">3Dモデルを読み込み中…</p>;
+  if (!models) return <p role="status">{labelText('loadingModels')}</p>;
   return (
     <div className="lm-browser lm-model-browser">
       <div className="lm-list">
         <label className="lm-search">
           <input
             type="search"
-            aria-label="3Dモデルを検索"
+            aria-label={labelText('searchModels')}
             value={query}
-            placeholder="モデル名・フットプリントで検索"
+            placeholder={labelText('searchByModelOrFootprint')}
             onChange={(e) => {
               setQuery(e.target.value);
               setLimit(80);
             }}
           />
         </label>
-        <small>{visible.length.toLocaleString()} 件</small>
+        <small>{visible.length.toLocaleString()} {labelText('results')}</small>
         {canSyncDesktop && source.place === 'pc' && (
           <div className="lm-model-sync">
             <button type="button" disabled={syncing} onClick={() => void syncFromCloud()}>
-              {syncing ? '同期中…' : 'クラウド共有モデルを同期'}
+              {syncing ? labelText('uiSyncing') : labelText('uiSyncSharedModels')}
             </button>
             {syncNote && <small role="status">{syncNote}</small>}
           </div>
@@ -100,12 +106,12 @@ export function ModelBrowser({ source, connected = false }: { source: Source; co
             </li>
           ))}
         </ul>
-        {visible.length > limit && <button onClick={() => setLimit((n) => n + 80)}>続きを表示</button>}
+        {visible.length > limit && <button onClick={() => setLimit((n) => n + 80)}>{labelText('showMore')}</button>}
         {!visible.length && (
-          <p>{query ? '一致する3Dモデルがありません。' : 'この場所に登録された3Dモデルはありません。'}</p>
+          <p>{query ? labelText('uiNoMatching3DModels') : labelText('uiNoModelsAtThisLocation')}</p>
         )}
       </div>
-      <section className="lm-detail" aria-label="3Dモデルの詳細">
+      <section className="lm-detail" aria-label={labelText('modelDetails')}>
         {current && (
           <ModelDetail
             key={current.key}
@@ -131,9 +137,12 @@ function ModelDetail({
   canSyncDesktop: boolean;
   onChanged: () => void;
 }) {
+  const labelText = useLabel();
+  const describeError = useErrorText();
+  const t = useText();
   const host = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState('');
+  const [state, setState] = useState<'available' | 'missing' | 'unknown'>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
@@ -149,7 +158,7 @@ function ModelDetail({
         'model-publish',
         model.contribution_id,
       );
-      setShareNote(`クラウド共有ライブラリーへ公開しました（Rev.${res.revision}）`);
+      setShareNote(t(`クラウド共有ライブラリーへ公開しました（Rev.${res.revision}）`, `Published revision ${res.revision} to the shared cloud library.`));
       onChanged();
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
@@ -169,10 +178,10 @@ function ModelDetail({
       );
       setShareNote(
         res.imported > 0
-          ? 'このPCへ取り込みました（3DビューアとSTEP出力に反映されます）'
+          ? labelText('uiImportedLocallyFor3DPreviewAnd')
           : res.skipped > 0
-            ? 'このPCに自作モデルがあるため上書きをスキップしました'
-            : 'このPCはすでに最新です',
+            ? labelText('uiSkippedToPreserveYourLocalModel')
+            : labelText('uiAlreadyUpToDate'),
       );
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
@@ -185,10 +194,10 @@ function ModelDetail({
     if (pin)
       officialBytes(pin, false)
         .then((bytes) => {
-          if (live) setState(bytes ? 'この端末で利用可能' : '公式モデルあり · 未取得');
+          if (live) setState(bytes ? 'available' : 'missing');
         })
         .catch(() => {
-          if (live) setState('端末の取得状態を確認できません');
+          if (live) setState('unknown');
         });
     return () => {
       live = false;
@@ -201,11 +210,11 @@ function ModelDetail({
       setBusy(true);
       setError('');
       const bytes = await previewBytes(model, source);
-      if (!bytes) throw new Error('モデルの実体を取得できません。');
+      if (!bytes) throw new Error(labelText('uiCouldNotDownloadTheModelFile'));
       const { drawStep } = await import('./modelPreview');
       if (!controller.signal.aborted && host.current) {
         await drawStep(host.current, bytes, controller.signal);
-        if (!controller.signal.aborted && pin) setState('この端末で利用可能');
+        if (!controller.signal.aborted && pin) setState('available');
       }
     })()
       .catch((e) => {
@@ -221,49 +230,49 @@ function ModelDetail({
       <h2>{model.path.split('/').pop()}</h2>
       <code>{model.path}</code>
       <dl>
-        <dt>提供元</dt>
+        <dt>{labelText('provider')}</dt>
         <dd>{model.origin}</dd>
-        <dt>状態</dt>
-        <dd>{pin ? state || '確認中…' : model.asset ? '登録済み' : '参照のみ'}</dd>
+        <dt>{labelText('status')}</dt>
+        <dd>{pin ? state === 'available' ? labelText('uiAvailableOnThisDevice') : state === 'missing' ? labelText('uiOfficialModelAvailableForDownload') : state === 'unknown' ? labelText('uiCannotCheckLocalAvailability') : labelText('uiChecking') : model.asset ? labelText('uiRegistered') : labelText('uiReferenceOnly')}</dd>
         {model.license && (
           <>
-            <dt>ライセンス</dt>
+            <dt>{labelText('license')}</dt>
             <dd>{model.license}</dd>
           </>
         )}
         {model.attribution && (
           <>
-            <dt>出典</dt>
+            <dt>{labelText('source')}</dt>
             <dd>{model.attribution}</dd>
           </>
         )}
-        <dt>対応フットプリント</dt>
+        <dt>{labelText('compatibleFootprints')}</dt>
         <dd>{model.footprints.join('、')}</dd>
       </dl>
       <div className="lm-model-actions">
         {(pin || model.asset) && (
           <button disabled={busy} onClick={() => setAttempt((n) => n + 1)}>
             {busy
-              ? '表示中…'
-              : pin && state !== 'この端末で利用可能'
-                ? '公式STEPを取得して表示'
-                : '3D形状を表示'}
+              ? labelText('uiDisplaying')
+              : pin && state !== 'available'
+                ? labelText('uiDownloadAndViewOfficialSTEP')
+                : labelText('uiShow3DGeometry')}
           </button>
         )}
         {canSyncDesktop && source.place === 'pc' && model.contribution_id && model.sync_origin !== 'cloud' && (
           <button type="button" disabled={shareBusy} onClick={() => void publishToCloud()}>
-            {shareBusy ? '公開中…' : 'クラウドへ公開'}
+            {shareBusy ? labelText('uiPublishing') : labelText('uiPublishToCloud')}
           </button>
         )}
         {canSyncDesktop && source.place === 'server' && model.contribution_id && (
           <button type="button" disabled={shareBusy} onClick={() => void pullToLocal()}>
-            {shareBusy ? '取り込み中…' : 'このPCへ取り込む'}
+            {shareBusy ? labelText('uiImporting') : labelText('uiImportToThisComputer')}
           </button>
         )}
       </div>
       {shareNote && <p role="status">{shareNote}</p>}
-      {error && <p role="alert">{error}</p>}
-      <div ref={host} className="lm-step-preview" aria-label="3D形状" />
+      {error && <p role="alert">{describeError(error)}</p>}
+      <div ref={host} className="lm-step-preview" aria-label={labelText('modelGeometry')} />
     </>
   );
 }

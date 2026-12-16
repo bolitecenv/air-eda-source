@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { LibraryBrowserModal, type BrowserColumn } from '../common/LibraryBrowserModal';
 import {
@@ -61,6 +62,7 @@ function extractLibraryName(ref: string): string | null {
 }
 
 export function FootprintMapModal(props: Props) {
+  const labelText = useLabel();
   const uiText = useText();
   const [componentQuery, setComponentQuery] = useState('');
   const [libraryFilter, setLibraryFilter] = useState('');
@@ -496,7 +498,7 @@ export function FootprintMapModal(props: Props) {
                 {primaryItem ? (
                   <div className="schematic-fp-inspector">
                     <div className="schematic-fp-inspector-row">
-                      <span className="schematic-fp-inspector-label">Footprint</span>
+                      <span className="schematic-fp-inspector-label">{labelText('footprintField')}</span>
                       <input
                         className={`schematic-fp-input${primaryItem.isMissing ? ' is-missing' : ''}${primaryItem.fpChanged ? ' is-changed' : ''}`}
                         list="fp-modal-available-footprints"
@@ -518,7 +520,7 @@ export function FootprintMapModal(props: Props) {
                     </div>
                     {activeSelectedItems.length === 1 ? (
                       <div className="schematic-fp-inspector-row">
-                        <span className="schematic-fp-inspector-label">Symbol</span>
+                        <span className="schematic-fp-inspector-label">{labelText('symbolField')}</span>
                         <div className="schematic-fp-inspector-sym">
                           <input
                             className={`schematic-fp-input${primaryItem.symChanged ? ' is-changed' : ''}`}

@@ -1,3 +1,5 @@
+import type { LocalizedMessage } from '../common/language';
+import { isAuthFailure } from '../common/messages';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCloudAutoSyncPreference } from '../common/workspaceTheme';
 import {
@@ -21,7 +23,7 @@ type Options = {
   projectId: string;
   project: ProjectDto | null;
   onRemotePulled: () => Promise<void> | void;
-  onStatusMessage?: (message: string) => void;
+  onStatusMessage?: (message: LocalizedMessage) => void;
 };
 
 const AUTO_PUSH_DEBOUNCE_MS = 4000;
@@ -78,15 +80,15 @@ export function useCloudProjectSync({ projectId, project, onRemotePulled, onStat
       if (result.action === 'pulled') {
         suppressNextProjectChangeRef.current = true;
         await onRemotePulled();
-        onStatusMessage?.('クラウドの最新版を同期しました');
+        onStatusMessage?.({ ja: 'クラウドの最新版を同期しました', en: 'Synced the latest cloud version.' });
       } else if (result.action === 'pushed' && !opts?.silent) {
-        onStatusMessage?.('変更をクラウドへ同期しました');
+        onStatusMessage?.({ ja: '変更をクラウドへ同期しました', en: 'Synced changes to the cloud.' });
       }
       return result;
     } catch (cause) {
       const message = (cause as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, '');
       setErrorMessage(message);
-      setSyncState(message.includes('ログイン') ? 'offline' : 'error');
+      setSyncState(isAuthFailure(message) ? 'offline' : 'error');
       return null;
     } finally {
       inFlightRef.current = false;
@@ -205,7 +207,7 @@ export function useCloudProjectSync({ projectId, project, onRemotePulled, onStat
       await cloudCall<{ url?: string }>('push', projectId);
       inFlightRef.current = false;
       await checkState(false);
-      onStatusMessage?.('マイクラウドへ保存し、自動同期を有効にしました');
+      onStatusMessage?.({ ja: 'マイクラウドへ保存し、自動同期を有効にしました', en: 'Saved to My Cloud and enabled auto-sync.' });
     } catch (cause) {
       inFlightRef.current = false;
       const message = (cause as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, '');
@@ -230,10 +232,10 @@ export function useCloudProjectSync({ projectId, project, onRemotePulled, onStat
       }
       onStatusMessage?.(
         resolution === 'keep-local'
-          ? 'この PC の内容でクラウドを更新しました'
+          ? { ja: 'この PC の内容でクラウドを更新しました', en: 'Updated the cloud copy from this computer.' }
           : resolution === 'save-copy'
-            ? 'ローカル版を別プロジェクトに退避し、クラウド最新版を取り込みました'
-            : 'クラウドの最新版でこの PC を更新しました',
+            ? { ja: 'ローカル版を別プロジェクトに退避し、クラウド最新版を取り込みました', en: 'Saved a separate local copy and downloaded the latest cloud version.' }
+            : { ja: 'クラウドの最新版でこの PC を更新しました', en: 'Updated this computer from the latest cloud version.' },
       );
     } catch (cause) {
       const message = (cause as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, '');

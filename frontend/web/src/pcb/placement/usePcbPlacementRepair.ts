@@ -1,3 +1,5 @@
+import { describeFailure } from '../../common/messages';
+import { useText } from '../../common/language';
 import { useEffect, useRef, useState } from 'react';
 import { LocalBoardCompute } from '../compute/localBoardCompute';
 import type { BoardDto } from '../boardSync';
@@ -7,6 +9,7 @@ export function usePcbPlacementRepair({ projectId, revision, parts, selectedPart
   projectId: string; revision: unknown; parts: readonly PcbPart[]; selectedPartIds: readonly string[];
   persistCurrentBoard(): Promise<BoardDto>; applyServerBoard(board: BoardDto, status: string): void; setStatus(status: string): void;
 }) {
+  const uiText = useText();
   const client = useRef(new LocalBoardCompute()); const generation = useRef(0);
   const [repairDx, setRepairDx] = useState('0'); const [repairDy, setRepairDy] = useState('0');
   const [repairMode, setRepairMode] = useState<'move_repair' | 'placement_route'>('move_repair');
@@ -21,24 +24,24 @@ export function usePcbPlacementRepair({ projectId, revision, parts, selectedPart
     if (repairBusy) return;
     const dx = Number(repairDx) * 10, dy = Number(repairDy) * 10;
     const selected = parts.filter(p => selectedPartIds.includes(p.id));
-    if (!selected.length || !Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) { setStatus('部品を選択し、移動量を指定してください'); return; }
-    const run = ++generation.current; setRepairBusy(true); setRepairPlan(null); setStatus('配置と配線の候補を計算しています…');
+    if (!selected.length || !Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) { setStatus(uiText('部品を選択し、移動量を指定してください', 'Select parts and specify an offset.')); return; }
+    const run = ++generation.current; setRepairBusy(true); setRepairPlan(null); setStatus(uiText('配置と配線の候補を計算しています…', 'Calculating placement and routing…'));
     try {
       await persistCurrentBoard(); if (run !== generation.current) return;
       const operations = selected.map(p => ({ op: 'move_part', part_id: p.id, x: p.x + dx, y: p.y + dy }));
       const plan = await client.current.plan(projectId, { kind: repairMode, options: { operations, repair: true, max_iterations: 1 } }, p => {
-        if (run === generation.current) setStatus(`配置と配線を計算中… ${p.routed}/${p.total_conns}`);
+        if (run === generation.current) setStatus(uiText(`配置と配線を計算中… ${p.routed}/${p.total_conns}`, `Calculating placement and routing… ${p.routed}/${p.total_conns}`));
       });
       if (run !== generation.current) return;
-      setRepairPlan(plan); setStatus(plan.preview.candidate_id ? '配置と配線の候補を計算しました。適用できます' : '適用候補を取得できませんでした');
-    } catch (error) { if (run === generation.current) setStatus(`配置と配線の計算に失敗: ${(error as Error).message}`); }
+      setRepairPlan(plan); setStatus(plan.preview.candidate_id ? uiText('配置と配線の候補を計算しました。適用できます', 'Placement and routing are ready to apply.') : uiText('適用候補を取得できませんでした', 'No applicable placement and routing plan was found.'));
+    } catch (error) { if (run === generation.current) setStatus(uiText(`配置と配線の計算に失敗: ${describeFailure('ja', error)}`, `Placement and routing failed: ${describeFailure('en', error)}`)); }
     finally { if (run === generation.current) setRepairBusy(false); }
   };
   const applyPlacementRepair = async () => {
     if (!repairPlan || repairBusy) return;
     const run = generation.current; setRepairBusy(true);
-    try { const { board } = await client.current.apply(repairPlan); if (run === generation.current) { applyServerBoard(board, '配置と配線を更新しました'); setRepairPlan(null); } }
-    catch (error) { if (run === generation.current) setStatus(`配置と配線を保存できませんでした: ${(error as Error).message}`); }
+    try { const { board } = await client.current.apply(repairPlan); if (run === generation.current) { applyServerBoard(board, uiText('配置と配線を更新しました', 'Updated placement and routing.')); setRepairPlan(null); } }
+    catch (error) { if (run === generation.current) setStatus(uiText(`配置と配線を保存できませんでした: ${describeFailure('ja', error)}`, `Could not save placement and routing: ${describeFailure('en', error)}`)); }
     finally { if (run === generation.current) setRepairBusy(false); }
   };
   const repairPreviewTraces = (repairPlan?.output.operations ?? []).flatMap(op => {

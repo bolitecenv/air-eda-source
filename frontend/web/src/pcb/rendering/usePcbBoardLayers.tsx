@@ -1,3 +1,4 @@
+import { useLabel } from '../../common/labels';
 import { preparePads, pourInstances, requiresSvgPour } from './surfaceInstances';
 import { traceInstances, viaInstances, layerOpacity, LAYER_DIM } from './copperInstances';
 import { intersectsTrace, intersectsCutout, pourCoverage, type PaintWindow } from './paintWindow';
@@ -126,6 +127,7 @@ const emptyIds: ReadonlySet<string> = new Set();
 
 /** Memoized board artwork. Pointer previews and edit handles remain in the workspace. */
 export function usePcbBoardLayers({ controller, project, partText, activeSide, hoveredPinNumber, cursorScale, minLabelSize, box, gpu, transparent, focusLayer }: Options) {
+  const labelText = useLabel();
   const fade = (layer: string) => layerOpacity(focusLayer, layer);
   const displayLayer = focusLayer ?? controller.activeLayer;
   const padDim = (rear: boolean, through?: boolean) => !!focusLayer && !(through
@@ -226,7 +228,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                       <path d={copperRegionPath(pour.regions)} fill={color} fillRule="evenodd" fillOpacity={fillOpacity} stroke="none">
                         <title>{`${pour.net} · KiCad saved copper · ${layerLongLabel(pour.layer)}`}</title>
                       </path>
-                      {pour.fill_stale ? <polygon points={pts} fill="none" stroke="#f4b35e" strokeDasharray="6 4"><title>ゾーンの再充填が必要です</title></polygon> : null}
+                      {pour.fill_stale ? <polygon points={pts} fill="none" stroke="#f4b35e" strokeDasharray="6 4"><title>{labelText('zoneRefillRequired')}</title></polygon> : null}
                     </g>;
                     let minX = pour.outline[0]?.[0] ?? 0, maxX = minX;
                     let minY = pour.outline[0]?.[1] ?? 0, maxY = minY;
@@ -274,7 +276,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                         <PourSpokes items={pour.spokes} color={color} solid={solid} />
                         {pour.fill_stale ? (
                           <polygon className="pcb-pour-stale-outline" points={pts} fill="none" stroke="#f4b35e" strokeDasharray="6 4" pointerEvents="none">
-                            <title>ゾーンが未更新です（B で再充填）</title>
+                            <title>{labelText('zonesAreOutdatedPressB')}</title>
                           </polygon>
                         ) : null}
                       </g>
@@ -366,7 +368,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                   })}
 
     </>
-  ), [focusLayer, planes, glPours, controller.pourRender, controller.visibleLayers, controller.activeLayer, controller.solidActivePours,
+  ), [labelText,focusLayer, planes, glPours, controller.pourRender, controller.visibleLayers, controller.activeLayer, controller.solidActivePours,
     controller.zones, controller.unfilledZones, routingHighlightActive, routingNetName, cursorScale, box, project?.board?.keepouts]);
 
   const trackLabels = useMemo(() => partText.netNames ? paintedTraces
@@ -409,7 +411,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                 {controller.copperGraphicsLive.filter(item => controller.visibleLayers.has(item.layer)).map(item => (
                   <line key={item.id} opacity={fade(item.layer)} x1={item.x1} y1={item.y1} x2={item.x2} y2={item.y2}
                     stroke={layerColor(item.layer)} strokeWidth={item.width} strokeLinecap="round" pointerEvents="none">
-                    <title>部品内銅箔（ネット間接続は未承認）</title>
+                    <title>{labelText('footprintCopperInterNetConnections')}</title>
                   </line>
                 ))}
 
@@ -472,7 +474,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
 
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [
+  ), [labelText,
     focusLayer, controller.activeLayer, controller.autoRouteActiveNets, controller.autoRoutePartial, controller.autoRouteRunning, controller.drawings,
     glTracks, traceLayers, trackLabels, paintedTraces, controller.traces.length, controller.routeDragRemovedIds, controller.copperGraphicsLive, controller.visibleLayers,
     geometrySelection, cursorScale, minLabelSize, routingNetName, authoredSilkIds, connectedHighlight, partText.netNames,
@@ -713,7 +715,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                       const unassigned = isFootprintUnassigned(item.footprint);
                       return (
                         <g key={item.id} data-part-id={item.id} className={`pcb-part${isSelected ? ' pcb-part-selected' : ''}`} transform={`translate(${item.x}, ${item.y})`}>
-                          {unassigned && <title>{item.refdes} フットプリント未割り当て</title>}
+                          {unassigned && <title>{item.refdes} {labelText('noFootprintAssigned')}</title>}
                           <rect x={-15} y={-10} width={30} height={20} rx={2} className={`pcb-part-missing${failed || unassigned ? ' pcb-part-missing-failed' : ''}`} />
                           <text x={0} y={0} textAnchor="middle" dominantBaseline="middle" className="pcb-part-missing-icon">
                             {unassigned ? '—' : failed ? '⚠' : '⏳'}
@@ -881,7 +883,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
 
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [focusLayer, partLayouts, glPads, selectedParts, controller.geometryErrors, hoveredPinNumber,
+  ), [labelText,focusLayer, partLayouts, glPads, selectedParts, controller.geometryErrors, hoveredPinNumber,
     partText, routingPadKeys, activeSide, partLabels]);
 
   const viaTargets = useMemo(() => glVias && !compactVias ? topViaTargets(detailVias) : null,

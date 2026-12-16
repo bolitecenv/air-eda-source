@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import { SmartLayout } from './SmartLayout';
 import { useText } from '../common/language';
 import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -73,6 +74,7 @@ const ZOOM_WHEEL_SENSITIVITY = 0.0015;
 
 /// Compose sheet editing, persistence, tools, and the independently drawn layers.
 export function SchematicWorkspace(props: Props) {
+  const labelText = useLabel();
   const uiText = useText();
   const [sheetDock,setSheetDock]=useState<HTMLDivElement|null>(null);
   const [smartOpen, setSmartOpen] = useState(false);
@@ -1009,7 +1011,7 @@ export function SchematicWorkspace(props: Props) {
               style={isKeyboardMoving ? { cursor: 'move' } : undefined}
               viewBox={`${viewport.x} ${viewport.y} ${viewport.width} ${viewport.height}`}
               role="img"
-              aria-label="Schematic canvas"
+              aria-label={labelText('schematicCanvas')}
               onContextMenu={(event) => {
                 if (isKeyboardMoving) {
                   event.preventDefault();
@@ -1279,7 +1281,7 @@ export function SchematicWorkspace(props: Props) {
             </svg>
 
             {showSelectionFilter ? (
-              <div className="schematic-select-filter" role="group" aria-label="Schematic Selection Filter">
+              <div className="schematic-select-filter" role="group" aria-label={labelText('schematicSelectionFilter')}>
                 <span className="pcb-select-filter-title">{uiText('選択フィルター', 'Selection Filter')}</span>
                 <label className="pcb-select-filter-row pcb-select-filter-all">
                   <input

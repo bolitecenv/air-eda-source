@@ -25,7 +25,7 @@ export async function checkSchematicCatalog(page) {
   const row = dialog.locator('.library-browser-row').filter({ has: page.getByText(part.name, { exact: true }) });
   await expect(row).toBeVisible();
   await row.click();
-  await page.getByRole('img', { name: 'Schematic canvas' }).click({ position: { x: 250, y: 160 } });
+  await page.getByRole('img', { name: /^(Schematic canvas|回路図キャンバス)$/ }).click({ position: { x: 250, y: 160 } });
   await expect.poll(async () => {
     const project = await (await fetch(api + '/projects/' + id)).json();
     return project.schematic.components[0]?.symbol_ref;

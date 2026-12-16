@@ -1,3 +1,5 @@
+import { apiError } from '../common/projectTransfer';
+import { errorText } from '../common/messages';
 import { useLocalizedMessage } from '../common/language';
 import { useLiveSyncPreference } from '../common/workspaceTheme';
 import { useEffect, useRef, useState } from 'react';
@@ -23,7 +25,7 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
       try {
         const response = await fetch(`/api/v1/projects/${projectId}`);
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+          throw await apiError(response);
         }
         const data = await readProjectSnapshot(response);
         if (!disposed) {
@@ -33,7 +35,7 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
       } catch (error) {
         if (!disposed) {
           setProject(null);
-          setStatus([`プロジェクトの読み込みに失敗しました: ${(error as Error).message}`, `Could not load project: ${(error as Error).message}`]);
+          setStatus([`プロジェクトの読み込みに失敗しました: ${errorText('ja', (error as Error).message)}`, `Could not load project: ${errorText('en', (error as Error).message)}`]);
         }
       }
     }
@@ -66,7 +68,7 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
     });
 
     if (!response.ok) {
-      throw new Error(`ensure failed: ${response.status}`);
+      throw await apiError(response);
     }
 
     const data = await readProjectSnapshot(response);
@@ -82,7 +84,7 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
       const response = await fetch(`/api/v1/projects/${projectId}`);
 
       if (!response.ok) {
-        throw new Error(`load failed: ${response.status}`);
+        throw await apiError(response);
       }
 
       const data = await readProjectSnapshot(response);
@@ -90,7 +92,7 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
       refreshHierarchy();
       setStatus(['プロジェクトを再取得しました', 'Project reloaded']);
     } catch (error) {
-      setStatus([`エラー: ${(error as Error).message}`, `Error: ${(error as Error).message}`]);
+      setStatus([`エラー: ${errorText('ja', (error as Error).message)}`, `Error: ${errorText('en', (error as Error).message)}`]);
     } finally {
       setBusy(false);
     }

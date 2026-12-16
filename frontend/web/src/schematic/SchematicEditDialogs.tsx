@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import { NetLabelModal } from './NetLabelModal';
 import { HierLabelModal } from './HierLabelModal';
 import { SheetSettingsModal } from './SheetSettingsModal';
@@ -50,6 +51,7 @@ const PAGE_PRESETS: SchematicPageDto[] = [
 
 /** Modal rendering is separate from canvas gestures and dialog lifecycle. */
 export function SchematicEditDialogs(props: Props) {
+  const labelText = useLabel();
   const {
     dialogs, placementTools, annotationTools, viewPreferences, page, applyPage, schematicZoom,
     renameLabel, activateTool,
@@ -155,7 +157,7 @@ export function SchematicEditDialogs(props: Props) {
       <div className="schematic-label-prompt" role="status">
         <span>{labelHint}</span>
         <button type="button" onClick={() => setLabelHint(null)}>
-          閉じる
+          {labelText('close')}
         </button>
       </div>
     ) : null}

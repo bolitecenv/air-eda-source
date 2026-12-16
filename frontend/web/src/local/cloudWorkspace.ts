@@ -30,6 +30,7 @@ export type CloudOpenRemoteResult = {
 type Action = 'part-list'|'part-detail'|'part-save'|'part-publish'|'teams'|'team-projects'|'team-checkout'|'push-team'|'status'|'login'|'logout'|'mine'|'public'|'pull'|'push'|'publish'|'copy'|'checkout'|'open-remote'|'open-team-remote'|'sync-state'|'sync'|'resolve-conflict'|'web'|'preview'|'delete-remote'|'unlink-local'|'library-components'|'library-footprints'|'library-symbol'|'library-footprint'|'library-models'|'library-model-file'|'model-publish'|'model-sync-from-cloud';
 declare global {
   interface Window { airDesktop?: {
+    displayLanguage?: (language?: 'ja' | 'en') => Promise<'ja' | 'en' | undefined>;
     homeTheme?: (theme?: HomeTheme) => Promise<HomeTheme>;
     onHomeThemeChange?: (callback: (theme: HomeTheme) => void) => () => void;
     update: (action: UpdateAction) => Promise<UpdateState>;

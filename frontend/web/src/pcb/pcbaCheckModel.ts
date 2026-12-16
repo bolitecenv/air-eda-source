@@ -1,3 +1,4 @@
+import { diagnosticMessage } from '../common/diagnostics';
 import type { Language } from '../common/language';
 import type { DrcIssue } from './types';
 
@@ -179,6 +180,14 @@ const PCBA_CODE_META: Record<string, LocalizedPcbaMeta> = {
     enCategory: 'Service Tier',
     enDescription: 'SMD parts are placed on both sides of the board, requiring JLCPCB Standard assembly instead of Economic.',
   },
+  PCBA_EXTENDED_PARTS_COUNT: {
+    label: '拡張部品の種類数',
+    category: '区分',
+    description: 'JLCPCBの拡張部品の種類数が推奨上限を超えています。部品の共通化を検討してください。',
+    enLabel: 'Extended part count',
+    enCategory: 'Service Tier',
+    enDescription: 'The number of unique Extended parts exceeds the advisory threshold. Consider consolidating parts.',
+  },
   PCBA_ECONOMIC_EXTENDED_LIMIT: {
     label: '拡張部品上限',
     category: '区分',
@@ -249,7 +258,10 @@ export function pcbaCodeMeta(
   code: string,
   language: Language = 'ja',
 ): { label: string; category: string; description?: string } {
-  const entry = PCBA_CODE_META[code];
+  const key = code === 'PCBA_NO_SOURCING_PLAN' ? 'PCBA_SOURCING_MISSING'
+    : code === 'PCBA_MOUNTING_HOLE_INTERFERENCE' ? 'PCBA_SCREW_HEAD_KEEPOUT'
+    : code;
+  const entry = PCBA_CODE_META[key];
   if (!entry) return { label: code.replace(/^PCBA_/, ''), category: 'PCBA' };
   return language === 'en'
     ? { label: entry.enLabel, category: entry.enCategory, description: entry.enDescription }
@@ -394,7 +406,7 @@ export function formatPcbaIssueRow(issue: DrcIssue, language: Language = 'ja'): 
     }
   }
 
-  if (issue.code === 'PCBA_SCREW_HEAD_KEEPOUT') {
+  if (issue.code === 'PCBA_SCREW_HEAD_KEEPOUT' || issue.code === 'PCBA_MOUNTING_HOLE_INTERFERENCE') {
     const m = msg.match(/^Part (\S+) is ([0-9.]+ mm) from mounting hole (\S+)/);
     if (m) {
       return {
@@ -451,7 +463,7 @@ export function formatPcbaIssueRow(issue: DrcIssue, language: Language = 'ja'): 
 
   return {
     target: pcbaCodeMeta(issue.code, language).label,
-    metric: msg,
+    metric: diagnosticMessage(issue,language),
   };
 }
 

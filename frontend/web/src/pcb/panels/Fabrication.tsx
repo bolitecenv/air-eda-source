@@ -1,3 +1,4 @@
+import { useLabel } from '../../common/labels';
 import { useState } from 'react';
 import { useText } from '../../common/language';
 import { buildUp, initialProfile, orders, template, type Profile, type Stackup, type Ply } from '../fabrication';
@@ -47,6 +48,7 @@ export function ProfileFields({
   change: (p: Profile) => void;
   fixed?: boolean;
 }) {
+  const labelText = useLabel();
   const t = useText();
   return (
     <fieldset className="fab-profile">
@@ -90,7 +92,7 @@ export function ProfileFields({
           onChange={(e) => change({ ...p, finish: e.target.value as Profile['finish'] })}
         >
           <option>ENIG</option>
-          <option>Lead-free HASL</option>
+          <option value="Lead-free HASL">{labelText('leadFreeHASL')}</option>
           <option>OSP</option>
         </select>
       </label>
@@ -124,6 +126,7 @@ export function ProfileFields({
 }
 
 function StackTable({ stack, change }: { stack: Stackup; change: (s: Stackup) => void }) {
+  const labelText = useLabel();
   const t = useText();
   const patch = (i: number, fields: Partial<Ply>) =>
     change({ ...stack, layers: stack.layers.map((row, j) => (i === j ? { ...row, ...fields } : row)) });
@@ -206,7 +209,7 @@ function StackTable({ stack, change }: { stack: Stackup; change: (s: Stackup) =>
                       onChange={(e) => patch(i, { kind: e.target.value as Ply['kind'] })}
                     >
                       <option value="prepreg">PP</option>
-                      <option value="core">Core</option>
+                      <option value="core">{labelText('core')}</option>
                     </select>
                   ) : (
                     l.name

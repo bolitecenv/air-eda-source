@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { componentTypeLabel, normalizeRotation, renderUnresolvedSymbol } from './schematicHelpers';
 import { isPowerGraphic, renderMultiPinSymbol, renderPowerSymbol } from './symbolGraphics';
 import type { useCanvasInteraction } from './useCanvasInteraction';
@@ -28,6 +29,7 @@ type Props = Pick<SchematicWorkspaceProps,
 // Unresolved symbols remain generic and pinless; the refdes is never used to
 // invent a library symbol or its pins.
 export function SchematicSymbols(props: Props) {
+  const t = useText();
   const {
     componentRenderEntries, toolMode, dragState, selectionFilter, sheetSelection,
     onStartDrag, wireStartPin, noConnectPins, connectedPins, annotationConnectedPins,
@@ -97,7 +99,7 @@ export function SchematicSymbols(props: Props) {
             ? renderPowerSymbol(entry.graphic, entry.layout)
             : entry.graphic
               ? renderMultiPinSymbol(entry.graphic, entry.layout, rotation)
-              : renderUnresolvedSymbol()}
+              : renderUnresolvedSymbol(t('シンボル未取得', 'Symbol unavailable'))}
           {entry.graphic && isPowerGraphic(entry.graphic) ? null : (
             <g transform={rotation ? `rotate(${-rotation} ${entry.layout.cx} ${entry.layout.cy})` : undefined}>
               <text x={textX} y={refY} textAnchor={textAnchor} className="comp-ref">

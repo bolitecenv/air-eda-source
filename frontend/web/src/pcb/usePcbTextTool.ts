@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useEffect, useState } from 'react';
 import type { BoardTextDto } from './boardSync';
 import type { PcbLayerId, PcbSelected, PcbTool } from './types';
@@ -12,6 +13,7 @@ export function usePcbTextTool({projectId, activeTool, setActiveTool, activeLaye
   setTexts:React.Dispatch<React.SetStateAction<BoardTextDto[]>>; selectOnly:(item:Exclude<PcbSelected,null>)=>void;
   markDirty:()=>void; showLayer:(layer:PcbLayerId)=>void;
 }) {
+  const uiText = useText();
   const editingText = selected?.kind === 'text' ? texts.find((t)=>t.id===selected.id && isEditableText(t)) : undefined;
   const [settings,setSettings] = useState<PcbTextSettings>({text:'Text',height:10,thickness:1.5,rotation:0,mirrored:false});
   const [geometry,setGeometry] = useState<BoardTextDto|null>(null);
@@ -32,9 +34,9 @@ export function usePcbTextTool({projectId, activeTool, setActiveTool, activeLaye
   useEffect(() => {
     setGeometry(null); setError('');
     if (!enabled) { setBusy(false); return; }
-    if (!settings.text.trim()) { setBusy(false); setError('テキストを入力してください。'); return; }
+    if (!settings.text.trim()) { setBusy(false); setError(uiText('テキストを入力してください。', 'Enter text.')); return; }
     if (settings.text.length>512 || settings.height<2 || settings.height>200 || settings.thickness<0.5 || settings.thickness>20 || settings.thickness>settings.height/2 || !Number.isFinite(settings.rotation)) {
-      setBusy(false); setError('文字高は0.2〜20 mm、線幅は0.05〜2 mmかつ文字高の半分以下にしてください。'); return;
+      setBusy(false); setError(uiText('文字高は0.2〜20 mm、線幅は0.05〜2 mmかつ文字高の半分以下にしてください。', 'Set text height to 0.2–20 mm and line width to 0.05–2 mm, up to half the text height.')); return;
     }
     const abort = new AbortController();
     setBusy(true);
@@ -51,7 +53,7 @@ export function usePcbTextTool({projectId, activeTool, setActiveTool, activeLaye
       finally { if(!abort.signal.aborted) setBusy(false); }
     },250);
     return () => { window.clearTimeout(timer); abort.abort(); };
-  },[projectId,enabled,settings]);
+  },[projectId,enabled,settings,uiText]);
 
   const changeLayer = (layer:PcbLayerId) => {
     setActiveLayer(layer); showLayer(layer);

@@ -1,3 +1,5 @@
+import { diagnosticMessage } from '../common/diagnostics';
+import { useLabel } from '../common/labels';
 import { PcbNeckRepair, type useNeckRepair } from './PcbNeckRepair';
 import { useEffect, useMemo, useState } from 'react';
 import { useLanguage, useText } from '../common/language';
@@ -221,7 +223,7 @@ function PcbDrcTab({
                               type="button"
                               className={`pcb-pcba-row ${active ? 'pcb-pcba-row-active' : ''}`}
                               onClick={() => onSelectIssue(issue)}
-                              title={issue.message}
+                              title={diagnosticMessage(issue, language)}
                             >
                               <span className={`pcb-dfm-dot pcb-dfm-dot-${issue.severity}`} />
                               <span className="pcb-pcba-target">{row.target}</span>
@@ -246,6 +248,7 @@ function PcbDrcTab({
 
 /// Board design-check, JLCPCB DFM & PCBA results panel.
 export function PcbDrcPanel(props: Props) {
+  const labelText = useLabel();
   const uiText = useText();
   const { mode, onModeChange } = props;
   const { errors, warnings } = useMemo(() => drcReviewCounts(groupDrcIssues(props.issues)), [props.issues]);
@@ -284,7 +287,7 @@ export function PcbDrcPanel(props: Props) {
           JLCPCB DFM
         </button>
         <button type="button" role="tab" aria-selected={mode === 'pcba'} onClick={() => onModeChange('pcba')}>
-          PCBA Check
+          {labelText('pCBACheck')}
         </button>
       </div>
       {mode === 'manufacturing' && !props.running && props.hasRun && (

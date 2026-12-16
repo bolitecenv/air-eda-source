@@ -1,3 +1,6 @@
+import { useLabel } from '../common/labels';
+import { apiError } from '../common/projectTransfer';
+import { useErrorText } from '../common/language';
 import { useRef, useEffect, useState } from "react";
 import { useText } from "../common/language";
 import type { SchematicWorkspaceProps } from "./workspaceTypes";
@@ -67,6 +70,7 @@ function InterfaceMap({
   blocks: Block[];
   choose: (id: string) => void;
 }) {
+  const labelText = useLabel();
   const t = useText();
   const [rails, showRails] = useState(false);
   const [focus, setFocus] = useState("");
@@ -239,7 +243,7 @@ function InterfaceMap({
           <details key={chosen.b.id}>
             <summary>
               {block.refdes} ↔ {chosen.b.refdes}　{chosen.b.name} ·{" "}
-              {chosen.nets.size} nets
+              {chosen.nets.size} {labelText('captionNets')}
             </summary>
             <div>
               <button onClick={() => choose(chosen.b.id)}>
@@ -335,6 +339,7 @@ export function SmartLayout(props: Props) {
   const t = useText();
   const ref = useRef<HTMLDialogElement>(null);
   const [report, setReport] = useState<Result>();
+  const describeError = useErrorText();
   const [error, setError] = useState("");
   const [active, setActive] = useState(props.activeModuleId ?? "");
   const [selected, setSelected] = useState("");
@@ -352,7 +357,7 @@ export function SmartLayout(props: Props) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ apply: !!expected, expected_preview: expected }),
     });
-    if (!res.ok) throw Error((await res.json()).error || res.statusText);
+    if (!res.ok) throw await apiError(res);
     return res.json();
   }
   useEffect(() => {
@@ -366,7 +371,7 @@ export function SmartLayout(props: Props) {
         if (live && r) setReport(r);
       })
       .catch((e) => {
-        if (live) setError(String(e));
+        if (live) setError(e instanceof Error ? e.message : String(e));
       });
     return () => {
       live = false;
@@ -394,7 +399,7 @@ export function SmartLayout(props: Props) {
         ),
       );
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : String(e));
       setPending(false);
     }
   }
@@ -444,7 +449,7 @@ export function SmartLayout(props: Props) {
         </button>
       </header>
       {error ? (
-        <p role="alert">{error}</p>
+        <p role="alert">{describeError(error)}</p>
       ) : !sheet ? (
         <p>{t("配置と接続を検査中…", "Checking layout and connectivity…")}</p>
       ) : (

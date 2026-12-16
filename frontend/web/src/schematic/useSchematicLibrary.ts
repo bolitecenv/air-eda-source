@@ -1,3 +1,4 @@
+import type { LocalizedMessage } from '../common/language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadComponentIndex, onComponentIndexInvalidated, searchComponents, normalizeSymbolCategory, type SymbolIndexEntry } from '../common/libraryCatalog';
 import { librarySymbolGraphic } from './librarySymbol';
@@ -9,7 +10,7 @@ type Params = {
   sheetVisible?: boolean;
   projectId: string;
   project: SchematicProjectDto | null;
-  setStatus: (status: string) => void;
+  setStatus: (status: LocalizedMessage) => void;
 };
 
 /** Extract the component ID (slug) from a symbol_ref. Preserves library prefixes and removes only the unit suffix. */
@@ -252,7 +253,7 @@ export function useSchematicLibrary({ projectId, project, setStatus, browsing, s
 
   async function loadLibraryParts() {
     setLoadingLibrary(true);
-    setStatus('プロジェクトのコンポーネントを読み込み中...');
+    setStatus({ ja: 'プロジェクトのコンポーネントを読み込み中...', en: 'Loading project components…' });
     try {
       // Only load components referenced by the current project — not all 15K components.
       const symbolRefs = new Set(
@@ -262,7 +263,7 @@ export function useSchematicLibrary({ projectId, project, setStatus, browsing, s
       );
       if (symbolRefs.size === 0) {
         setLibraryParts([]);
-        setStatus('プロジェクトにコンポーネントがありません');
+        setStatus({ ja: 'プロジェクトにコンポーネントがありません', en: 'The project has no components.' });
         setLoadingLibrary(false);
         return;
       }
@@ -288,9 +289,9 @@ export function useSchematicLibrary({ projectId, project, setStatus, browsing, s
         } catch { /* skip */ }
       }
       setLibraryParts(parts);
-      setStatus(`${parts.length} 個のコンポーネントを読み込みました`);
+      setStatus({ ja: `${parts.length} 個のコンポーネントを読み込みました`, en: `Components loaded: ${parts.length}` });
     } catch {
-      setStatus('コンポーネント読み込み失敗');
+      setStatus({ ja: 'コンポーネント読み込み失敗', en: 'Could not load components.' });
     } finally {
       setLoadingLibrary(false);
     }

@@ -1,3 +1,7 @@
+import { diagnosticMessage, schematicCheckLabel } from '../common/diagnostics';
+import { useLabel } from '../common/labels';
+import { apiError } from '../common/projectTransfer';
+import { useErrorText } from '../common/language';
 import { createPortal } from 'react-dom';
 import { SheetThumbnail } from './SheetThumbnail';
 import {
@@ -11,7 +15,7 @@ import {
 import './sheetNavigator.css';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { moduleTree, filterTree, type SheetNode } from './moduleTree';
-import { useText } from '../common/language';
+import { useLanguage, useText } from '../common/language';
 import { toolbarIcons } from '../common/EditorToolbar';
 import type { HierarchySummaryDto } from './types';
 
@@ -36,6 +40,7 @@ type ModuleSwitcherProps = {
 /// scrolls sideways on narrow screens, and a scrolling box clips anything
 /// absolutely positioned inside it.
 export function ModuleSwitcher(props: ModuleSwitcherProps) {
+  const labelText = useLabel();
   const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -66,7 +71,9 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
     };
   }, [open]);
 
+  const describeError = useErrorText();
   const t = useText();
+  const language = useLanguage();
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState(new Set<string>());
   const roots = useMemo(() => moduleTree(props.hierarchy), [props.hierarchy]);
@@ -157,22 +164,14 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ expected_revision: data.revision, navigation: next }),
       });
-      if (!r.ok)
-        throw Error(
-          r.status === 409
-            ? t(
-                '他の編集がありました。最新の一覧で再操作してください。',
-                'Project changed. Retry with the latest list.',
-              )
-            : (await r.json()).error,
-        );
+      if (!r.ok) throw await apiError(r);
       const saved: NavigationData = await r.json();
       setData(saved);
       resetEdit();
       setMode('folders');
       fold(new Set());
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : String(e));
       resetEdit();
     } finally {
       setSaving(false);
@@ -344,7 +343,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
             {erc && (erc.errors > 0 || erc.warnings > 0) && (
               <b
                 className={erc.errors ? 'sheet-errors' : 'sheet-warnings'}
-                title={`ERC · ${erc.errors} errors · ${erc.warnings} warnings`}
+                title={t(`ERC · エラー ${erc.errors}件 · 警告 ${erc.warnings}件`, `ERC · ${erc.errors} errors · ${erc.warnings} warnings`)}
               >
                 ⚠ {erc.errors + erc.warnings}
               </b>
@@ -375,7 +374,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
       className={'schematic-hierarchy' + (pinned ? ' is-pinned' : '')}
       onMouseLeave={() => setHover(undefined)}
       role="group"
-      aria-label="Module hierarchy"
+      aria-label={labelText('moduleHierarchy')}
       style={
         !anchor || pinned
           ? undefined
@@ -501,7 +500,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
       )}
       {error && (
         <div role="alert" className="nav-message">
-          {error}
+          {describeError(error)}
         </div>
       )}
       {folders && nav && props.canEditLayout && (
@@ -589,8 +588,8 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
             url={base + '/modules/' + encodeURIComponent(preview.id) + '/thumbnail'}
           />
           {check?.issues.slice(0, 2).map((i, k) => (
-            <div key={k} className="nav-issue" title={i.message}>
-              {i.code} · {i.message}
+            <div key={k} className="nav-issue" title={i.code}>
+              {schematicCheckLabel(i.code,language)} · {diagnosticMessage(i, language)}
             </div>
           ))}
         </div>
@@ -639,7 +638,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
             </>
           )}
         </span>
-        {!props.canEditCircuit ? <span className="schematic-crumb-tag">Layout only</span> : null}
+        {!props.canEditCircuit ? <span className="schematic-crumb-tag">{labelText('layoutOnly')}</span> : null}
         <svg viewBox="0 0 24 24" className="schematic-crumb-chevron" aria-hidden="true">
           <path
             d="M7 10 L12 15 L17 10"

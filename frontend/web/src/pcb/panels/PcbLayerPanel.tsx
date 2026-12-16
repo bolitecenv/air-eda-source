@@ -1,3 +1,4 @@
+import { useLabel } from '../../common/labels';
 import { useText } from '../../common/language';
 import { useEffect, useState } from 'react';
 import { layerColor } from '../pcbHelpers';
@@ -13,11 +14,12 @@ type Props = {
 };
 
 export function PcbLayerPanel({ layers, activeLayer, onSelect, onToggle, focus, onFocusLayer }: Props) {
+  const labelText = useLabel();
   const uiText = useText();
   const [group, setGroup] = useState<PcbLayerGroup>(() => layerGroup(activeLayer));
   useEffect(() => setGroup(layerGroup(activeLayer)), [activeLayer]);
   return <>
-    <div className="pcb-layer-groups" role="group" aria-label="Layer groups">
+    <div className="pcb-layer-groups" role="group" aria-label={labelText('layerGroups')}>
       {([['copper', 'Copper'], ['silk', 'Silk'], ['board', 'Board']] as const).map(([id, label]) => <button type="button" key={id} aria-pressed={group === id} onClick={() => setGroup(id)}>{label}</button>)}
     </div>
     <div className="pcb-layer-focus">

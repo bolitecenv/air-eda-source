@@ -1,3 +1,4 @@
+import { useErrorText } from '../common/language';
 import { useEffect, useState } from 'react';
 import { useText } from '../common/language';
 import { invalidateComponentIndex, invalidateFootprintIndex } from '../common/libraryCatalog';
@@ -27,6 +28,7 @@ type Models3dRegistry = {
 const models3dRegistryPath = '/api/v1/local-library/models3d-registry';
 
 export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string, kind: 'footprint' | 'symbol') => void }) {
+  const describeError = useErrorText();
   const t = useText();
   const bulk = useRegistryDownload();
   const [expanded, setExpanded] = useState(false);
@@ -148,7 +150,7 @@ export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string,
          `Downloading symbols and footprints (${bulk.completed} / ${bulk.total} families)`)}
     </div>}
     {bulk.error && <p role="alert">{t('一括ダウンロードを中断しました。もう一度押すと未取得の系列から再開します。', 'Download interrupted. Click again to resume the remaining families.')} {bulk.error}</p>}
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{describeError(error)}</p>}
     {expanded && <section className="local-libraries" aria-labelledby="local-libraries-heading">
     <h2 id="local-libraries-heading">air-eda-libraries {version}</h2>
     {families && <p>{t('基本部品とDevice系列は取り込み済みです。追加する系列を選んでください。', 'Starter parts and the Device family are installed by default. Choose a family to add.')}</p>}

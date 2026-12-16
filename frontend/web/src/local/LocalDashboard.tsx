@@ -1,3 +1,5 @@
+import { useLabel } from '../common/labels';
+import { useErrorText } from '../common/language';
 import { AgentMonitor } from "./AgentMonitor";
 import type { ViaInPadPlan } from '../pcb/usePcbDesignRules';
 import { ProfileFields, ViaPlanField } from '../pcb/panels/Fabrication';
@@ -21,9 +23,9 @@ import samplePreview from './rc-preview.svg?url';
 import appMark from './desktop-mark.svg?url';
 import './local-projects.css';
 
-const sections = { local: 'このPC', mine: 'マイクラウド', team: 'チーム', public: '公開プロジェクト', library: '部品ライブラリー' } as const;
+
 const icons = { local: 'folder', mine: 'lock', team: 'team', public: 'globe', library: 'symbol' } as const;
-type Section = keyof typeof sections;
+type Section = 'local' | 'mine' | 'team' | 'public' | 'library';
 type Dialog =
   | { kind: 'create' }
   | { kind: 'publish'; project: ProjectSummary }
@@ -31,7 +33,7 @@ type Dialog =
   | { kind: 'delete-local'; project: ProjectSummary }
   | { kind: 'delete-remote'; project: ProjectSummary };
 const remotePreview = (id: string) => cloudCall<string>('preview', id);
-const formatDate = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'short', day: 'numeric' });
+
 const initialCloud: CloudState = { connected: false, origin: '', links: {}, sources: {} };
 
 function localProjectsSignature(list: ProjectSummary[]): string {
@@ -41,9 +43,16 @@ function localProjectsSignature(list: ProjectSummary[]): string {
 }
 
 export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
+  const labelText = useLabel();
   const { theme, ready: themeReady } = useWorkspaceTheme();
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const describeError = useErrorText();
   const t = useText();
+  const sections: Record<Section, string> = {
+    local: labelText('thisComputer'), mine: t('マイクラウド', 'My Cloud'), team: t('チーム', 'Team'),
+    public: t('公開プロジェクト', 'Public projects'), library: t('部品ライブラリー', 'Parts library'),
+  };
+  const formatDate = new Intl.DateTimeFormat(t('ja-JP','en-US'), {year:'numeric', month:'short', day:'numeric'});
   const [section, setSection] = useState<Section>('local');
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [cloud, setCloud] = useState(initialCloud);
@@ -170,7 +179,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const visible = (projects ?? []).filter(p => (section!=='local'||!!p.info?.archived===archived)&&[p.name,p.id,p.owner_name,p.description,p.info?.product_number,p.info?.revision,p.info?.stage,p.info?.author,p.info?.organization,...(p.info?.tags??[])].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   async function importSample() {
     const response = await fetch(sampleZip);
-    if (!response.ok) throw new Error('サンプルを読み込めませんでした。');
+    if (!response.ok) throw new Error(t('サンプルを読み込めませんでした。', 'Could not load the sample project.'));
     onOpen(await importProject(new File([await response.blob()], 'rc-low-pass.air-eda.zip'), crypto.randomUUID()));
   }
   const connect = () => run(async () => { await cloudCall('login'); });
@@ -229,7 +238,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       }
       const result = await cloudCall<{url?: string}>(action, id, team);
       setSharedUrl(result.url || '');
-      setNotice(action === 'publish' ? 'この版の公開コピーを作成しました。' : action === 'pull' ? 'このPCに更新を取り込みました。' : action === 'push-team' || cloud.links[id]?.teamId ? 'チームに保存しました。' : 'マイクラウドに保存しました。');
+      setNotice(action === 'publish' ? t('この版の公開コピーを作成しました。', 'Created a public copy of this version.') : action === 'pull' ? t('このPCに更新を取り込みました。', 'Downloaded updates to this computer.') : action === 'push-team' || cloud.links[id]?.teamId ? t('チームに保存しました。', 'Saved to the team.') : t('マイクラウドに保存しました。', 'Saved to My Cloud.'));
       setDialog(null);
     });
   }
@@ -318,8 +327,8 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       <div className="home-drop-card"><Icon name="upload" size={28} /><strong>{t('ZIP ファイルをドロップしてプロジェクトを開く', 'Drop a project ZIP to import')}</strong></div>
     </div>}
     <aside className="ws-sidebar">
-      <a className="desktop-brand" href="/" aria-label="AIR-eda ホーム"><img src={appMark} alt="" />AIR<span>eda</span></a>
-      <nav aria-label="プロジェクトの場所">
+      <a className="desktop-brand" href="/" aria-label={labelText('aIREdaHome')}><img src={appMark} alt="" />AIR<span>eda</span></a>
+      <nav aria-label={labelText('projectLocation')}>
         {(Object.keys(sections) as Section[]).filter(s => desktop || s === 'local' || s === 'library').map(s =>
           <button key={s} disabled={busy} aria-current={s === section ? 'page' : undefined} className={s === section ? 'active' : ''}
             onClick={() => navigate(s)}><Icon name={icons[s]} />{sections[s]}</button>)}
@@ -329,10 +338,10 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           <Icon name="settings" size={18} />
           <span>{t('設定', 'Settings')}</span>
         </button>
-        {desktop && <section className="home-account-panel" aria-label="アカウント">
+        {desktop && <section className="home-account-panel" aria-label={labelText('account')}>
           <Icon name="account" size={23} />
           <div>
-            <strong title={cloud.accountName}>{cloud.connected ? cloud.accountName || 'ログイン中' : 'ゲスト'}</strong>
+            <strong title={cloud.accountName}>{cloud.connected ? cloud.accountName || t('ログイン中', 'Signed in') : t('ゲスト', 'Guest')}</strong>
             <button disabled={busy} onClick={() => cloud.connected
               ? run(async () => { await cloudCall('logout'); }) : connect()}>
               {cloud.connected ? 'ログアウト' : 'ログイン'}
@@ -342,7 +351,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       </div>
     </aside>
     <header className="ws-topbar">
-      <div className="ws-breadcrumb">ワークスペース <Icon name="chevron" size={12} /> <strong>{sections[section]}</strong></div>
+      <div className="ws-breadcrumb">{labelText('workspace')} <Icon name="chevron" size={12} /> <strong>{sections[section]}</strong></div>
     </header>
     <section className="ws-main">
       {edit&&<ProjectSettings id={edit.id} mode={edit.mode} onClose={()=>setEdit(undefined)} onSaved={r=>{setEdit(undefined);if(edit.mode==='duplicate'){onOpen(r.id);return}setProjects(prev=>prev?.map(p=>p.id===r.id?{...p,name:r.name,info:r.info,description:r.info.description,updated_at:Date.now()/1000}:p)??null)}}/>}
@@ -350,31 +359,31 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
         {section === 'local' && !firstLaunch && <div className="home-actions">{projectActions}</div>}
       </header>
       {section === "local" && projects && <AgentMonitor projects={projects} onOpen={onOpen} />}
-      {section === 'team' && cloud.connected && teams.length > 0 && <label>表示するチーム
+      {section === 'team' && cloud.connected && teams.length > 0 && <label>{labelText('teamToDisplay')}
         <select value={teamId} disabled={busy} onChange={e => setTeamId(e.target.value)}>
           {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select></label>}
-      {error && <p className="home-error" role="alert">{error}</p>}
-      {notice && <p className="home-notice" role="status">{notice} {sharedUrl && <a href={sharedUrl} target="_blank" rel="noreferrer">Webで開く</a>}</p>}
+      {error && <p className="home-error" role="alert">{describeError(error)}</p>}
+      {notice && <p className="home-notice" role="status">{notice} {sharedUrl && <a href={sharedUrl} target="_blank" rel="noreferrer">{labelText('openOnWeb')}</a>}</p>}
       {busy && <p role="status">{t('処理中…', 'Working…')}</p>}
       {section === 'library' ? <LibraryManager desktop={desktop} connected={cloud.connected} connect={connect}/> : remote && !cloud.connected ?
-        <div className="home-empty"><Icon name={icons[section]} size={36} /><h2>{sections[section]}を開く</h2>
-          <p>ブラウザーで AIR-eda Web にログインすると、ここから設計を取り込めます。</p>
-          <button className="home-primary" disabled={busy} onClick={connect}>ログイン</button></div> :
+        <div className="home-empty"><Icon name={icons[section]} size={36} /><h2>{t(`${sections[section]}を開く`, `Open ${sections[section]}`)}</h2>
+          <p>{labelText('signInToAIREda')}</p>
+          <button className="home-primary" disabled={busy} onClick={connect}>{labelText('signIn')}</button></div> :
         <>
-          {section === 'local' && projects && !error && <section className="home-feature" aria-label={recent ? '最近更新した設計' : 'サンプルプロジェクト'}>
+          {section === 'local' && projects && !error && <section className="home-feature" aria-label={recent ? t('最近更新した設計', 'Recently updated') : t('サンプルプロジェクト', 'Sample project')}>
             <div className="home-feature-copy">
-              <span className="home-feature-kind"><Icon name={recent ? 'history' : 'board'} size={15} />{recent ? '最近更新した設計' : 'サンプルプロジェクト'}</span>
+              <span className="home-feature-kind"><Icon name={recent ? 'history' : 'board'} size={15} />{recent ? t('最近更新した設計', 'Recently updated') : t('サンプルプロジェクト', 'Sample project')}</span>
               <h2>{recent ? recent.name || recent.id : 'RC ローパスフィルタ'}</h2>
-              <p>{recent ? `${recent.component_count} 部品 · ${recent.net_count} ネット` : '2段のRCフィルタで、回路図とPCBの編集を試せます。'}</p>
+              <p>{recent ? t(`${recent.component_count} 部品 · ${recent.net_count} ネット`, `${recent.component_count} parts · ${recent.net_count} nets`) : t('2段のRCフィルタで、回路図とPCBの編集を試せます。', 'Try the schematic and PCB editors with a two-stage RC filter.')}</p>
               <button disabled={busy} onClick={() => recent ? onOpen(recent.id) : run(importSample)}>
-                {recent ? '設計を再開' : 'サンプルを開く'}<Icon name="chevron" size={15}/></button>
+                {recent ? t('設計を再開', 'Resume design') : t('サンプルを開く', 'Open sample')}<Icon name="chevron" size={15}/></button>
             </div>
             <div className={'home-feature-art' + (recent ? ' live' : '')}>{recent ? <ProjectPreview project={recent} /> :
-              <img src={samplePreview} alt="同梱のRCローパスフィルタの基板配線" />}</div>
+              <img src={samplePreview} alt={labelText('pCBLayoutOfTheIncluded')} />}</div>
           </section>}
-          {firstLaunch ? <div className="home-start-actions">{projectActions}</div> : <div className="home-tools"><h2>{section === 'local' ? 'すべてのプロジェクト' : t('プロジェクト一覧', 'Projects')}</h2>
-            <label className="ws-search"><Icon name="search" size={16}/><input type="search" aria-label="プロジェクトを検索" placeholder="プロジェクトを検索" value={query} onChange={e => setQuery(e.target.value)} /></label>
+          {firstLaunch ? <div className="home-start-actions">{projectActions}</div> : <div className="home-tools"><h2>{section === 'local' ? t('すべてのプロジェクト', 'All projects') : t('プロジェクト一覧', 'Projects')}</h2>
+            <label className="ws-search"><Icon name="search" size={16}/><input type="search" aria-label={labelText('searchProjects')} placeholder={labelText('searchProjects')} value={query} onChange={e => setQuery(e.target.value)} /></label>
             {section==='local'&&(archived||projects?.some(p=>p.info?.archived))&&<button className="pi-edit" onClick={()=>showArchived(!archived)}>{archived?t('通常の一覧へ','Active projects'):t('アーカイブ済み','Archived')}</button>}<ProjectViewToggle layout={layout} onChange={setLayout} /></div>}
           {firstLaunch ? null : projects === null ? <p role="status">{t('読み込み中…', 'Loading…')}</p> : !visible.length ? <p className="home-no-results">{query ? t('一致するプロジェクトはありません。', 'No matching projects.') : t('プロジェクトはまだありません。', 'No saved projects yet.')}</p> :
           <ul className={'home-projects ' + layout}>{visible.map(p => {
@@ -386,12 +395,12 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
             const isLocalCloudSynced = !remote && Boolean(link && !link.fork);
             return <li key={p.id}><button className="home-open" aria-label={title} disabled={busy} onClick={() => isEditableCloud ? void openRemoteInApp(p) : remote ? openWeb(p.id) : onOpen(p.id)}>
               <ProjectPreview project={p} loadRemote={remote ? remotePreview : undefined} />
-              <span className="home-info"><strong>{title}</strong>{p.info&&<small>{[p.info.product_number,p.info.revision,p.info.stage,...(p.info.tags??[]).map(tag=>'#'+tag)].filter(Boolean).join(' · ')}</small>}<small>{remote && p.owner_name + ' · '}{p.component_count} 部品 · {p.net_count} ネット</small>
+              <span className="home-info"><strong>{title}</strong>{p.info&&<small>{[p.info.product_number,p.info.revision,p.info.stage,...(p.info.tags??[]).map(tag=>'#'+tag)].filter(Boolean).join(' · ')}</small>}<small>{remote && p.owner_name + ' · '}{p.component_count} {labelText('parts')} {p.net_count} {t('ネット', 'nets')}</small>
                 {p.folder_path && <small className="home-folder-badge" title={p.folder_path}><Icon name="folder" size={12} /><span>{formatShortFolderPath(p.folder_path)}</span></small>}
                 {isLocalCloudSynced && <small className="home-cloud-badge"><Icon name="refresh" size={12} /><span>{link?.teamId ? t('チーム同期中', 'Team synced') : t('マイクラウド同期中', 'Cloud synced')}</span></small>}
                 {isLinkedOnPc && <small className="home-cloud-badge"><Icon name="refresh" size={12} /><span>{t('このPCと同期中', 'Synced with this PC')}</span></small>}
-                <small>{p.updated_at ? formatDate.format(p.updated_at*1000) + ' 更新' : '作成直後'}</small></span></button>
-              {source && <button disabled={busy} onClick={() => openWeb(source.remote)}>元の設計 · {source.author}</button>}
+                <small>{p.updated_at ? t(`${formatDate.format(p.updated_at*1000)} 更新`, `Updated ${formatDate.format(p.updated_at*1000)}`) : t('作成直後', 'Just created')}</small></span></button>
+              {source && <button disabled={busy} onClick={() => openWeb(source.remote)}>{labelText('originalDesign')} {source.author}</button>}
               {remote ? (
                 <div className="home-card-actions">
                   {isEditableCloud ? (
@@ -436,7 +445,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
                           const choices = (await cloudCall<ProjectTeam[]>('teams')).filter(t => t.role === 'owner' || t.role === 'editor');
                           setDestination(choices.length === 1 ? choices[0].id : '');
                           setDialog({kind:'team', project:p, choices});
-                        })}>{t('チームに保存', 'Save to Team')}</button>
+                        })}>{t(t('チームに保存', 'Save to team'), 'Save to Team')}</button>
                       </>
                     )}
                     {link && link.fork && <button disabled={busy} onClick={() => transfer('pull', p.id)}>{t('更新を取り込む', 'Pull updates')}</button>}
@@ -473,8 +482,8 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     {dialog && <WorkspaceDialog
       title={
         dialog.kind === 'create' ? t('新規プロジェクト', 'New project')
-        : dialog.kind === 'team' ? 'チームに保存'
-        : dialog.kind === 'publish' ? 'この版を公開する'
+        : dialog.kind === 'team' ? t('チームに保存', 'Save to team')
+        : dialog.kind === 'publish' ? t('この版を公開する', 'Publish this version')
         : dialog.kind === 'delete-remote' ? t('クラウドのプロジェクトを削除', 'Delete cloud project')
         : dialog.project.folder_path ? t('一覧から削除', 'Remove from list')
         : t('プロジェクトを削除', 'Delete project')
@@ -627,15 +636,15 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           </div>;
         })() :
         dialog.kind === 'team' ? <form onSubmit={e => { e.preventDefault(); if (destination) void transfer('push-team', dialog.project.id, destination); }}>
-          <p>「{dialog.project.name}」をチーム限定で共有します。</p>
-          {dialog.choices.length ? <label>保存先チーム<select value={destination} onChange={e => setDestination(e.target.value)} required>
-            <option value="">チームを選択</option>
+          <p>{t(`「${dialog.project.name}」をチーム限定で共有します。`, `Share “${dialog.project.name}” with the team only.`)}</p>
+          {dialog.choices.length ? <label>{labelText('destinationTeam')}<select value={destination} onChange={e => setDestination(e.target.value)} required>
+            <option value="">{labelText('selectATeam')}</option>
             {dialog.choices.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select></label> : <p>保存にはチームのオーナーまたは編集者権限が必要です。</p>}
-          <button className="home-primary" disabled={busy || !destination}>チームに保存</button>
-        </form> : <><p>「{dialog.project.name}」の現在の回路図・基板・使用部品を公開ギャラリーに掲載します。他の利用者がコピーできます。</p>
-        <button disabled={busy} className="home-primary" onClick={() => transfer('publish',dialog.project.id)}>公開コピーを作成</button></>}
-      {error && <p className="home-error" role="alert">{error}</p>}
+          </select></label> : <p>{labelText('youMustBeATeam')}</p>}
+          <button className="home-primary" disabled={busy || !destination}>{labelText('saveToTeam')}</button>
+        </form> : <><p>{t(`「${dialog.project.name}」の現在の回路図・基板・使用部品を公開ギャラリーに掲載します。他の利用者がコピーできます。`, `Publish the current schematic, PCB and parts for “${dialog.project.name}” in the public gallery. Other users can copy them.`)}</p>
+        <button disabled={busy} className="home-primary" onClick={() => transfer('publish',dialog.project.id)}>{labelText('createPublicCopy')}</button></>}
+      {error && <p className="home-error" role="alert">{describeError(error)}</p>}
     </WorkspaceDialog>}
     {folderBrowserMode && <FolderBrowserDialog
       title={folderBrowserMode === 'open' ? t('プロジェクトフォルダを開く', 'Open project folder') : t('保存先フォルダを選択', 'Choose project folder')}

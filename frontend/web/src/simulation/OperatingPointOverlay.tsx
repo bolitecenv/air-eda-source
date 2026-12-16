@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import { formatSi } from './simulationModel';
 import type { SchematicRenderRoute } from '../schematic/schematicRenderTypes';
 
@@ -19,6 +20,7 @@ type Props = {
 /// names are not the global net names the simulation reports, so the
 /// workspace does not mount this inside a module.
 export function OperatingPointOverlay({ netRoutes, labels, voltages, stale }: Props) {
+  const labelText = useLabel();
   const anchors = new Map<string, { x: number; y: number; length: number }>();
   for (const { line, route } of netRoutes) {
     if (!line.name || !(line.name in voltages)) continue;
@@ -35,7 +37,7 @@ export function OperatingPointOverlay({ netRoutes, labels, voltages, stale }: Pr
     anchors.set(label.net, { x: label.x + shift, y: label.y - 4, length: 0 });
   }
   return (
-    <g className={`sim-op-overlay ${stale ? 'sim-op-overlay-stale' : ''}`} pointerEvents="none" aria-label="動作点電圧">
+    <g className={`sim-op-overlay ${stale ? 'sim-op-overlay-stale' : ''}`} pointerEvents="none" aria-label={labelText('operatingPointVoltage')}>
       {[...anchors.entries()].map(([net, { x, y }]) => {
         const text = formatSi(voltages[net], 'V', 3);
         const width = text.length * 6.4 + 10;

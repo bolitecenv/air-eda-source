@@ -1,3 +1,4 @@
+import { useErrorText } from '../common/language';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useText } from '../common/language';
@@ -35,6 +36,7 @@ async function save(t: ReturnType<typeof useText>, base: Identity, name: string,
   return write<Identity>({ accept_legend_changes: !!legend_changes.length });
 }
 export function ProjectName({ id, name, onSaved }: { id: string; name: string; onSaved: (r: Identity) => void }) {
+  const describeError = useErrorText();
   const t = useText();
   const [base, set] = useState<Identity>(),
     [busy, wait] = useState(false),
@@ -112,7 +114,7 @@ export function ProjectName({ id, name, onSaved }: { id: string; name: string; o
           </button>
         </>
       )}
-      {error && <small role="alert">{error}</small>}
+      {error && <small role="alert">{describeError(error)}</small>}
     </div>
   );
 }
@@ -139,6 +141,7 @@ export function ProjectSettings({
   onClose: () => void;
   onSaved: (r: Identity) => void;
 }) {
+  const describeError = useErrorText();
   const t = useText(),
     ref = useRef<HTMLDialogElement>(null);
   const [base, set] = useState<Identity>(),
@@ -368,7 +371,7 @@ export function ProjectSettings({
             <small className="pi-wide">ID　{id}</small>
           </fieldset>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{describeError(error)}</p>}
         <footer>
           <button type="button" disabled={busy} onClick={onClose}>
             {t('キャンセル', 'Cancel')}

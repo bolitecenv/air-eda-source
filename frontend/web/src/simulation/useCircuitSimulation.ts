@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiError } from '../common/projectTransfer';
 import { runSimulation, SimulationError, stopSimulationEngine } from './simulationClient';
@@ -26,6 +27,7 @@ const normalise = (settings: CircuitSimulationSettings): CircuitSimulationSettin
 /// `designKey` changes on every design edit; the preview is rebuilt and a
 /// result from an older revision is marked stale rather than kept as current.
 export function useCircuitSimulation(projectId: string, open: boolean, designKey: unknown) {
+  const uiText = useText();
   const base = `/api/v1/projects/${encodeURIComponent(projectId)}/simulation`;
   const [view, setView] = useState<SimulationView | null>(null);
   const [draft, setDraft] = useState<CircuitSimulationSettings>(defaultSettings);
@@ -125,7 +127,7 @@ export function useCircuitSimulation(projectId: string, open: boolean, designKey
       const fresh = await refreshPreview(settings);
       if (!fresh) return;
       if (!fresh.netlist.ok) {
-        setError('ネットリストにエラーがあるため実行できません。下の診断を解消してください。');
+        setError(uiText('ネットリストにエラーがあるため実行できません。下の診断を解消してください。', 'Fix the netlist errors listed below before running.'));
         return;
       }
       const started = performance.now();

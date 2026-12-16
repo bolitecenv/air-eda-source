@@ -1,3 +1,5 @@
+import { useText } from '../common/language';
+import { useLabel } from '../common/labels';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { formatSi, type ProcessedResult, type Trace } from './simulationModel';
 import { decadeTicks, decimate, nearestIndex, niceTicks, paddedRange } from './waveformMath';
@@ -10,10 +12,10 @@ const MARGIN = { left: 58, right: 84, top: 10, bottom: 26 };
 
 type Group = { id: Trace['quantity']; title: string; unit: string };
 
-function groupOf(trace: Trace, ac: boolean): Group {
-  if (trace.quantity === 'phase') return { id: 'phase', title: '位相', unit: '°' };
-  if (trace.quantity === 'current') return { id: 'current', title: ac ? '電流 振幅' : '電流', unit: ac ? 'dB' : 'A' };
-  return { id: 'voltage', title: ac ? '電圧 振幅' : '電圧', unit: ac ? 'dB' : 'V' };
+function groupOf(trace: Trace, ac: boolean, labelText: ReturnType<typeof useLabel>): Group {
+  if (trace.quantity === 'phase') return { id: 'phase', title: labelText('uiPhase'), unit: '°' };
+  if (trace.quantity === 'current') return { id: 'current', title: ac ? labelText('uiCurrentMagnitude') : labelText('uiCurrent'), unit: ac ? 'dB' : 'A' };
+  return { id: 'voltage', title: ac ? labelText('uiVoltageMagnitude') : labelText('uiVoltage'), unit: ac ? 'dB' : 'V' };
 }
 
 function formatValue(value: number, unit: string) {
@@ -51,6 +53,8 @@ function spreadLabels(items: Array<{ key: string; y: number }>, top: number, bot
 }
 
 export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
+  const labelText = useLabel();
+  const uiText = useText();
   const container = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(560);
   const [slots, setSlots] = useState<Record<string, number>>({});
@@ -94,15 +98,15 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
   const groups = useMemo(() => {
     const byId = new Map<string, { group: Group; traces: Trace[] }>();
     for (const trace of selected) {
-      const group = groupOf(trace, ac);
+      const group = groupOf(trace, ac, labelText);
       const entry = byId.get(group.id) ?? { group, traces: [] };
       entry.traces.push(trace);
       byId.set(group.id, entry);
     }
     return [...byId.values()];
-  }, [selected, ac]);
+  }, [selected, ac, labelText]);
 
-  if (!x || x.values.length === 0) return <p className="sim-empty">表示できる波形がありません。</p>;
+  if (!x || x.values.length === 0) return <p className="sim-empty">{labelText('noWaveformsToDisplay')}</p>;
 
   const xs = x.values;
   const plotWidth = width - MARGIN.left - MARGIN.right;
@@ -127,7 +131,7 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
 
   return (
     <div className="sim-wave" ref={container}>
-      <div className="sim-wave-picker" role="group" aria-label="表示する波形">
+      <div className="sim-wave-picker" role="group" aria-label={labelText('waveformsToShow')}>
         {processed.traces.map((trace) => {
           const slot = slots[trace.key];
           const full = slot === undefined && Object.keys(slots).length >= SERIES_SLOTS;
@@ -138,7 +142,7 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
               className={`sim-trace-chip ${slot !== undefined ? 'sim-trace-chip-on' : ''}`}
               aria-pressed={slot !== undefined}
               disabled={full}
-              title={full ? `同時に表示できるのは ${SERIES_SLOTS} 本までです` : undefined}
+              title={full ? uiText(`同時に表示できるのは ${SERIES_SLOTS} 本までです`, `Display up to ${SERIES_SLOTS} waveforms at once.`) : undefined}
               onClick={() => toggle(trace.key)}
             >
               <span className="sim-swatch" data-slot={slot ?? 'none'} />
@@ -149,7 +153,7 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
       </div>
 
       {selected.length >= 2 ? (
-        <div className="sim-legend" aria-label="凡例">
+        <div className="sim-legend" aria-label={labelText('legend')}>
           {selected.map((trace) => (
             <span key={trace.key} className="sim-legend-item">
               <span className="sim-swatch" data-slot={slots[trace.key]} />
@@ -159,7 +163,7 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
         </div>
       ) : null}
 
-      {groups.length === 0 ? <p className="sim-empty">上の一覧から波形を選んでください。</p> : null}
+      {groups.length === 0 ? <p className="sim-empty">{labelText('selectAWaveformAbove')}</p> : null}
 
       {groups.map(({ group, traces }) => {
         const [yMin, yMax] = paddedRange(traces.map((t) => t.values));
@@ -173,7 +177,7 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
         return (
           <figure key={group.id} className="sim-chart">
             <figcaption>{group.title} [{group.unit}]</figcaption>
-            <svg width={width} height={CHART_HEIGHT} role="img" aria-label={`${group.title}の波形`}>
+            <svg width={width} height={CHART_HEIGHT} role="img" aria-label={uiText(`${group.title}の波形`, `${group.title} waveforms`)}>
               {yTicks.map((v) => (
                 <g key={`y${v}`}>
                   <line className="sim-grid" x1={MARGIN.left} x2={MARGIN.left + plotWidth} y1={toY(v)} y2={toY(v)} />
@@ -233,7 +237,7 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
             <div key={trace.key} className="sim-tooltip-row">
               <span className="sim-swatch" data-slot={slots[trace.key]} />
               <span>{trace.label}</span>
-              <span className="sim-tooltip-value">{formatValue(trace.values[hover.index], groupOf(trace, ac).unit)}</span>
+              <span className="sim-tooltip-value">{formatValue(trace.values[hover.index], groupOf(trace, ac, labelText).unit)}</span>
             </div>
           ))}
         </div>
@@ -241,7 +245,7 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
 
       {selected.length > 0 ? (
         <details className="sim-table" open={showTable} onToggle={(event) => setShowTable(event.currentTarget.open)}>
-          <summary>数値表</summary>
+          <summary>{labelText('dataTable')}</summary>
           {showTable ? <WaveTable processed={processed} traces={selected} ac={ac} /> : null}
         </details>
       ) : null}
@@ -251,6 +255,7 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
 
 /// The same data as numbers, at most ~200 evenly spaced rows.
 function WaveTable({ processed, traces, ac }: { processed: ProcessedResult; traces: Trace[]; ac: boolean }) {
+  const labelText = useLabel();
   const xs = processed.x!.values;
   const stride = Math.max(1, Math.ceil(xs.length / 200));
   const rows = xs.map((_, i) => i).filter((i) => i % stride === 0 || i === xs.length - 1);
@@ -267,7 +272,7 @@ function WaveTable({ processed, traces, ac }: { processed: ProcessedResult; trac
           {rows.map((i) => (
             <tr key={i}>
               <td>{formatSi(xs[i], processed.x!.unit, 5)}</td>
-              {traces.map((t) => <td key={t.key}>{formatValue(t.values[i], groupOf(t, ac).unit)}</td>)}
+              {traces.map((t) => <td key={t.key}>{formatValue(t.values[i], groupOf(t, ac, labelText).unit)}</td>)}
             </tr>
           ))}
         </tbody>

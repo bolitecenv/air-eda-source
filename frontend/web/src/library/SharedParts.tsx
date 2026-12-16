@@ -1,3 +1,6 @@
+import { useErrorText } from '../common/language';
+import { useText } from '../common/language';
+import { useLabel } from '../common/labels';
 import { useEffect, useState } from 'react';
 import { cloudCall, type ProjectTeam } from '../local/cloudWorkspace';
 import { workspaceApi, jsonRequest, type ProjectSummary } from '../project/workspaceApi';
@@ -41,6 +44,8 @@ export function SharePart({
   component: Definition;
   footprint: Definition;
 }) {
+  const labelText = useLabel();
+  const describeError = useErrorText();
   const [open, setOpen] = useState(false);
   const [choices, setChoices] = useState<ProjectTeam[]>([]);
   const [target, setTarget] = useState('');
@@ -102,7 +107,7 @@ export function SharePart({
         pub,
         pub ? { publisher: 'personal', expected, bundle } : { team_id: target, expected, bundle },
       );
-      setNotice((pub ? '個人名義で公開しました' : 'チームに登録しました') + ' · v' + saved.version);
+      setNotice((pub ? labelText('uiPublishedUnderYourName') : labelText('uiAddedToTheTeam')) + ' · v' + saved.version);
       setOpen(false);
       setTarget('');
     } catch (e) {
@@ -121,7 +126,7 @@ export function SharePart({
             setNotice('');
           }}
         >
-          この部品を共有
+          {labelText('shareThisPart')}
         </button>
       ) : (
         <form
@@ -131,7 +136,7 @@ export function SharePart({
           }}
         >
           <label>
-            提供先
+            {labelText('destination')}
             <select
               required
               disabled={busy}
@@ -141,17 +146,17 @@ export function SharePart({
                 setExpected(undefined);
               }}
             >
-              <option value="">選択してください</option>
+              <option value="">{labelText('selectAnOption')}</option>
               {choices.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.name}（チーム限定）
+                  {t.name}{labelText('teamOnly')}
                 </option>
               ))}
-              <option value="public">公開共有ライブラリー（個人名義）</option>
+              <option value="public">{labelText('publicLibraryPersonalAccount')}</option>
             </select>
           </label>
           <label>
-            出典・原作者
+            {labelText('sourceAndAuthor')}
             <textarea
               required={target === 'public'}
               value={source}
@@ -159,7 +164,7 @@ export function SharePart({
             />
           </label>
           <label>
-            ライセンス・利用条件
+            {labelText('licenseAndTerms')}
             <input
               required={target === 'public'}
               value={license}
@@ -167,28 +172,30 @@ export function SharePart({
             />
           </label>
           {target === 'public' && (
-            <p>シンボルとフットプリントを個人名義で公開し、他の利用者が取得できるようにします。</p>
+            <p>{labelText('publishTheSymbolAndFootprint')}</p>
           )}
           <button
             disabled={
               busy || expected === undefined || (target === 'public' && (!source.trim() || !license.trim()))
             }
           >
-            {target === 'public' ? '個人名義で公開する' : 'チームに登録する'}
+            {target === 'public' ? labelText('uiPublishUnderMyName') : labelText('uiAddToTeam')}
             {expected !== undefined ? ' · v' + (expected + 1) : ''}
           </button>
           <button type="button" disabled={busy} onClick={() => setOpen(false)}>
-            キャンセル
+            {labelText('cancel')}
           </button>
         </form>
       )}
       {notice && <p role="status">{notice}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{describeError(error)}</p>}
     </section>
   );
 }
 
 export function SharedParts({ pc, publicCatalog }: { pc: boolean; publicCatalog: boolean }) {
+  const labelText = useLabel();
+  const describeError = useErrorText();
   const [choices, setChoices] = useState<ProjectTeam[]>([]);
   const [team, setTeam] = useState('');
   const [query, setQuery] = useState('');
@@ -234,10 +241,10 @@ export function SharedParts({ pc, publicCatalog }: { pc: boolean; publicCatalog:
   );
   const current = visible.find((r) => r.entry === selected) || visible[0];
   return (
-    <section aria-label="共有部品" className="lm-sharing">
+    <section aria-label={labelText('sharedParts')} className="lm-sharing">
       {!publicCatalog && (
         <label>
-          ライブラリーのチーム
+          {labelText('libraryTeam')}
           <select value={team} onChange={(e) => setTeam(e.target.value)}>
             {choices.map((t) => (
               <option key={t.id} value={t.id}>
@@ -248,10 +255,10 @@ export function SharedParts({ pc, publicCatalog }: { pc: boolean; publicCatalog:
         </label>
       )}
       <label>
-        共有部品を検索
+        {labelText('searchSharedParts')}
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
       </label>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{describeError(error)}</p>}
       <div className="lm-shared-results">
         <ul>
           {visible.map((r) => (
@@ -271,7 +278,7 @@ export function SharedParts({ pc, publicCatalog }: { pc: boolean; publicCatalog:
             owner={choices.some((t) => t.id === team && t.role === 'owner')}
           />
         ) : (
-          <p>該当する部品はありません。</p>
+          <p>{labelText('noMatchingParts')}</p>
         )}
       </div>
     </section>
@@ -289,6 +296,9 @@ function SharedDetail({
   publicCatalog: boolean;
   owner: boolean;
 }) {
+  const t = useText();
+  const labelText = useLabel();
+  const describeError = useErrorText();
   const [bundle, setBundle] = useState<Bundle>();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [project, setProject] = useState('');
@@ -354,7 +364,7 @@ function SharedDetail({
     }
   }
   return (
-    <section aria-label="共有部品の詳細">
+    <section aria-label={labelText('sharedPartDetails')}>
       {bundle && (
         <>
           <h3>{row.name}</h3>
@@ -362,15 +372,15 @@ function SharedDetail({
             {row.publisher} · v{row.version}
           </p>
           <LibraryGeometry symbol={bundle.component} fp={bundle.footprint} hosted={!pc} />
-          <p>出典 · {bundle.source}</p>
-          <p>ライセンス · {bundle.license}</p>
+          <p>{labelText('captionSource')} {bundle.source}</p>
+          <p>{labelText('captionLicense')} {bundle.license}</p>
           {pc &&
             (install ? (
-              <div aria-label="取り込み内容">
+              <div aria-label={labelText('importDetails')}>
                 {install.review.items.map((i) => (
                   <p key={i.kind + i.id}>
                     {i.kind === 'symbol' ? 'シンボル' : 'フットプリント'} ·{' '}
-                    {i.status === 'new' ? '新規' : i.status === 'same' ? '同じ版' : '変更'}{' '}
+                    {i.status === 'new' ? labelText('uiNew') : i.status === 'same' ? labelText('uiSameVersion') : labelText('uiModified')}{' '}
                     {i.fields.join('、')}
                   </p>
                 ))}
@@ -382,14 +392,14 @@ function SharedDetail({
                       invalidateComponentIndex();
                       invalidateFootprintIndex();
                       setInstall(undefined);
-                      setNotice('このPCに v' + row.version + ' を取り込みました。');
+                      setNotice(t(`このPCに v${row.version} を取り込みました。`, `Imported v${row.version} to this computer.`));
                     })
                   }
                 >
-                  確認して取り込む
+                  {labelText('confirmAndImport')}
                 </button>
                 <button disabled={busy} onClick={() => setInstall(undefined)}>
-                  キャンセル
+                  {labelText('cancel')}
                 </button>
               </div>
             ) : (
@@ -410,13 +420,13 @@ function SharedDetail({
                   })
                 }
               >
-                このPCへの取り込みを確認
+                {labelText('confirmImportToThisComputer')}
               </button>
             ))}
           {!pc && (
             <>
               <label>
-                採用先プロジェクト
+                {labelText('destinationProject')}
                 <select
                   value={project}
                   disabled={busy}
@@ -426,7 +436,7 @@ function SharedDetail({
                     setNotice('');
                   }}
                 >
-                  <option value="">プロジェクトを選択</option>
+                  <option value="">{labelText('selectAProject')}</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -443,15 +453,15 @@ function SharedDetail({
                       jsonRequest('POST', { entry: row.entry, version: row.version, expected: current }),
                     );
                     setCurrent(row.version);
-                    setNotice('プロジェクトに v' + row.version + ' を採用しました。');
+                    setNotice(t(`プロジェクトに v${row.version} を採用しました。`, `This project now uses v${row.version}.`));
                   })
                 }
               >
                 {current === row.version
-                  ? '採用済み · v' + current
+                  ? labelText('uiInUseV') + current
                   : current
-                    ? '採用版を更新 · v' + current + ' → v' + row.version
-                    : 'この版を採用する'}
+                    ? labelText('uiUpdateVersionV') + current + ' → v' + row.version
+                    : labelText('uiUseThisVersion')}
               </button>
             </>
           )}
@@ -470,12 +480,12 @@ function SharedDetail({
                   })
                 }
               >
-                公開共有ライブラリーに提供
+                {labelText('contributeToThePublicLibrary')}
               </button>
             ) : (
               <div>
                 <p>
-                  {row.publisher} の部品 v{row.version} をチーム名義で全利用者に公開します。
+                  {row.publisher} {labelText('partV')}{row.version} {labelText('willBePublishedToAll')}
                 </p>
                 <button
                   disabled={busy}
@@ -488,20 +498,20 @@ function SharedDetail({
                         expected: publicVersion,
                       });
                       setPublicVersion(undefined);
-                      setNotice('チーム名義で公開しました · v' + saved.version);
+                      setNotice(labelText('uiPublishedAsTeamV') + saved.version);
                     })
                   }
                 >
-                  チーム名義で公開する
+                  {labelText('publishAsTeam')}
                 </button>
                 <button disabled={busy} onClick={() => setPublicVersion(undefined)}>
-                  キャンセル
+                  {labelText('cancel')}
                 </button>
               </div>
             ))}
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{describeError(error)}</p>}
       {notice && <p role="status">{notice}</p>}
     </section>
   );

@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useCallback, useMemo, useState } from 'react';
 import type { DesignCheckIssueDto } from './types';
 
@@ -11,6 +12,7 @@ type DesignCheckResponse = {
 /// sheet it stores, so the editor and any agent driving the project through
 /// MCP are judged by exactly the same checker.
 export function useDesignCheck(projectId: string | null) {
+  const uiText = useText();
   const [issues, setIssues] = useState<DesignCheckIssueDto[]>([]);
   const [running, setRunning] = useState(false);
   const [hasRun, setHasRun] = useState(false);
@@ -32,11 +34,11 @@ export function useDesignCheck(projectId: string | null) {
       setHasRun(true);
     } catch {
       setIssues([]);
-      setError('デザインチェックを実行できませんでした（バックエンド未接続）');
+      setError(uiText('デザインチェックを実行できませんでした（バックエンド未接続）', 'Could not run design checks. Check the server connection.'));
     } finally {
       setRunning(false);
     }
-  }, [projectId]);
+  }, [projectId, uiText]);
 
   const counts = useMemo(() => {
     let errors = 0;

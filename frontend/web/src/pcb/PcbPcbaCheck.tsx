@@ -1,3 +1,5 @@
+import { diagnosticMessage } from '../common/diagnostics';
+import { describeFailure } from '../common/messages';
 import { useEffect, useMemo, useState } from 'react';
 import { useLanguage, useText } from '../common/language';
 import { HelpTip } from './HelpTip';
@@ -141,7 +143,7 @@ export function PcbPcbaCheck({
       }
       setRun((value) => value + 1);
     } catch (err) {
-      setResolveNotice(uiText(`照合エラー: ${(err as Error).message}`, `Orientation check failed: ${(err as Error).message}`));
+      setResolveNotice(uiText(`照合エラー: ${describeFailure('ja', err)}`, `Orientation check failed: ${describeFailure('en', err)}`));
     } finally {
       setResolving(false);
     }
@@ -307,7 +309,7 @@ export function PcbPcbaCheck({
                               type="button"
                               className={`pcb-pcba-row ${active ? 'pcb-pcba-row-active' : ''}`}
                               onClick={() => onSelectIssue(issue)}
-                              title={issue.message}
+                              title={diagnosticMessage(issue, language)}
                             >
                               <span className={`pcb-dfm-dot pcb-dfm-dot-${issue.severity}`} />
                               <span className="pcb-pcba-target">{row.target}</span>

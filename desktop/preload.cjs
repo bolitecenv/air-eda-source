@@ -7,6 +7,7 @@ function subscribe(channel, callback) {
 }
 
 contextBridge.exposeInMainWorld('airDesktop', {
+  displayLanguage: value => ipcRenderer.invoke('air-display-language', value),
   homeTheme: theme => ipcRenderer.invoke('air-home-theme', theme),
   onHomeThemeChange: callback => subscribe('air-home-theme-changed', callback),
   update: action => ipcRenderer.invoke('air-update', action),

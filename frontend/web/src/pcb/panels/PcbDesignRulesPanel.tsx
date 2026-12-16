@@ -1,3 +1,4 @@
+import { useLabel } from '../../common/labels';
 import { ProfileEditor, ViaPlanField } from './Fabrication';
 import { useText } from '../../common/language';
 import type { DesignRulesConfig, PcbDesignRules } from '../usePcbDesignRules';
@@ -12,10 +13,11 @@ export function PcbDesignRulesPanel({
   soldermaskExpansion?: number;
   onSoldermaskExpansionChange?: (units: number) => void;
 }) {
+  const labelText = useLabel();
   const uiText = useText();
   const { config, loading, error, applyPreset, updateField } = rules;
 
-  if (loading && !config) return <p className="pcb-drc-clean">Loading design rules…</p>;
+  if (loading && !config) return <p className="pcb-drc-clean">{labelText('loadingDesignRules')}</p>;
   if (error && !config) return <p className="pcb-drc-clean" style={{ color: 'var(--color-destructive)' }}>{error}</p>;
   if (!config) return null;
 
@@ -25,18 +27,18 @@ export function PcbDesignRulesPanel({
       {config.layer_count && <ProfileEditor key={layerCount+'-'+config.preset+'-'+config.hdi_steps} count={layerCount} config={config} rules={rules}/>}
       <div className="pcb-dr-preset-row">
         <select
-          aria-label="Design rule preset" disabled={!!config.fabrication_profile||loading}
+          aria-label={labelText('rulePreset')} disabled={!!config.fabrication_profile||loading}
           value={config.preset}
           onChange={(e) => { if (e.target.value !== config.preset) applyPreset(e.target.value); }}
           className="pcb-dr-preset-select"
         >
-          <option value="JLCPCB 2-layer">JLCPCB 2-layer</option>
-          <option value="JLCPCB 4-layer">JLCPCB 4-layer</option>
-          <option value="JLCPCB Standard Multilayer">JLCPCB Standard Multilayer</option>
-          <option value="JLCPCB HDI 1-step">JLCPCB HDI 1-step</option>
-          <option value="JLCPCB HDI 2-step">JLCPCB HDI 2-step</option>
-          <option value="JLCPCB HDI 3-step">JLCPCB HDI 3-step</option>
-          <option value="Custom">Custom</option>
+          <option value="JLCPCB 2-layer">{labelText('jLCPCB2Layer')}</option>
+          <option value="JLCPCB 4-layer">{labelText('jLCPCB4Layer')}</option>
+          <option value="JLCPCB Standard Multilayer">{labelText('jLCPCBStandardMultilayer')}</option>
+          <option value="JLCPCB HDI 1-step">{labelText('jLCPCBHDI1Step')}</option>
+          <option value="JLCPCB HDI 2-step">{labelText('jLCPCBHDI2Step')}</option>
+          <option value="JLCPCB HDI 3-step">{labelText('jLCPCBHDI3Step')}</option>
+          <option value="Custom">{labelText('custom')}</option>
         </select>
         <span className="pcb-dr-preset-badge">{config.preset}</span>
       </div>
@@ -63,47 +65,47 @@ export function PcbDesignRulesPanel({
       <p className="pcb-drc-clean">{config.via_in_pad_plan === undefined
         ? uiText('工程設定にはAPIの更新が必要です。', 'Update the API to configure via processes.')
         : uiText('工程指定と各ビアの形状・接続・充填条件を照合します。変更後はDRCを再実行してください。', 'Each via is checked against its specified process, geometry, net and filling. Rerun DRC after editing.')}</p>
-      <label className="pcb-dr-toggle" title="Uses saved manufacturing clearances, including same-net slits. Assembly recommendations appear as information. Actual clearance violations and unspecified via-in-pad processes block fabrication; preview export remains available.">
+      <label className="pcb-dr-toggle" title={labelText('usesSavedManufacturingClearancesIncluding')}>
         <input type="checkbox" checked={config.jlcdfm_assembly_checks ?? false}
           onChange={(e) => updateField('jlcdfm_assembly_checks', e.target.checked)} />
-        <span>Manufacturing DFM (required for fabrication)</span>
+        <span>{labelText('manufacturingDFMRequiredForFabrication')}</span>
       </label>
       <div className="pcb-dr-fields">
-        <div className="pcb-dr-section-title">Clearances</div>
-        <DesignRuleField label="Track/Track" value={config.min_clearance} field="min_clearance" onChange={updateField} />
+        <div className="pcb-dr-section-title">{labelText('clearances')}</div>
+        <DesignRuleField label={labelText('trackTrack')} value={config.min_clearance} field="min_clearance" onChange={updateField} />
         <DesignRuleField
-          label="Track/Pad"
+          label={labelText('trackPad')}
           value={config.min_pad_track_clearance ?? config.min_clearance}
           field="min_pad_track_clearance"
           onChange={updateField}
         />
         <DesignRuleField
-          label="Track/PTH"
+          label={labelText('trackPTH')}
           value={config.min_pth_track_clearance ?? config.min_pad_track_clearance ?? config.min_clearance}
           field="min_pth_track_clearance"
           onChange={updateField}
         />
-        <DesignRuleField label="Copper/Edge" value={config.min_edge_clearance} field="min_edge_clearance" onChange={updateField} />
-        <DesignRuleField label="Via/Via" value={config.min_via_clearance} field="min_via_clearance" onChange={updateField} />
-        <DesignRuleField label="Via hole/hole" value={config.min_via_hole_clearance} field="min_via_hole_clearance" onChange={updateField} />
-        <DesignRuleField label="Via/Track" value={config.min_via_track_clearance} field="min_via_track_clearance" onChange={updateField} />
-        <DesignRuleField label="Via/Pad" value={config.min_via_pad_clearance} field="min_via_pad_clearance" onChange={updateField} />
+        <DesignRuleField label={labelText('copperEdge')} value={config.min_edge_clearance} field="min_edge_clearance" onChange={updateField} />
+        <DesignRuleField label={labelText('viaVia')} value={config.min_via_clearance} field="min_via_clearance" onChange={updateField} />
+        <DesignRuleField label={labelText('viaHoleHole')} value={config.min_via_hole_clearance} field="min_via_hole_clearance" onChange={updateField} />
+        <DesignRuleField label={labelText('viaTrack')} value={config.min_via_track_clearance} field="min_via_track_clearance" onChange={updateField} />
+        <DesignRuleField label={labelText('viaPad')} value={config.min_via_pad_clearance} field="min_via_pad_clearance" onChange={updateField} />
 
-        <div className="pcb-dr-section-title">Vias</div>
-        <DesignRuleField label="Default Ø" value={config.default_via_diameter} field="default_via_diameter" onChange={updateField} />
-        <DesignRuleField label="Default Drill" value={config.default_via_drill} field="default_via_drill" onChange={updateField} />
-        <DesignRuleField label="Min Ø" value={config.min_via_diameter} field="min_via_diameter" onChange={updateField} />
-        <DesignRuleField label="Min Drill" value={config.min_via_drill} field="min_via_drill" onChange={updateField} />
+        <div className="pcb-dr-section-title">{labelText('vias')}</div>
+        <DesignRuleField label={labelText('default')} value={config.default_via_diameter} field="default_via_diameter" onChange={updateField} />
+        <DesignRuleField label={labelText('defaultDrill')} value={config.default_via_drill} field="default_via_drill" onChange={updateField} />
+        <DesignRuleField label={labelText('min')} value={config.min_via_diameter} field="min_via_diameter" onChange={updateField} />
+        <DesignRuleField label={labelText('minDrill')} value={config.min_via_drill} field="min_via_drill" onChange={updateField} />
 
-        <div className="pcb-dr-section-title">Tracks</div>
-        <DesignRuleField label="Default Width" value={config.default_track_width} field="default_track_width" onChange={updateField} />
-        <DesignRuleField label="Min Width" value={config.min_track_width} field="min_track_width" onChange={updateField} />
-        <DesignRuleField label="Pour Clearance" value={config.default_pour_clearance} field="default_pour_clearance" onChange={updateField} />
+        <div className="pcb-dr-section-title">{labelText('tracks')}</div>
+        <DesignRuleField label={labelText('defaultWidth')} value={config.default_track_width} field="default_track_width" onChange={updateField} />
+        <DesignRuleField label={labelText('minWidth')} value={config.min_track_width} field="min_track_width" onChange={updateField} />
+        <DesignRuleField label={labelText('pourClearance')} value={config.default_pour_clearance} field="default_pour_clearance" onChange={updateField} />
         {onSoldermaskExpansionChange ? (
           <>
-            <div className="pcb-dr-section-title">Solder Mask</div>
+            <div className="pcb-dr-section-title">{labelText('solderMask')}</div>
             <label className="pcb-dr-field">
-              <span className="pcb-dr-field-label">Expansion</span>
+              <span className="pcb-dr-field-label">{labelText('expansion')}</span>
               <PcbMmInput
                 className="pcb-dr-field-input"
                 value={soldermaskExpansion ?? 0.5}

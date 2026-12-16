@@ -1,4 +1,5 @@
-import { useText } from '../common/language';
+import { useLabel } from '../common/labels';
+import { useText, useErrorText } from '../common/language';
 import { useEffect, useState } from 'react';
 import { Modal } from '../common/Modal';
 import type { SchematicProjectDto } from './types';
@@ -12,7 +13,9 @@ type Catalog = {reference:string; pins:Array<{number:string;name?:string}>; sugg
 type Props = {projectId:string;moduleId:string;componentId:string;onFlush:()=>Promise<void>;
   onApplied:(project:SchematicProjectDto,preview:Preview)=>Promise<void>;onClose:()=>void};
 export function SymbolUnitsModal(props:Props) {
+  const labelText = useLabel();
   const uiText = useText();
+  const describeError = useErrorText();
   const [catalog,setCatalog]=useState<Catalog|null>(null);
   const [units,setUnits]=useState<SymbolUnitDefinition[]>([]);
   const [pinDrafts,setPinDrafts]=useState<Record<string,string>>({});
@@ -26,7 +29,7 @@ export function SymbolUnitsModal(props:Props) {
     if(!response.ok)throw new Error(await response.text());
     const data=await response.json() as Catalog;
     if(live){setCatalog(data);setUnits(data.suggested_units);}
-  }catch(e){if(live)setError(String(e));}finally{if(live)setBusy(false);}})();return()=>{live=false;};},[]);
+  }catch(e){if(live)setError(e instanceof Error ? e.message : String(e));}finally{if(live)setBusy(false);}})();return()=>{live=false;};},[]);
   function change(next:SymbolUnitDefinition[]){setPinDrafts({});setUnits(next);setPreview(null);setError('');}
   async function submit(apply:boolean){setBusy(true);setError('');try {
     await props.onFlush();
@@ -35,30 +38,30 @@ export function SymbolUnitsModal(props:Props) {
     if(!response.ok)throw new Error(await response.text());
     const data=await response.json();
     if(apply){await props.onApplied(data.project,data.preview);props.onClose();}else setPreview(data);
-  }catch(e){setPreview(null);setError(String(e));}finally{setBusy(false);}}
+  }catch(e){setPreview(null);setError(e instanceof Error ? e.message : String(e));}finally{setBusy(false);}}
   return <Modal title={`ライブラリーユニット — ${catalog?.reference ?? ''}`} onClose={()=>{if(!busy)props.onClose();}} className="symbol-units-panel">
     <div className="overlay-content symbol-units-content">
-      <p>ユニット名・ピンの所属・形状を持つライブラリー部品を保存します。回路図では同じ部品の各ユニットを個別に配置でき、BOM・PCBでは1部品のままです。</p>
-      <p>接続済みの配線は、接続先すべてに同名ネットラベルを付けた表現へ変換します。</p>
+      <p>{labelText('saveALibraryPartWith')}</p>
+      <p>{labelText('connectedWiresWillBeReplaced')}</p>
       <div className="symbol-units-actions">
-        <button disabled={busy||!catalog} onClick={()=>change(catalog!.suggested_units)}>分割案に戻す</button>
-        <button disabled={busy||units.length>=64} onClick={()=>change([...units,{id:`draft-${Date.now()}`,name:`Unit ${units.length+1}`,pins:[]}])}>ユニット追加</button>
-        <button disabled={busy||!catalog?.placed_units?.length} onClick={()=>change([])}>1つの表示にまとめる</button>
+        <button disabled={busy||!catalog} onClick={()=>change(catalog!.suggested_units)}>{labelText('restoreSuggestedSplit')}</button>
+        <button disabled={busy||units.length>=64} onClick={()=>change([...units,{id:`draft-${Date.now()}`,name:`Unit ${units.length+1}`,pins:[]}])}>{labelText('addUnit')}</button>
+        <button disabled={busy||!catalog?.placed_units?.length} onClick={()=>change([])}>{labelText('mergeIntoOneSymbol')}</button>
       </div>
       {units.map((unit,index)=><fieldset key={unit.id} disabled={busy} className="symbol-unit-row">
-        <legend>{catalog?.reference}{unitSuffix(index)} · {unit.pins.length} pins</legend>
-        <label>ユニット名<input aria-label={`Unit ${index+1} name`} value={unit.name} onChange={e=>change(units.map((u,i)=>i===index?{...u,name:e.target.value}:u))}/></label>
-        <label>ピン番号（カンマ・空白区切り）<textarea aria-label={`Unit ${index+1} pins`} rows={2} value={pinDrafts[unit.id] ?? unit.pins.join(', ')} onChange={e=>{setPinDrafts({...pinDrafts,[unit.id]:e.target.value});setUnits(units.map((u,i)=>i===index?{...u,pins:e.target.value.split(/[,\s]+/).filter(Boolean)}:u));setPreview(null);}}/></label>
-        <button onClick={()=>change(units.filter((_,i)=>i!==index))}>削除</button>
+        <legend>{catalog?.reference}{unitSuffix(index)} · {unit.pins.length} {labelText('pins')}</legend>
+        <label>{labelText('unitName')}<input aria-label={`Unit ${index+1} name`} value={unit.name} onChange={e=>change(units.map((u,i)=>i===index?{...u,name:e.target.value}:u))}/></label>
+        <label>{labelText('pinNumbersCommaOrSpace')}<textarea aria-label={`Unit ${index+1} pins`} rows={2} value={pinDrafts[unit.id] ?? unit.pins.join(', ')} onChange={e=>{setPinDrafts({...pinDrafts,[unit.id]:e.target.value});setUnits(units.map((u,i)=>i===index?{...u,pins:e.target.value.split(/[,\s]+/).filter(Boolean)}:u));setPreview(null);}}/></label>
+        <button onClick={()=>change(units.filter((_,i)=>i!==index))}>{labelText('delete')}</button>
       </fieldset>)}
-      {!units.length&&catalog?<p>全ピンを1つのシンボルとして表示します。ライブラリーの分割定義は保持されます。</p>:null}
-      <details><summary>元のピン一覧（{catalog?.pins.length ?? 0}）</summary><p className="symbol-unit-pin-list">{catalog?.pins.map(p=>`${p.number}: ${p.name ?? ''}`).join(' · ')}</p></details>
-      {preview?<div role="status">{preview.safe_to_apply?'接続を維持・PCB変更なし':'接続の検証に失敗しました'} · {preview.views.length} ユニット · {preview.converted_net_count} ネットをラベル化
-        {preview.library_component_id?<p>保存するライブラリー: <code>{preview.library_component_id}</code></p>:null}
-        <ul>{preview.views.map(v=><li key={v.key}>{v.reference} — {v.pin_count} pins</li>)}</ul></div>:null}
-      {error?<p role="alert">{error}</p>:null}
+      {!units.length&&catalog?<p>{labelText('showAllPinsOnOne')}</p>:null}
+      <details><summary>{labelText('originalPins')}{catalog?.pins.length ?? 0}）</summary><p className="symbol-unit-pin-list">{catalog?.pins.map(p=>`${p.number}: ${p.name ?? ''}`).join(' · ')}</p></details>
+      {preview?<div role="status">{preview.safe_to_apply?labelText('uiConnectivityPreservedPCBUnchanged'):labelText('uiConnectivityCheckFailed')} · {preview.views.length} {labelText('units')} {preview.converted_net_count} {labelText('netsConvertedToLabels')}
+        {preview.library_component_id?<p>{labelText('destinationLibrary')} <code>{preview.library_component_id}</code></p>:null}
+        <ul>{preview.views.map(v=><li key={v.key}>{v.reference} — {v.pin_count} {labelText('pins')}</li>)}</ul></div>:null}
+      {error?<p role="alert">{describeError(error)}</p>:null}
       <div className="symbol-units-actions"><button disabled={busy||!catalog} onClick={()=>void submit(false)}>{uiText('プレビュー', 'Preview')}</button>
-        <button disabled={busy||!preview?.safe_to_apply} onClick={()=>void submit(true)}>保存して配置</button></div>
+        <button disabled={busy||!preview?.safe_to_apply} onClick={()=>void submit(true)}>{labelText('saveAndPlace')}</button></div>
     </div>
   </Modal>;
 }

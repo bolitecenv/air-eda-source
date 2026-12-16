@@ -1,4 +1,6 @@
+import { diagnosticMessage, diagnosticHint, diagnosticSeverity } from '../../common/diagnostics';
 import { useState } from 'react';
+import { drcCodeMeta } from '../drcCheckModel';
 import { useLanguage, useText } from '../../common/language';
 import { WorkspaceDialog } from '../../project/WorkspaceDialog';
 import { apiError } from '../../common/projectTransfer';
@@ -72,6 +74,7 @@ export function PcbManufacturing({ projectId, output=projectId, flush, onClose }
   projectId: string; output?:string; flush: () => Promise<void>; onClose: () => void;
 }) {
   const language = useLanguage();
+  const hint = (issue: Issue) => diagnosticHint(issue, language, drcCodeMeta(issue.code,language).description);
   const uiText = useText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -183,17 +186,17 @@ export function PcbManufacturing({ projectId, output=projectId, flush, onClose }
           const group = blockers.filter(issue => issue.code === code);
           const guidance = blockerGuidance[code];
           return <details key={code} open={group.length <= 4}>
-            <summary>{guidance ? (language === 'ja' ? guidance.title : guidance.titleEn) : code}{uiText(`：${group.length}件`, `: ${group.length}`)}</summary>
+            <summary>{guidance ? (language === 'ja' ? guidance.title : guidance.titleEn) : drcCodeMeta(code,language).label}{uiText(`：${group.length}件`, `: ${group.length}`)}</summary>
             {guidance && <p>{language === 'ja' ? guidance.action : guidance.actionEn}</p>}
             <ul className="pcb-manufacturing-issues">{group.map((issue, i) => <li key={i}>
-              <p>{issue.code === 'BOARD_PART_OVERLAP' && language === 'ja' ? issue.message.replace(/^Footprints (.+) and (.+) overlap$/, '$1 と $2 の配置領域が重なっています') : issue.message}</p>
+              <p>{diagnosticMessage(issue, language)}</p>
               {issue.location?.via_id && <p>{uiText('ビア:', 'Via:')} <code>{issue.location.via_id}</code>{issue.detail?.collision?.other?.pad && uiText(` ／ パッド: ${issue.detail.collision.other.pad}`, ` / Pad: ${issue.detail.collision.other.pad}`)}</p>}
-              {issue.hint && <small>{issue.hint}</small>}
+              {issue.hint && <small>{hint(issue)}</small>}
             </li>)}</ul>
           </details>;
         })}
       </section>}
-      {issues.length > 0 && <details open={!blockers.length && issues.length < 20}><summary>{uiText(`すべての検証結果（${issues.length}件）`, `All verification results (${issues.length})`)}</summary><ul className="pcb-manufacturing-issues">{issues.map((issue, i) => <li key={i}><strong>{issue.severity} · {issue.code}</strong><p>{issue.message}</p>{issue.hint && <small>{issue.hint}</small>}</li>)}</ul></details>}
+      {issues.length > 0 && <details open={!blockers.length && issues.length < 20}><summary>{uiText(`すべての検証結果（${issues.length}件）`, `All verification results (${issues.length})`)}</summary><ul className="pcb-manufacturing-issues">{issues.map((issue, i) => <li key={i}><strong>{diagnosticSeverity(issue.severity,language)} · {drcCodeMeta(issue.code,language).label}</strong><p>{diagnosticMessage(issue, language)}</p>{issue.hint && <small>{hint(issue)}</small>}</li>)}</ul></details>}
       {checked && <div>
         <label>{uiText('警告への対応・許容理由（ZIPの検証記録に含めます）', 'Warning disposition / rationale (included in ZIP validation log)')}<textarea value={disposition} onChange={event => setDisposition(event.target.value)} disabled={busy} /></label>
         <button className="ws-primary" disabled={busy || !disposition.trim()} onClick={() => void run(() => save(checked))}>{uiText('警告への対応を記録してZIPを出力', 'Record Disposition & Export ZIP')}</button>

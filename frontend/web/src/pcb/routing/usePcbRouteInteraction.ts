@@ -1,3 +1,4 @@
+import { describeFailure } from '../../common/messages';
 import { LocalRoutePreview, requireLocalPreviewWithVia } from '../compute/localRoutePreview';
 import type { ViaClearanceViolation } from '../compute/routePreviewWasm';
 import { useEffect, useRef, useState } from 'react';
@@ -655,7 +656,7 @@ export function usePcbRouteInteraction({
       setPendingStartIsAnchor(false);
       return result.continuation;
     } catch (error) {
-      setStatus(uiText(`ビアを配置できませんでした: ${(error as Error).message}`, `Failed to place via: ${(error as Error).message}`));
+      setStatus(uiText(`ビアを配置できませんでした: ${describeFailure('ja', error)}`, `Failed to place via: ${describeFailure('en', error)}`));
       return null;
     }
   };
@@ -686,7 +687,7 @@ export function usePcbRouteInteraction({
       setActiveLayer(nextLayer);
       setPendingViaTargetLayer(null);
     } catch (error) {
-      setStatus(uiText(`ビアを配置できませんでした: ${(error as Error).message}`, `Failed to place via: ${(error as Error).message}`));
+      setStatus(uiText(`ビアを配置できませんでした: ${describeFailure('ja', error)}`, `Failed to place via: ${describeFailure('en', error)}`));
     }
   };
 
@@ -708,7 +709,7 @@ export function usePcbRouteInteraction({
       setPendingContinuation(result.continuation);
       return restoredLayer;
     } catch (error) {
-      setStatus(uiText(`ビアを取り消せませんでした: ${(error as Error).message}`, `Failed to undo via: ${(error as Error).message}`));
+      setStatus(uiText(`ビアを取り消せませんでした: ${describeFailure('ja', error)}`, `Failed to undo via: ${describeFailure('en', error)}`));
       return null;
     }
   };
@@ -944,7 +945,7 @@ export function usePcbRouteInteraction({
         ));
       return;
     } catch (error) {
-      setStatus(uiText(`配線を確定できませんでした: ${(error as Error).message}`, `Failed to commit route: ${(error as Error).message}`));
+      setStatus(uiText(`配線を確定できませんでした: ${describeFailure('ja', error)}`, `Failed to commit route: ${describeFailure('en', error)}`));
       return;
     } finally {
       commitBusyRef.current = false;
@@ -1012,7 +1013,7 @@ export function usePcbRouteInteraction({
               committedLegsRef.current = Math.max(0, committedLegsRef.current - 1);
               setNewPadVia(null);
             } catch (error) {
-              setStatus(uiText(`ビアを取り消せませんでした: ${(error as Error).message}`, `Failed to undo via: ${(error as Error).message}`));
+              setStatus(uiText(`ビアを取り消せませんでした: ${describeFailure('ja', error)}`, `Failed to undo via: ${describeFailure('en', error)}`));
             }
             return;
           }

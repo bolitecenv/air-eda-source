@@ -1,3 +1,5 @@
+import { describeFailure } from '../common/messages';
+import type { LocalizedMessage } from '../common/language';
 import { useCallback, useEffect, useRef } from 'react';
 import type { LayoutHistoryAdapter } from './schematicLayoutHistory';
 import type { SchematicModuleDto, SchematicProjectDto } from './types';
@@ -11,7 +13,7 @@ type Params = Pick<ReturnType<typeof useSchematicLayout>, 'forgetPendingWrite' |
   onSheetChanged: () => void;
   onChildCircuitCommitted?: (moduleId: string) => void | Promise<void>;
   setBusy: (busy: boolean) => void;
-  setStatus: (status: string) => void;
+  setStatus: (status: LocalizedMessage) => void;
 };
 
 /** Owns history tokens and server history adoption. Call before layout hydration. */
@@ -90,8 +92,8 @@ export function useSchematicHistory({
   /// history of the same design.
   async function undoRedo(direction: 'undo' | 'redo') {
     const labels = direction === 'undo'
-      ? { done: '元に戻しました', empty: '取り消せる操作がありません' }
-      : { done: 'やり直しました', empty: 'やり直せる操作がありません' };
+      ? { done: { ja: '元に戻しました', en: 'Undone.' }, empty: { ja: '取り消せる操作がありません', en: 'Nothing to undo.' } }
+      : { done: { ja: 'やり直しました', en: 'Redone.' }, empty: { ja: 'やり直せる操作がありません', en: 'Nothing to redo.' } };
 
     setBusy(true);
     try {
@@ -119,7 +121,7 @@ export function useSchematicHistory({
       await adoptServerProject(data.project);
       setStatus(data.applied_changeset_id ? labels.done : labels.empty);
     } catch (error) {
-      setStatus(`エラー: ${direction} に失敗しました — ${(error as Error).message}`);
+      setStatus({ ja: `エラー: ${direction} に失敗しました — ${describeFailure('ja', error)}`, en: `${direction} failed — ${describeFailure('en', error)}` });
     } finally {
       setBusy(false);
     }

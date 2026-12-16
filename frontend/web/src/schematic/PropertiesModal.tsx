@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import { useEffect, useRef, useState } from 'react';
 import { useText } from '../common/language';
 import { Modal } from '../common/Modal';
@@ -57,6 +58,7 @@ const SIGNAL_TYPES: Array<ModulePortDto['signal_type']> = [
 
 /// The selected part's, module's, port's, or label's properties (opened with E).
 export function PropertiesModal(props: Props) {
+  const labelText = useLabel();
   const uiText = useText();
   const { target } = props;
   const firstFieldRef = useRef<HTMLInputElement | null>(null);
@@ -167,11 +169,11 @@ export function PropertiesModal(props: Props) {
         {target.kind === 'component' ? (
           <>
             <label className="schematic-create-module-field">
-              <span>Reference</span>
+              <span>{labelText('reference')}</span>
               <input value={target.component.refdes} readOnly disabled />
             </label>
             <label className="schematic-create-module-field">
-              <span>Value</span>
+              <span>{labelText('value')}</span>
               <input
                 ref={firstFieldRef}
                 value={value}
@@ -182,7 +184,7 @@ export function PropertiesModal(props: Props) {
               />
             </label>
             <label className="schematic-create-module-field">
-              <span>Footprint</span>
+              <span>{labelText('footprintField')}</span>
               <input
                 value={footprint}
                 onChange={(event) => setFootprint(event.target.value)}
@@ -196,7 +198,7 @@ export function PropertiesModal(props: Props) {
               </datalist>
             </label>
             <label className="schematic-create-module-field">
-              <span>Symbol</span>
+              <span>{labelText('symbolField')}</span>
               <input value={target.component.symbol_ref ?? ''} readOnly disabled />
             </label>
             {blankFootprint ? (
@@ -208,7 +210,7 @@ export function PropertiesModal(props: Props) {
         ) : target.kind === 'module' ? (
           <>
             <label className="schematic-create-module-field">
-              <span>Reference</span>
+              <span>{labelText('reference')}</span>
               <input value={target.refdes} readOnly disabled />
             </label>
             <label className="schematic-create-module-field">

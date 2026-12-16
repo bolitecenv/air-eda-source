@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import {
   FIELD_LABEL,
   FIELD_ORDER,
@@ -30,6 +31,7 @@ type Props = {
 
 /// The selected item's fields (lengths in mm) and the library check.
 export function PropertiesPanel({ kind, item, selectedCount, issues, onField, onDelete, onRotate, onSelect, onError, children }: Props) {
+  const labelText = useLabel();
   function commit(field: string, raw: string) {
     if (!item) return;
     const current = item[field];
@@ -79,8 +81,8 @@ export function PropertiesPanel({ kind, item, selectedCount, issues, onField, on
     if (field === 'side') {
       return (
         <select key={key} defaultValue={String(current)} onChange={(e) => commit(field, e.target.value)}>
-          <option value="front">表</option>
-          <option value="back">裏</option>
+          <option value="front">{labelText('front')}</option>
+          <option value="back">{labelText('back')}</option>
         </select>
       );
     }
@@ -110,13 +112,13 @@ export function PropertiesPanel({ kind, item, selectedCount, issues, onField, on
   const noun = item ? ITEM_NOUN[item.kind] ?? item.kind : '';
 
   return (
-    <aside className="libed-props" aria-label="プロパティ">
+    <aside className="libed-props" aria-label={labelText('properties')}>
       {item ? (
         <section className="libed-props-section">
           <h4>
             {noun}
             {typeof item.number === 'string' && item.number ? <span className="libed-props-number">{item.number}</span> : null}
-            {selectedCount > 1 ? <span className="libed-muted"> ほか {selectedCount - 1}</span> : null}
+            {selectedCount > 1 ? <span className="libed-muted"> {labelText('more')} {selectedCount - 1}</span> : null}
           </h4>
           <form className="libed-fields" onSubmit={(e) => e.preventDefault()}>
             {shownFields.map((field) => (
@@ -126,23 +128,23 @@ export function PropertiesPanel({ kind, item, selectedCount, issues, onField, on
               </label>
             ))}
             {item.kind === 'polyline' && Array.isArray(item.points) ? (
-              <p className="libed-muted">{(item.points as unknown[]).length} 点の線。形は移動・回転で、頂点はやり直して描きます。</p>
+              <p className="libed-muted">{(item.points as unknown[]).length} {labelText('pointsMoveOrRotateThe')}</p>
             ) : null}
           </form>
           <div className="libed-props-actions">
-            <button type="button" className="libed-bar-button" onClick={onRotate}>回転<kbd>R</kbd></button>
-            <button type="button" className="libed-delete" onClick={onDelete}>削除<kbd>Del</kbd></button>
+            <button type="button" className="libed-bar-button" onClick={onRotate}>{labelText('rotate')}<kbd>R</kbd></button>
+            <button type="button" className="libed-delete" onClick={onDelete}>{labelText('delete')}<kbd>Del</kbd></button>
           </div>
         </section>
       ) : (
         <section className="libed-props-section">
-          <h4>選択なし</h4>
-          <p className="libed-muted">選択ツール（V）で項目をクリックすると、ここで番号・名前・寸法を編集できます。</p>
+          <h4>{labelText('noSelection')}</h4>
+          <p className="libed-muted">{labelText('clickAnItemWithThe')}</p>
         </section>
       )}
       <section className="libed-props-section">
-        <h4>チェック</h4>
-        {issues.length === 0 ? <p className="libed-ok">問題はありません。</p> : (
+        <h4>{labelText('check')}</h4>
+        {issues.length === 0 ? <p className="libed-ok">{labelText('noIssuesFound')}</p> : (
           <ul className="libed-issues">
             {issues.map((issue, index) => (
               <li key={`${issue.code}-${index}`}>

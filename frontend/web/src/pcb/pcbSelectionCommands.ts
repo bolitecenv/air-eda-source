@@ -38,7 +38,7 @@ export function createPcbSelectionCommands({
         void zoneTool.remove(zoneTool.editingZoneId);
         return;
       }
-      setStatus('削除する対象を選択してください');
+      setStatus(uiText('削除する対象を選択してください', 'Select an item to delete.'));
       return;
     }
 
@@ -130,7 +130,7 @@ export function createPcbSelectionCommands({
     }
     const ids = selectedPartIdsForTransform();
     if (ids.length === 0) {
-      setStatus('回転するフットプリントを選択してください');
+      setStatus(uiText('回転するフットプリントを選択してください', 'Select a footprint to rotate.'));
       return;
     }
     const idSet = new Set(ids);
@@ -142,14 +142,14 @@ export function createPcbSelectionCommands({
           : part,
       ),
     );
-    setStatus(`${delta}° 回転しました`);
+    setStatus(uiText(`${delta}° 回転しました`, `Rotated ${delta}°`));
   }
 
   // KiCad-style "F": flip the selected footprint(s) to the opposite board side.
   function flipSelectedParts() {
     const ids = selectedPartIdsForTransform();
     if (ids.length === 0) {
-      setStatus('裏返すフットプリントを選択してください');
+      setStatus(uiText('裏返すフットプリントを選択してください', 'Select a footprint to flip.'));
       return;
     }
     const idSet = new Set(ids);
@@ -157,7 +157,7 @@ export function createPcbSelectionCommands({
     setParts((previous) =>
       previous.map((part) => (idSet.has(part.id) ? { ...part, flipped: !(part.flipped ?? false) } : part)),
     );
-    setStatus('反対面へ裏返しました');
+    setStatus(uiText('反対面へ裏返しました', 'Flipped to the opposite side.'));
   }
 
   return { deleteSelectedItem, setSelectedPartLock, rotateSelectedParts, flipSelectedParts };

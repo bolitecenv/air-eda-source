@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage, useText, type Language } from '../common/language';
 import { HelpTip } from './HelpTip';
@@ -135,6 +136,7 @@ function categoryStatus(c: Category): 'danger' | 'warning' | 'good' | 'empty' | 
 }
 
 export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: string; onSelectIssue: (issue: DrcIssue) => void }) {
+  const labelText = useLabel();
   const language = useLanguage();
   const uiText = useText();
   const [report, setReport] = useState<Report | null>(null);
@@ -277,7 +279,7 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
               onClick={() => setBandFilter((cur) => (cur === 'danger' ? 'all' : 'danger'))}
             >
               <span className="pcb-dfm-kpi-count">{summary.totals.danger}</span>
-              <span className="pcb-dfm-kpi-label">Danger</span>
+              <span className="pcb-dfm-kpi-label">{labelText('danger')}</span>
               <span className="pcb-dfm-kpi-sub">{uiText(`${summary.dangerCats} 項目`, `${summary.dangerCats} items`)}</span>
             </button>
             <button
@@ -286,7 +288,7 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
               onClick={() => setBandFilter((cur) => (cur === 'warning' ? 'all' : 'warning'))}
             >
               <span className="pcb-dfm-kpi-count">{summary.totals.warning}</span>
-              <span className="pcb-dfm-kpi-label">Warning</span>
+              <span className="pcb-dfm-kpi-label">{labelText('warning')}</span>
               <span className="pcb-dfm-kpi-sub">{uiText(`${summary.warningCats} 項目`, `${summary.warningCats} items`)}</span>
             </button>
             <button
@@ -295,7 +297,7 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
               onClick={() => setBandFilter((cur) => (cur === 'good' ? 'all' : 'good'))}
             >
               <span className="pcb-dfm-kpi-count">{summary.totals.good}</span>
-              <span className="pcb-dfm-kpi-label">Good</span>
+              <span className="pcb-dfm-kpi-label">{labelText('good')}</span>
               <span className="pcb-dfm-kpi-sub">{uiText(`${summary.goodCats} 項目`, `${summary.goodCats} items`)}</span>
             </button>
           </div>
@@ -422,17 +424,17 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
               {selected.ranges ? (
                 <div className="pcb-dfm-scale" aria-label={uiText('判定基準レンジ', 'Threshold ranges')}>
                   <div className="pcb-dfm-scale-seg pcb-dfm-scale-danger">
-                    <span>Danger</span>
+                    <span>{labelText('danger')}</span>
                     <strong>{selected.ranges.thresholds_inclusive ? '≤' : '<'} {selected.ranges.danger_below_mm.toFixed(3)}mm</strong>
                     {selected.ranges.observed_mil ? <small>({selected.ranges.observed_mil[0]} mil)</small> : null}
                   </div>
                   <div className="pcb-dfm-scale-seg pcb-dfm-scale-warning">
-                    <span>Warning</span>
+                    <span>{labelText('warning')}</span>
                     <strong>{selected.ranges.thresholds_inclusive ? '≤' : '<'} {selected.ranges.warning_below_mm.toFixed(3)}mm</strong>
                     {selected.ranges.observed_mil ? <small>({selected.ranges.observed_mil[1]} mil)</small> : null}
                   </div>
                   <div className="pcb-dfm-scale-seg pcb-dfm-scale-good">
-                    <span>Good</span>
+                    <span>{labelText('good')}</span>
                     <strong>{selected.ranges.thresholds_inclusive ? '>' : '≥'} {selected.ranges.warning_below_mm.toFixed(3)}mm</strong>
                     {selected.ranges.observed_mil ? <small>({selected.ranges.observed_mil[2]} mil+)</small> : null}
                   </div>

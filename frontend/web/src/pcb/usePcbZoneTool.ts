@@ -1,3 +1,4 @@
+import { describeFailure } from '../common/messages';
 import { useRef, useState } from 'react';
 import { useText } from '../common/language';
 import type { BoardDto } from './boardSync';
@@ -314,7 +315,7 @@ export function usePcbZoneTool({
       });
       applyServerBoard(result.board, uiText(`ベタを ${result.filled} 個充填しました`, `Filled ${result.filled} zone(s)`));
     } catch (error) {
-      setStatus(uiText(`ベタを充填できませんでした: ${(error as Error).message}`, `Failed to fill zones: ${(error as Error).message}`));
+      setStatus(uiText(`ベタを充填できませんでした: ${describeFailure('ja', error)}`, `Failed to fill zones: ${describeFailure('en', error)}`));
     } finally {
       setBusy(false);
     }
@@ -328,7 +329,7 @@ export function usePcbZoneTool({
       const result = await post<{ unfilled: number; board: BoardDto }>('/unfill', zoneIds ? { zone_ids: zoneIds } : {});
       applyServerBoard(result.board, uiText(`ベタを ${result.unfilled} 個外しました（外形は残っています）`, `Unfilled ${result.unfilled} zone(s) (outlines kept)`));
     } catch (error) {
-      setStatus(uiText(`ベタを外せませんでした: ${(error as Error).message}`, `Failed to unfill zones: ${(error as Error).message}`));
+      setStatus(uiText(`ベタを外せませんでした: ${describeFailure('ja', error)}`, `Failed to unfill zones: ${describeFailure('en', error)}`));
     } finally {
       setBusy(false);
     }
@@ -349,7 +350,7 @@ export function usePcbZoneTool({
       applyServerBoard(result.board, uiText('ベタを更新して再充填しました', 'Updated and refilled zone'));
       return true;
     } catch (error) {
-      setStatus(uiText(`ベタを変更できませんでした: ${(error as Error).message}`, `Failed to update zone: ${(error as Error).message}`));
+      setStatus(uiText(`ベタを変更できませんでした: ${describeFailure('ja', error)}`, `Failed to update zone: ${describeFailure('en', error)}`));
       return false;
     } finally {
       setBusy(false);
@@ -362,7 +363,7 @@ export function usePcbZoneTool({
       if (editingZoneId === zoneId) setEditingZoneId(null);
       await reloadBoard(uiText('ベタを削除しました', 'Removed zone'));
     } catch (error) {
-      setStatus(uiText(`ベタを削除できませんでした: ${(error as Error).message}`, `Failed to remove zone: ${(error as Error).message}`));
+      setStatus(uiText(`ベタを削除できませんでした: ${describeFailure('ja', error)}`, `Failed to remove zone: ${describeFailure('en', error)}`));
     }
   }
 

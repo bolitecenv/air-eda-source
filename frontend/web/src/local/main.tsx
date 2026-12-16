@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useErrorText, useLocalizedMessage } from '../common/language';
 import { DesktopUpdates } from './DesktopUpdates';
 import { mountApp } from '../mountApp';
 import { ProjectApp } from '../ProjectApp';
@@ -15,7 +16,8 @@ function currentProjectId(): string | null {
 
 function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
   const { theme } = useWorkspaceTheme();
-  const [toast, setToast] = useState('');
+  const describeError = useErrorText();
+  const [toast, setToast] = useLocalizedMessage();
   const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(() => {
@@ -38,7 +40,7 @@ function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
     const desktop = window.airDesktop;
     if (!desktop) return;
     let toastTimer: number | undefined;
-    const showToast = (msg: string) => {
+    const showToast = (msg: string | readonly [string,string]) => {
       setToast(msg);
       window.clearTimeout(toastTimer);
       toastTimer = window.setTimeout(() => setToast(''), 3200);
@@ -74,7 +76,7 @@ function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
           const importedId = await importProject(file, crypto.randomUUID());
           setPickerOpen(false);
           window.dispatchEvent(new CustomEvent('air-desktop:open-project', { detail: importedId }));
-          showToast(`${payload.name} をインポートしました`);
+          showToast([`${payload.name} をインポートしました`, `Imported ${payload.name}`]);
         } catch (err) {
           showToast((err as Error).message || 'ZIP のインポートに失敗しました');
         }
@@ -87,7 +89,7 @@ function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
           const opened = await openProjectFolder(folderPath);
           setPickerOpen(false);
           window.dispatchEvent(new CustomEvent('air-desktop:open-project', { detail: opened.id }));
-          showToast(`${opened.name} を開きました`);
+          showToast([`${opened.name} を開きました`, `Opened ${opened.name}`]);
         } catch (err) {
           showToast((err as Error).message || 'フォルダを開けませんでした');
         }
@@ -114,7 +116,7 @@ function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
           onClose={() => setPickerOpen(false)}
         />
       ) : null}
-      {toast ? <div className="desktop-toast" role="status">{toast}</div> : null}
+      {toast ? <div className="desktop-toast" role="status">{describeError(toast)}</div> : null}
     </>
   );
 

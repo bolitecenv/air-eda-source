@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import type { SchematicRenderRoute } from './schematicRenderTypes';
 import type { useCanvasInteraction } from './useCanvasInteraction';
 import type { createSchematicConnectionInteractions } from './schematicConnectionInteractions';
@@ -11,6 +12,7 @@ type Props = Pick<SchematicWorkspaceProps, 'selectedNetLineKey' | 'canEditCircui
 };
 
 export function SchematicWireHandles(props: Props) {
+  const labelText = useLabel();
   const { netRoutes, onAuthoredSegmentHandleMouseDown, handleWireClick, removeAuthoredWireSegment } = props;
   return <>
     {/* The selected wire's run handles, above the symbols. Drawn
@@ -55,7 +57,7 @@ export function SchematicWireHandles(props: Props) {
                 onClick={(event) => handleWireClick(line, event)}
                 onContextMenu={(event) => removeAuthoredWireSegment(line, segmentIndex, event)}
               >
-                <title>Drag to move this run; right-click to remove it</title>
+                <title>{labelText('dragToMoveThisRun')}</title>
               </line>
             );
           })}

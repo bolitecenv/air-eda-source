@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 /// One rectangle, note, or line that joins nothing, drawn on the sheet.
 ///
 /// Rectangles are drawn as an outline with no fill, which is also what keeps a
@@ -35,6 +36,7 @@ type Props = {
 };
 
 export function SheetAnnotation(props: Props) {
+  const labelText = useLabel();
   const { annotation, id, selected, pickable } = props;
   const onPick = (event: MouseEvent<SVGElement>) => props.onPick(id, event);
 
@@ -50,7 +52,7 @@ export function SheetAnnotation(props: Props) {
     const d = points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
     const end = points[points.length - 1];
     return (
-      <g className="schematic-annotation" aria-label="Loose wire annotation" data-loose-wire={id}
+      <g className="schematic-annotation" aria-label={labelText('looseWireAnnotation')} data-loose-wire={id}
         transform={props.wireOrigin ? `translate(${props.wireOrigin.x - points[0].x} ${props.wireOrigin.y - points[0].y})` : undefined}>
         <path
           d={d}
@@ -79,7 +81,7 @@ export function SheetAnnotation(props: Props) {
           pointerEvents="none"
         />
         <circle cx={end.x} cy={end.y} r={3} className="schematic-loose-wire-end" pointerEvents="none" />
-        <title>接続なしの線（ネットリストには含まれません）</title>
+        <title>{labelText('unconnectedLineExcludedFromThe')}</title>
       </g>
     );
   }
@@ -94,7 +96,7 @@ export function SheetAnnotation(props: Props) {
       { key: 'se', hx: x + width, hy: y + height, anchorX: x, anchorY: y },
     ];
     return (
-      <g className="schematic-annotation" aria-label="Rectangle annotation">
+      <g className="schematic-annotation" aria-label={labelText('rectangleAnnotation')}>
         <rect
           x={x}
           y={y}
@@ -156,7 +158,7 @@ export function SheetAnnotation(props: Props) {
   return (
     <g
       className="schematic-annotation"
-      aria-label="Text annotation"
+      aria-label={labelText('textAnnotation')}
       pointerEvents={pickable ? 'auto' : 'none'}
       onClick={onPick}
       onDoubleClick={(event) => {

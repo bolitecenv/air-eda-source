@@ -5,7 +5,7 @@ import { repository, validStep, type OfficialStep } from './officialStep';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { useText } from '../../common/language';
+import { useErrorText, useText } from '../../common/language';
 import type { FootprintGeometry } from '../footprints';
 import { isNonPlatedHole, transformFootprintPoint } from '../footprints';
 import { clipKnockout, edgeStripKnockouts } from './pourClip';
@@ -206,6 +206,7 @@ function addClippedSegmentMm(
 
 export function Pcb3dView({ artworks, onFirstFrame, parts, traces, drawings, profilePolygon, vias, pours, silk, mask, visibleLayers, getPartFootprintGeometry, projectId }: Props) {
   const uiText = useText();
+  const describeError = useErrorText();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const partsGroupRef = useRef<THREE.Group | null>(null);
@@ -886,7 +887,7 @@ export function Pcb3dView({ artworks, onFirstFrame, parts, traces, drawings, pro
             setAutomatic(e.target.checked);
             localStorage.setItem('air-eda-auto-official-step', e.target.checked ? 'yes' : 'no');
           }}/> {uiText('今後は必要なモデルを自動取得', 'Automatically fetch required models from now on')}</label>
-          {modelError && <span role="alert">{modelError}</span>}
+          {modelError && <span role="alert">{describeError(modelError)}</span>}
           <small><a href={repository} target="_blank" rel="noreferrer">KiCad Library team and contributors</a> · <a href="https://www.kicad.org/libraries/license/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></small>
           <button onClick={() => setDismissed(true)}>{missing.length ? uiText('今回はスキップ', 'Skip for now') : uiText('閉じる', 'Close')}</button>
         </>}

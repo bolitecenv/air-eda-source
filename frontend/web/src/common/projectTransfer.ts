@@ -2,8 +2,9 @@ import { downloadBlob } from './downloadFiles';
 
 export async function apiError(response: Response): Promise<Error> {
   if (response.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event('air-auth-expired'));
-  const body = await response.json().catch(() => null) as { error?: string } | null;
-  return new Error(body?.error ?? `HTTP ${response.status}`);
+  const body = await response.json().catch(() => null) as { error?: unknown; message?: unknown } | null;
+  const detail = [body?.error, body?.message].find((item): item is string => typeof item === 'string' && !!item.trim());
+  return new Error(detail ?? `HTTP ${response.status}`);
 }
 
 export async function downloadProject(

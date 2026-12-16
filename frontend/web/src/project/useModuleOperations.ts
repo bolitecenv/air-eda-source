@@ -1,3 +1,4 @@
+import type { LocalizedMessage } from '../common/language';
 import type { ModulePortDto } from '../schematic/types';
 import type { ProjectDto } from './projectModel';
 
@@ -9,7 +10,7 @@ type Options = {
   refreshHierarchy: () => void;
   setProject: (project: ProjectDto) => void;
   setBusy: (busy: boolean) => void;
-  setStatus: (status: string) => void;
+  setStatus: (status: LocalizedMessage) => void;
 };
 
 /** Module mutations over changesets; the backend owns hierarchy validation. */
@@ -52,15 +53,15 @@ export function useModuleOperations({ projectId, activeModuleId, topModuleId, se
       if (activeModuleId === moduleId) {
         setActiveModuleId(topModuleId);
       }
-      setStatus(`モジュールを削除しました: ${moduleId}`);
+      setStatus({ ja: `モジュールを削除しました: ${moduleId}`, en: `Module deleted: ${moduleId}` });
     } catch (error) {
-      setStatus(`モジュールの削除に失敗: ${extractReason(error)}`);
+      setStatus({ ja: `モジュールの削除に失敗: ${extractReason(error)}`, en: `Could not delete the module: ${extractReason(error)}` });
     } finally {
       setBusy(false);
     }
   }
 
-  async function applyModuleEdit(operation: unknown, rationale: string, done: string): Promise<boolean> {
+  async function applyModuleEdit(operation: unknown, rationale: string, done: LocalizedMessage): Promise<boolean> {
     setBusy(true);
     try {
       const nextProject = await applyChangeset('module', rationale, [operation]);
@@ -69,7 +70,7 @@ export function useModuleOperations({ projectId, activeModuleId, topModuleId, se
       setStatus(done);
       return true;
     } catch (error) {
-      setStatus(`失敗: ${extractReason(error)}`);
+      setStatus({ ja: `失敗: ${extractReason(error)}`, en: `Operation failed: ${extractReason(error)}` });
       return false;
     } finally {
       setBusy(false);
@@ -80,7 +81,7 @@ export function useModuleOperations({ projectId, activeModuleId, topModuleId, se
     return applyModuleEdit(
       { op: 'update_module', module_id: moduleId, name, description: null },
       `rename module ${moduleId}`,
-      `モジュール名を変更しました: ${name}`,
+      { ja: `モジュール名を変更しました: ${name}`, en: `Module renamed: ${name}` },
     );
   }
 
@@ -88,7 +89,7 @@ export function useModuleOperations({ projectId, activeModuleId, topModuleId, se
     return applyModuleEdit(
       { op: 'update_module_port', module_id: moduleId, port_id: portId, port },
       `update port ${portId} in ${moduleId}`,
-      `ポートを更新しました: ${port.name}`,
+      { ja: `ポートを更新しました: ${port.name}`, en: `Port updated: ${port.name}` },
     );
   }
 

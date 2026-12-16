@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import { useText } from '../common/language';
 import type { SchematicAnnotationDto } from './types';
 import type { ToolMode } from './schematicInteractionHelpers';
@@ -37,6 +38,7 @@ type Props = {
 /// which is what makes it worth the space it takes over the drawing — the
 /// controls on screen are the ones that apply to the next thing you do.
 export function ToolSettingsPanel(props: Props) {
+  const labelText = useLabel();
   const uiText = useText();
   const TOOL_TITLES: Record<ToolMode, string> = {
     select: uiText('選択', 'Select'),
@@ -214,7 +216,7 @@ export function ToolSettingsPanel(props: Props) {
 
           <svg viewBox="0 0 160 64" className="schematic-tool-preview" role="img" aria-label={uiText('プレビュー', 'Preview')}>
             <text x="12" y="40" fontSize={textStyle.fontSize} fill="#475569">
-              Note
+              {labelText('note')}
             </text>
           </svg>
         </div>

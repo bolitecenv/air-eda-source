@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import { useEffect, useState } from 'react';
 import { librarySymbolGraphic } from '../schematic/librarySymbol';
 import { renderSymbolGhost } from '../schematic/symbolGraphics';
@@ -14,7 +15,8 @@ export function LibraryGeometry({
   fp?: Definition;
   hosted: boolean;
 }) {
-  const [status, setStatus] = useState('');
+  const labelText = useLabel();
+  const [status, setStatus] = useState<'' | 'available' | 'missing' | 'referenced' | 'unlisted' | 'unknown'>('');
   useEffect(() => {
     let live = true;
     setStatus('');
@@ -31,10 +33,10 @@ export function LibraryGeometry({
         if (!live) return;
         if (pin && validStep(pin)) {
           const local = await officialBytes(pin, false);
-          if (live) setStatus(local ? 'この端末で利用可能' : '公式モデルあり · 未取得');
-        } else setStatus(fp.model_3d ? 'モデル参照あり' : '公式モデル未登録');
+          if (live) setStatus(local ? 'available' : 'missing');
+        } else setStatus(fp.model_3d ? 'referenced' : 'unlisted');
       })().catch(() => {
-        if (live) setStatus('取得状態を確認できません');
+        if (live) setStatus('unknown');
       });
     return () => {
       live = false;
@@ -53,21 +55,21 @@ export function LibraryGeometry({
       <div className="lm-drawings">
         {symbol && (
           <figure>
-            <figcaption>シンボル</figcaption>
+            <figcaption>{labelText('symbol')}</figcaption>
             {graphic ? (
-              <svg viewBox="0 0 160 100" aria-label="シンボル形状">
+              <svg viewBox="0 0 160 100" aria-label={labelText('symbolGeometry')}>
                 {renderSymbolGhost(graphic, 80, 50, 74)}
               </svg>
             ) : (
-              <p>形状未登録</p>
+              <p>{labelText('geometryUnavailable')}</p>
             )}
           </figure>
         )}
         <figure>
-          <figcaption>フットプリント</figcaption>
+          <figcaption>{labelText('footprint')}</figcaption>
           {fp ? (
             <svg
-              aria-label="フットプリント形状"
+              aria-label={labelText('footprintGeometry')}
               viewBox={[-5, -5, (fp.width || 1) + 10, (fp.height || 1) + 10].join(' ')}
             >
               {fp.body && (
@@ -113,11 +115,11 @@ export function LibraryGeometry({
               ))}
             </svg>
           ) : (
-            <p>フットプリント未割り当て</p>
+            <p>{labelText('noFootprintAssigned')}</p>
           )}
         </figure>
       </div>
-      {status && <small className="lm-model">3Dモデル · {status}</small>}
+      {status && <small className="lm-model">{labelText('modelHeading')} {labelText(({available:'uiAvailableOnThisDevice',missing:'uiOfficialModelAvailableForDownload',referenced:'modelReference',unlisted:'noOfficialModel',unknown:'uiCannotCheckLocalAvailability'} as const)[status])}</small>}
     </>
   );
 }

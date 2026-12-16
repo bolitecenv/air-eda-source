@@ -1,3 +1,4 @@
+import { describeFailure } from '../common/messages';
 import { useNeckRepair } from './PcbNeckRepair';
 import { usePcbPlacementRepair } from './placement/usePcbPlacementRepair';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -604,7 +605,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       applyServerBoard(board, `Poured ${netName} on ${layerLongLabel(layer)}`);
       return true;
     } catch (error) {
-      setStatus(uiText(`ベタを作成できませんでした: ${(error as Error).message}`, `Failed to create copper pour: ${(error as Error).message}`));
+      setStatus(uiText(`ベタを作成できませんでした: ${describeFailure('ja', error)}`, `Failed to create copper pour: ${describeFailure('en', error)}`));
       return false;
     }
   }
@@ -626,7 +627,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       if (!board) throw new Error('server returned no board');
       applyServerBoard(board, 'Removed copper pour');
     } catch (error) {
-      setStatus(uiText(`ベタを削除できませんでした: ${(error as Error).message}`, `Failed to remove copper pour: ${(error as Error).message}`));
+      setStatus(uiText(`ベタを削除できませんでした: ${describeFailure('ja', error)}`, `Failed to remove copper pour: ${describeFailure('en', error)}`));
     }
   }
 
@@ -919,7 +920,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
           setPendingDrawStart(null);
           setDrawChainStart(null);
         } catch (error) {
-          setStatus(uiText(`ビアを配置できませんでした: ${(error as Error).message}`, `Failed to place via: ${(error as Error).message}`));
+          setStatus(uiText(`ビアを配置できませんでした: ${describeFailure('ja', error)}`, `Failed to place via: ${describeFailure('en', error)}`));
         }
       })();
       return;
@@ -1109,7 +1110,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     } catch (error) {
       setDrcIssues([]);
       setDrcHasRun(false);
-      setStatus(uiText(`DRCを実行できませんでした: ${(error as Error).message}`, `Failed to run DRC: ${(error as Error).message}`));
+      setStatus(uiText(`DRCを実行できませんでした: ${describeFailure('ja', error)}`, `Failed to run DRC: ${describeFailure('en', error)}`));
     }
   }
 

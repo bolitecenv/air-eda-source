@@ -1,3 +1,4 @@
+import { useLabel } from '../common/labels';
 import { useEffect, useState } from 'react';
 import './simulation.css';
 import {
@@ -50,7 +51,7 @@ function SiInput(props: { value: number; unit: string; label: string; onChange: 
   );
 }
 
-const SHAPE_LABEL: Record<SourceWaveform['shape'], string> = { dc: 'DC', pulse: 'パルス', sine: '正弦波', pwl: 'PWL' };
+const SHAPE_LABEL = (labelText: ReturnType<typeof useLabel>): Record<SourceWaveform['shape'], string> => ({ dc: 'DC', pulse: labelText('uiPulse'), sine: labelText('uiSine'), pwl: 'PWL' });
 
 function waveformFor(shape: SourceWaveform['shape'], level: number): SourceWaveform {
   switch (shape) {
@@ -74,6 +75,7 @@ function SourceEditor(props: {
   source: SimSource; nets: string[]; ground: string; showAc: boolean; disabled: boolean;
   onChange: (source: SimSource) => void; onRemove: () => void;
 }) {
+  const labelText = useLabel();
   const { source } = props;
   const unit = source.kind === 'voltage' ? 'V' : 'A';
   const w = source.waveform;
@@ -86,68 +88,68 @@ function SourceEditor(props: {
       <div className="sim-source-head">
         <input
           className="sim-source-name"
-          aria-label="電源名"
+          aria-label={labelText('sourceName')}
           value={source.name}
           disabled={props.disabled}
           onChange={(event) => props.onChange({ ...source, name: event.target.value })}
         />
-        <span className="sim-kind">{source.kind === 'voltage' ? '電圧源' : '電流源'}</span>
-        <select aria-label="波形" value={w.shape} disabled={props.disabled} onChange={(event) => set(waveformFor(event.target.value as SourceWaveform['shape'], level(w)))}>
-          {(['dc', 'pulse', 'sine'] as const).map((shape) => <option key={shape} value={shape}>{SHAPE_LABEL[shape]}</option>)}
+        <span className="sim-kind">{source.kind === 'voltage' ? labelText('uiVoltageSource') : labelText('uiCurrentSource')}</span>
+        <select aria-label={labelText('waveform')} value={w.shape} disabled={props.disabled} onChange={(event) => set(waveformFor(event.target.value as SourceWaveform['shape'], level(w)))}>
+          {(['dc', 'pulse', 'sine'] as const).map((shape) => <option key={shape} value={shape}>{SHAPE_LABEL(labelText)[shape]}</option>)}
           {w.shape === 'pwl' ? <option value="pwl">PWL</option> : null}
         </select>
-        <button type="button" className="sim-icon-button" aria-label={`${source.name} を削除`} disabled={props.disabled} onClick={props.onRemove}>✕</button>
+        <button type="button" className="sim-icon-button" aria-label={`${labelText('delete')}: ${source.name}`} disabled={props.disabled} onClick={props.onRemove}>✕</button>
       </div>
       <div className="sim-source-nets">
         <label className="sim-field">
-          <span>{source.kind === 'voltage' ? '＋側' : '流し込むネット'}</span>
+          <span>{source.kind === 'voltage' ? labelText('uiPositive') : labelText('uiInjectionNet')}</span>
           <select value={source.positive_net} disabled={props.disabled} onChange={(event) => props.onChange({ ...source, positive_net: event.target.value })}>
-            {props.nets.includes(source.positive_net) ? null : <option value={source.positive_net}>{source.positive_net || '(選択)'}</option>}
+            {props.nets.includes(source.positive_net) ? null : <option value={source.positive_net}>{source.positive_net || labelText('uiSelect')}</option>}
             {props.nets.map((net) => <option key={net} value={net}>{net}</option>)}
           </select>
         </label>
         <label className="sim-field">
-          <span>{source.kind === 'voltage' ? '−側' : '戻りネット'}</span>
+          <span>{source.kind === 'voltage' ? labelText('uiNegative') : labelText('uiReturnNet')}</span>
           <select
             value={source.negative_net ?? ''}
             disabled={props.disabled}
             onChange={(event) => props.onChange({ ...source, negative_net: event.target.value || null })}
           >
-            <option value="">{props.ground}(基準)</option>
+            <option value="">{props.ground}{labelText('captionReference')}</option>
             {props.nets.filter((net) => net !== props.ground).map((net) => <option key={net} value={net}>{net}</option>)}
           </select>
         </label>
       </div>
       <div className="sim-source-params">
-        {w.shape === 'dc' ? num('値', w.value, unit, (value) => set({ ...w, value })) : null}
+        {w.shape === 'dc' ? num(labelText('uiValue'), w.value, unit, (value) => set({ ...w, value })) : null}
         {w.shape === 'pulse' ? <>
-          {num('初期値', w.initial, unit, (initial) => set({ ...w, initial }))}
-          {num('パルス値', w.pulsed, unit, (pulsed) => set({ ...w, pulsed }))}
-          {num('遅延', w.delay_s, 's', (delay_s) => set({ ...w, delay_s }))}
-          {num('立上り', w.rise_s, 's', (rise_s) => set({ ...w, rise_s }))}
-          {num('立下り', w.fall_s, 's', (fall_s) => set({ ...w, fall_s }))}
-          {num('幅', w.width_s, 's', (width_s) => set({ ...w, width_s }))}
-          {num('周期', w.period_s, 's', (period_s) => set({ ...w, period_s }))}
+          {num(labelText('uiInitialValue'), w.initial, unit, (initial) => set({ ...w, initial }))}
+          {num(labelText('uiPulseLevel'), w.pulsed, unit, (pulsed) => set({ ...w, pulsed }))}
+          {num(labelText('uiDelay'), w.delay_s, 's', (delay_s) => set({ ...w, delay_s }))}
+          {num(labelText('uiRiseTime'), w.rise_s, 's', (rise_s) => set({ ...w, rise_s }))}
+          {num(labelText('uiFallTime'), w.fall_s, 's', (fall_s) => set({ ...w, fall_s }))}
+          {num(labelText('uiWidth'), w.width_s, 's', (width_s) => set({ ...w, width_s }))}
+          {num(labelText('uiPeriod'), w.period_s, 's', (period_s) => set({ ...w, period_s }))}
         </> : null}
         {w.shape === 'sine' ? <>
           {num('オフセット', w.offset, unit, (offset) => set({ ...w, offset }))}
-          {num('振幅', w.amplitude, unit, (amplitude) => set({ ...w, amplitude }))}
-          {num('周波数', w.frequency_hz, 'Hz', (frequency_hz) => set({ ...w, frequency_hz }))}
-          {num('遅延', w.delay_s, 's', (delay_s) => set({ ...w, delay_s }))}
+          {num(labelText('uiAmplitude'), w.amplitude, unit, (amplitude) => set({ ...w, amplitude }))}
+          {num(labelText('uiFrequency'), w.frequency_hz, 'Hz', (frequency_hz) => set({ ...w, frequency_hz }))}
+          {num(labelText('uiDelay'), w.delay_s, 's', (delay_s) => set({ ...w, delay_s }))}
         </> : null}
-        {w.shape === 'pwl' ? <p className="sim-hint">PWL 波形({w.points.length} 点)は MCP / API から編集します。</p> : null}
-        {props.showAc ? num('AC 振幅', source.ac_magnitude ?? 0, unit, (value) => props.onChange({ ...source, ac_magnitude: value === 0 ? null : value })) : null}
+        {w.shape === 'pwl' ? <p className="sim-hint">{labelText('editThePWLWaveform')}{w.points.length} {labelText('pointsViaMCPOrThe')}</p> : null}
+        {props.showAc ? num(labelText('uiACAmplitude'), source.ac_magnitude ?? 0, unit, (value) => props.onChange({ ...source, ac_magnitude: value === 0 ? null : value })) : null}
       </div>
     </div>
   );
 }
 
-const ANALYSIS_LABEL: Record<SimAnalysis['kind'], string> = {
-  operating_point: '動作点(DC)',
-  transient: '過渡解析',
-  dc_sweep: 'DC 掃引',
-  ac: 'AC(周波数特性)',
-};
+const ANALYSIS_LABEL = (labelText: ReturnType<typeof useLabel>): Record<SimAnalysis['kind'], string> => ({
+  operating_point: labelText('uiDCOperatingPoint'),
+  transient: labelText('uiTransient'),
+  dc_sweep: labelText('uiDCSweep'),
+  ac: labelText('uiACFrequencyResponse'),
+});
 
 function defaultAnalysis(kind: SimAnalysis['kind'], sources: SimSource[]): SimAnalysis {
   switch (kind) {
@@ -159,6 +161,7 @@ function defaultAnalysis(kind: SimAnalysis['kind'], sources: SimSource[]): SimAn
 }
 
 function AnalysisEditor(props: { settings: CircuitSimulationSettings; disabled: boolean; onChange: (analysis: SimAnalysis) => void }) {
+  const labelText = useLabel();
   const a = props.settings.analysis;
   const num = (label: string, value: number, unit: string, apply: (v: number) => void) => (
     <SiInput label={label} value={value} unit={unit} disabled={props.disabled} onChange={apply} />
@@ -166,47 +169,48 @@ function AnalysisEditor(props: { settings: CircuitSimulationSettings; disabled: 
   return (
     <div className="sim-analysis">
       <label className="sim-field">
-        <span>解析</span>
+        <span>{labelText('analysis')}</span>
         <select value={a.kind} disabled={props.disabled} onChange={(event) => props.onChange(defaultAnalysis(event.target.value as SimAnalysis['kind'], props.settings.sources))}>
-          {(Object.keys(ANALYSIS_LABEL) as SimAnalysis['kind'][]).map((kind) => <option key={kind} value={kind}>{ANALYSIS_LABEL[kind]}</option>)}
+          {(Object.keys(ANALYSIS_LABEL(labelText)) as SimAnalysis['kind'][]).map((kind) => <option key={kind} value={kind}>{ANALYSIS_LABEL(labelText)[kind]}</option>)}
         </select>
       </label>
       {a.kind === 'operating_point' && props.settings.sources.some((s) => s.waveform.shape !== 'dc') ? (
-        <p className="sim-hint">動作点では、パルス・正弦波の電源は t = 0 の値(パルスは初期値)として計算されます。</p>
+        <p className="sim-hint">{labelText('operatingPointAnalysisUsesSource')}</p>
       ) : null}
       {a.kind === 'transient' ? <>
-        {num('刻み', a.step_s, 's', (step_s) => props.onChange({ ...a, step_s }))}
-        {num('終了', a.stop_s, 's', (stop_s) => props.onChange({ ...a, stop_s }))}
-        {num('表示開始', a.start_s, 's', (start_s) => props.onChange({ ...a, start_s }))}
+        {num(labelText('uiStep'), a.step_s, 's', (step_s) => props.onChange({ ...a, step_s }))}
+        {num(labelText('uiStop'), a.stop_s, 's', (stop_s) => props.onChange({ ...a, stop_s }))}
+        {num(labelText('uiDisplayFrom'), a.start_s, 's', (start_s) => props.onChange({ ...a, start_s }))}
       </> : null}
       {a.kind === 'dc_sweep' ? <>
         <label className="sim-field">
-          <span>掃引する電源</span>
+          <span>{labelText('sourceToSweep')}</span>
           <select value={a.source_id} disabled={props.disabled} onChange={(event) => props.onChange({ ...a, source_id: event.target.value })}>
-            {props.settings.sources.some((s) => s.id === a.source_id) ? null : <option value={a.source_id}>(選択)</option>}
+            {props.settings.sources.some((s) => s.id === a.source_id) ? null : <option value={a.source_id}>{labelText('select')}</option>}
             {props.settings.sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
-        {num('開始', a.start, '', (start) => props.onChange({ ...a, start }))}
-        {num('終了', a.stop, '', (stop) => props.onChange({ ...a, stop }))}
-        {num('刻み', a.step, '', (step) => props.onChange({ ...a, step }))}
+        {num(labelText('uiStart'), a.start, '', (start) => props.onChange({ ...a, start }))}
+        {num(labelText('uiStop'), a.stop, '', (stop) => props.onChange({ ...a, stop }))}
+        {num(labelText('uiStep'), a.step, '', (step) => props.onChange({ ...a, step }))}
       </> : null}
       {a.kind === 'ac' ? <>
-        {num('開始', a.start_hz, 'Hz', (start_hz) => props.onChange({ ...a, start_hz }))}
-        {num('終了', a.stop_hz, 'Hz', (stop_hz) => props.onChange({ ...a, stop_hz }))}
-        {num('点/桁', a.points_per_decade, '', (v) => props.onChange({ ...a, points_per_decade: Math.max(1, Math.round(v)) }))}
+        {num(labelText('uiStart'), a.start_hz, 'Hz', (start_hz) => props.onChange({ ...a, start_hz }))}
+        {num(labelText('uiStop'), a.stop_hz, 'Hz', (stop_hz) => props.onChange({ ...a, stop_hz }))}
+        {num(labelText('uiPointsPerDecade'), a.points_per_decade, '', (v) => props.onChange({ ...a, points_per_decade: Math.max(1, Math.round(v)) }))}
       </> : null}
     </div>
   );
 }
 
-const SEVERITY_LABEL: Record<SimDiagnostic['severity'], string> = { error: 'エラー', warning: '警告', info: '情報' };
+const SEVERITY_LABEL = (labelText: ReturnType<typeof useLabel>): Record<SimDiagnostic['severity'], string> => ({ error: labelText('uiError'), warning: labelText('uiWarning'), info: labelText('uiInfo') });
 const SEVERITY_ICON: Record<SimDiagnostic['severity'], string> = { error: '⛔', warning: '⚠', info: 'ℹ' };
 
 function ComponentOverride(props: {
   path: string; value: ComponentSimSettings | undefined; models: SpiceModelInfo[]; disabled: boolean;
   onChange: (next: ComponentSimSettings | undefined) => void;
 }) {
+  const labelText = useLabel();
   const current = props.value ?? {};
   const update = (patch: Partial<ComponentSimSettings>) => {
     const next = { ...current, ...patch };
@@ -217,19 +221,19 @@ function ComponentOverride(props: {
     <div className="sim-override">
       <label className="sim-check">
         <input type="checkbox" checked={Boolean(current.exclude)} disabled={props.disabled} onChange={(event) => update({ exclude: event.target.checked })} />
-        除外
+        {labelText('exclude')}
       </label>
       <label className="sim-field">
-        <span>モデル</span>
+        <span>{labelText('model')}</span>
         <select value={current.model ?? ''} disabled={props.disabled || current.exclude} onChange={(event) => update({ model: event.target.value || null })}>
-          <option value="">自動(MPN / 記号から)</option>
-          {props.models.map((m) => <option key={m.id} value={m.id}>{m.id}{m.generic ? '(汎用)' : ''} — {m.kind.toUpperCase()}</option>)}
+          <option value="">{labelText('automaticFromMPNOrSymbol')}</option>
+          {props.models.map((m) => <option key={m.id} value={m.id}>{m.id}{m.generic ? labelText('uiGeneric') : ''} — {m.kind.toUpperCase()}</option>)}
         </select>
       </label>
       <label className="sim-field">
-        <span>値</span>
+        <span>{labelText('simulationValue')}</span>
         <input
-          placeholder="回路図の値"
+          placeholder={labelText('schematicValue')}
           value={current.value ?? ''}
           disabled={props.disabled || current.exclude}
           onChange={(event) => update({ value: event.target.value || null })}
@@ -240,6 +244,7 @@ function ComponentOverride(props: {
 }
 
 export function SimulationPanel({ open, canEdit, simulation, onClose, onFocusComponent }: Props) {
+  const labelText = useLabel();
   const [openOverride, setOpenOverride] = useState<string | null>(null);
   if (!open) return null;
   const { view, draft, preview, outcome } = simulation;
@@ -271,41 +276,41 @@ export function SimulationPanel({ open, canEdit, simulation, onClose, onFocusCom
   };
 
   return (
-    <div className="schematic-check-panel schematic-rules-panel project-light sim-panel" role="region" aria-label="Circuit simulation">
+    <div className="schematic-check-panel schematic-rules-panel project-light sim-panel" role="region" aria-label={labelText('circuitSimulation')}>
       <header className="schematic-check-header">
-        <span className="schematic-check-title">シミュレーション</span>
+        <span className="schematic-check-title">{labelText('simulation')}</span>
         {netlist ? (
-          <span className="schematic-check-counts" aria-label="ネットリストの状態">
+          <span className="schematic-check-counts" aria-label={labelText('netlistStatus')}>
             {counts.error > 0 ? <span className="schematic-check-count schematic-check-count-error">⛔ {counts.error}</span> : null}
             {counts.warning > 0 ? <span className="schematic-check-count schematic-check-count-warning">⚠ {counts.warning}</span> : null}
-            {counts.error === 0 ? <span className="schematic-check-count schematic-check-count-clean">✓ 実行可</span> : null}
+            {counts.error === 0 ? <span className="schematic-check-count schematic-check-count-clean">{labelText('ready')}</span> : null}
           </span>
         ) : null}
-        <button type="button" className="schematic-check-rerun" onClick={() => void simulation.reload()} disabled={disabled}>再読込</button>
-        <button type="button" className="schematic-check-close" onClick={onClose} aria-label="Close simulation">✕</button>
+        <button type="button" className="schematic-check-rerun" onClick={() => void simulation.reload()} disabled={disabled}>{labelText('refreshSimulation')}</button>
+        <button type="button" className="schematic-check-close" onClick={onClose} aria-label={labelText('closeSimulation')}>✕</button>
       </header>
 
       <div className="sim-content">
-        {!view ? <p className="sim-empty">{simulation.error || '読み込み中…'}</p> : <>
-          <section className="sim-section" aria-label="条件">
+        {!view ? <p className="sim-empty">{simulation.error || labelText('uiLoading')}</p> : <>
+          <section className="sim-section" aria-label={labelText('conditions')}>
             <div className="sim-row">
               <label className="sim-field">
-                <span>グラウンド(0 V)</span>
+                <span>{labelText('ground0V')}</span>
                 <select value={draft.ground_net} disabled={disabled} onChange={(event) => simulation.edit({ ...draft, ground_net: event.target.value })}>
-                  {nets.includes(draft.ground_net) ? null : <option value={draft.ground_net}>{draft.ground_net}(回路図にない)</option>}
+                  {nets.includes(draft.ground_net) ? null : <option value={draft.ground_net}>{draft.ground_net}{labelText('missingFromSchematic')}</option>}
                   {nets.map((net) => <option key={net} value={net}>{net}</option>)}
                 </select>
               </label>
             </div>
 
             <div className="sim-subtitle">
-              電源
+              {labelText('sources')}
               <span className="sim-subtitle-actions">
-                <button type="button" disabled={disabled} onClick={() => addSource('voltage')}>＋ 電圧源</button>
-                <button type="button" disabled={disabled} onClick={() => addSource('current')}>＋ 電流源</button>
+                <button type="button" disabled={disabled} onClick={() => addSource('voltage')}>{labelText('voltageSource')}</button>
+                <button type="button" disabled={disabled} onClick={() => addSource('current')}>{labelText('currentSource')}</button>
               </span>
             </div>
-            {draft.sources.length === 0 ? <p className="sim-hint">電源は回路図に部品を置かず、ネットに直接与えます(基板・BOM には出ません)。例: VCC に 5 V。</p> : null}
+            {draft.sources.length === 0 ? <p className="sim-hint">{labelText('applySourcesDirectlyToNets')}</p> : null}
             {draft.sources.map((source, index) => (
               <SourceEditor
                 key={source.id}
@@ -319,45 +324,45 @@ export function SimulationPanel({ open, canEdit, simulation, onClose, onFocusCom
               />
             ))}
 
-            <div className="sim-subtitle">解析</div>
+            <div className="sim-subtitle">{labelText('analysis')}</div>
             <AnalysisEditor settings={draft} disabled={disabled} onChange={(analysis) => simulation.edit({ ...draft, analysis })} />
           </section>
 
           <div className="sim-actions">
             {simulation.running
-              ? <button type="button" className="sim-primary" onClick={simulation.stop}>停止</button>
-              : <button type="button" className="sim-primary" disabled={!netlist?.ok} onClick={() => void simulation.run()}>▶ 実行</button>}
+              ? <button type="button" className="sim-primary" onClick={simulation.stop}>{labelText('stop')}</button>
+              : <button type="button" className="sim-primary" disabled={!netlist?.ok} onClick={() => void simulation.run()}>{labelText('run')}</button>}
             <button type="button" disabled={!canEdit || !simulation.dirty || simulation.saving || disabled} onClick={() => void simulation.save()}>
-              {simulation.dirty ? '条件を保存' : '保存済み'}
+              {simulation.dirty ? labelText('uiSaveSettings') : labelText('uiSaved')}
             </button>
-            {simulation.running ? <span className="sim-hint">計算中…(初回はエンジンの読み込みに数秒かかります)</span> : null}
+            {simulation.running ? <span className="sim-hint">{labelText('computingTheEngineMayTake')}</span> : null}
           </div>
           {simulation.error ? <pre className="sim-error" role="alert">{simulation.error}</pre> : null}
           {simulation.notice ? <p className="sim-notice">{simulation.notice}</p> : null}
 
           {outcome ? (
-            <section className={`sim-section sim-result ${simulation.stale ? 'sim-stale' : ''}`} aria-label="結果">
+            <section className={`sim-section sim-result ${simulation.stale ? 'sim-stale' : ''}`} aria-label={labelText('simulationResults')}>
               <div className="sim-subtitle">
-                結果 — {ANALYSIS_LABEL[outcome.settings.analysis.kind]}
+                {labelText('captionResults')} {ANALYSIS_LABEL(labelText)[outcome.settings.analysis.kind]}
                 <span className="sim-meta">{Math.round(outcome.elapsedMs)} ms</span>
               </div>
-              {simulation.stale ? <p className="sim-notice" role="status">⚠ 回路または条件が変更されました。この結果は変更前のものです。再実行してください。</p> : null}
+              {simulation.stale ? <p className="sim-notice" role="status">{labelText('theCircuitOrSettingsChanged')}</p> : null}
               {outcome.settings.analysis.kind === 'operating_point'
                 ? <OperatingPointTables outcome={outcome} />
                 : <WaveformViewer processed={outcome.processed} />}
             </section>
           ) : null}
 
-          <section className="sim-section" aria-label="診断">
-            <div className="sim-subtitle">診断({diagnostics.length})</div>
-            {diagnostics.length === 0 ? <p className="sim-hint">問題はありません。</p> : (
+          <section className="sim-section" aria-label={labelText('diagnostics')}>
+            <div className="sim-subtitle">{labelText('captionDiagnostics')}{diagnostics.length})</div>
+            {diagnostics.length === 0 ? <p className="sim-hint">{labelText('noIssuesFound')}</p> : (
               <ul className="sim-diagnostics">
                 {diagnostics.map((d, index) => {
                   const key = `${d.code}-${d.component_path ?? d.net ?? ''}-${index}`;
                   return (
                     <li key={key} className={`sim-diagnostic sim-diagnostic-${d.severity}`}>
                       <div className="sim-diagnostic-line">
-                        <span className="sim-severity" aria-label={SEVERITY_LABEL[d.severity]}>{SEVERITY_ICON[d.severity]} {SEVERITY_LABEL[d.severity]}</span>
+                        <span className="sim-severity" aria-label={SEVERITY_LABEL(labelText)[d.severity]}>{SEVERITY_ICON[d.severity]} {SEVERITY_LABEL(labelText)[d.severity]}</span>
                         {d.refdes ? (
                           <button type="button" className="sim-link" onClick={() => d.component_path && onFocusComponent?.(d.component_path)}>{d.refdes}</button>
                         ) : null}
@@ -365,7 +370,7 @@ export function SimulationPanel({ open, canEdit, simulation, onClose, onFocusCom
                         <span className="sim-message">{d.message}</span>
                         {d.component_path && canEdit ? (
                           <button type="button" className="sim-link" onClick={() => setOpenOverride(openOverride === d.component_path ? null : d.component_path!)}>
-                            設定
+                            {labelText('settings')}
                           </button>
                         ) : null}
                       </div>
@@ -387,7 +392,7 @@ export function SimulationPanel({ open, canEdit, simulation, onClose, onFocusCom
 
           {netlist ? (
             <details className="sim-netlist">
-              <summary>SPICE ネットリスト</summary>
+              <summary>{labelText('sPICENetlist')}</summary>
               <pre>{netlist.netlist}</pre>
             </details>
           ) : null}
@@ -398,6 +403,7 @@ export function SimulationPanel({ open, canEdit, simulation, onClose, onFocusCom
 }
 
 function OperatingPointTables({ outcome }: { outcome: NonNullable<Simulation['outcome']> }) {
+  const labelText = useLabel();
   const { voltages, currents } = outcome.processed;
   const resistors = resistorCurrents(outcome.netlist, voltages);
   // Resistors are listed from their voltage drop above; skip their duplicate
@@ -411,21 +417,21 @@ function OperatingPointTables({ outcome }: { outcome: NonNullable<Simulation['ou
     // SPICE reports a voltage source's current flowing into its + terminal;
     // what a reader wants is the current it supplies.
     .map((c) => (kinds.get(c.element) === 'voltage_source'
-      ? { ...c, quantity: '供給電流', value: -c.value }
+      ? { ...c, quantity: labelText('uiSupplyCurrent'), value: -c.value }
       : c));
   const netNames = Object.keys(voltages).sort((a, b) => a.localeCompare(b));
   return (
     <div className="sim-op">
       <table>
-        <caption>ネット電圧</caption>
-        <thead><tr><th>ネット</th><th>電圧</th></tr></thead>
+        <caption>{labelText('netVoltages')}</caption>
+        <thead><tr><th>{labelText('net')}</th><th>{labelText('voltage')}</th></tr></thead>
         <tbody>
           {netNames.map((net) => <tr key={net}><td>{net}</td><td>{formatSi(voltages[net], 'V')}</td></tr>)}
         </tbody>
       </table>
       <table>
-        <caption>電流</caption>
-        <thead><tr><th>部品</th><th>量</th><th>値</th></tr></thead>
+        <caption>{labelText('captionCurrent')}</caption>
+        <thead><tr><th>{labelText('component')}</th><th>{labelText('quantity')}</th><th>{labelText('simulationValue')}</th></tr></thead>
         <tbody>
           {resistors.map((r) => (
             <tr key={r.element}><td>{r.refdes}</td><td>I(ΔV {formatSi(r.drop, 'V', 3)})</td><td>{formatSi(r.current, 'A')}</td></tr>

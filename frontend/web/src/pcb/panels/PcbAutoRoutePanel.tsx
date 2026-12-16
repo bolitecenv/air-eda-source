@@ -1,23 +1,25 @@
+import { useLabel } from '../../common/labels';
 import { useText } from '../../common/language';
 import type { usePcbController } from '../usePcbController';
 
 type Controller = ReturnType<typeof usePcbController>;
 
 export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
+  const labelText = useLabel();
   const uiText = useText();
   return (
     <>
-      <h4 className="pcb-right-nav-subtitle">Auto-Route</h4>
+      <h4 className="pcb-right-nav-subtitle">{labelText('autoRoute')}</h4>
       <div className="pcb-setting-stack">
         <label className="pcb-setting-row" htmlFor="pcb-auto-route-mode">
-          <span>Mode</span>
+          <span>{labelText('mode')}</span>
           <select
             id="pcb-auto-route-mode"
             className="pcb-setting-input"
             value={controller.autoRouteMode}
             onChange={(event) => controller.setAutoRouteMode(event.target.value as 'astar')}
           >
-            <option value="astar">A* (obstacle-avoiding)</option>
+            <option value="astar">{labelText('aObstacleAvoiding')}</option>
           </select>
         </label>
         <label
@@ -43,7 +45,7 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
             checked={controller.autoRouteMultiLayer}
             onChange={(event) => controller.setAutoRouteMultiLayer(event.target.checked)}
           />
-          <span>Multi-layer routing</span>
+          <span>{labelText('multiLayerRouting')}</span>
         </label>
         <label className="pcb-setting-toggle" htmlFor="pcb-auto-route-optimize">
           <input
@@ -52,7 +54,7 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
             checked={controller.autoRouteOptimize}
             onChange={(event) => controller.setAutoRouteOptimize(event.target.checked)}
           />
-          <span>Optimize tracks</span>
+          <span>{labelText('optimizeTracks')}</span>
         </label>
         <label className="pcb-setting-row" htmlFor="pcb-auto-route-trials">
           <span>{uiText('試行パターン数', 'Routing attempts')}</span>
@@ -79,7 +81,7 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
               className="pcb-text-input"
               value={controller.lengthTarget}
               onChange={(event) => controller.setLengthTarget(event.target.value)}
-              placeholder="empty = shortest"
+              placeholder={labelText('emptyShortest')}
               title={uiText('設定すると、対象ネットをこの長さに揃えて配線します（長さ指定ルーティング）', 'When set, routes target nets to match this length')}
             />
           </label>
@@ -90,7 +92,7 @@ export function PcbAutoRoutePanel({ controller }: { controller: Controller }) {
               className="pcb-text-input"
               value={controller.lengthTargetNets}
               onChange={(event) => controller.setLengthTargetNets(event.target.value)}
-              placeholder="prefix (e.g. SD_)"
+              placeholder={labelText('prefixEGSD')}
             />
           </label>
         </div>

@@ -1,3 +1,5 @@
+import { diagnosticMessage } from '../../common/diagnostics';
+import { describeFailure } from '../../common/messages';
 import { LocalBoardCompute } from '../compute/localBoardCompute';
 import { useEffect, useRef, useState } from 'react';
 import { type Language, useLanguage, useText } from '../../common/language';
@@ -186,7 +188,7 @@ export function dragValidationRefusal(result: DragRouteResult, language: Languag
           : `Cannot maintain clearance (${issue.code})`;
       }
       return issue.message
-        ? `クリアランスを維持できません (${issue.code}: ${issue.message})`
+        ? `クリアランスを維持できません (${issue.code}: ${diagnosticMessage({code:issue.code ?? "",message:issue.message},'ja')})`
         : `クリアランスを維持できません (${issue.code})`;
     case 'DFM_SHORT_SEGMENT':
       return en
@@ -205,7 +207,7 @@ export function dragValidationRefusal(result: DragRouteResult, language: Languag
         ? 'Cannot maintain clearance from board outline'
         : '基板外形とのクリアランスを維持できません';
     default:
-      return issue.message || (en ? 'Cannot maintain connections or clearance' : '接続またはクリアランスを維持できません');
+      return issue.message ? diagnosticMessage({code:issue.code ?? "",message:issue.message},language) : (en ? 'Cannot maintain connections or clearance' : '接続またはクリアランスを維持できません');
   }
 }
 
@@ -396,7 +398,7 @@ export function usePcbRoutingGestures({
         if (!member) throw new Error(uiText('配線端を取得できませんでした', 'Failed to resolve route endpoint'));
         return { ...anchor, x: member.end_x, y: member.end_y, tipTraceId: member.tip_trace_id, viaId: undefined };
       }));
-    } catch (error) { setStatus(uiText(`バス配線を追加できませんでした: ${(error as Error).message}`, `Failed to add bus route: ${(error as Error).message}`)); }
+    } catch (error) { setStatus(uiText(`バス配線を追加できませんでした: ${describeFailure('ja', error)}`, `Failed to add bus route: ${describeFailure('en', error)}`)); }
     finally { busBusy.current = false; }
   }
 
@@ -439,7 +441,7 @@ export function usePcbRoutingGestures({
       keepBusOnLayerChange.current = true;
       setBusAnchors(next);
       setActiveLayer(nextLayer);
-    } catch (error) { setStatus(uiText(`束の層を切り替えられませんでした: ${(error as Error).message}`, `Failed to switch bus layer: ${(error as Error).message}`)); }
+    } catch (error) { setStatus(uiText(`束の層を切り替えられませんでした: ${describeFailure('ja', error)}`, `Failed to switch bus layer: ${describeFailure('en', error)}`)); }
     finally { busBusy.current = false; }
   }
 
@@ -515,7 +517,7 @@ export function usePcbRoutingGestures({
         selectItems([]);
       }
     } catch (error) {
-      setStatus(uiText(`配線を移動できませんでした: ${(error as Error).message}`, `Failed to move trace: ${(error as Error).message}`));
+      setStatus(uiText(`配線を移動できませんでした: ${describeFailure('ja', error)}`, `Failed to move trace: ${describeFailure('en', error)}`));
     } finally { routeDragBusy.current = false; setRouteDragPreview([]); setRouteDragRemovedIds([]); }
   }
 
