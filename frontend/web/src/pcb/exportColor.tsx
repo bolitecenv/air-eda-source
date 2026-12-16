@@ -75,7 +75,7 @@ export async function exportColor(
   } finally {
     root.unmount();
   }
-  const file = bridgePackage(data, images, start);
+  const bundle = bridgePackage(data, images, start);
   if ((await revision()) !== start) throw Error('silk.retry');
-  return { file, suffix: start.slice(-8) };
+  return { ...bundle, suffix: start.slice(-8) };
 }

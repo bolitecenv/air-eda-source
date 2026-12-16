@@ -84,11 +84,12 @@ export function convertBoard(
     });
   });
   requireFeature(
-    !b.mask_graphics?.length &&
-      !model.copper_graphics.length &&
+    !model.copper_graphics.length &&
       !b.copper_graphics?.length &&
       !Object.keys(b.paste_inset_um ?? {}).length &&
-      !b.texts?.some((t) => !t.hidden && !t.layer.includes('silkscreen')),
+      !b.texts?.some(
+        (t) => !t.hidden && !t.layer.includes('silkscreen') && !['front_mask', 'back_mask'].includes(t.layer),
+      ),
     'graphics',
   );
   const {
@@ -111,21 +112,65 @@ export function convertBoard(
   const first = xy(...profile[0]);
   const outline = [...first, 'L', ...profile.slice(1).flatMap((p) => xy(...p)), ...first];
   const image = [...xy(x, y), mil(r - x), mil(bottom - y)];
-  const vias = (b.vias ?? []).map((v) => {
+  const stack =
+    b.layer_count === 4
+      ? ['front_copper', 'in1_copper', 'in2_copper', 'back_copper']
+      : ['front_copper', 'back_copper'];
+  const spans = new Map<string, { name: string; startLayer: number; endLayer: number }>();
+  const processes = [];
+  const vias = [];
+  for (const v of b.vias ?? []) {
     const s = v.stack;
+    const a = s ? stack.indexOf(s.start_layer) : 0,
+      z = s ? stack.indexOf(s.end_layer) : stack.length - 1;
+    const through = a === 0 && z === stack.length - 1;
+    const kind = s?.kind ?? 'through';
     requireFeature(
-      !s ||
-        (s.kind === 'through' &&
-          s.start_layer === 'front_copper' &&
-          s.end_layer === 'back_copper' &&
-          !s.filling &&
-          !s.capping &&
-          !Object.keys(s.layer_diameters ?? {}).length),
+      a >= 0 &&
+        a < z &&
+        (kind === 'through'
+          ? through
+          : kind === 'buried'
+            ? a > 0 && z < stack.length - 1
+            : (kind === 'micro' || kind === 'blind') &&
+              !through &&
+              (a === 0 || z === stack.length - 1) &&
+              (kind !== 'micro' || z === a + 1)),
       'vias',
     );
-    requireFeature(v.drill > 0 && v.diameter > v.drill, 'vias');
-    return [v.net_name ?? '', ...xy(v.x, v.y), mil(v.drill), mil(v.diameter)];
-  });
+    const span = stack.slice(a, z + 1);
+    requireFeature(
+      Object.keys(s?.layer_diameters ?? {}).every((l) => span.includes(l)),
+      'vias',
+    );
+    const lands = span.map((l) => s?.layer_diameters?.[l] ?? v.diameter);
+    const diameter = Math.min(...lands);
+    requireFeature(v.drill > 0 && diameter > v.drill, 'vias');
+    const args = [v.net_name ?? '', ...xy(v.x, v.y), mil(v.drill), mil(diameter)];
+    const name = a + 1 + '-' + (z + 1);
+    if (!through) {
+      spans.set(name, { name, startLayer: layerId(stack[a]), endLayer: layerId(stack[z]) });
+      args.push(1, name);
+    }
+    vias.push(args);
+    // Use the smallest barrel land and add copper only on enlarged layers.
+    lands.forEach((d, i) => {
+      if (d > diameter)
+        fills.push([layerId(span[i]), v.net_name ?? '', ['CIRCLE', ...xy(v.x, v.y), mil(d / 2)]]);
+    });
+    if (!through || s?.filling || s?.capping || s?.layer_diameters)
+      processes.push({
+        id: v.id,
+        kind,
+        span: name,
+        x_mm: (v.x - ox) / 10,
+        y_mm: (oy - v.y) / 10,
+        drill_mm: v.drill / 10,
+        lands_mm: lands.map((d) => d / 10),
+        filling: s?.filling ?? null,
+        capping: s?.capping ?? null,
+      });
+  }
   const lines = [],
     arcs = [];
   for (const t of b.traces ?? []) {
@@ -139,7 +184,11 @@ export function convertBoard(
     } else lines.push([...args, mil(t.width)]);
   }
   // Match each actual solder mask window exactly once, including per-part growth.
-  const windows = model.mask.flatMap((m) => m.openings.map((o) => ({ side: m.side, o })));
+  // build_project_mask appends graphic and text contours after pad windows.
+  const padCount = (side: string) => pads.filter((p) => p.plated || p.side === side).length;
+  const windows = model.mask.flatMap((m) =>
+    m.openings.slice(0, padCount(m.side)).map((o) => ({ side: m.side, o })),
+  );
   requireFeature(
     ['front', 'back'].every((s) => model.mask.filter((m) => m.side === s).length === 1),
     'mask',
@@ -166,7 +215,7 @@ export function convertBoard(
         (p.side === 'front' || p.side === 'back') &&
         p.w > 0 &&
         p.h > 0 &&
-        (p.angle ?? 0) % 180 === 0,
+        Number.isFinite(p.angle ?? 0),
       'pads',
     );
     remaining.delete(key);
@@ -185,27 +234,55 @@ export function convertBoard(
     );
     const expansion: Record<string, number> = {};
     for (const side of p.plated ? ['front', 'back'] : [p.side]) {
-      const i = windows.findIndex(
-        ({ side: s, o }) =>
-          s === side &&
-          (rect
-            ? o.kind === 'rect' &&
-              near(o.x + o.w / 2, p.x) &&
-              near(o.y + o.h / 2, p.y) &&
-              near(o.w - p.w, o.h - p.h)
-            : o.kind === 'disc' && near(o.x, p.x) && near(o.y, p.y)),
-      );
-      requireFeature(i >= 0, 'mask');
-      const { o } = windows.splice(i, 1)[0];
-      const growth = o.kind === 'disc' ? o.r - p.w / 2 : o.kind === 'rect' ? (o.w - p.w) / 2 : NaN;
-      requireFeature(growth >= -1e-5, 'mask');
+      const angle = ((p.angle ?? 0) * Math.PI) / 180;
+      const cos = Math.cos(angle),
+        sin = Math.sin(angle);
+      let growth = NaN;
+      const i = windows.findIndex(({ side: s, o }) => {
+        if (s !== side) return false;
+        if (o.kind === 'polygon') {
+          if (!o.points.length) return false;
+          // Transform mask vertices into the pad's own axes, including back-side rotations.
+          const local = o.points.map(([x, y]) => [
+            (x - p.x) * cos + (y - p.y) * sin,
+            (y - p.y) * cos - (x - p.x) * sin,
+          ]);
+          const [u, v] = local[0];
+          growth = rect ? Math.abs(u) - p.w / 2 : Math.hypot(u, v) - p.w / 2;
+          if (rect) {
+            const keys = new Set(local.map(([a, b]) => Math.sign(a) + ',' + Math.sign(b)));
+            return (
+              local.length === 4 &&
+              keys.size === 4 &&
+              local.every(
+                ([a, b]) => near(Math.abs(a), p.w / 2 + growth) && near(Math.abs(b), p.h / 2 + growth),
+              )
+            );
+          }
+          return local.length >= 8 && local.every(([a, b]) => near(Math.hypot(a, b), p.w / 2 + growth));
+        }
+        if (o.kind === 'rect') {
+          growth = (o.w - p.w) / 2;
+          return (
+            rect &&
+            near(sin, 0) &&
+            near(o.x + o.w / 2, p.x) &&
+            near(o.y + o.h / 2, p.y) &&
+            near(o.h - p.h, 2 * growth)
+          );
+        }
+        growth = o.r - p.w / 2;
+        return !rect && near(o.x, p.x) && near(o.y, p.y);
+      });
+      requireFeature(i >= 0 && growth >= -1e-5, 'mask');
+      windows.splice(i, 1);
       expansion[side === 'front' ? 'topSolderMask' : 'bottomSolderMask'] = mil(Math.max(0, growth));
     }
     return [
       p.plated ? 12 : p.side === 'front' ? 1 : 2,
       p.refdes + '.' + p.pin,
       ...xy(p.x, p.y),
-      0,
+      -(p.angle ?? 0),
       rect ? ['RECT', mil(p.w), mil(p.h), 0] : ['ELLIPSE', mil(p.w), mil(p.h)],
       p.net ?? '',
       p.plated ? ['ROUND', mil(drill)] : null,
@@ -219,8 +296,47 @@ export function convertBoard(
     ];
   });
   requireFeature(!remaining.size, 'pads');
-  requireFeature(!windows.length, 'mask');
-  return { bounds, data: { layers: b.layer_count, holes, lines, arcs, vias, fills, outline, image } };
+  // The render model has already transformed part-local shapes to their physical face.
+  const graphics = b.mask_graphics ?? [];
+  const maskText = b.texts?.some((t) => !t.hidden && t.layer.endsWith('_mask'));
+  const required = [0, 0];
+  for (const g of graphics) {
+    const owner = b.parts?.find((p) => p.id === g.owner_part_id);
+    requireFeature(
+      (!g.owner_part_id || owner) &&
+        ['front', 'back'].includes(g.side) &&
+        g.points.length >= (g.filled ? 3 : 2) &&
+        (g.filled || g.width > 0),
+      'mask',
+    );
+    const back = (g.side === 'back') !== !!(owner?.flipped || owner?.layer === 'back');
+    required[Number(back)] += Number(g.filled) + (g.width > 0 ? g.points.length - 1 : 0);
+  }
+  for (const [i, side] of ['front', 'back'].entries()) {
+    const extra = model.mask.find((m) => m.side === side)!.openings.slice(padCount(side));
+    requireFeature(maskText ? extra.length >= required[i] : extra.length === required[i], 'mask');
+    for (const o of extra) {
+      requireFeature(o.kind === 'polygon' && o.points.length >= 3, 'mask');
+      const points = o.points.map((p) => xy(...p));
+      fills.push([5 + i, '', [...points[0], 'L', ...points.slice(1).flat(), ...points[0]]]);
+    }
+  }
+
+  return {
+    bounds,
+    data: {
+      layers: b.layer_count,
+      holes,
+      lines,
+      arcs,
+      vias,
+      spans: [...spans.values()],
+      processes,
+      fills,
+      outline,
+      image,
+    },
+  };
 }
 
 // Package only primitives and final flattened plates. Never include project source or credentials.
@@ -244,7 +360,7 @@ export function bridgePackage(
     uuid,
     displayName: name,
     description: 'Create a new PCB and export color Gerber',
-    version: '1.0.0',
+    version: '1.1.0',
     publisher: 'AIR-EDA',
     engines: { eda: '^4.1.0' },
     categories: 'Other',
@@ -270,5 +386,23 @@ export function bridgePackage(
  catch(error){eda.sys_Dialog.showInformationMessage(String(error),'${name}');}
  }};
  })();`;
-  return filesZip({ 'extension.json': JSON.stringify(manifest), 'dist/index.js': source });
+  const process = data.processes.length
+    ? JSON.stringify(
+        {
+          revision,
+          layers: data.layers,
+          release_eligible: false,
+          coordinate_system: 'Gerber mm, Y up',
+          vias: data.processes,
+        },
+        null,
+        2,
+      )
+    : null;
+  const files: Record<string, string> = {
+    'extension.json': JSON.stringify(manifest),
+    'dist/index.js': source,
+  };
+  if (process) files['via-process.json'] = process;
+  return { file: filesZip(files), process };
 }

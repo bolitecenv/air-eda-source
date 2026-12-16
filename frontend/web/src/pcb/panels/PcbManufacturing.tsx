@@ -65,6 +65,7 @@ export function PcbManufacturing({ color, projectId, output=projectId, flush, on
   const uiText = useText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [viaProcess,setViaProcess]=useState<{revision:string;content:string}|null>(null);
   const [notice, setNotice] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [issues, setIssues] = useState<Issue[]>([]);
@@ -112,7 +113,7 @@ export function PcbManufacturing({ color, projectId, output=projectId, flush, on
     setChecked(null); setSubmitted(true); setNotice(uiText('ui.ready_for_submission_exported_gerber_drill_files'));
   }
   async function checkAndExport(bridge=false) {
-    setChecked(null); setIssues([]); setBlockers([]); setDisposition('');
+    setViaProcess(null); setChecked(null); setIssues([]); setBlockers([]); setDisposition('');
     const before = await revision();
     const validation = await json<{ report: { issues: Issue[] } }>('/validation');
     const board = await json<{ report: { issues: Issue[] } }>('/board/design-check');
@@ -126,9 +127,10 @@ export function PcbManufacturing({ color, projectId, output=projectId, flush, on
     if (bridge) {
       try {
         const {exportColor} = await import('../exportColor');
-        const {file,suffix} = await exportColor(base,json,revision);
+        const {file,suffix,process} = await exportColor(base,json,revision);
         if (await revision()!==before) throw Error('silk.retry');
         downloadBlob(file, 'AIR-Color-'+suffix+'.eext');
+        if(process)setViaProcess({revision:before,content:process});
         setNotice(uiText('bridge.done',suffix));
       } catch (e) {
         const key=e instanceof Error ? e.message : '';
@@ -163,6 +165,13 @@ export function PcbManufacturing({ color, projectId, output=projectId, flush, on
         <h3>{uiText('silk.title')} · EasyEDA Pro</h3>
         <p className="ws-help">{uiText('bridge.info')}</p>
         <button className="ws-secondary" disabled={busy} onClick={()=>void run(()=>checkAndExport(true))}>{uiText('bridge.button')}</button>
+        {viaProcess && <>
+          <p className="ws-help">{uiText('bridge.processInfo')}</p>
+          <button className="ws-secondary" disabled={busy} onClick={()=>void run(async()=>{
+            if(await revision()!==viaProcess.revision)throw Error(uiText('silk.retry'));
+            downloadBlob(new Blob([viaProcess.content],{type:'application/json'}),'AIR-Color-'+viaProcess.revision.slice(-8)+'-via-process.json');
+          })}>{uiText('bridge.process')}</button>
+        </>}
       </section>}
       <div className="pcb-manufacturing-actions">
         <button className="ws-secondary" disabled={busy} onClick={() => void run(async () => {

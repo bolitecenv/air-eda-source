@@ -164,3 +164,97 @@ describe('EasyEDA Pro color transfer', () => {
     expect(f.convert).toThrow('bridge.pads');
   });
 });
+
+it('transfers blind, buried and micro vias with layer-specific lands and process metadata', () => {
+  const {
+    project: { board },
+    convert,
+  } = fixture();
+  board.layer_count = 4;
+  board.vias = [
+    {
+      id: 'a',
+      x: 150,
+      y: 70,
+      diameter: 2.5,
+      drill: 1,
+      stack: {
+        kind: 'micro',
+        start_layer: 'front_copper',
+        end_layer: 'in1_copper',
+        filling: true,
+        capping: true,
+        layer_diameters: { in1_copper: 3 },
+      },
+    },
+    {
+      id: 'b',
+      x: 170,
+      y: 70,
+      diameter: 5,
+      drill: 2,
+      stack: { kind: 'buried', start_layer: 'in1_copper', end_layer: 'in2_copper' },
+    },
+    {
+      id: 'c',
+      x: 190,
+      y: 70,
+      diameter: 5,
+      drill: 2,
+      stack: { kind: 'blind', start_layer: 'in2_copper', end_layer: 'back_copper' },
+    },
+  ];
+  const { data } = convert();
+  expect(data.spans.map((s) => [s.startLayer, s.endLayer])).toEqual([
+    [1, 15],
+    [15, 16],
+    [16, 2],
+  ]);
+  expect(data.vias.map((v) => v.slice(5))).toEqual([
+    [1, '1-2'],
+    [1, '2-3'],
+    [1, '3-4'],
+  ]);
+  expect(data.fills).toEqual([[15, '', ['CIRCLE', 393.7007874, 511.8110236, 5.9055118]]]);
+  expect(data.processes[0]).toMatchObject({
+    span: '1-2',
+    drill_mm: 0.1,
+    lands_mm: [0.25, 0.3],
+    filling: true,
+    capping: true,
+  });
+  board.vias[0].stack!.end_layer = 'in2_copper';
+  expect(convert).toThrow('bridge.vias');
+});
+
+it('separates rotated back pad expansion from extra front and back openings', () => {
+  const {
+    project: { board },
+    model,
+    pads,
+    convert,
+  } = fixture();
+  pads[0].angle = 30;
+  const points: [number, number][] = [
+    [-6, -9],
+    [6, -9],
+    [6, 9],
+    [-6, 9],
+  ].map(([u, v]) => [150 + u * Math.cos(Math.PI / 6) - v / 2, 70 + u / 2 + v * Math.cos(Math.PI / 6)]);
+  model.mask[1].openings = [{ kind: 'polygon', points }];
+  board.mask_graphics = model.mask.map((m) => {
+    const path: [number, number][] = [
+      [110, 40],
+      [120, 40],
+      [120, 50],
+    ];
+    m.openings.push({ kind: 'polygon', points: path });
+    return { id: m.side, side: m.side, width: 0, filled: true, points: path };
+  });
+  const { data } = convert();
+  expect(data.holes[0][4]).toBe(-30);
+  expect(data.holes[0][14]).toEqual({ bottomSolderMask: 3.9370079 });
+  expect(data.fills.map((f) => f[0])).toEqual([5, 6]);
+  model.mask[1].openings.pop();
+  expect(convert).toThrow('bridge.mask');
+});

@@ -31,3 +31,32 @@ test('color export uses right-anchored bottom print and stops if focus changes',
   assert.equal(images.length, 2);
   assert.equal(files.length, 1);
 });
+
+test('HDI requires matching native layer pairs and unchanged holes after reparse', async () => {
+  const span = {name:'1-2', startLayer:1, endLayer:15};
+  const config = {Physics:{'Blind/Buried Via':{blindVia:{table:[]}}}};
+  const record = (type, id, item) => JSON.stringify({type,id})+'||'+JSON.stringify(item)+'|';
+  const source = (holeDiameter) => [
+    record('RULE','["RULE","BLIND","blindVia"]',{ruleContext:{blinds:{content:[{name:'1-2',staLayerId:1,endLayerId:15}]}}}),
+    record('VIA','v',{ruleName:'1-2',viaType:'BLIND',holeDiameter}),
+  ].join('\n');
+  let text=source(4);
+  let saved=0;
+  const eda={
+    dmt_Pcb:{createPcb:()=> 'new'},
+    dmt_EditorControl:{openDocument:()=>{}},
+    dmt_SelectControl:{getCurrentDocumentInfo:()=>({uuid:'new'})},
+    pcb_Drc:{getCurrentRuleConfiguration:()=>({config}),overwriteCurrentRuleConfiguration:()=>true},
+    pcb_MathPolygon:{createPolygon:()=>({})},
+    pcb_PrimitivePolyline:{create:()=>({})},
+    pcb_PrimitiveVia:{create:()=>({getState_ViaType:()=>1,getState_DesignRuleBlindViaName:()=>'1-2'})},
+    sys_FileManager:{getDocumentSource:()=>text,setDocumentSource:()=>{text=source(5);return true}},
+    pcb_ManufactureData:{getGerberFile:()=>({size:1})},
+    sys_FileSystem:{saveFile:()=>saved++},
+  };
+  const data={spans:[span],vias:[['NET',0,0,4,10,1,'1-2']],holes:[],lines:[],image:[0,0,1,1]};
+  await assert.rejects(createCoupon(eda,data,[]),/changed after reload/);
+  assert.equal(saved,0);
+  assert.deepEqual(config.Physics['Blind/Buried Via'].blindVia.table[0].endLayer,15);
+  await assert.rejects(createCoupon(eda,data,[]),/empty blind via rules/);
+});
