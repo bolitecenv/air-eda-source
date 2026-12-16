@@ -1,0 +1,85 @@
+---
+interface Props { en: boolean }
+const { en } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const chapters = [
+  ['overview', 0, 'ボード紹介', 'Board tour'],
+  ['schematic', 0, '回路図と ERC', 'Schematic & ERC'],
+  ['schematic', 61.5, '履歴と復元', 'History & restore'],
+  ['board', 0, 'PCB 編集', 'PCB editor'],
+  ['board', 39.56, 'DRC', 'DRC'],
+  ['board', 54.86, 'DFM', 'DFM'],
+  ['board', 72.6, '実装チェック', 'PCBA'],
+  ['board', 86.3, '製造出力', 'Manufacturing files'],
+] as const;
+const files = ['overview', 'schematic', 'board'];
+const durations = ['0:40', '1:32', '1:59'];
+const labels = en ? ['Overview', 'Schematic', 'PCB'] : ['紹介', '回路図', 'PCB'];
+---
+<div id="board-tour">
+  <div class="tour-heading">
+    <strong>QRB2210 SMARC Board</strong>
+    <span>{en ? 'English narration and captions' : '英語音声・英語字幕'}</span>
+  </div>
+  <nav aria-label={en ? 'Video chapters' : '動画のチャプター'}>
+    {files.map((file, i) => (
+      <div>
+        <span class="clip">{labels[i]} <time>{durations[i]}</time></span>
+        {chapters.filter(([key]) => key === file).map(([, start, ja, english]) => (
+          <a href={`${base}/videos/qrb-${file}.mp4#t=${start}`} data-start={start}
+            aria-current={i === 0 ? 'true' : undefined}>{en ? english : ja}</a>
+        ))}
+      </div>
+    ))}
+  </nav>
+</div>
+<script>
+  const tour = document.querySelector<HTMLElement>('#board-tour')!;
+  const player = document.querySelector<HTMLVideoElement>('#hero-demo-video')!;
+  const links = Array.from(tour.querySelectorAll<HTMLAnchorElement>('a'));
+  const source = (link: HTMLAnchorElement) => link.href.split('#')[0];
+  let current = links[0];
+  function mark(link: HTMLAnchorElement) {
+    if (current === link) return;
+    current.removeAttribute('aria-current');
+    current = link;
+    link.setAttribute('aria-current', 'true');
+    player.setAttribute('aria-label', 'QRB2210 SMARC Board · ' + link.textContent);
+  }
+  for (const link of links) {
+    link.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (player.src !== source(link)) player.src = source(link);
+      player.currentTime = Number(link.dataset.start);
+      mark(link);
+      player.play().catch(() => player.focus());
+      if (player.getBoundingClientRect().top < 0) player.scrollIntoView({block: 'center'});
+    });
+  }
+  player.addEventListener('timeupdate', () => {
+    const match = links.filter(link => source(link) === player.src && Number(link.dataset.start) <= player.currentTime).pop();
+    if (match) mark(match);
+  });
+</script>
+<style>
+  #board-tour { background: var(--surface); border-top: 1px solid var(--line); padding: 16px 20px 20px; }
+  .tour-heading, nav, nav div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .tour-heading { justify-content: space-between; font-size: 1rem; margin-bottom: 12px; }
+  .tour-heading span, .clip { font-size: .8rem; color: var(--ink-muted); }
+  nav { display: grid; grid-template-columns: auto auto 1fr; align-items: stretch; gap: 14px 24px; }
+  nav div { gap: 4px; align-content: flex-start; }
+  .clip { width: 100%; padding-bottom: 2px; }
+  time { font-family: var(--font-mono); margin-left: 4px; color: var(--copper); }
+  a { display: inline-flex; align-items: center; padding: 8px 11px; font-size: .86rem; font-weight: 600;
+    border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--ink-2); text-decoration: none; }
+  a:hover { background: var(--accent-soft); }
+  a:focus-visible { outline: 3px solid var(--copper); outline-offset: 2px; }
+  a[aria-current] { background: var(--accent); color: white; border-color: var(--accent); }
+  @media (max-width: 970px) {
+    #board-tour { padding: 12px; }
+    nav { grid-template-columns: 1fr; gap: 10px; }
+    nav div { width: 100%; }
+    a { min-height: 42px; }
+  }
+</style>

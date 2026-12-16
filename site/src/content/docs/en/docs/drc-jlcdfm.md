@@ -31,9 +31,15 @@ Open **DFM** (or call `compare_jlcdfm` via MCP) to run a read-only check modeled
 JLCPCB DFM Check is an approximate pre-fab diagnostic. Confirm final manufacturability with your fab house's official review.
 :::
 
+## Assembly review and export
+
+In **PCBA**, select the assembly service. Inspect unverified orientations, thermal pad paste openings and fiducials. Select a component to locate it, then compare pin one with the package drawing. Confirm the rotation convention with the assembler.
+
+The QRB2210 example uses an eight-layer HDI process. Its design rules and the comparison profile have different limits. Resolve process differences with the fabricator even when the ZIP export succeeds.
+
 ## Manufacturing Preview & Export
 
 - **Manufacturing preview** — Renders copper, solder mask, silkscreen, and outline from the exact Rust geometry used for Gerber export.
-- **Run DRC and DFM & Export Submission ZIP** checks the saved design and generates Gerbers, Excellon drills, fabrication requirements, inspection reports and SHA-256 checksums. Export the BOM and placement CSV separately.
+- **Manufacturing outputs → Check and export ZIP** checks the saved design and generates Gerbers, Excellon drills, fabrication requirements, inspection reports and SHA-256 checksums. Export the BOM and placement CSV separately.
 
 **Ready for submission** applies to the checked revision. Fix unresolved blockers such as a layer count mismatch, an incompatible stackup or missing via treatment. Rerun the checks after editing. The result covers AIR-EDA’s submission checks only.

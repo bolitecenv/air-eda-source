@@ -26,6 +26,10 @@ For Claude Code, Antigravity, or other stdio MCP clients, use **MCP → Copy con
 | Simulation & solvers | `run_circuit_simulation`, `run_analysis`, `analyze_dc_distribution`, `show_analysis_result` |
 | Verification & export | `run_board_design_check`, `compare_jlcdfm`, `export_gerber`, `export_jlcpcb_package`, `export_board_3d` |
 
+## Parallel design
+
+Use a separate local MCP connection per agent. Bind each session to its project with `bind_agent_project`. On a shared board, assign separate net scopes and work in independent copies. Review each change set, check for conflicts and revalidate the merged layout. See the [parallel design workflow](https://github.com/bolitecenv/air-eda-source/blob/main/docs/parallel-design.md) (Japanese).
+
 ## Bundled skills
 
 The MCP server includes focused workflow skills:

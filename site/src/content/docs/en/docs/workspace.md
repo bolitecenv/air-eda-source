@@ -5,6 +5,17 @@ description: Local SQLite history, Git-friendly folder sync, portable ZIP archiv
 
 Projects and revision history are stored in a local SQLite database without requiring an account.
 
+## Edit history
+
+The timeline at the bottom of the editor runs from oldest to newest. **Follow** moves the view to new AI edits. To review work manually, select an icon. **Details** expands grouped edits.
+
+![Two wire edits in the reset sheet timeline](/air-eda-source/images/qrb-history.webp)
+
+1. In the [QRB2210 demonstration](/air-eda-source/en/#hero-showcase), select **History & restore**. Both wires were added after placing the capacitor.
+2. In the editor, choose **Before this change** or **After applied**. For an individual entry in a group, use **Before** or **After**.
+3. Read **Confirm restore scope**. Restoring affects every later change, including manual and API edits, and stops running AI tasks. Choose **Cancel** to leave the project unchanged.
+4. **Restore this state** records the restore in History. To reverse it, select that new entry and restore the state just before it.
+
 ## Saved versions
 
 Use **Versions** in the sidebar to create commented snapshots, compare revisions, and restore earlier states.

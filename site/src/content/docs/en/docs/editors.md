@@ -25,6 +25,16 @@ Supports 4+ layer stackups with layer visibility and active-layer selection (`F.
 
 ![Backend manufacturing preview](/air-eda-source/images/mfg-preview.webp)
 
+### Navigate and organize sheets
+
+Open the sheet menu and choose **Pin left**. Switch between **Hierarchy** and **Folders**, or search by sheet name or reference. Use **Organize schematic** to compare the proposed layout with the current sheet before applying it. In v0.2.0, schematic edits preserve hierarchical bus bit selections and PCB net assignments. Check the affected ports and rerun ERC after editing.
+
+### Copper and artwork
+
+Use the circle beside a copper layer to highlight it. The active routing layer is a separate control. In **Route**, select **Rounded** to set the maximum radius, or choose arc or Bézier routing.
+
+Use **Image** to place, rotate and resize artwork on either side. Check the print preview for mirrored back artwork. Full-color mode disables standard Gerber and production ZIP output. Use the EasyEDA Pro transfer workflow for supported two- or four-layer color boards. On six or more layers, color is for review only.
+
 ## 3D View
 
 Click **3D** in the PCB toolbar to inspect board outline, copper, silkscreen, and mounted parts.

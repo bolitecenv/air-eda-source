@@ -11,6 +11,10 @@ The current stable release is `v0.2.0`. The long-term support release is `v0.1.5
 
 ![AIR-eda PCB layout editor](/air-eda-source/images/hero-pcb-2d.webp)
 
+## Explore v0.2.0
+
+Watch the [QRB2210 SMARC Board videos](/air-eda-source/en/#hero-showcase). Jump to [wiring and routing](../editors/), [history and restore](../workspace/), [parallel MCP design](../ai-mcp/) or [assembly and manufacturing files](../drc-jlcdfm/). The editor supports English, Japanese, Simplified Chinese and Traditional Chinese.
+
 ## Capabilities
 
 | Area | Summary |

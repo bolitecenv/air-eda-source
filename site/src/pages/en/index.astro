@@ -1,5 +1,6 @@
 ---
 import '../../styles/landing.css';
+import BoardTour from '../../components/BoardTour.astro';
 import RfViewer from '../../components/RfViewer.astro';
 
 const rawBase = import.meta.env.BASE_URL;
@@ -10,18 +11,18 @@ const repoUrl = 'https://github.com/bolitecenv/air-eda-source';
 const releasesUrl = `${repoUrl}/releases/latest`;
 const licenseUrl = `${repoUrl}/blob/main/LICENSE`;
 
-const demoVideoUrl = withBase('/videos/air-eda-demo.mp4');
-const demoPosterUrl = withBase('/images/hero-pcb-2d.webp');
+const demoVideoUrl = withBase('/videos/qrb-overview.mp4');
+const demoPosterUrl = withBase('/images/qrb-board.webp');
 
 const heroViews = [
   {
     id: 'demo-video',
-    label: 'Demo (39s)',
+    label: 'Videos',
     isVideo: true,
     img: demoPosterUrl,
-    alt: '39-second AIR-eda demo video showing 4-layer routing, 3D view, SPICE, JLCDFM, 3D FDTD, and SolidCraft collaboration.',
-    captionTitle: '39-Second Highlight Demo',
-    captionDesc: '4-layer routing → 3D view → SPICE → JLCPCB DFM → 3D FDTD → SolidCraft enclosure co-design.',
+    alt: 'QRB2210 SMARC Board',
+    captionTitle: 'QRB2210 SMARC Board',
+    captionDesc: '',
   },
   {
     id: 'pcb-2d',
@@ -34,7 +35,7 @@ const heroViews = [
   },
   {
     id: 'pcb-3d',
-    label: '3D View',
+    label: '3D',
     isVideo: false,
     img: withBase('/images/hero-pcb-3d.webp'),
     alt: 'AIR-eda 3D view showing the RA6T2 motor controller board with mounted components.',
@@ -52,7 +53,7 @@ const heroViews = [
   },
   {
     id: 'mfg-preview',
-    label: 'Mfg Preview',
+    label: 'Fab',
     isVideo: false,
     img: withBase('/images/mfg-preview.webp'),
     alt: 'Manufacturing preview rendered from the same backend geometry as Gerber export.',
@@ -68,10 +69,10 @@ const heroViews = [
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#1b4d3e" />
-    <title>AIR-eda | AI-Native EDA — Open-Source Rust EDA</title>
+    <title>AIR-eda | AI-Native EDA — Local PCB Design in Rust</title>
     <meta
       name="description"
-      content="AI-native, open-source (source-available) local EDA built in Rust. Includes MCP, SPICE simulation, DC/thermal/3D FDTD solvers, DRC/JLCDFM, and 3D STEP export."
+      content="Design circuits and boards locally with AIR-eda in Rust. Explore the QRB2210 SMARC Board, edit history, MCP, SPICE, DRC, DFM, PCBA and manufacturing exports."
     />
     <link rel="icon" type="image/svg+xml" href={withBase('/favicon.svg')} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -97,7 +98,7 @@ const heroViews = [
           <a href="#analysis">Solvers</a>
           <a href="#dfm">DRC / DFM</a>
           <a href="#cad">CAD</a>
-          <a href="#rust">Rust</a>
+          <a href="#hero-showcase">Videos</a>
           <a href={withBase('/en/docs/overview/')}>Docs</a>
         </nav>
 
@@ -116,12 +117,12 @@ const heroViews = [
           <div class="hero-top">
             <div class="status-pills">
               <span class="pill"><span class="pill-dot"></span>v0.2.0</span>
-              <span class="pill"><span class="pill-dot pill-dot-amber"></span>Source-Available OSS</span>
+              <span class="pill"><span class="pill-dot pill-dot-amber"></span>Source-Available</span>
               <span class="pill">Pure Rust</span>
             </div>
 
             <h1>AI-Native EDA</h1>
-            <p class="hero-subtitle">Open-Source EDA Built in Rust</p>
+            <p class="hero-subtitle">Local PCB design in Rust</p>
 
             <p class="hero-lead">
               Schematic, multi-layer PCB, SPICE, DC/thermal/3D EM solvers, JLCDFM, and 3D STEP export in one app. No external solvers.<br />
@@ -153,7 +154,7 @@ const heroViews = [
                   </button>
                 ))}
               </div>
-              <span class="showcase-meta">RA6T2 FOC Board · 4 Layers · 107 Parts · 1,108 Traces</span>
+              <span class="showcase-meta">QRB2210 SMARC Board · 8 layers</span>
             </div>
 
             <div class="showcase-stage">
@@ -169,12 +170,9 @@ const heroViews = [
                       id="hero-demo-video"
                       src={demoVideoUrl}
                       poster={demoPosterUrl}
-                      autoplay
-                      muted
-                      loop
                       playsinline
                       controls
-                      preload="metadata"
+                      preload="none"
                       aria-label={v.alt}
                     />
                   ) : (
@@ -184,7 +182,8 @@ const heroViews = [
               ))}
             </div>
 
-            <div class="showcase-caption-bar">
+            <BoardTour en={true} />
+            <div class="showcase-caption-bar" hidden>
               <div>
                 <strong id="showcase-title">{heroViews[0].captionTitle}</strong>
                 <span id="showcase-desc"> — {heroViews[0].captionDesc}</span>
@@ -215,7 +214,7 @@ const heroViews = [
             </a>
             <a class="pillar-card" href="#dfm">
               <span class="pillar-num">04</span>
-              <h3>DRC &amp; JLCDFM</h3>
+              <h3>DRC, DFM &amp; PCBA</h3>
               <p>Design rules, approximate JLCPCB DFM inspection, and Gerber / BOM / CPL export.</p>
             </a>
             <a class="pillar-card" href="#cad">
@@ -228,6 +227,30 @@ const heroViews = [
               <h3>Pure Rust Stack</h3>
               <p>9 Rust crates plus WebAssembly. No external SPICE, EM, or CAD kernels required.</p>
             </a>
+          </div>
+        </div>
+      </section>
+
+
+      <section class="section" id="history">
+        <div class="container">
+          <div class="split">
+            <div>
+              <h2>Revisit a wiring change</h2>
+              <p>On the QRB2210 reset sheet, a capacitor connects to two wires. Open the last History entry and expand Details to see both connections. Preview the changes that will be undone before you restore the earlier state.</p>
+              <p>History keeps the state before the restore, too. Turn on Follow to see where an AI agent is editing.</p>
+              <a class="link-arrow" href={withBase('/en/docs/workspace/')}>History and saved versions →</a>
+            </div>
+            <figure class="media-card">
+              <img src={withBase('/images/qrb-history.webp')} width="1600" height="744" loading="lazy"
+                alt=+t('Two wiring edits in the timeline on the reset sheet','リセット回路の作業履歴に表示された 2 件の接続変更')+ />
+              <figcaption>QRB2210 SMARC Board · Reset switch SW9302 · Training copy</figcaption>
+            </figure>
+          </div>
+          <div class="tour-updates">
+            <div><a class="link-arrow" href={withBase('/en/docs/editors/')}>Hierarchical schematics →</a><p>Pin the sheet navigator, find a reference across sheets and compare layout proposals. Hierarchical buses retain individual bit selections.</p></div>
+            <div><a class="link-arrow" href={withBase('/en/docs/editors/')}>Routing and silkscreen →</a><p>Tune bend radii, place artwork on either side and preview color printing before transfer to EasyEDA Pro.</p></div>
+            <div><a class="link-arrow" href={withBase('/en/docs/ai-mcp/')}>Parallel design with MCP →</a><p>Assign independent projects or divide a board by net. Review the proposed changes and check for conflicts before merging.</p></div>
           </div>
         </div>
       </section>
@@ -414,10 +437,8 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
         <div class="container">
           <div class="section-head">
             <span class="eyebrow">04 · DRC &amp; JLCDFM</span>
-            <h2>DRC and JLCPCB DFM inspection</h2>
-            <p>
-              Alongside real-time DRC, AIR-eda includes an approximate JLCPCB DFM profile check. Inspect trace spacing, annular rings, via-to-pad clearance, and solder mask bridges by category and jump straight to violations.
-            </p>
+            <h2>Check routing, fabrication and assembly</h2>
+            <p>DRC checks the board against your design rules. The approximate JLCPCB DFM profile can flag spacing even when DRC passes. In PCBA, select the assembly service and inspect unverified orientations and paste openings before ordering.</p>
           </div>
 
           <div class="duo-grid">
@@ -445,7 +466,7 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
               />
               <figcaption>
                 <strong>Manufacturing DRC &amp; Export</strong>
-                Catch overlaps, shorts, and stubs, then export Gerbers, drill files, and JLCPCB BOM / CPL packages.
+                Export Gerbers and drills in a fabrication ZIP. Download the BOM and placement data as separate CSV files.
               </figcaption>
             </figure>
           </div>
@@ -632,7 +653,7 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
             </div>
 
             <div class="notice-card">
-              <span class="pill"><span class="pill-dot pill-dot-amber"></span>Source-Available OSS</span>
+              <span class="pill"><span class="pill-dot pill-dot-amber"></span>Source-Available</span>
               <h3>Open source (source-available) terms</h3>
               <p>
                 All source code is public on GitHub for inspection, building, and modification. Licensing differs for individual vs. corporate commercial use.
@@ -698,6 +719,7 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
         const titleEl = document.getElementById('showcase-title');
         const descEl = document.getElementById('showcase-desc');
 
+        const showcaseRoot = document.getElementById('hero-showcase')!;
         const videoEl = document.getElementById('hero-demo-video') as HTMLVideoElement | null;
 
         tabs.forEach((tab) => {
@@ -713,8 +735,12 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
               }
             });
             if (videoEl) {
-              if (target === 'demo-video') videoEl.play().catch(() => {});
-              else videoEl.pause();
+              const demo = target === 'demo-video';
+              if (!demo) videoEl.pause();
+              showcaseRoot.querySelector<HTMLElement>('#board-tour')!.hidden = !demo;
+              showcaseRoot.querySelector<HTMLElement>('.showcase-caption-bar')!.hidden = demo;
+              showcaseRoot.querySelector<HTMLElement>('.showcase-meta')!.hidden = !demo;
+              videoEl.tabIndex = demo ? 0 : -1;
             }
           });
         });

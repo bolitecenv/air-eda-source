@@ -1,5 +1,6 @@
 ---
 import '../styles/landing.css';
+import BoardTour from '../components/BoardTour.astro';
 import RfViewer from '../components/RfViewer.astro';
 
 const rawBase = import.meta.env.BASE_URL;
@@ -10,18 +11,18 @@ const repoUrl = 'https://github.com/bolitecenv/air-eda-source';
 const releasesUrl = `${repoUrl}/releases/latest`;
 const licenseUrl = `${repoUrl}/blob/main/LICENSE`;
 
-const demoVideoUrl = withBase('/videos/air-eda-demo.mp4');
-const demoPosterUrl = withBase('/images/hero-pcb-2d.webp');
+const demoVideoUrl = withBase('/videos/qrb-overview.mp4');
+const demoPosterUrl = withBase('/images/qrb-board.webp');
 
 const heroViews = [
   {
     id: 'demo-video',
-    label: 'デモ動画 (39s)',
+    label: 'デモ動画',
     isVideo: true,
     img: demoPosterUrl,
-    alt: 'AIR-eda の 39 秒デモ動画。4層配線・3D表示・内蔵SPICE・JLCDFM・3D FDTD・SolidCraft協調を紹介。',
-    captionTitle: '39秒ハイライトデモ',
-    captionDesc: '4層リアルタイム配線 → 3D ビュー → SPICE → JLCPCB DFM → 3D FDTD → SolidCraft 協調設計。',
+    alt: 'QRB2210 SMARC Board',
+    captionTitle: 'QRB2210 SMARC Board',
+    captionDesc: '',
   },
   {
     id: 'pcb-2d',
@@ -34,7 +35,7 @@ const heroViews = [
   },
   {
     id: 'pcb-3d',
-    label: '3D ビュー',
+    label: '3D',
     isVideo: false,
     img: withBase('/images/hero-pcb-3d.webp'),
     alt: 'AIR-eda の 3D ビュー。RA6T2 基板と実装部品の立体表示。',
@@ -52,7 +53,7 @@ const heroViews = [
   },
   {
     id: 'mfg-preview',
-    label: '製造プレビュー',
+    label: '製造',
     isVideo: false,
     img: withBase('/images/mfg-preview.webp'),
     alt: 'Gerber と同一ジオメトリで描画した製造プレビュー。',
@@ -68,10 +69,10 @@ const heroViews = [
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#1b4d3e" />
-    <title>AIR-eda ｜ AI nativeなEDA — OSSのRust製EDA</title>
+    <title>AIR-eda ｜ AI とつくる回路と基板 — Rust 製ローカル EDA</title>
     <meta
       name="description"
-      content="AI nativeなEDA。MCP、SPICE回路シミュレーション、DC/熱/3D電磁界解析、DRC・JLCDFM、SolidCraft連携をRustだけで組んだOSS（ソース公開・安定版）のローカルEDA。"
+      content="AI とつくる回路と基板。MCP、SPICE回路シミュレーション、DC/熱/3D電磁界解析、作業履歴、DRC・DFM・PCBA、製造出力に対応する Rust 製ローカル EDA。"
     />
     <link rel="icon" type="image/svg+xml" href={withBase('/favicon.svg')} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -97,7 +98,7 @@ const heroViews = [
           <a href="#analysis">物理解析</a>
           <a href="#dfm">DRC / DFM</a>
           <a href="#cad">CAD 連携</a>
-          <a href="#rust">Rust</a>
+          <a href="#hero-showcase">動画</a>
           <a href={withBase('/docs/overview/')}>Docs</a>
         </nav>
 
@@ -116,12 +117,12 @@ const heroViews = [
           <div class="hero-top">
             <div class="status-pills">
               <span class="pill"><span class="pill-dot"></span>v0.2.0</span>
-              <span class="pill"><span class="pill-dot pill-dot-amber"></span>Source-Available OSS</span>
+              <span class="pill"><span class="pill-dot pill-dot-amber"></span>Source-Available</span>
               <span class="pill">Pure Rust</span>
             </div>
 
-            <h1>AI nativeなEDA</h1>
-            <p class="hero-subtitle">OSS の Rust 製 EDA</p>
+            <h1>AI とつくる回路と基板</h1>
+            <p class="hero-subtitle">Rust 製のローカル回路・基板設計ツール</p>
 
             <p class="hero-lead">
               回路図、多層PCB、SPICE、DC・熱・3D電磁界解析、JLCDFM、3D STEP出力までひとつのアプリに収めました。外部ソルバーは不要。<br />
@@ -153,7 +154,7 @@ const heroViews = [
                   </button>
                 ))}
               </div>
-              <span class="showcase-meta">RA6T2 FOC Board · 4 Layers · 107 Parts · 1,108 Traces</span>
+              <span class="showcase-meta">QRB2210 SMARC Board · 8 層</span>
             </div>
 
             <div class="showcase-stage">
@@ -169,12 +170,9 @@ const heroViews = [
                       id="hero-demo-video"
                       src={demoVideoUrl}
                       poster={demoPosterUrl}
-                      autoplay
-                      muted
-                      loop
                       playsinline
                       controls
-                      preload="metadata"
+                      preload="none"
                       aria-label={v.alt}
                     />
                   ) : (
@@ -184,7 +182,8 @@ const heroViews = [
               ))}
             </div>
 
-            <div class="showcase-caption-bar">
+            <BoardTour en={false} />
+            <div class="showcase-caption-bar" hidden>
               <div>
                 <strong id="showcase-title">{heroViews[0].captionTitle}</strong>
                 <span id="showcase-desc"> — {heroViews[0].captionDesc}</span>
@@ -215,7 +214,7 @@ const heroViews = [
             </a>
             <a class="pillar-card" href="#dfm">
               <span class="pillar-num">04</span>
-              <h3>DRC と JLCDFM</h3>
+              <h3>DRC・DFM・PCBA</h3>
               <p>設計ルール検査と JLCPCB DFM チェック、Gerber / BOM / CPL 出力。</p>
             </a>
             <a class="pillar-card" href="#cad">
@@ -228,6 +227,30 @@ const heroViews = [
               <h3>Rust 単体で完結</h3>
               <p>9つの Rust クレート＋WASM。重い外部ツール依存なしで動作。</p>
             </a>
+          </div>
+        </div>
+      </section>
+
+
+      <section class="section" id="history">
+        <div class="container">
+          <div class="split">
+            <div>
+              <h2>変更履歴から配線を復元する</h2>
+              <p>QRB2210 のリセット回路で、コンデンサに接続した 2 本の配線を例に、画面下の「履歴」を開きます。「内訳」で 1 本ずつ確認し、どこまで戻るかを確認してから復元できます。</p>
+              <p>復元直前の状態も履歴に残ります。「追従」をオンにすると、AI が編集した箇所に移動できます。</p>
+              <a class="link-arrow" href={withBase('/docs/workspace/')}>作業履歴と保存版の使い方 →</a>
+            </div>
+            <figure class="media-card">
+              <img src={withBase('/images/qrb-history.webp')} width="1600" height="744" loading="lazy"
+                alt=+t('Two wiring edits in the timeline on the reset sheet','リセット回路の作業履歴に表示された 2 件の接続変更')+ />
+              <figcaption>QRB2210 SMARC Board · リセットスイッチ SW9302 · 撮影用コピー</figcaption>
+            </figure>
+          </div>
+          <div class="tour-updates">
+            <div><a class="link-arrow" href={withBase('/docs/editors/')}>階層回路図の編集 →</a><p>シート一覧を左側に固定し、部品番号を検索。回路図の整理案を比較でき、階層バスではビット単位の選択を保持します。</p></div>
+            <div><a class="link-arrow" href={withBase('/docs/editors/')}>配線とシルク画像 →</a><p>配線の曲げ半径を調整し、表裏にシルク画像を配置。カラー印刷は EasyEDA Pro に渡す前に仕上がりを確認できます。</p></div>
+            <div><a class="link-arrow" href={withBase('/docs/ai-mcp/')}>MCP での並列設計 →</a><p>複数の AI に別々の基板やネットを割り当て、作業コピーの変更内容と競合を確認してから統合できます。</p></div>
           </div>
         </div>
       </section>
@@ -414,10 +437,8 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
         <div class="container">
           <div class="section-head">
             <span class="eyebrow">04 · DRC &amp; JLCDFM</span>
-            <h2>DRC と JLCPCB DFM チェック</h2>
-            <p>
-              設計ルール検査（DRC）に加え、JLCPCB 基準を近似した DFM チェックを内蔵しています。配線間隔、環状幅、ビア対パッド、ソルダーマスク開口を項目別に検査し、該当箇所へ直接ジャンプできます。
-            </p>
+            <h2>配線・製造・実装を別々にチェック</h2>
+            <p>DRC で設計ルールを満たしても、JLCPCB の基準を近似した DFM 比較では間隔の確認が必要な場合があります。PCBA では実装サービスを選び、部品の向きやペースト開口を確認できます。</p>
           </div>
 
           <div class="duo-grid">
@@ -445,7 +466,7 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
               />
               <figcaption>
                 <strong>製造判定 DRC ＆ 出力</strong>
-                干渉・ショート・スタブを検出。Gerber、Drill、JLCPCB 用 BOM / CPL を一括出力。
+                Gerber とドリルは製造 ZIP に、BOM と部品配置表は個別の CSV に出力。
               </figcaption>
             </figure>
           </div>
@@ -632,7 +653,7 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
             </div>
 
             <div class="notice-card">
-              <span class="pill"><span class="pill-dot pill-dot-amber"></span>Source-Available OSS</span>
+              <span class="pill"><span class="pill-dot pill-dot-amber"></span>Source-Available</span>
               <h3>ソース公開・利用条件</h3>
               <p>
                 コードはすべて GitHub で公開しており、閲覧・ビルド・改変ができます。個人利用と企業商用利用で条件が分かれています。
@@ -661,7 +682,7 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
             <img src={withBase('/favicon.svg')} alt="" width="22" height="22" />
             <span>AIR-eda</span>
           </a>
-          <p>AI nativeなEDA — OSS の Rust 製ローカル EDA</p>
+          <p>AI とつくる回路と基板 — OSS の Rust 製ローカル EDA</p>
         </div>
 
         <div class="footer-cols">
@@ -698,6 +719,7 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
         const titleEl = document.getElementById('showcase-title');
         const descEl = document.getElementById('showcase-desc');
 
+        const showcaseRoot = document.getElementById('hero-showcase')!;
         const videoEl = document.getElementById('hero-demo-video') as HTMLVideoElement | null;
 
         tabs.forEach((tab) => {
@@ -713,8 +735,12 @@ args = [<span class="c-str">"--api"</span>, <span class="c-str">"http://127.0.0.
               }
             });
             if (videoEl) {
-              if (target === 'demo-video') videoEl.play().catch(() => {});
-              else videoEl.pause();
+              const demo = target === 'demo-video';
+              if (!demo) videoEl.pause();
+              showcaseRoot.querySelector<HTMLElement>('#board-tour')!.hidden = !demo;
+              showcaseRoot.querySelector<HTMLElement>('.showcase-caption-bar')!.hidden = demo;
+              showcaseRoot.querySelector<HTMLElement>('.showcase-meta')!.hidden = !demo;
+              videoEl.tabIndex = demo ? 0 : -1;
             }
           });
         });

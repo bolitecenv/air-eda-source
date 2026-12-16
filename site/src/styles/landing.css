@@ -1006,3 +1006,18 @@ a {
     justify-self: start;
   }
 }
+
+#hero-showcase { scroll-margin-top: 80px; }
+#hero-showcase [hidden] { display: none; }
+#history h2 { margin: 0 0 16px; font-size: clamp(1.5rem, 2.6vw, 2.05rem); line-height: 1.25; }
+#history p { color: var(--ink-2); line-height: 1.7; margin: 10px 0 16px; }
+#history .media-card img { height: auto; aspect-ratio: auto; }
+.tour-updates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 32px; }
+.tour-updates div { border-top: 1px solid var(--line-strong); padding-top: 18px; font-size: .92rem; }
+@media (max-width: 760px) { .tour-updates { grid-template-columns: 1fr; gap: 8px; } }
+@media (max-width: 640px) {
+  .header-actions .btn-ghost[lang] { display: inline-flex; padding-inline: 6px; }
+  .showcase-tabs { flex-wrap: wrap; max-width: 100%; gap: 2px; }
+  .showcase-tab { white-space: nowrap; padding-inline: 6px; font-size: .78rem; }
+  .showcase-meta { display: none; }
+}

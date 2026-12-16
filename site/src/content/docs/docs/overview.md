@@ -11,6 +11,10 @@ AIR-eda は、回路図・PCB レイアウト・3D 表示・回路シミュレ�
 
 ![AIR-eda の PCB レイアウト画面](/air-eda-source/images/hero-pcb-2d.webp)
 
+## v0.2.0 の機能を見る
+
+[QRB2210 SMARC Board の操作動画](/air-eda-source/#hero-showcase)では、回路図から基板製造までを紹介しています。[回路図と配線](../editors/)、[履歴と復元](../workspace/)、[MCP での並列設計](../ai-mcp/)、[実装チェックと製造出力](../drc-jlcdfm/)の手順も参照できます。エディタの表示言語は日本語、英語、簡体字中国語、繁体字中国語に対応しています。
+
 ## できること
 
 | 機能 | 内容 |
