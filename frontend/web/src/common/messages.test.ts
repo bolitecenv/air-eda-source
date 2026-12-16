@@ -19,6 +19,15 @@ describe('localized UI', () => {
     expect(describeFailure('en', cause)).toContain('library lock');
     expect(cause.message).toBe(error);
   });
+  it('distinguishes newer project fields from library damage in every language', () => {
+    const fields = 'Unsupported project fields. Update the receiving app or cloud server.';
+    const lock = 'Project library lock does not match the bundled definitions.';
+    for (const lang of Object.keys(locales) as (keyof typeof locales)[]) {
+      expect(errorText(lang, fields)).not.toBe(fields);
+      expect(errorText(lang, lock)).not.toBe(lock);
+      expect(errorText(lang, fields)).not.toBe(errorText(lang, lock));
+    }
+  });
   it('keeps status codes on non-JSON responses and preserves unknown diagnostics', async () => {
     const cause = await apiError(new Response('<html>proxy error</html>', { status: 503 }));
     expect(describeFailure('ja', cause)).toContain('HTTP 503');

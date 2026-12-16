@@ -52,6 +52,8 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+          node --test scripts/archive-compatibility.test.mjs
+          cargo test --locked --manifest-path ../../backend/Cargo.toml -p api-rs project_archive::tests
           cmp ../../LICENSE dist-oss/LICENSE.txt
           for name in LICENSE-MIT LICENSE-APACHE LICENSE-BRAND NOTICE ATTRIBUTION.md THIRD-PARTY-LICENSES.txt; do
             cmp "../../$name" "dist-oss/$name"
@@ -218,8 +220,12 @@ jobs:
           fi
           (
             cd frontend/web
+            checks=()
+            if [[ "$GITHUB_REF_TYPE" == tag && "$RUNNER_OS" == Linux ]]; then
+              checks+=(--verify-cloud)
+            fi
             node scripts/check-oss-projects.mjs "../../../unpacked/air-eda-$PLATFORM/$EXE" \
-              ../../docs/samples/rc-low-pass.air-eda.zip --embedded
+              ../../docs/samples/rc-low-pass.air-eda.zip --embedded "${checks[@]}"
           )
           if [[ "$RUNNER_OS" == macOS && "${AIR_EDA_MAC_SIGN_ENABLED:-0}" == "1" ]]; then
             node desktop/mac-signing.cjs notarize-zip "../packages/air-eda-$PLATFORM.zip"

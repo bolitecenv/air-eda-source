@@ -30,6 +30,7 @@ use crate::{project_revision, AppState, HealthResponse};
 
 pub async fn health() -> impl IntoResponse {
     Json(HealthResponse {
+        project_archive: env!("AIR_EDA_PROJECT_ARCHIVE"),
         status: "ok".to_string(),
         service: "api-rs".to_string(),
     })

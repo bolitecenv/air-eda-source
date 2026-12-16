@@ -16,7 +16,10 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
 }
 #[path = "../board-compute-rs/fingerprint.rs"]
 mod compute_fingerprint;
+#[path = "../api-rs/archive_fingerprint.rs"]
+mod archive_fingerprint;
 fn main() {
+    archive_fingerprint::emit(Path::new(".."));
     if std::env::var_os("CARGO_FEATURE_LOCAL_WEB").is_some() {
         println!("cargo:rerun-if-changed=../../frontend/web/dist-oss");
     }

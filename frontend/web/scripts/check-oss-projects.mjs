@@ -9,10 +9,11 @@ import path from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { preview } from 'vite';
 import { checkLibraryManager } from './check-library-manager.mjs';
+import { verifyProjectCompatibility } from './archive-compatibility.mjs';
 import { verifyBuild } from './wasm-build-id.mjs';
 
 const embedded = process.argv.includes('--embedded');
-const [binaryPath, rcSample, airSample, ringSample] = process.argv.slice(2).filter(arg => arg !== '--embedded');
+const [binaryPath, rcSample, airSample, ringSample] = process.argv.slice(2).filter(arg => !['--embedded', '--verify-cloud'].includes(arg));
 const binary = path.resolve(binaryPath);
 const data = await mkdtemp(path.join(os.tmpdir(), 'air-oss-projects-'));
 const portProbe = net.createServer();
@@ -163,6 +164,9 @@ async function checkMetalDetector(sampleFile, name, url) {
 
 try {
   await startApi();
+  if (process.argv.includes('--verify-cloud')) {
+    await verifyProjectCompatibility(api, 'https://air-eda.bolitec.online');
+  }
   process.env.AIR_EDA_DEV_API_BASE = api;
   let url = api;
   if (embedded) {

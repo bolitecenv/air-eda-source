@@ -373,6 +373,7 @@ async fn main() {
 
 #[derive(Debug, Serialize)]
 struct HealthResponse {
+    project_archive: &'static str,
     status: String,
     service: String,
 }

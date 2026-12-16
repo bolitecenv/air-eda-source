@@ -277,6 +277,22 @@ fn parse(files: &Files, path: &str) -> Result<Value, String> {
     )
     .map_err(|e| format!("{path}: {e}"))
 }
+// A missing key after typed decoding indicates an unsupported field. Never
+// accept the lossy reconstruction, even if all original file hashes matched.
+fn dropped_field(input: &Value, rebuilt: &Value) -> bool {
+    match (input, rebuilt) {
+        (Value::Object(a), Value::Object(b)) => a.iter().any(|(k, v)| {
+            b.get(k).is_none_or(|other| dropped_field(v, other))
+        }),
+        (Value::Array(a), Value::Array(b)) => a.iter().zip(b).any(|(x,y)| dropped_field(x,y)),
+        _ => false,
+    }
+}
+
+const UNSUPPORTED_FIELDS: &str = "Unsupported project fields. Update the receiving app or cloud server.";
+const INVALID_LOCK: &str = "Project library lock does not match the bundled definitions.";
+const NONCANONICAL: &str = "Project package is not canonical.";
+
 pub fn files_project(files: &Files) -> Result<Project, String> {
     let manifest: Manifest =
         serde_json::from_value(parse(files, "manifest.json")?).map_err(|e| e.to_string())?;
@@ -322,10 +338,34 @@ pub fn files_project(files: &Files) -> Result<Project, String> {
         "simulation": if files.contains_key("simulation.json") {parse(files,"simulation.json")?}else{Value::Null},
         "import_report": if files.contains_key("import-report.json") {parse(files,"import-report.json")?}else{Value::Null},
         "library": {"components": components, "footprints": footprints}
-    })).map_err(|e| e.to_string())?;
+    })).map_err(|e| {
+        if e.to_string().starts_with("unknown field ") || e.to_string().starts_with("unknown variant ") {
+            UNSUPPORTED_FIELDS.to_string()
+        } else {
+            e.to_string()
+        }
+    })?;
     // Canonical reconstruction also verifies closure, the library lock and identities.
-    if project_files(&project)? != *files {
-        return Err("noncanonical or inconsistent project package (including library lock)".into());
+    let rebuilt = project_files(&project)?;
+    if rebuilt != *files {
+        let lock: BTreeMap<_, _> = files.iter()
+            .filter(|(path, _)| path.starts_with("library/") && *path != "library/lock.json")
+            .map(|(path, raw)| (path, hash(raw.as_bytes())))
+            .collect();
+        if files.get("library/lock.json") != Some(&pretty(&lock)?) {
+            return Err(INVALID_LOCK.into());
+        }
+        for (path, raw) in files {
+            if path == "manifest.json" || rebuilt.get(path) == Some(raw) {
+                continue;
+            }
+            if let (Ok(input), Ok(output)) = (parse(files, path), parse(&rebuilt, path)) {
+                if dropped_field(&input, &output) {
+                    return Err(UNSUPPORTED_FIELDS.into());
+                }
+            }
+        }
+        return Err(NONCANONICAL.into());
     }
     project.info.validate().map_err(str::to_string)?;
     if let Some(settings) = &project.simulation {
@@ -572,6 +612,53 @@ pub(crate) mod tests {
         p.library.footprints.insert("Test:R".into(),json!({"ref":"Test:R","name":"Test:R","units":"canvas","width":20,"height":10,"body":{"x":0,"y":0,"width":20,"height":10},"pads":[{"pin":"1","x":2,"y":5,"width":2,"height":3,"plated_through":false}]}));
         p
     }
+    #[test]
+    fn publication_keeps_folders_bus_bits_and_color_silk() {
+        let mut p = fixture();
+        let child = serde_json::from_value(json!({
+            "id":"memory","name":"Memory",
+            "ports":[{"id":"dq","name":"DQ","direction":"input","width":8,
+                      "required":true,"signal_type":"digital"}],
+            "nets":[{"name":"DQ3","endpoints":[{"kind":"module_port","port_id":"dq",
+                       "selection":{"kind":"bit","index":3}}]}]
+        })).unwrap();
+        p.schematic.modules.insert("memory".into(), child);
+        p.schematic.layout.sheet_navigation = serde_json::from_value(json!({
+            "folders":[{"name":"DDR","module_ids":["memory"]}],"unfiled":[]
+        })).unwrap();
+        p.board.color_silk = Some(serde_json::from_value(json!({
+            "front":{"base":"#ffffff","ink":"#cc0011"},
+            "back":{"base":"#ffffff","ink":"#112233"},
+            "overrides":{},"mask":"white","finish":"enig","outer_oz":1.0
+        })).unwrap());
+        let files = project_files(&p).unwrap();
+        let restored = files_project(&unzip_files(&zip_files(&files).unwrap()).unwrap()).unwrap();
+        assert_eq!(project_files(&restored).unwrap(), files);
+        assert_eq!(restored.schematic.layout.sheet_navigation.folders[0].name, "DDR");
+        assert_eq!(restored.board.color_silk.unwrap().front.ink, "#cc0011");
+        assert_eq!(json!(restored.schematic.modules["memory"].nets)[0]["endpoints"][0]["selection"]["index"], 3);
+    }
+
+    #[test]
+    fn publication_diagnoses_field_loss_separately_from_lock_and_encoding() {
+        for (path, error) in [("board.json", UNSUPPORTED_FIELDS),
+                              ("library/lock.json", INVALID_LOCK),
+                              ("constraints.json", NONCANONICAL)] {
+            let mut files = project_files(&fixture()).unwrap();
+            if error == NONCANONICAL {
+                files.get_mut(path).unwrap().push(' ');
+            } else {
+                let mut data = parse(&files, path).unwrap();
+                data["future_field"] = json!(true);
+                insert(&mut files, path, &data).unwrap();
+            }
+            let mut manifest = parse(&files, "manifest.json").unwrap();
+            manifest["files"][path] = json!(hash(files[path].as_bytes()));
+            insert(&mut files, "manifest.json", &manifest).unwrap();
+            assert_eq!(files_project(&files).unwrap_err(), error);
+        }
+    }
+
     #[test]
     fn project_archive_roundtrip_is_deterministic_and_keeps_provenance() {
         let p = fixture();
