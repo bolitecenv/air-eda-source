@@ -190,6 +190,23 @@ pub fn thin_regions(s: &Shapes, r: i64) -> Result<Shapes, String> {
 pub fn check(project: &Project, mask: &[RenderMask]) -> Vec<ValidationIssue> {
     let mut issues = vec![];
     let b = &project.board;
+    if b.needs_color_print() {
+        let errors = b
+            .color_silk
+            .as_ref()
+            .map(|s| s.problems(b.layer_count))
+            .unwrap_or_else(|| vec!["invalid"]);
+        for problem in errors {
+            issues.push(ValidationIssue {
+                code: "BOARD_COLOR_SILK".into(),
+                severity: ValidationSeverity::Error,
+                message: format!("Color silkscreen: {problem}"),
+                hint: None,
+                location: None,
+                detail: None,
+            });
+        }
+    }
     for a in &b.artworks {
         let test = || -> Result<(), String> {
             if !a.valid() {

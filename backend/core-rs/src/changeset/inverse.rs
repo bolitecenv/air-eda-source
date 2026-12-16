@@ -860,6 +860,9 @@ fn invert_operation(
         ChangeSetOperation::SetProjectInfo { .. } => vec![ChangeSetOperation::SetProjectInfo {
             name:before.name.clone(),info:Box::new(before.info.clone()),
         }],
+        ChangeSetOperation::SetColorSilk { .. } => vec![ChangeSetOperation::SetColorSilk {
+            settings: before.board.color_silk.clone(),
+        }],
         ChangeSetOperation::SetBoardArtworks { .. } => vec![ChangeSetOperation::SetBoardArtworks {
             artworks: before.board.artworks.clone(),
         }],

@@ -355,6 +355,7 @@ pub enum ChangeSetOperation {
     SetBoardOutline {
         outline: Option<crate::BoardOutline>,
     },
+    SetColorSilk { settings: Option<crate::model::ColorSilk> },
     SetBoardArtworks { artworks: Vec<crate::model::BoardArtwork> },
     /// Replace portable PCB text, including its authored vector geometry.
     SetBoardTexts {
@@ -389,6 +390,8 @@ pub enum ChangeSetError {
     InvalidCircuitSimulation(String),
     #[error("Silkscreen policy requires finite dimensions: width >=0.15 mm, mask gap >=0.10 mm, edge gap >=0.20 mm")]
     InvalidSilkscreenPolicy,
+    #[error("Invalid color silkscreen settings or RGB value")]
+    InvalidColorSilk,
     #[error("Solder-mask expansion must be finite and nonnegative (canvas units)")]
     InvalidSoldermaskExpansion,
     #[error("invalid PCB text {id}: {reason}")]

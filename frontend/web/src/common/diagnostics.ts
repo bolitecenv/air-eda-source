@@ -77,6 +77,10 @@ function translatePattern(language: Language, code: string, raw: string) {
 }
 
 export function diagnosticMessage(issue: Issue, language: Language) {
+  if (issue.code === 'BOARD_COLOR_SILK') {
+    const rule = issue.message.match(/^Color silkscreen: (layers|mask|finish|copper|invalid)$/);
+    if (rule) return localText(language, `silk.${rule[1]}`);
+  }
   return language !== 'en'
     ? (translatePattern(language, issue.code, issue.message) ?? issue.message)
     : issue.message;

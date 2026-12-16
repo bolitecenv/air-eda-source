@@ -9,7 +9,7 @@ describe('diagnostic localization', () => {
   it.each(['ja', 'zh-CN', 'zh-TW'] as const)('retains all substitution values in %s', (locale) => {
     for (const [code, source, key] of diagnosticPatterns) {
       let n = 0;
-      const message = source.replaceAll('{}', () => `X${++n}_`);
+      const message = source.replace(/\{\}/g, () => `X${++n}_`);
       const issue = { code, message };
       expect(localText('en', key).replace(/\$\d+/g, '{}')).toBe(source);
       const localized = diagnosticMessage(issue, locale);

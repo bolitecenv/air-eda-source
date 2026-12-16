@@ -36,7 +36,7 @@ function scan(dir) {
     else if (/\.tsx?$/.test(file) && !file.includes('.test.')) {
       const src = readFileSync(file, 'utf8');
       for (const [, key] of src.matchAll(
-        /['"]((?:ui|library|shortcut|theme|via|analysis|manufacturing|folder|meander|simulation)\.[a-zA-Z_0-9.-]+)['"]/g,
+        /['"]((?:ui|library|shortcut|theme|via|analysis|manufacturing|folder|meander|simulation|silk)\.[a-zA-Z_0-9.-]+)['"]/g,
       )) {
         assert(Object.hasOwn(base, key), file + ' unknown UI key: ' + key);
       }

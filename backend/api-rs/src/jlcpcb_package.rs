@@ -90,6 +90,9 @@ pub(crate) fn build_package_with_options(
     draft: bool,
     flatten_refdes: bool,
 ) -> Result<Package, Value> {
+    if project.board.needs_color_print() {
+        return Err(json!({"color_silk":"COLOR_SILK_EXPORT_UNVERIFIED"}));
+    }
     let cat = catalog();
     let view = sourcing_view_with_options(project, &cat, draft)
         .map_err(|error| json!({ "sourcing": error }))?;
@@ -531,6 +534,9 @@ pub(crate) async fn export_jlcpcb_package(
         )
             .into_response();
     };
+    if project.board.needs_color_print() {
+        return (StatusCode::UNPROCESSABLE_ENTITY,Json(json!({"error":"COLOR_SILK_EXPORT_UNVERIFIED"}))).into_response();
+    }
     let status = manufacturing_status(&state, &project).await;
     let library = state.project_footprints(&project).await;
     let package = match build_package_with_options(

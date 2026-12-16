@@ -1,0 +1,166 @@
+import { describe, it, expect } from 'vitest';
+import {
+  convertBoard,
+  type PrintModel,
+  type ProjectSnapshot,
+  type Registration,
+  type ResolvedPad,
+} from './easyedaColor';
+import { standardInk } from './colorSilk';
+
+function fixture() {
+  const profile: Registration['profile'] = [
+    [100, 20],
+    [300, 20],
+    [300, 110],
+    [190, 150],
+    [100, 150],
+  ];
+  const reg: Registration = { profile, origin: [50, 200], revision: '123', issues: [], problems: [] };
+  const project: ProjectSnapshot = {
+    board: {
+      layer_count: 2,
+      color_silk: { ...standardInk, mask: 'white', outer_oz: 1, finish: 'enig' },
+      outline: { kind: 'polygon', vertices: profile.map((point) => ({ point, corner: { kind: 'sharp' } })) },
+      parts: [
+        {
+          refdes: 'R8',
+          id: 'p',
+          component_id: 'r',
+          x: 120,
+          y: 50,
+          layer: 'back',
+          flipped: true,
+          rotation: 0,
+          footprint_ref: 'chip',
+        },
+      ],
+      traces: [
+        { id: 'one', layer: 'back_copper', width: 2, net_name: 'SIG', x1: 150, y1: 70, x2: 260, y2: 60 },
+      ],
+    },
+    library: { footprints: { chip: { pads: [{ pin: '1' }] } } },
+  };
+  const pads: ResolvedPad[] = [
+    {
+      component_id: 'r',
+      component_path: null,
+      refdes: 'R8',
+      pin: '1',
+      w: 10,
+      h: 16,
+      x: 150,
+      y: 70,
+      net: 'SIG',
+      side: 'back',
+      plated: false,
+      shape: 'rect',
+    },
+  ];
+  const model: PrintModel = {
+    mask: [
+      { side: 'front', openings: [] },
+      { side: 'back', openings: [{ kind: 'rect', x: 144, y: 61, w: 12, h: 18 }] },
+    ],
+    silk: [],
+    pours: [],
+    copper_graphics: [],
+  };
+  return { project, reg, pads, model, convert: () => convertBoard(project, pads, model, reg) };
+}
+describe('EasyEDA Pro color transfer', () => {
+  it('uses the registered origin, shape, net and side rather than coupon dimensions', () => {
+    const { data, bounds } = fixture().convert();
+    expect(bounds).toEqual([100, 20, 200, 130]);
+    expect(data.outline.slice(0, 3)).toEqual([196.8503937, 708.6614173, 'L']);
+    expect(data.outline.slice(-2)).toEqual(data.outline.slice(0, 2));
+    expect(data.image).toEqual([196.8503937, 708.6614173, 787.4015748, 511.8110236]);
+    expect(data.lines[0].slice(0, 4)).toEqual(['SIG', 2, 393.7007874, 511.8110236]);
+    expect(data.holes[0].slice(0, 4)).toEqual([2, 'R8.1', 393.7007874, 511.8110236]);
+    expect(data.holes[0][7]).toBeNull();
+    expect(data.holes[0][14]).toEqual({ bottomSolderMask: 3.9370079 });
+  });
+  it('stops on missing pad data or a misplaced mask window', () => {
+    const f = fixture();
+    f.pads[0].x++;
+    expect(f.convert).toThrow('bridge.mask');
+    f.pads.length = 0;
+    expect(f.convert).toThrow('bridge.pads');
+  });
+  it('does not silently flatten arcs or discard layers, vias and pours', () => {
+    const {
+      project: { board },
+      model,
+      convert,
+    } = fixture();
+    board.layer_count = 8;
+    expect(convert).toThrow('bridge.layers');
+    board.layer_count = 2;
+    model.pours.push({});
+    expect(convert).toThrow('bridge.zones');
+    model.pours = [];
+    board.vias = [
+      {
+        id: 'v',
+        x: 120,
+        y: 65,
+        diameter: 5,
+        drill: 2,
+        stack: { kind: 'micro', start_layer: 'front_copper', end_layer: 'in1_copper' },
+      },
+    ];
+    expect(convert).toThrow('bridge.vias');
+    board.vias = [];
+    board.traces![0].bulge = Infinity;
+    expect(convert).toThrow('bridge.tracks');
+  });
+  it('maps a native clockwise arc, a tented barrel and a plane to distinct inner layers', () => {
+    const {
+      project: { board },
+      model,
+      reg,
+      convert,
+    } = fixture();
+    board.layer_count = 4;
+    const t = board.traces![0];
+    t.layer = 'in1_copper';
+    t.bulge = Math.tan(Math.PI / 8);
+    board.vias = [{ id: 'v', net_name: 'SIG', x: t.x1, y: t.y1, diameter: 8, drill: 4 }];
+    board.zones = [{ id: 'plane', net_name: 'GND', layer: 'in2_copper', outline: reg.profile }];
+    model.pours = [{}];
+    expect(convert).toThrow('bridge.zones');
+    reg.copper_polygons_01um = [
+      {
+        id: 'plane',
+        layer: 'in2_copper',
+        net: 'GND',
+        polygons: [
+          [
+            [50800, 76200],
+            [101600, 76200],
+            [101600, 25400],
+          ],
+        ],
+      },
+    ];
+    const { data } = convert();
+    expect(data.layers).toBe(4);
+    expect(data.lines).toEqual([]);
+    expect(data.arcs[0][1]).toBe(15);
+    expect(data.arcs[0][6]).toBeCloseTo(-90);
+    expect(data.vias[0]).toEqual(['SIG', 393.7007874, 511.8110236, 15.7480315, 31.496063]);
+    expect(data.fills).toEqual([[16, 'GND', [200, 300, 'L', 400, 300, 400, 100, 200, 300]]]);
+    t.bulge = -t.bulge;
+    expect(convert().data.arcs[0][6]).toBeCloseTo(90);
+    reg.copper_polygons_01um[0].net = 'OTHER';
+    expect(convert).toThrow('bridge.zones');
+  });
+  it('requires a clean registration and explicit physical pad geometry', () => {
+    const f = fixture();
+    f.reg.problems.push('mask');
+    expect(f.convert).toThrow('bridge.rules');
+    f.reg.problems = [];
+    f.pads[0].plated = true;
+    expect(f.convert).toThrow('bridge.pads');
+  });
+});

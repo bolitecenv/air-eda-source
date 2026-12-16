@@ -12,8 +12,8 @@ export function mergeBoardMeshes(root: THREE.Group) {
     if (!(object instanceof THREE.Mesh) || Array.isArray(object.material)) return;
     const geometry = object.geometry.index ? object.geometry.toNonIndexed() : object.geometry.clone();
     geometry.applyMatrix4(inverse.clone().multiply(object.matrixWorld));
-    // Only normals and positions are needed by these untextured materials.
-    for (const name of Object.keys(geometry.attributes)) if (name !== 'position' && name !== 'normal') geometry.deleteAttribute(name);
+    // Printed artwork also needs texture coordinates.
+    for (const name of Object.keys(geometry.attributes)) if (name !== 'position' && name !== 'normal' && !(name==='uv' && object.material.map)) geometry.deleteAttribute(name);
     if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
     const geometries = byMaterial.get(object.material) ?? [];
     geometries.push(geometry); byMaterial.set(object.material, geometries);
@@ -37,5 +37,8 @@ export function disposeBoard(root: THREE.Object3D) {
     object.geometry.dispose();
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
   });
-  for (const material of materials) material.dispose();
+  for (const material of materials) {
+    if(material instanceof THREE.MeshBasicMaterial) material.map?.dispose();
+    material.dispose();
+  }
 }

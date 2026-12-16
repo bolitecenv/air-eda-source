@@ -57,8 +57,8 @@ function distinctIssues(issues: Issue[]): Issue[] {
   return [...new Map(issues.map(issue => [JSON.stringify(issue), issue])).values()];
 }
 
-export function PcbManufacturing({ projectId, output=projectId, flush, onClose }: {
-  projectId: string; output?:string; flush: () => Promise<void>; onClose: () => void;
+export function PcbManufacturing({ color, projectId, output=projectId, flush, onClose }: {
+  color?:boolean; projectId: string; output?:string; flush: () => Promise<void>; onClose: () => void;
 }) {
   const language = useLanguage();
   const hint = (issue: Issue) => diagnosticHint(issue, language, drcCodeMeta(issue.code,language).description);
@@ -77,6 +77,7 @@ export function PcbManufacturing({ projectId, output=projectId, flush, onClose }
     if (!response.ok) {
       const body = await response.clone().json().catch(() => null);
       if (path === '/export/gerber' && response.status === 422) {
+        if (body?.error === 'COLOR_SILK_EXPORT_UNVERIFIED') throw new Error(uiText('silk.hold'));
         const findings: Issue[] = Array.isArray(body?.issues) ? body.issues : [];
         setBlockers(findings);
         setIssues(previous => distinctIssues([...previous, ...findings]));
@@ -110,7 +111,7 @@ export function PcbManufacturing({ projectId, output=projectId, flush, onClose }
     downloadBlob(filesZip(files), `${output}-gerber.zip`);
     setChecked(null); setSubmitted(true); setNotice(uiText('ui.ready_for_submission_exported_gerber_drill_files'));
   }
-  async function checkAndExport() {
+  async function checkAndExport(bridge=false) {
     setChecked(null); setIssues([]); setBlockers([]); setDisposition('');
     const before = await revision();
     const validation = await json<{ report: { issues: Issue[] } }>('/validation');
@@ -121,6 +122,19 @@ export function PcbManufacturing({ projectId, output=projectId, flush, onClose }
     if (errors.length) {
       setBlockers(errors);
       throw new Error(uiText('ui.0_verification_error_s_found_fix_them', errors.length));
+    }
+    if (bridge) {
+      try {
+        const {exportColor} = await import('../exportColor');
+        const {file,suffix} = await exportColor(base,json,revision);
+        if (await revision()!==before) throw Error('silk.retry');
+        downloadBlob(file, 'AIR-Color-'+suffix+'.eext');
+        setNotice(uiText('bridge.done',suffix));
+      } catch (e) {
+        const key=e instanceof Error ? e.message : '';
+        throw Error(uiText(/^(bridge\.|silk\.)/.test(key)?key:'silk.retry'));
+      }
+      return;
     }
     // Never use preview=true: the server enforces the full fabrication gate.
     const gerber = await json<Gerber>('/export/gerber');
@@ -145,6 +159,11 @@ export function PcbManufacturing({ projectId, output=projectId, flush, onClose }
     <div className="pcb-manufacturing">
       <p>{uiText('ui.saves_current_edits_and_exports_data_that')}</p>
       <button className="ws-primary" disabled={busy} onClick={() => void run(checkAndExport)}>{busy ? uiText('ui.saving_verifying_exporting') : uiText('ui.run_drc_and_dfm_export_submission_zip')}</button>
+      {color && <section>
+        <h3>{uiText('silk.title')} · EasyEDA Pro</h3>
+        <p className="ws-help">{uiText('bridge.info')}</p>
+        <button className="ws-secondary" disabled={busy} onClick={()=>void run(()=>checkAndExport(true))}>{uiText('bridge.button')}</button>
+      </section>}
       <div className="pcb-manufacturing-actions">
         <button className="ws-secondary" disabled={busy} onClick={() => void run(async () => {
           const response = await fetch(`${base}/export/bom`);

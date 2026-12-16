@@ -539,7 +539,15 @@ pub(crate) async fn manufacturing_status_from(
     let mut stages = vec![
         design_stage(validation, board),
         critical_parts_stage(critical_count, &critical_issues),
-        fabrication_stage(pth, board),
+        {
+            let mut stage = fabrication_stage(pth, board);
+            if project.board.needs_color_print() {
+                stage.status = StageStatus::Fail;
+                stage.reason = "COLOR_SILK_EXPORT_UNVERIFIED".into();
+                stage.evidence["color_silk"] = json!(project.board.color_silk.as_ref().map(|s| s.problems(project.board.layer_count)));
+            }
+            stage
+        },
     ];
     stages.extend(sourcing_stages(sourcing));
     for stage in &mut stages {

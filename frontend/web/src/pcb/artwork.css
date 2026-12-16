@@ -128,3 +128,14 @@
   border: 1px solid #e6b1a8;
   border-radius: 6px;
 }
+.pcb-art-panel.silk-panel {width:min(340px,calc(100% - 80px));grid-template-columns:minmax(0,1fr)}
+.silk-panel svg {width:100%;height:158px;background:#73857e;border-radius:5px}
+.silk-panel select,.silk-open {min-width:0;max-width:100%;color:inherit;background:var(--surface,#fff);font:inherit;border:1px solid var(--border,#c5d3cc);border-radius:4px;padding:6px}
+.silk-panel code {margin-left:auto}
+.silk-panel input[type=color] {width:42px;height:28px;border:0;padding:0;cursor:pointer}
+.silk-panel .silk-files {display:flex;gap:6px}
+.silk-panel .silk-files button {flex:1}
+.silk-panel .silk-save {background:#165c43;color:white}
+.silk-panel .silk-notice {background:#ffc25424;border-left:3px solid #dc902e;font-size:12px;padding:8px}
+.silk-swatch {display:flex;align-items:center;gap:8px}
+.silk-swatch input[type=text] {margin-left:auto;font:13px monospace;width:9ch;padding:5px;border:1px solid var(--border,#c5d3cc);border-radius:4px;color:inherit;background:transparent}

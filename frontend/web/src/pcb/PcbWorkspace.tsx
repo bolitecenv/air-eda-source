@@ -47,6 +47,8 @@ import { copperStackup,isCopperLayer,layerLabel } from './types';
 import { usePartTextVisibility } from './usePartTextVisibility';
 import { usePcbBoardLayers } from './rendering/usePcbBoardLayers';
 import { formatViaViolation } from './routing/usePcbRouteInteraction';
+import { ColorSilkPanel, PrintedImage } from './ColorSilkPanel';
+import { ink } from './colorSilk';
 import { useArtwork, ArtworkLayer } from './Artwork';
 import { usePcbController } from './usePcbController';
 import { resolveRouteClearance } from './usePcbDesignRules';
@@ -301,6 +303,9 @@ export function PcbWorkspace(props: Props) {
   }
   const [showNetlist, setShowNetlist] = useState(false);
   const [pourSettings, setPourSettings] = useState<PourSettings>(DEFAULT_POUR_SETTINGS);
+  const [showInk, setShowInk] = useState(false);
+  const [printInk, setPrintInk] = useState(true);
+  const palette = printInk ? controller.colorSilk : null;
   const artwork = useArtwork(controller, viewOnly, uiText);
   const editingArtworkId = !viewOnly && controller.activeTool === 'move' ? artwork.draft?.id : undefined;
   const placedArtwork = useMemo(
@@ -399,7 +404,7 @@ export function PcbWorkspace(props: Props) {
   const gpu = (preferGL ?? denseBoard) && !glFailed && !viewOnly && screenWidth > 0;
   useEffect(() => setGLFailed(false), [preferGL]);
   const { pours, glPours, glPads, glTracks, glVias, components, boardBelowHandles, boardAboveHandles, pourEntryMarks, pin1Marks, silkWithText } = usePcbBoardLayers({
-    controller, project: props.project, partText, activeSide, hoveredPinNumber, cursorScale, box: denseBoard ? paintBox : null, gpu, focusLayer, transparent: seeThrough.enabled,
+    palette, controller, project: props.project, partText, activeSide, hoveredPinNumber, cursorScale, box: denseBoard ? paintBox : null, gpu, focusLayer, transparent: seeThrough.enabled,
     // Below five screen pixels, dense-board pin and net labels are illegible.
     // Their strings and the underlying electrical geometry stay in the model.
     minLabelSize: denseBoard
@@ -882,11 +887,12 @@ export function PcbWorkspace(props: Props) {
           <ToolbarButton label="3D" icon={toolbarIcons.cube} active={viewMode === 'view_3d'} onClick={() => setViewMode('view_3d')} />
         </ToolbarGroup>
       </EditorToolbar>}
-      {showManufacturing && <PcbManufacturing output={outputName(controller.projectId,props.project?.name,props.project?.info)} projectId={controller.projectId} flush={controller.flushPendingWrite} onClose={() => setShowManufacturing(false)} />}
+      {showManufacturing && <PcbManufacturing color={!!controller.colorSilk} output={outputName(controller.projectId,props.project?.name,props.project?.info)} projectId={controller.projectId} flush={controller.flushPendingWrite} onClose={() => setShowManufacturing(false)} />}
       <div className="pcb-editor-layout"
         onDragOver={e => {if (!viewOnly && e.dataTransfer.types.includes('Files')) e.preventDefault()}}
         onDrop={e => {const f=e.dataTransfer.files[0];if (!viewOnly && f?.type.startsWith('image/')) {e.preventDefault();e.stopPropagation();void artwork.load(f)}}}>
         {viewMode==='layout_2d' && artwork.panel}
+        {!viewOnly && showInk && !artwork.open && viewMode==='layout_2d' && <ColorSilkPanel key={controller.projectId} c={controller} t={uiText} silk={silkWithText} close={()=>setShowInk(false)} print={printInk} display={setPrintInk}/>}
         {viewMode === 'layout_2d' ? (
           <>
             {!viewOnly && <ToolRail
@@ -911,7 +917,7 @@ export function PcbWorkspace(props: Props) {
                 [
                   {
                     id: 'artwork', label: uiText('ui.silk_artwork'), caption: uiText('ui.image'),
-                    active: artwork.open, onSelect: () => artwork.begin(null),
+                    active: artwork.open, onSelect: () => { setShowInk(false); artwork.begin(null); },
                     icon: <g fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.7"/><path d="M4 18l5-5 3 3 4-5 5 6"/></g>,
                   },
                   {
@@ -1103,7 +1109,7 @@ export function PcbWorkspace(props: Props) {
               {gpu && <CopperPlane kind="pads" data={glPads} />}
               {glPads && <svg className="pcb-gpu-artwork" viewBox={boardViewBox} aria-hidden="true">{components}</svg>}
               {gpu && <CopperPlane kind="vias" data={glVias} dim={!!controller.selectionFocus} />}
-              {gpu && placedArtwork.length>0 && <ArtworkLayer items={placedArtwork} visible={controller.visibleLayers} focus={focusLayer} gpu />}
+              {!palette && gpu && placedArtwork.length>0 && <ArtworkLayer items={placedArtwork} visible={controller.visibleLayers} focus={focusLayer} gpu />}
               <svg
                 ref={attachCanvas}
                 className={`pcb-editor-canvas${seeThrough.enabled ? ' pcb-see-through' : ''}`}
@@ -1190,7 +1196,13 @@ export function PcbWorkspace(props: Props) {
                 {!glTracks && backArtwork}
                 {!glVias && partArtwork}
                 {boardAboveHandles}
-                {!gpu && placedArtwork.length>0 && <ArtworkLayer items={placedArtwork} visible={controller.visibleLayers} focus={focusLayer} gpu={false}/>}
+                {palette && placedArtwork.map(a => {
+                  const layer = a.side === 'front' ? 'silkscreen' : 'silkscreen_back';
+                  return controller.visibleLayers.has(layer) && <g key={a.id} pointerEvents="none" opacity={focusLayer && focusLayer!==layer ? .16 : 1}>
+                    <PrintedImage a={a} color={ink(palette,a.side,a.id)} />
+                  </g>;
+                })}
+                {!palette && !gpu && placedArtwork.length>0 && <ArtworkLayer items={placedArtwork} visible={controller.visibleLayers} focus={focusLayer} gpu={false}/>}
 
                 {!viewOnly && controller.selectedSegmentEndpoints
                   .filter((handle) => !controller.routeDragRemovedIds.includes(handle.id))
@@ -1854,6 +1866,8 @@ export function PcbWorkspace(props: Props) {
                   onSettingsChange={(patch) => setPourSettings((current) => ({ ...current, ...patch }))}
                 />
               ) : null}
+              {!viewOnly && controller.colorSilk && (controller.selectedPart || controller.selected?.kind==='drawing' || controller.selected?.kind==='text') &&
+                <button className="silk-open" onClick={()=>setShowInk(true)}>{uiText('silk.ink')}…</button>}
               {controller.textTool.enabled ? <PcbTextPanel tool={controller.textTool} layer={controller.activeLayer} onDelete={controller.deleteSelectedItem} /> : null}
               {controller.activeTool === 'route' ? (
                 <>
@@ -2043,6 +2057,7 @@ export function PcbWorkspace(props: Props) {
               profilePolygon={controller.boardOutline}
               vias={controller.vias}
               pours={controller.pourRender}
+              colors={controller.colorSilk}
               artworks={controller.artworks}
               silk={silkWithText}
               mask={controller.maskRender}
@@ -2062,6 +2077,9 @@ export function PcbWorkspace(props: Props) {
         {!viewOnly && viewMode === 'layout_2d' && showSettings ? (
           <Modal title={uiText('ui.board_setup')} onClose={() => setShowSettings(false)} className="pcb-setup-dialog project-light">
             <div className="overlay-content pcb-setup-body">
+              <div className="pcb-settings-section">
+                <button className="silk-open" onClick={()=>{setShowSettings(false);setShowInk(true)}}>{uiText('silk.title')}…</button>
+              </div>
               <div className="pcb-settings-section">
                 <span className="pcb-settings-title">{uiText('ui.grid')}</span>
                 <GridSettings

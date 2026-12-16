@@ -3079,7 +3079,22 @@ boardTextTool("remove_board_text", "remove", "Remove a single editable PCB text 
   id: nonEmptyId, expected_revision: textRevision,
 });
 
+const printRgb=z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const printFace=z.object({base:printRgb,ink:printRgb}).strict();
+server.registerTool("set_board_color_silk",{
+  description:"Replace the complete print palette on a copy. Use check_board_artwork for the current palette and revision. Keys are silk part_id values from board/render-model, drawing or artwork IDs. null restores monochrome after converting images. Proof only: blocks production Gerber and JLCPCB ZIP.",
+  inputSchema:z.object({
+    project_id:nonEmptyId,expected_revision:nonEmptyId,
+    settings:z.object({front:printFace,back:printFace,overrides:z.record(z.string(),printRgb),
+      mask:z.enum(["white","other","unknown"]),finish:z.enum(["enig","other","unknown"]),
+      outer_oz:z.number().min(0).max(20).describe("Declared outer copper oz, 0 if unknown"),
+    }).strict().nullable()
+  }),
+},tool(async({project_id,expected_revision,settings})=>
+  ok(await post(`/api/v1/projects/${encodeURIComponent(project_id)}/board/artwork`,
+    {action:"color",expected_revision,artwork:settings,compact:true}))));
 const artworkSettings = z.object({
+  original_color:z.boolean().optional().describe("Use original colors and alpha in color mode. Set false to recompute monochrome ink."),
   source:z.string().max(4200000).optional().describe("Image data URL, base64 encoded SVG/PNG/JPEG/WebP (max 3 MiB). No remote URLs."),
   name:z.string().max(512).optional(),side:z.enum(["front","back"]).optional(),
   x:z.number().finite().optional(),y:z.number().finite().optional(),

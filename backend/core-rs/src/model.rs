@@ -1389,6 +1389,8 @@ pub struct Board {
     pub texts: Vec<BoardText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artworks: Vec<BoardArtwork>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_silk: Option<ColorSilk>,
     /// Explicit solder-mask openings, independent of pad-derived windows.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mask_graphics: Vec<BoardMaskGraphic>,
@@ -1636,6 +1638,7 @@ impl Default for Board {
             dc_analysis_cases: Vec::new(),
             texts: Vec::new(),
             artworks: Vec::new(),
+            color_silk: None,
             mask_graphics: Vec::new(),
             copper_graphics: Vec::new(),
             imported_zone_fills: None,
@@ -2649,10 +2652,53 @@ fn is_false(value: &bool) -> bool { !*value }
 /// (10 units/mm, top view), each an outer contour followed by its holes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BoardArtwork {
+ #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+ pub original_color: bool,
  pub id:String, pub name:String, pub side:String, pub source:String,
  pub x:f64,pub y:f64,pub width:f64,pub height:f64,pub rotation:f64,
  pub threshold:u8, pub invert:bool, pub smooth:f64, pub correct:bool,
  pub locked:bool, pub regions:Vec<Vec<Vec<[f64;2]>>>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InkFace {
+    pub base: String,
+    pub ink: String,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColorSilk {
+    pub front: InkFace,
+    pub back: InkFace,
+    pub overrides: std::collections::BTreeMap<String, String>,
+    pub mask: String,
+    pub finish: String,
+    pub outer_oz: f64,
+}
+impl ColorSilk {
+    pub fn valid(&self) -> bool {
+        let rgb = |v: &String| v.len() == 7 && v.starts_with('#') && v.bytes().skip(1).all(|c| c.is_ascii_hexdigit());
+        [&self.front.base, &self.front.ink, &self.back.base, &self.back.ink].into_iter().all(rgb)
+            && self.overrides.len() <= 20000
+            && self.overrides.iter().all(|(id,c)| !id.is_empty() && id.len() <= 1024 && rgb(c))
+            && matches!(self.mask.as_str(), "white" | "other" | "unknown")
+            && matches!(self.finish.as_str(), "enig" | "other" | "unknown")
+            && (0.0..=20.).contains(&self.outer_oz)
+    }
+    pub fn problems(&self, layers: usize) -> Vec<&'static str> {
+        let mut errors = vec![];
+        if !self.valid() { errors.push("invalid"); }
+        if !matches!(layers, 2 | 4) { errors.push("layers"); }
+        if self.mask != "white" { errors.push("mask"); }
+        if self.finish != "enig" { errors.push("finish"); }
+        if self.outer_oz != 1. { errors.push("copper"); }
+        errors
+    }
+}
+impl Board {
+    pub fn needs_color_print(&self) -> bool {
+        self.color_silk.is_some() || self.artworks.iter().any(|a| a.original_color)
+    }
 }
 impl BoardArtwork {
  pub fn valid(&self)->bool {

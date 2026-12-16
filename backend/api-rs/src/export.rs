@@ -1476,6 +1476,21 @@ fn export_bounds(board: &Board, pad_flashes: &[(GerberFlash, bool)]) -> GerberBo
     bounds
 }
 
+// Origin of the Y-up Gerber coordinate frame in Y-down board units.
+fn gerber_origin(bounds: &GerberBounds) -> [f64; 2] {
+    [bounds.min_x - GERBER_MARGIN, bounds.max_y + GERBER_MARGIN]
+}
+const GERBER_MARGIN: f64 = 50.0; // 5 mm
+
+pub(crate) fn silk_registration_origin(
+    project: &Project,
+    library: &HashMap<String, ComponentFootprint>,
+) -> [f64; 2] {
+    let physical = crate::common::copper_graphics::physical_board(project, library);
+    let flashes = collect_part_pad_flashes(project, library);
+    gerber_origin(&export_bounds(physical.as_ref(), &flashes))
+}
+
 /// Build the default-process file set for geometry regression tests.
 #[cfg(test)]
 pub(crate) fn generate_gerber_files(
@@ -1499,11 +1514,9 @@ pub(crate) fn generate_gerber_files_with_process(
 
     let bounds = export_bounds(board, &pad_flashes);
     // 5mm margin (canvas units) around the content.
-    let margin = 50.0;
-    let min_x = bounds.min_x - margin;
-    let min_y = bounds.min_y - margin;
-    let max_y = bounds.max_y + margin;
-    let max_x = bounds.max_x + margin;
+    let [min_x, max_y] = gerber_origin(&bounds);
+    let min_y = bounds.min_y - GERBER_MARGIN;
+    let max_x = bounds.max_x + GERBER_MARGIN;
 
     // Canvas (px, Y-down) → mm (Y-up), offset to positive.
     let tx = |x: f64| (x - min_x) / 10.0;
@@ -2682,9 +2695,7 @@ pub(crate) fn verify_gerber_outline(
     let mut issues = Vec::new();
     let pad_flashes = collect_part_pad_flashes(project, library);
     let bounds = export_bounds(board, &pad_flashes);
-    let margin = 50.0;
-    let min_x = bounds.min_x - margin;
-    let max_y = bounds.max_y + margin;
+    let [min_x, max_y] = gerber_origin(&bounds);
     let tx = |x: f64| (x - min_x) / 10.0;
     let ty = |y: f64| (max_y - y) / 10.0;
 
@@ -2876,6 +2887,9 @@ pub(crate) async fn export_gerber(
         )
             .into_response();
     };
+    if project.board.needs_color_print() {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"COLOR_SILK_EXPORT_UNVERIFIED"}))).into_response();
+    }
     let library = state.project_footprints(project).await;
 
     if let Err(error) = pth_drill_gate(project, &library) {

@@ -1329,6 +1329,12 @@ fn apply_changeset_in_place(
                 project.name=name.clone();
                 project.info=info.as_ref().clone();
             }
+            ChangeSetOperation::SetColorSilk { settings } => {
+                if settings.as_ref().is_some_and(|s| !s.valid()) {
+                    return Err(ChangeSetError::InvalidColorSilk);
+                }
+                project.board.color_silk = settings.clone();
+            }
             ChangeSetOperation::SetBoardArtworks { artworks } => {
                 let mut ids = BTreeSet::new();
                 for a in artworks {

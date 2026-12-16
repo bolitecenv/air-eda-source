@@ -31,6 +31,7 @@ type Props = {
   profilePolygon?: Array<[number,number]>;
   vias: PcbVia[];
   pours: RenderPour[];
+  colors?: import("../colorSilk").ColorSilk|null;
   artworks?: import('../Artwork').Artwork[];
   silk: RenderSilk[];
   mask: RenderMask[];
@@ -204,7 +205,8 @@ function addClippedSegmentMm(
   }
 }
 
-export function Pcb3dView({ artworks, onFirstFrame, parts, traces, drawings, profilePolygon, vias, pours, silk, mask, visibleLayers, getPartFootprintGeometry, projectId }: Props) {
+import { ink as inkColor } from '../colorSilk';
+export function Pcb3dView({ colors, artworks, onFirstFrame, parts, traces, drawings, profilePolygon, vias, pours, silk, mask, visibleLayers, getPartFootprintGeometry, projectId }: Props) {
   const uiText = useText();
   const describeError = useErrorText();
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -622,7 +624,7 @@ export function Pcb3dView({ artworks, onFirstFrame, parts, traces, drawings, pro
       .map((hole) => sampleHolePolygon(hole.cx, hole.cy, hole.width, hole.height, hole.rotZ, 20));
     for (const layer of mask) {
       const back = layer.side === 'back';
-      addFlatClippedMesh(board, regionMaskGeometry(layer), nonViaHolePolys, back ? -BOARD_THICKNESS - MASK_Z : MASK_Z, maskMat);
+      addFlatClippedMesh(board, regionMaskGeometry(layer), nonViaHolePolys, back ? -BOARD_THICKNESS - MASK_Z : MASK_Z, colors ? new THREE.MeshStandardMaterial({color: colors[layer.side].base,side: THREE.DoubleSide}) : maskMat);
     }
 
     // Both faces carry their printed silk regardless of the 2D layer toggles,
@@ -640,6 +642,13 @@ export function Pcb3dView({ artworks, onFirstFrame, parts, traces, drawings, pro
       })),
     ];
     const silkMat = new THREE.MeshBasicMaterial({ color: COLOR.silk, side: THREE.DoubleSide });
+    const inks = new Map<string,THREE.MeshBasicMaterial>();
+    const material = (side:'front'|'back', id:string) => {
+      if(!colors) return silkMat;
+      const hex=inkColor(colors, side,id);
+      if(!inks.has(hex)) inks.set(hex,new THREE.MeshBasicMaterial({color:hex,side:THREE.DoubleSide}));
+      return inks.get(hex)!;
+    };
     for (const art of artworks ?? []) {
       const points = (ring: [number,number][]) => ring.map(([x,y]) => new THREE.Vector2(x*MM,-y*MM));
       const shapes = art.regions.map(([outline,...holes]) => {
@@ -647,7 +656,33 @@ export function Pcb3dView({ artworks, onFirstFrame, parts, traces, drawings, pro
         shape.holes = holes.map(hole => new THREE.Path(points(hole)));
         return shape;
       });
-      const ink = new THREE.Mesh(new THREE.ShapeGeometry(shapes), silkMat);
+      const geometry=new THREE.ShapeGeometry(shapes);
+      let paint=material(art.side,art.id);
+      if(colors && art.original_color && /^data:image\/(svg\+xml|png|jpeg|webp);base64,/.test(art.source)){
+        // SVGs with only a viewBox have no fixed WebGL upload dimensions.
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(4, 2048 / Math.max(art.width, art.height));
+        canvas.width = Math.max(1, Math.ceil(art.width * scale));
+        canvas.height = Math.max(1, Math.ceil(art.height * scale));
+        const map = new THREE.CanvasTexture(canvas);
+        const image = new Image();
+        image.onload = () => {
+          canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
+          map.needsUpdate = true;
+          drawRef.current();
+        };
+        map.addEventListener('dispose', () => { image.onload = null; });
+        image.src = art.source;
+        map.colorSpace=THREE.SRGBColorSpace;
+        paint=new THREE.MeshBasicMaterial({map,transparent:true,side:THREE.DoubleSide});
+        const {position,uv}=geometry.attributes;
+        const theta=art.rotation*Math.PI/180, cs=Math.cos(theta),sn=Math.sin(theta);
+        for(let i=0;i<position.count;i++){
+          const dx=position.getX(i)/MM-art.x,dy=-position.getY(i)/MM-art.y;
+          uv.setXY(i,.5+(cs*dx+sn*dy)*(art.side==='back'?-1:1)/art.width,.5-(-sn*dx+cs*dy)/art.height);
+        }
+      }
+      const ink = new THREE.Mesh(geometry, paint);
       ink.position.z = art.side === 'back' ? -BOARD_THICKNESS - SILK_Z : SILK_Z;
       board.add(ink);
     }
@@ -655,7 +690,7 @@ export function Pcb3dView({ artworks, onFirstFrame, parts, traces, drawings, pro
       const z = stroke.side === 'back' ? -BOARD_THICKNESS - SILK_Z : SILK_Z;
       for (const pair of stroke.points.slice(0, -1).map((p, i) => [p, stroke.points[i + 1]])) {
         const seg = { x1: pair[0][0], y1: pair[0][1], x2: pair[1][0], y2: pair[1][1], width: stroke.width } as PcbSegment;
-        board.add(copperSegment(seg, z, silkMat));
+        board.add(copperSegment(seg, z, material(stroke.side,stroke.partId)));
       }
     }
 
@@ -720,7 +755,7 @@ export function Pcb3dView({ artworks, onFirstFrame, parts, traces, drawings, pro
       framedRef.current = true;
     }
     return () => { scene.remove(board); disposeBoard(board); };
-  }, [artworks, parts, traces, drawings, profilePolygon, vias, pours, silk, mask, visibleLayers, getPartFootprintGeometry]);
+  }, [colors, artworks, parts, traces, drawings, profilePolygon, vias, pours, silk, mask, visibleLayers, getPartFootprintGeometry]);
 
   // Load and place the real 3D model for every placed part.
   useEffect(() => {

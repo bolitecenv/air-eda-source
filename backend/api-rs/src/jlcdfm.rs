@@ -288,6 +288,9 @@ impl Category {
 }
 #[derive(Debug, Serialize)]
 pub(crate) struct ComparisonReport {
+    /// Process constraints are separate from the geometric KPI counts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_silk_problems: Option<Vec<&'static str>>,
     pub profile: &'static str,
     pub project_id: String,
     pub input_sha256: String,
@@ -1364,6 +1367,7 @@ pub(crate) fn compare_geometry(
         c.push(Category::unavailable(id, group, label, note));
     }
     ComparisonReport{profile:"JLCDFM Built-in system rules (observed 2026-11-03; primitive calibration v12; approximate)",project_id:project.id.clone(),
+        color_silk_problems:project.board.color_silk.as_ref().map(|s|s.problems(project.board.layer_count)),
         input_sha256:format!("{:x}",hash.finalize()),approximate:true,affects_fabrication_gate:false,sample_limit_per_layer:SAMPLE_LIMIT,
         dedicated_mask_graphics:project.board.mask_graphics.len(),mask_comparison_scope,reference_checks,notes:vec![
             "比較値はJLCPCBの製造最小値・発注承認とは異なります。製造判定とPOFV確認は独立して保持します。".into(),

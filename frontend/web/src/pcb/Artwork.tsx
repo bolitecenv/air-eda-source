@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as Pointer } fr
 import type { usePcbController } from './usePcbController';
 import { type RenderPour, type PcbLayerId, copperRegionPath } from './types';
 import { layerColor } from './pcbHelpers';
+import { PrintedImage } from './ColorSilkPanel';
 import { CopperPlane } from './rendering/CopperPlane';
 import { pourInstances } from './rendering/surfaceInstances';
 import './artwork.css';
@@ -12,6 +13,7 @@ export type Artwork = {
   id: string;
   name: string;
   side: 'front' | 'back';
+  original_color?: boolean;
   source: string;
   x: number;
   y: number;
@@ -175,7 +177,7 @@ export function useArtwork(c: Controller, readOnly: boolean, t: TextLookup) {
       });
       await c.persistCurrentBoard();
       const side = c.activeLayer.endsWith('_back') || c.activeLayer === 'back_copper' ? 'back' : 'front';
-      const opts = { source, name: f.name, side, width: 150 };
+      const opts = { original_color: !!c.colorSilk, source, name: f.name, side, width: 150 };
       let r;
       try {
         r = await api({ action: 'preview', artwork: opts });
@@ -415,13 +417,9 @@ export function useArtwork(c: Controller, readOnly: boolean, t: TextLookup) {
         {a && (
           <g transform={`translate(${a.x} ${a.y}) rotate(${a.rotation})`}>
             {last && (
-              <path
-                fill="#fff"
-                fillRule="evenodd"
-                pointerEvents="none"
-                d={path(preview ? (before ? preview.data.before : preview.data.regions) : last.regions)}
-                transform={`scale(${a.width / last.width} ${a.height / last.height}) rotate(${-last.rotation}) translate(${-last.x} ${-last.y})`}
-              />
+              <g pointerEvents="none" transform={`scale(${a.width / last.width} ${a.height / last.height}) rotate(${-last.rotation}) translate(${-last.x} ${-last.y})`}>
+                <PrintedImage a={{...last,regions:preview ? (before ? preview.data.before : preview.data.regions) : last.regions}} color="#fff"/>
+              </g>
             )}
             <rect
               x={-a.width / 2}
@@ -539,12 +537,14 @@ export function useArtwork(c: Controller, readOnly: boolean, t: TextLookup) {
                   <svg
                     viewBox={`${preview.for.x - preview.for.width / 2} ${preview.for.y - preview.for.height / 2} ${preview.for.width} ${preview.for.height}`}
                   >
-                    <path
+                    {draft.original_color ? <g transform={`translate(${draft.x} ${draft.y}) scale(${draft.side==='back'?-1:1} 1) rotate(${-draft.rotation}) translate(${-draft.x} ${-draft.y})`}>
+                      <PrintedImage a={{...draft,regions:before?preview.data.before:preview.data.regions}} color="#fff"/>
+                    </g> : <path
                       fill="#fff"
                       fillRule="evenodd"
                       d={path(before ? preview.data.before : preview.data.regions)}
                       transform={`translate(${preview.for.x} ${preview.for.y}) scale(${preview.for.side === 'back' ? -1 : 1} 1) rotate(${-preview.for.rotation}) translate(${-preview.for.x} ${-preview.for.y})`}
-                    />
+                    />}
                   </svg>
                 )}
               </div>
@@ -576,7 +576,8 @@ export function useArtwork(c: Controller, readOnly: boolean, t: TextLookup) {
                   <input type="checkbox" checked={ratio} onChange={() => link(!ratio)} />
                   {t('ui.lock_ratio')}
                 </label>
-                <label>
+                {c.colorSilk && <label><input type="checkbox" checked={!!draft.original_color} onChange={e=>patch({original_color:e.target.checked})}/>{t('silk.original')}</label>}
+                {!draft.original_color && <><label>
                   <input
                     type="checkbox"
                     checked={draft.invert}
@@ -594,7 +595,7 @@ export function useArtwork(c: Controller, readOnly: boolean, t: TextLookup) {
                     onChange={(e) => patch({ threshold: +e.target.value })}
                   />
                   {draft.threshold}
-                </label>
+                </label></>}
                 <label>
                   {t('ui.smooth')}{' '}
                   <input

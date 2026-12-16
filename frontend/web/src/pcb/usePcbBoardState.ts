@@ -501,6 +501,7 @@ export function usePcbBoardState({
     saveToProjectBoard,
     markBoardPersisted,
     boardRevision,
+    colorSilk: baseRef.current ? baseRef.current.raw.color_silk : serverBoard?.color_silk,
     artworks: baseRef.current ? baseRef.current.raw.artworks : serverBoard?.artworks,
     serverBoard,
     serverBoardPartCount,

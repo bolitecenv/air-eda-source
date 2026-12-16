@@ -108,7 +108,9 @@ const PourSpokes = memo(function PourSpokes({ items, color, solid }: {
     width={spoke.w} height={spoke.h} fill={color} fillOpacity={solid ? 1 : 0.9} />)}</>;
 });
 
+import {ink, type ColorSilk} from '../colorSilk';
 type Options = {
+  palette?: ColorSilk|null;
   controller: BoardView;
   project: PcbControllerParams['project'];
   partText: PartTextVisibility;
@@ -127,7 +129,7 @@ type Options = {
 const emptyIds: ReadonlySet<string> = new Set();
 
 /** Memoized board artwork. Pointer previews and edit handles remain in the workspace. */
-export function usePcbBoardLayers({ controller, project, partText, activeSide, hoveredPinNumber, cursorScale, minLabelSize, box, gpu, transparent, focusLayer }: Options) {
+export function usePcbBoardLayers({ palette, controller, project, partText, activeSide, hoveredPinNumber, cursorScale, minLabelSize, box, gpu, transparent, focusLayer }: Options) {
   const labelText = useLabel();
   const fade = (layer: string) => layerOpacity(focusLayer, layer);
   const displayLayer = focusLayer ?? controller.activeLayer;
@@ -950,7 +952,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                 {controller.texts.filter((text)=>isEditableText(text) && !text.hidden && controller.visibleLayers.has(textLayerId(text.layer))).map((text)=>(
                   <g key={text.id} className={`pcb-board-text${isItemSelected('text',text.id) ? ' pcb-board-text-selected pcb-graphic-selected' : ''}`} data-selected={isItemSelected('text',text.id) || undefined} data-text-id={text.id} opacity={fade(textLayerId(text.layer))} data-layer={text.layer}>
                     <title>{text.shown_text}</title>
-                    {text.strokes.map((stroke,i)=><polyline key={i} points={stroke.points.map(([x,y])=>`${x},${y}`).join(' ')} fill="none" stroke={layerColor(textLayerId(text.layer))} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" />)}
+                    {text.strokes.map((stroke,i)=><polyline key={i} points={stroke.points.map(([x,y])=>`${x},${y}`).join(' ')} fill="none" stroke={palette && text.layer.endsWith('silkscreen') ? ink(palette,text.layer==='back_silkscreen'?'back':'front',text.id) : layerColor(textLayerId(text.layer))} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" />)}
                   </g>
                 ))}
 
@@ -972,7 +974,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
                       data-side={stroke.side}
                       points={stroke.points.map(([x, y]) => `${x},${y}`).join(' ')}
                       fill="none"
-                      stroke={stroke.side === 'back' ? layerColor('silkscreen_back') : layerColor('silkscreen')}
+                      stroke={palette ? ink(palette,stroke.side,stroke.partId) : stroke.side === 'back' ? layerColor('silkscreen_back') : layerColor('silkscreen')}
                       strokeWidth={stroke.width}
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -982,7 +984,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
 
                 {authoredSilk.filter(item => controller.visibleLayers.has(item.layer)).map(item => (
                   <path key={`authored-silk-${item.id}`} d={traceCommand(item)} fill="none"
-                    stroke={layerColor(item.layer)} strokeWidth={item.width} strokeLinecap="round"
+                    stroke={palette ? ink(palette,item.layer==='silkscreen_back'?'back':'front',item.id) : layerColor(item.layer)} strokeWidth={item.width} strokeLinecap="round"
                     data-graphic-id={item.id} opacity={fade(item.layer)}
                     data-selected={isItemSelected('drawing', item.id) || undefined}
                     className={isItemSelected('drawing', item.id) ? 'pcb-segment-selected pcb-graphic-selected' : undefined} />
@@ -991,7 +993,7 @@ export function usePcbBoardLayers({ controller, project, partText, activeSide, h
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [
-    focusLayer, viaArt, controller.selected, controller.selectedItems, controller.parts, controller.texts,
+    palette, focusLayer, viaArt, controller.selected, controller.selectedItems, controller.parts, controller.texts,
     controller.silkRenderLive, controller.visibleLayers, controller.getPartFootprintGeometry,
     controller.partSides, authoredSilk, authoredSilkIds, hiddenPartKeys,
   ]);

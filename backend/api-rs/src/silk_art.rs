@@ -23,6 +23,8 @@ pub(super) struct Request {
     artwork: Value,
     #[serde(default)]
     compact: bool,
+    #[serde(default)]
+    include_copper: bool,
 }
 fn rect(x: f64, y: f64, w: f64, h: f64) -> Shapes {
     vec![vec![vec![
@@ -170,6 +172,10 @@ fn convert(a: &BoardArtwork) -> Res<(Shapes, f64, f64)> {
             "<foreignobject",
             "@import",
             "<pattern",
+            "<animate",
+            "<set ",
+            "<filter",
+            "@keyframes",
             "<use",
         ]
         .iter()
@@ -187,6 +193,19 @@ fn convert(a: &BoardArtwork) -> Res<(Shapes, f64, f64)> {
         let w = tree.size().width() as f64;
         let h = tree.size().height() as f64;
         let scale = 1000. / w.max(h);
+        if a.original_color {
+            let mut pixels =
+                resvg::tiny_skia::Pixmap::new((w * scale).ceil() as u32, (h * scale).ceil() as u32)
+                    .ok_or("Invalid image")?;
+            resvg::render(
+                &tree,
+                resvg::tiny_skia::Transform::from_scale(scale as f32, scale as f32),
+                &mut pixels.as_mut(),
+            );
+            let img = image::RgbaImage::from_raw(pixels.width(), pixels.height(), pixels.take())
+                .ok_or("Invalid image")?;
+            return raster(&img, a);
+        }
         let mut result = vec![];
         vector(tree.root(), scale, a, &mut result, &mut 100_000)?;
         let bounds = rect(0., 0., w * scale, h * scale);
@@ -215,12 +234,21 @@ fn convert(a: &BoardArtwork) -> Res<(Shapes, f64, f64)> {
     } else {
         decoded.into_rgba8()
     };
+    raster(&img, a)
+}
+fn raster(img: &image::RgbaImage, a: &BoardArtwork) -> Res<(Shapes, f64, f64)> {
     let (w, h) = img.dimensions();
     let mut runs = vec![];
     for (y, row) in img.rows().enumerate() {
         let mut start = None;
         for (x, on) in row
-            .map(|p| p[3] >= 128 && ink([p[0], p[1], p[2]], a.threshold, a.invert))
+            .map(|p| {
+                if a.original_color {
+                    p[3] > 0
+                } else {
+                    p[3] >= 128 && ink([p[0], p[1], p[2]], a.threshold, a.invert)
+                }
+            })
             .chain([false])
             .enumerate()
         {
@@ -383,6 +411,75 @@ pub(crate) fn free_center(r: &Rules, reserved: &[[f64; 4]], w: f64, h: f64) -> R
     Err("No free rectangle found; reduce size".into())
 }
 
+// EasyEDA solid fills accept one contour. Decompose holes on the same integer
+// grid used by Gerber, without relying on the editor's cached flood or outlines.
+fn transfer_polygons(
+    shape: &i_overlay::i_shape::int::shape::IntShape<i64>,
+) -> Res<Vec<Vec<[i64; 2]>>> {
+    use crate::common::pour_geometry::contour_area2;
+    let outer = shape.first().ok_or("Missing pour contour")?;
+    if shape.len() == 1 {
+        return Ok(vec![outer.iter().map(|v| [v.x, v.y]).collect()]);
+    }
+    let points: Vec<_> = shape.iter().flatten().copied().collect();
+    let coords: Vec<_> = points
+        .iter()
+        .flat_map(|p| [p.x as f64, p.y as f64])
+        .collect();
+    let holes: Vec<_> = shape
+        .iter()
+        .take(shape.len() - 1)
+        .scan(0, |n, ring| {
+            *n += ring.len();
+            Some(*n)
+        })
+        .collect();
+    let indices = earcutr::earcut(&coords, &holes, 2).map_err(|e| e.to_string())?;
+    let expected = contour_area2(outer).abs()
+        - shape[1..]
+            .iter()
+            .map(|ring| contour_area2(ring).abs())
+            .sum::<i128>();
+    let mut area = 0;
+    let mut result = Vec::new();
+    for t in indices.chunks_exact(3) {
+        let triangle = [points[t[0]], points[t[1]], points[t[2]]];
+        let size = contour_area2(&triangle).abs();
+        if size > 0 {
+            area += size;
+            result.push(triangle.iter().map(|v| [v.x, v.y]).collect());
+        }
+    }
+    if expected <= 0 || area != expected {
+        return Err("Incomplete copper fill".into());
+    }
+    Ok(result)
+}
+
+fn transfer_pours(
+    p: &Project,
+    lib: &std::collections::HashMap<String, crate::ComponentFootprint>,
+    [ox, oy]: [f64; 2],
+) -> Res<Vec<Value>> {
+    use crate::common::pour_geometry::filled_pour_shapes;
+    if p.board.zones.is_empty() {
+        return Ok(Vec::new());
+    }
+    let model = board_engine_rs::board::build_board_render_model(p, lib);
+    let mut result = Vec::new();
+    for pour in model.pours {
+        if pour.fill_stale {
+            return Err("Stale copper fill".into());
+        }
+        let mut polygons = Vec::new();
+        for shape in filled_pour_shapes(&pour, &|x| (x - ox) / 10., &|y| (oy - y) / 10.) {
+            polygons.extend(transfer_polygons(&shape)?);
+        }
+        result.push(json!({"id":pour.id,"layer":pour.layer,"net":pour.net,"polygons":polygons}));
+    }
+    Ok(result)
+}
+
 fn prepare(
     p: &Project,
     lib: &std::collections::HashMap<String, crate::ComponentFootprint>,
@@ -390,6 +487,30 @@ fn prepare(
     stamp: &str,
 ) -> Res<(Value, Option<Vec<BoardArtwork>>)> {
     let b = &p.board;
+    if req.action == "registration" {
+        let color = b.color_silk.as_ref().ok_or("Color printing is disabled")?;
+        let profile = board_engine_rs::common::geometry::board_outline_polygon(b)
+            .ok_or("Missing closed outline")?;
+        let mask = build_project_mask(p, lib, &resolve_board_pads(p, lib));
+        let origin = crate::export::silk_registration_origin(p, lib);
+        let pours = if req.include_copper {
+            Some(transfer_pours(p, lib, origin)?)
+        } else {
+            None
+        };
+        return Ok((
+            json!({
+                "copper_polygons_01um": pours,
+                "profile": profile,
+                "origin": origin,
+                "layers": b.layer_count,
+                "problems": color.problems(b.layer_count),
+                "issues": check(p, &mask),
+                "direct_color_submission": false
+            }),
+            None,
+        ));
+    }
     let mut arts = b.artworks.clone();
     let idx = req
         .id
@@ -412,7 +533,7 @@ fn prepare(
     let mask = build_project_mask(p, lib, &pads);
     if req.action == "check" {
         return Ok((
-            json!({"issues":check(p,&mask),"items":b.artworks.iter().map(|a|json!({"id":a.id,"name":a.name,"side":a.side,"x":a.x,"y":a.y,"width":a.width,"height":a.height,"rotation":a.rotation,"locked":a.locked})).collect::<Vec<_>>()}),
+            json!({"color_silk":b.color_silk,"layers":b.layer_count,"color_problems":b.color_silk.as_ref().map(|s|s.problems(b.layer_count)),"direct_color_submission":false,"issues":check(p,&mask),"items":b.artworks.iter().map(|a|json!({"id":a.id,"name":a.name,"side":a.side,"original_color":a.original_color,"x":a.x,"y":a.y,"width":a.width,"height":a.height,"rotation":a.rotation,"locked":a.locked})).collect::<Vec<_>>()}),
             None,
         ));
     }
@@ -433,6 +554,9 @@ fn prepare(
     }
     opts["regions"] = json!([[[[0, 0], [1, 0], [0, 1]]]]);
     let mut a: BoardArtwork = serde_json::from_value(opts).map_err(|e| e.to_string())?;
+    if a.original_color && b.color_silk.is_none() {
+        return Err("Enable color silk first".into());
+    }
     if !a.valid() {
         return Err("Invalid size, side or image (maximum 3 MiB)".into());
     }
@@ -516,11 +640,23 @@ pub(super) async fn handle(
             )
         })?;
     let rev = crate::project_revision(&p).to_string();
-    if matches!(req.action.as_str(), "import" | "update" | "remove")
-        && req.expected_revision.as_ref() != Some(&rev)
+    if matches!(
+        req.action.as_str(),
+        "import" | "update" | "remove" | "color"
+    ) && req.expected_revision.as_ref() != Some(&rev)
     {
         return Err(stale());
     }
+    let color = if req.action == "color" {
+        let settings: Option<core_rs::model::ColorSilk> =
+            serde_json::from_value(req.artwork.clone()).map_err(|e| err(e.to_string()))?;
+        if settings.is_none() && p.board.artworks.iter().any(|a| a.original_color) {
+            return Err(err("Convert color images before disabling color".into()));
+        }
+        Some(ChangeSetOperation::SetColorSilk { settings })
+    } else {
+        None
+    };
     let lib = state.project_footprints(&p).await;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -529,12 +665,18 @@ pub(super) async fn handle(
         .to_string();
     let token = stamp.clone();
     let compact = req.compact;
-    let (mut report, edit) = tokio::task::spawn_blocking(move || prepare(&p, &lib, &req, &token))
-        .await
-        .map_err(|e| err(e.to_string()))?
-        .map_err(err)?;
+    let (mut report, edit) = if color.is_some() {
+        (json!({}), None)
+    } else {
+        tokio::task::spawn_blocking(move || prepare(&p, &lib, &req, &token))
+            .await
+            .map_err(|e| err(e.to_string()))?
+            .map_err(err)?
+    };
     report["revision"] = json!(rev);
-    if let Some(artworks) = edit {
+    if let Some(op) =
+        color.or_else(|| edit.map(|artworks| ChangeSetOperation::SetBoardArtworks { artworks }))
+    {
         let mut projects = state.projects.write().await;
         let project = projects.get_mut(&id).ok_or_else(stale)?;
         if crate::project_revision(project).to_string() != rev {
@@ -545,7 +687,7 @@ pub(super) async fn handle(
             author: "pcb-artwork".into(),
             rationale: Some("Silkscreen artwork".into()),
             created_at: String::new(),
-            operations: vec![ChangeSetOperation::SetBoardArtworks { artworks }],
+            operations: vec![op],
         };
         let new_rev = apply_changeset_to_project(&state, &id, project, &cs)
             .await
@@ -561,8 +703,40 @@ pub(super) async fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn color_transfer_keeps_both_clearances_empty() {
+        use i_overlay::i_float::int::point::IntPoint;
+        let rect = |x, y, r, b| {
+            vec![
+                IntPoint::new(x, y),
+                IntPoint::new(r, y),
+                IntPoint::new(r, b),
+                IntPoint::new(x, b),
+            ]
+        };
+        let polygons = transfer_polygons(&vec![
+            rect(0, 0, 100, 100),
+            rect(10, 10, 30, 40),
+            rect(60, 50, 90, 80),
+        ])
+        .unwrap();
+        let mut area = 0;
+        for triangle in polygons {
+            assert_eq!(triangle.len(), 3);
+            let cross = |a: [i64; 2], b: [i64; 2], p: [i64; 2]| {
+                (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+            };
+            area += cross(triangle[0], triangle[1], triangle[2]).abs();
+            for center in [[20, 25], [75, 65]] {
+                let sides = [0, 1, 2].map(|i| cross(triangle[i], triangle[(i + 1) % 3], center));
+                assert!(sides.iter().any(|v| *v < 0) && sides.iter().any(|v| *v > 0));
+            }
+        }
+        assert_eq!(area, 2 * (10000 - 600 - 900));
+    }
     fn art(mime: &str, bytes: &[u8]) -> BoardArtwork {
         BoardArtwork {
+            original_color: false,
             id: "test".into(),
             name: "Mark".into(),
             side: "front".into(),
@@ -580,6 +754,33 @@ mod tests {
             regions: vec![],
         }
     }
+    #[test]
+    fn color_uses_opacity_not_luminance() {
+        let mut a=art("svg+xml",br##"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="6"><defs><linearGradient id="g"><stop stop-color="#fff"/><stop offset="1" stop-color="#ff0"/></linearGradient></defs><rect width="6" height="6" fill="url(#g)"/></svg>"##);
+        a.original_color = true;
+        let (s, w, h) = convert(&a).unwrap();
+        let front = place(&s, &a, w, h);
+        assert!((area(&front) - 50.).abs() < 0.1);
+        a.side = "back".into();
+        assert!(bbox(&place(&s, &a, w, h))[0] >= 99.9);
+        assert!(bbox(&front)[2] <= 100.1);
+    }
+
+    #[test]
+    fn color_requirements_and_legacy_serialization() {
+        let mut p = Project::new("proof");
+        assert!(!p.board.needs_color_print());
+        assert!(json!(p.board).get("color_silk").is_none());
+        let mut s:core_rs::model::ColorSilk=serde_json::from_value(json!({"front":{"base":"#123456","ink":"#ffffff"},"back":{"base":"#ffffff","ink":"#112233"},"overrides":{},"mask":"white","finish":"enig","outer_oz":1})).unwrap();
+        assert!(s.problems(4).is_empty());
+        assert_eq!(s.problems(8), vec!["layers"]);
+        s.front.ink = "url(http://example.org)".into();
+        assert!(!s.valid());
+        p.board.color_silk = Some(s);
+        assert!(p.board.needs_color_print());
+        assert!(check(&p, &[]).iter().any(|i| i.code == "BOARD_COLOR_SILK"));
+    }
+
     #[test]
     fn vector_hole_and_back_mirror() {
         let mut a=art("svg+xml",br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path fill-rule="evenodd" d="M0 0H4V10H0Z M1 1H3V3H1Z"/></svg>"#);
@@ -620,6 +821,13 @@ mod tests {
             let (s, w, h) = convert(&a).unwrap();
             let ink = area(&place(&s, &a, w, h));
             assert!((ink - 50.).abs() < 0.1, "{mime}: {ink}");
+            let color = BoardArtwork {
+                original_color: true,
+                ..a
+            };
+            let (s, w, h) = convert(&color).unwrap();
+            let expected = if mime == "jpeg" { 100. } else { 50. };
+            assert!((area(&place(&s, &color, w, h)) - expected).abs() < 0.1);
         }
     }
     #[test]

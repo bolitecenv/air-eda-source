@@ -92,6 +92,7 @@ type MaskScope = {
 type Report = {
   profile: string;
   input_sha256: string;
+  color_silk_problems?: string[];
   notes: string[];
   sample_limit_per_layer: number;
   dedicated_mask_graphics: number;
@@ -272,6 +273,9 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
       {report ? (
         <>
           <div className="pcb-dfm-top-fixed">
+          {report.color_silk_problems && <div className="pcb-dfm-error" role="status">
+            <strong>{uiText('silk.title')}</strong> {report.color_silk_problems.map(k=>uiText(`silk.${k}`)).join(' ')} {uiText('silk.hold')}
+          </div>}
           {/* JLCDFM-style 3-band summary KPI strip */}
           <div className="pcb-dfm-kpi-strip" role="group" aria-label={uiText('ui.dfm_result_summary')}>
             <button
