@@ -92,8 +92,8 @@ async function checkRcSample(sampleFile, url) {
   await page.locator('.comp-ref').filter({ hasText: /^R1$/ }).click();
   await page.keyboard.press('e');
   const properties = page.getByRole('dialog', { name: /^(プロパティ|Properties) — R1$/ });
-  await expect(properties.getByLabel('Value')).toHaveValue('2k2');
-  await properties.getByLabel('Value').fill('4k7');
+  await expect(properties.getByLabel('値', { exact: true })).toHaveValue('2k2');
+  await properties.getByLabel('値', { exact: true }).fill('4k7');
   await properties.getByRole('button', { name: '適用' }).click();
   await expect(page.locator('svg.cad-canvas')).toContainText('4k7');
 
