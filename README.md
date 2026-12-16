@@ -8,7 +8,7 @@
 
 [Website](https://bolitecenv.github.io/air-eda-source/en/) · [Docs](https://bolitecenv.github.io/air-eda-source/en/docs/overview/) · [Releases](https://github.com/bolitecenv/air-eda-source/releases) · [日本語](README.ja.md)
 
-[![Status: LTS](https://img.shields.io/badge/status-LTS-1b4d3e?style=flat-square)](https://github.com/bolitecenv/air-eda-source/releases)
+[![Status: Stable](https://img.shields.io/badge/status-stable-1b4d3e?style=flat-square)](https://github.com/bolitecenv/air-eda-source/releases)
 [![Built in Rust](https://img.shields.io/badge/built%20in-Rust%20%2B%20WASM-343e39?style=flat-square)](backend/Cargo.toml)
 [![License: Source-Available](https://img.shields.io/badge/license-source--available-b4622a?style=flat-square)](LICENSE)
 
@@ -22,7 +22,7 @@
 
 Schematic, multi-layer PCB, 3D view, SPICE simulation, DC/thermal/3D FDTD solvers, DRC/JLCDFM, and 3D STEP export in one local app. No external solvers. Runs offline and keeps projects on your machine.
 
-> **v0.1.50 LTS** — Features and file formats may evolve. macOS packages are Developer ID signed and notarized; Windows installers are not yet publisher-signed.
+> **v0.2.0** — Features and file formats may evolve. macOS packages are Developer ID signed and notarized; Windows installers are not yet publisher-signed.
 
 ## Architecture
 

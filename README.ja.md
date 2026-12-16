@@ -8,7 +8,7 @@
 
 [紹介ページ](https://bolitecenv.github.io/air-eda-source/) · [ドキュメント](https://bolitecenv.github.io/air-eda-source/docs/overview/) · [リリース](https://github.com/bolitecenv/air-eda-source/releases) · [English](README.md)
 
-[![Status: LTS](https://img.shields.io/badge/status-LTS-1b4d3e?style=flat-square)](https://github.com/bolitecenv/air-eda-source/releases)
+[![Status: Stable](https://img.shields.io/badge/status-stable-1b4d3e?style=flat-square)](https://github.com/bolitecenv/air-eda-source/releases)
 [![Built in Rust](https://img.shields.io/badge/built%20in-Rust%20%2B%20WASM-343e39?style=flat-square)](backend/Cargo.toml)
 [![License: Source-Available](https://img.shields.io/badge/license-source--available-b4622a?style=flat-square)](LICENSE)
 
@@ -22,7 +22,7 @@
 
 回路図、多層 PCB、3D ビュー、SPICE 回路シミュレーション、DC・熱・3D FDTD 電磁界解析、DRC・JLCDFM、3D STEP 出力をひとつのアプリに収めたローカル EDA です。外部ソルバー不要、オフライン動作、データは手元の PC に残ります。
 
-> **長期サポート版（`v0.1.50 LTS`）** — 機能や保存形式は変わることがあります。macOS 版は Developer ID 署名・公証済みですが、Windows 版インストーラーは未署名です。
+> **安定版（`v0.2.0`）** — 機能や保存形式は変わることがあります。macOS 版は Developer ID 署名・公証済みですが、Windows 版インストーラーは未署名です。
 
 ## アーキテクチャ
 
