@@ -12,6 +12,8 @@
 [![Built in Rust](https://img.shields.io/badge/built%20in-Rust%20%2B%20WASM-343e39?style=flat-square)](backend/Cargo.toml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-247452?style=flat-square)](LICENSE)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-bolitecenv-air-eda-source-af73ff87/badge.svg)](https://www.tensorblock.co/mcp/servers/github-bolitecenv-air-eda-source-af73ff87)
+
 **[Watch the QRB2210 SMARC Board demo](https://bolitecenv.github.io/air-eda-source/en/#hero-showcase)**
 
 <a href="https://bolitecenv.github.io/air-eda-source/en/#hero-showcase"><img src="site/public/images/qrb-board.webp" alt="Watch the eight-layer QRB2210 SMARC Board in AIR-eda" width="820" /></a>
