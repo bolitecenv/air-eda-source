@@ -12,17 +12,40 @@
 [![Built in Rust](https://img.shields.io/badge/built%20in-Rust%20%2B%20WASM-343e39?style=flat-square)](backend/Cargo.toml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-247452?style=flat-square)](LICENSE)
 
-<br />
+**[Watch the QRB2210 SMARC Board demo](https://bolitecenv.github.io/air-eda-source/en/#hero-showcase)**
 
-<img src="site/public/images/hero-pcb-2d.webp" alt="AIR-eda 4-layer PCB layout editor" width="960" />
+<a href="https://bolitecenv.github.io/air-eda-source/en/#hero-showcase"><img src="site/public/images/qrb-board.webp" alt="Watch the eight-layer QRB2210 SMARC Board in AIR-eda" width="820" /></a>
 
 </div>
 
----
-
-Schematic, multi-layer PCB, 3D view, SPICE simulation, DC/thermal/3D FDTD solvers, DRC/JLCDFM, and 3D STEP export in one local app. No external solvers. Runs offline and keeps projects on your machine.
+AIR-eda brings schematic capture, PCB layout, 3D inspection and manufacturing exports into one local app. Run SPICE, DC, thermal and 3D FDTD simulations offline. Your projects and edit history stay on your machine.
 
 > **v0.2.0** — Features and file formats may evolve. macOS packages are Developer ID signed and notarized; Windows installers are not yet publisher-signed.
+
+## QRB2210 SMARC Board walkthrough
+
+Follow an eight-layer board across 18 schematic sheets. All three videos include English narration and captions.
+
+| Video | Length | What you'll see |
+| --- | ---: | --- |
+| [Board tour](https://bolitecenv.github.io/air-eda-source/videos/qrb-overview.mp4) | 0:40 | Navigate the sheet hierarchy, highlight copper layers and inspect the board in 3D. |
+| [Schematic, ERC and history](https://bolitecenv.github.io/air-eda-source/videos/qrb-schematic.mp4) | 1:32 | Place a capacitor on the reset sheet, wire both pins, run electrical checks and restore an earlier state. |
+| [PCB layout and manufacturing](https://bolitecenv.github.io/air-eda-source/videos/qrb-board.mp4) | 1:59 | Configure routing, run DRC, DFM and PCBA checks, then export Gerbers, drills, a BOM and placement data. |
+
+### Restore a wiring change
+
+[Jump to History at 1:01](https://bolitecenv.github.io/air-eda-source/videos/qrb-schematic.mp4#t=61.5) to see how to remove two wires while keeping the capacitor on a training copy.
+
+1. Select the grouped icon in **History** at the bottom of the editor. Open **Details** to review both connections.
+2. Select **Before this change** and review the restore scope. It includes all later edits, including manual and API changes.
+3. Choose **Restore this state**. The restore creates its own history entry. Returning to the state just before that entry brings both wires back.
+
+## Design and verification
+
+- **[Hierarchical schematics](https://bolitecenv.github.io/air-eda-source/en/docs/editors/)** — Pin the sheet navigator, search by reference and compare layout proposals before applying them. In v0.2.0, edits preserve hierarchical bus bit selections and PCB net assignments.
+- **[PCB layout and artwork](https://bolitecenv.github.io/air-eda-source/en/docs/editors/)** — Set bend radii and place silkscreen images on either side. Transfer supported two- and four-layer color designs to EasyEDA Pro. On six or more layers, color is for preview only.
+- **[Fabrication and assembly](https://bolitecenv.github.io/air-eda-source/en/docs/drc-jlcdfm/)** — DRC checks project rules. DFM compares the board with an approximate JLCPCB profile. PCBA flags issues such as unverified part orientations and paste openings. Export the fabrication ZIP, BOM and placement CSV separately.
+- **[AI edits and history](https://bolitecenv.github.io/air-eda-source/en/docs/workspace/)** — Turn on **Follow** to see where an agent is editing. Use [separate MCP sessions](https://bolitecenv.github.io/air-eda-source/en/docs/ai-mcp/) to divide work by board or net and review changes for conflicts before merging.
 
 ## Architecture
 
@@ -33,6 +56,8 @@ Schematic, multi-layer PCB, 3D view, SPICE simulation, DC/thermal/3D FDTD solver
 | 3D View (Pure-Rust STEP + KiCad 3D) | Built-in SPICE Simulation |
 | :---: | :---: |
 | <img src="site/public/images/hero-pcb-3d.webp" alt="AIR-eda 3D view" width="460" /> | <img src="site/public/images/circuit-sim-waveform.webp" alt="Built-in SPICE AC sweep" width="460" /> |
+| **PCB editor** | **Edit history** |
+| <img src="site/public/images/hero-pcb-2d.webp" alt="PCB layout" width="460" /> | <img src="site/public/images/qrb-history.webp" alt="History of wiring changes to the reset switch" width="460" /> |
 | **JLCPCB DFM Check** | **ECAD × MCAD (SolidCraft × AIR-eda)** |
 | <img src="site/public/images/jlcdfm-check.webp" alt="JLCPCB DFM Check" width="460" /> | <img src="site/public/images/solidcraft-collab.webp" alt="SolidCraft and AIR-eda" width="460" /> |
 
@@ -106,7 +131,7 @@ bash scripts/test-projects.sh
 | --- | --- |
 | **Getting Started** | [Overview](https://bolitecenv.github.io/air-eda-source/en/docs/overview/) · [Installation](https://bolitecenv.github.io/air-eda-source/en/docs/installation/) · [Quickstart](https://bolitecenv.github.io/air-eda-source/en/docs/quickstart/) |
 | **Design & Libraries** | [Schematic / PCB / 3D](https://bolitecenv.github.io/air-eda-source/en/docs/editors/) · [KiCad Libraries](https://bolitecenv.github.io/air-eda-source/en/docs/libraries/) · [Local & Git Sync](https://bolitecenv.github.io/air-eda-source/en/docs/workspace/) |
-| **Solvers & Verification** | [SPICE](https://bolitecenv.github.io/air-eda-source/en/docs/circuit-simulation/) · [DC / Thermal / 3D FDTD](https://bolitecenv.github.io/air-eda-source/en/docs/board-analysis/) · [DRC & JLCDFM](https://bolitecenv.github.io/air-eda-source/en/docs/drc-jlcdfm/) |
+| **Solvers & Verification** | [SPICE](https://bolitecenv.github.io/air-eda-source/en/docs/circuit-simulation/) · [DC / Thermal / 3D FDTD](https://bolitecenv.github.io/air-eda-source/en/docs/board-analysis/) · [DRC, DFM & PCBA](https://bolitecenv.github.io/air-eda-source/en/docs/drc-jlcdfm/) |
 | **Fabrication** | [Manufacturing profiles and submission checks (Japanese)](docs/fabrication-profiles.md) |
 | **CAD & Samples** | [SolidCraft Co-Design](https://bolitecenv.github.io/air-eda-source/en/docs/cad-collaboration/) · [Sample ZIPs](https://bolitecenv.github.io/air-eda-source/en/docs/samples/) · [Interactive RF Viewer](https://bolitecenv.github.io/air-eda-source/en/#analysis) |
 
