@@ -42,6 +42,7 @@ const RETRY_AFTER_SECONDS: u64 = 30;
 /// search. Tuning one trace (`length-tune`) is bounded and also confirms an
 /// edit made in the editor, so it is not among them.
 const SEARCHES: &[&str] = &[
+    "/agents/preview",
     "/autoroute",
     "/autoroute/match-lengths",
     "/autoroute/match-diff-pairs",
@@ -121,6 +122,45 @@ impl Default for ServerLoad {
     }
 }
 
+// Reserve room for the editor. These are admission estimates, not RSS limits.
+fn local_slots() -> usize {
+    let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+    let budget = std::env::var("AIR_EDA_COMPUTE_MEMORY_MB")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|v| *v > 0);
+    #[cfg(target_os = "linux")]
+    let total = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("MemTotal:"))?
+                .split_whitespace()
+                .nth(1)?
+                .parse::<usize>()
+                .ok()
+        })
+        .map(|kb| kb / 1024);
+    #[cfg(target_os = "macos")]
+    let total = std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "hw.memsize"])
+        .output()
+        .ok()
+        .and_then(|o| {
+            String::from_utf8(o.stdout)
+                .ok()?
+                .trim()
+                .parse::<usize>()
+                .ok()
+        })
+        .map(|b| b / 1048576);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let total: Option<usize> = None;
+    (cpus / 2)
+        .min(budget.unwrap_or(total.unwrap_or(12288) / 2) / 3072)
+        .clamp(1, 4)
+}
+
 impl ServerLoad {
     /// `slots == 0` admits every search.
     pub(crate) fn new(slots: usize) -> Self {
@@ -132,8 +172,12 @@ impl ServerLoad {
         }
     }
 
+    pub(crate) fn capacity(&self) -> serde_json::Value {
+        serde_json::json!({"limit":self.slot_count,"free":self.slots.as_ref().map(|s|s.available_permits())})
+    }
+
     /// `AIR_EDA_COMPUTE_SLOTS` (0 = no limit); in hosted mode it defaults
-    /// to a small number, locally to no limit.
+    /// to a small number, locally to an estimate from CPU and memory.
     pub(crate) fn from_env(hosted: bool) -> Self {
         let slots = match std::env::var("AIR_EDA_COMPUTE_SLOTS") {
             Ok(raw) => raw.trim().parse::<usize>().unwrap_or_else(|_| {
@@ -141,11 +185,11 @@ impl ServerLoad {
                 if hosted {
                     HOSTED_SLOTS
                 } else {
-                    0
+                    local_slots()
                 }
             }),
             Err(_) if hosted => HOSTED_SLOTS,
-            Err(_) => 0,
+            Err(_) => local_slots(),
         };
         if slots > 0 {
             tracing::info!("search slots: {slots}");
@@ -335,7 +379,13 @@ fn cpu_seconds() -> f64 {
     let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
     // SAFETY: the pseudo-handle is for this process and the four outputs are writable.
     let ok = unsafe {
-        GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user)
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut created,
+            &mut exited,
+            &mut kernel,
+            &mut user,
+        )
     };
     if ok == 0 {
         return 0.0;

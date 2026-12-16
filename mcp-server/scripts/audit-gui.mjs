@@ -79,7 +79,7 @@ out.push(
   "パスは /api/v1 からの相対表記。同一パスの各 HTTP メソッドを併記。内部処理、ストリームや補助 API も含む。",
   "",
 );
-for (const path of ["design_routes", "local/kicad_library", "local/project_folders"]) {
+for (const path of ["design_routes", "local/kicad_library", "local/project_folders", "local/agents"]) {
   const src = read("backend/api-rs/src/" + path + ".rs");
   const routes = new Map();
   for (const part of src.split(/\.route\s*\(/).slice(1)) {

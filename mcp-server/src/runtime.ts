@@ -1,3 +1,8 @@
+import {guardRequest,registerAgentTools,startSession} from "./agentSessions.js";
+export {registerAgentTools};
+export function startAgentSession(base:string) {
+  return startSession((path,init)=>sendLocal(base,base+path,init));
+}
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -42,6 +47,10 @@ function readLiveDesktopOrigin(statePath: string): string | null {
 }
 
 export async function fetchApi(base: string, url: string, init?: RequestInit): Promise<Response> {
+  return sendLocal(base,url,guardRequest(base,url,init));
+}
+
+async function sendLocal(base:string,url:string,init?:RequestInit) {
   const configuredState = process.env.AIR_EDA_DESKTOP_STATE?.trim();
   let targetUrl = url;
   if (configuredState && url.startsWith(base)) {

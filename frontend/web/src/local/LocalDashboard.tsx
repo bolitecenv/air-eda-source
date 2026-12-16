@@ -1,3 +1,4 @@
+import { AgentMonitor } from "./AgentMonitor";
 import type { ViaInPadPlan } from '../pcb/usePcbDesignRules';
 import { ProfileFields, ViaPlanField } from '../pcb/panels/Fabrication';
 import { initialProfile, type Profile } from '../pcb/fabrication';
@@ -348,6 +349,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       <header className="ws-page-heading"><h1>{section === 'local' ? t('ローカルプロジェクト', 'Local projects') : sections[section]}</h1>
         {section === 'local' && !firstLaunch && <div className="home-actions">{projectActions}</div>}
       </header>
+      {section === "local" && projects && <AgentMonitor projects={projects} onOpen={onOpen} />}
       {section === 'team' && cloud.connected && teams.length > 0 && <label>表示するチーム
         <select value={teamId} disabled={busy} onChange={e => setTeamId(e.target.value)}>
           {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}

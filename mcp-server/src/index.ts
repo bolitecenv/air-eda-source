@@ -35,6 +35,7 @@ import {
 } from "./apiClient.js";
 import { assertNoImplicitBoardIdReplacement, hasBoardObjectAdditions } from "./boardIdGuard.js";
 import { readSchematicSheet, schematicSvg, schematicPng } from "./schematicRender.js";
+import * as runtime from "./runtime.js";
 import { localFiles } from "./runtime.js";
 import { inspectTuning } from "./tuningGeometry.js";
 import { openBundle, stageSkills } from "./skillBundle.js";
@@ -139,6 +140,7 @@ Skill revision ${bundle.revision}. Use list_skills and read_skill when resources
 registerSkills(server, skills, bundle.assertCurrent);
 registerWorkflowPrompts(server);
 registerEditorTools(server);
+(runtime as {registerAgentTools?:(s:McpServer)=>void}).registerAgentTools?.(server);
 
 // ── result helpers ─────────────────────────────────────────────────
 
@@ -4453,6 +4455,7 @@ return server;
 // ── boot ────────────────────────────────────────────────────────────
 
 async function main() {
+  await (runtime as {startAgentSession?:(base:string)=>Promise<void>}).startAgentSession?.(API_BASE);
   const transport = new StdioServerTransport();
   await createServer().connect(transport);
   // stderr is safe for logs; stdout is reserved for the MCP protocol.

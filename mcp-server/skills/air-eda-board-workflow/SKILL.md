@@ -5,6 +5,8 @@ description: Take a board from idea to fabrication files in AIR-eda through six 
 
 # AIR-eda board workflow
 
+For concurrent design workers read skill://air-eda-parallel-design/SKILL.md before editing. Use a separate local MCP connection for each assignment.
+
 For QRB2210 or SMARC processor modules, start with skill://air-eda-qrb2210/SKILL.md.
 Read the relevant guides below on demand. Tool-only hosts can call `list_skills` and
 `read_skill` with the skill name or URI. Use the current revision and reconnect

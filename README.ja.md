@@ -46,6 +46,8 @@
 
 [GUI と MCP の機能比較・PCB 文字の操作例](docs/gui-mcp-parity.md) · [公開ツール一覧](docs/gui-mcp-inventory.md)
 
+[複数の MCP 接続による並列基板設計](docs/parallel-design.md) · [Agent Skill](mcp-server/skills/air-eda-parallel-design/SKILL.md)
+
 ## ダウンロード
 
 解析ソルバーと MCP ランタイム同梱のデスクトップ版を **[GitHub Releases](https://github.com/bolitecenv/air-eda-source/releases)** から入手できます。

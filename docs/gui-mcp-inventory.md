@@ -10,7 +10,7 @@
 - ToolMode (10) `select` · `move` · `wire` · `delete` · `label` · `hierlabel` · `noconnect` · `rect` · `text` · `module`
 - Tool (9) `select` · `move` · `pin` · `pad` · `line` · `rect` · `circle` · `polygon` · `delete`
 
-## MCP tools/list (218)
+## MCP tools/list (223)
 
 ビルド済みサーバーに stdio で接続し、全ページを列挙。
 
@@ -22,6 +22,7 @@
 - arrange (2) `arrange_module_schematic` · `arrange_schematic`
 - auto (3) `auto_place_parts` · `auto_place_silkscreen` · `auto_route`
 - begin (1) `begin_project_activity`
+- bind (1) `bind_agent_project`
 - cancel (2) `cancel_analysis` · `cancel_autoroute`
 - check (2) `check_board_artwork` · `check_export_freshness`
 - compare (3) `compare_jlcdfm` · `compare_parts` · `compare_project_version`
@@ -43,19 +44,21 @@
 - import (2) `import_board_artwork` · `import_project_archive`
 - inspect (2) `inspect_board_region` · `inspect_length_tuning`
 - instantiate (1) `instantiate_module`
-- list (17) `list_analysis_extensions` · `list_analysis_results` · `list_board_texts` · `list_categories` · `list_design_rules_presets` · `list_diff_pair_constraints` · `list_editor_libraries` · `list_fabrication_profiles` · `list_feedback` · `list_footprint_models` · `list_missing_footprints` · `list_project_activity` · `list_project_versions` · `list_project_working_copies` · `list_projects` · `list_sheet_annotations` · `list_skills`
+- list (18) `list_agent_sessions` · `list_analysis_extensions` · `list_analysis_results` · `list_board_texts` · `list_categories` · `list_design_rules_presets` · `list_diff_pair_constraints` · `list_editor_libraries` · `list_fabrication_profiles` · `list_feedback` · `list_footprint_models` · `list_missing_footprints` · `list_project_activity` · `list_project_versions` · `list_project_working_copies` · `list_projects` · `list_sheet_annotations` · `list_skills`
 - load (1) `load_project`
 - match (1) `match_lengths`
+- merge (1) `merge_agent_changes`
 - move (3) `move_part` · `move_parts` · `move_refdes`
 - patch (1) `patch_module_layout`
 - place (2) `place_near_pin` · `place_part`
 - plan (1) `plan_bga_fanout`
-- preview (19) `preview_board_artwork` · `preview_board_changeset` · `preview_board_outline` · `preview_board_text` · `preview_bus_route` · `preview_bus_vias` · `preview_connected_drag` · `preview_diff_pair_route` · `preview_footprint_model` · `preview_length_smoothing` · `preview_mechanical_constraints` · `preview_module_extraction` · `preview_neck_repair` · `preview_part_move` · `preview_placement_autoroute` · `preview_pour_island_stitches` · `preview_project_activity_restore` · `preview_project_changeset` · `preview_symbol_units`
+- preview (20) `preview_agent_changes` · `preview_board_artwork` · `preview_board_changeset` · `preview_board_outline` · `preview_board_text` · `preview_bus_route` · `preview_bus_vias` · `preview_connected_drag` · `preview_diff_pair_route` · `preview_footprint_model` · `preview_length_smoothing` · `preview_mechanical_constraints` · `preview_module_extraction` · `preview_neck_repair` · `preview_part_move` · `preview_placement_autoroute` · `preview_pour_island_stitches` · `preview_project_activity_restore` · `preview_project_changeset` · `preview_symbol_units`
 - probe (1) `probe_board_route_geometry`
 - read (1) `read_skill`
 - record (1) `record_part_evidence`
 - redo (1) `redo_project_edit`
 - reflow (1) `reflow_parts_into_outline`
+- release (1) `release_agent_project`
 - remove (11) `remove_board_artwork` · `remove_board_part` · `remove_board_text` · `remove_component` · `remove_diff_pair_constraint` · `remove_footprint_model` · `remove_module` · `remove_module_component` · `remove_module_instance` · `remove_module_port` · `remove_pour`
 - render (2) `render_board` · `render_schematic`
 - replace (2) `replace_module_component_part` · `replace_part`
@@ -328,3 +331,12 @@ Rust enum 由来。復元専用操作、全件置換、追加の検証が必要�
 - `GET/DELETE projects/:id/folder`
 - `POST projects/:id/folder/link`
 - `POST projects/:id/folder/sync`
+
+### local/agents (6)
+
+- `GET agent-sessions`
+- `POST projects/:id/agents/bind`
+- `POST projects/:id/agents/ping`
+- `POST projects/:id/agents/release`
+- `POST projects/:id/agents/preview`
+- `POST/GET projects/:id/agents/merge`

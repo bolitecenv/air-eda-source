@@ -141,6 +141,12 @@ pub(crate) async fn autoroute_project_handler(
     // Fresh progress slot for this run, so the editor can show "starting…".
     {
         let mut map = state.autoroute_progress.lock().unwrap();
+        if map.get(&id).is_some_and(|run| run.running) {
+            return (
+                StatusCode::CONFLICT,
+                Json(ErrorResponse { error: "An autoroute is already running for this project".into() }),
+            ).into_response();
+        }
         map.insert(
             id.clone(),
             AutorouteProgress {
@@ -487,6 +493,24 @@ pub(crate) async fn preview_tuning_smoothing(
     }
 }
 
+/// A background computation must never replace an intervening editor save.
+async fn publish_routing_edit(
+    state: &AppState,
+    id: &str,
+    baseline: u64,
+    mut project: Project,
+) -> Result<(), StatusCode> {
+    let mut projects = state.projects.write().await;
+    let current = projects.get_mut(id).filter(|p| crate::project_revision(p) == baseline)
+        .ok_or(StatusCode::CONFLICT)?;
+    if !state.store_project(&mut project) {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    *current = project;
+    state.announce_revision(current);
+    Ok(())
+}
+
 pub(crate) async fn match_lengths_handler(
     Path(id): Path<String>,
     State(state): State<AppState>,
@@ -513,6 +537,7 @@ pub(crate) async fn match_lengths_handler(
         )
             .into_response();
     };
+    let baseline = crate::project_revision(&project);
     let library = state.project_footprints(&project).await;
 
     let result = if req.as_ref().is_some_and(|r| r.bezier) {
@@ -536,15 +561,11 @@ pub(crate) async fn match_lengths_handler(
     } else {
         serde_json::json!(compute_match_lengths(&mut project, &library, &nets, target, tolerance))
     };
-    state.persist_project(&mut project);
-    {
-        let mut projects = state.projects.write().await;
-        if let Some(current) = projects.get_mut(&id) {
-            *current = project;
-        }
-    }
 
-    Json(result).into_response()
+    match publish_routing_edit(&state, &id, baseline, project).await {
+        Ok(()) => Json(result).into_response(),
+        Err(status) => (status, "Could not commit routing edit. Re-read the board.").into_response(),
+    }
 }
 
 /// One differential pair, resolved from the persisted net names.
@@ -560,8 +581,7 @@ pub(crate) async fn match_diff_pairs_handler(
             "offset must be finite and tolerance must be finite and non-negative".to_string(),
         );
     }
-    let mut projects = state.projects.write().await;
-    let Some(project) = projects.get_mut(&id) else {
+    let Some(mut project) = state.projects.read().await.get(&id).cloned() else {
         return (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -570,13 +590,16 @@ pub(crate) async fn match_diff_pairs_handler(
         )
             .into_response();
     };
-    let library = state.project_footprints(project).await;
-    let result = match compute_diff_pairs(project, &library, request) {
+    let baseline = crate::project_revision(&project);
+    let library = state.project_footprints(&project).await;
+    let result = match compute_diff_pairs(&mut project, &library, request) {
         Ok(r) => r,
         Err(e) => return invalid_length_tune_response(e),
     };
-    state.persist_project(project);
-    Json(result).into_response()
+    match publish_routing_edit(&state, &id, baseline, project).await {
+        Ok(()) => Json(result).into_response(),
+        Err(status) => (status, "Could not commit routing edit. Re-read the board.").into_response(),
+    }
 }
 
 /// Intent for an interactive length-tuning gesture.  The coordinates are only
@@ -693,6 +716,12 @@ pub(crate) async fn fix_shorts_handler(
         )
             .into_response();
     };
+    if state.autoroute_progress.lock().unwrap().get(&id).is_some_and(|p| p.running) {
+        return (StatusCode::CONFLICT, Json(ErrorResponse {
+            error: "A routing job is already running for this project".into(),
+        })).into_response();
+    }
+    let baseline = crate::project_revision(&project);
     let library = state.project_footprints(&project).await;
 
     let reporter = ProgressReporter::new(Some(state.autoroute_progress.clone()), id.clone());
@@ -732,7 +761,6 @@ pub(crate) async fn fix_shorts_handler(
     }
 
     let rerouted_nets: Vec<String> = cluster.iter().cloned().collect();
-    let original_board = project.board.clone();
     let filter: BTreeSet<String> = cluster;
     autoroute_project(
         &mut project,
@@ -750,8 +778,15 @@ pub(crate) async fn fix_shorts_handler(
     let after_shorts = count_shorts(&project);
 
     let applied = after_shorts < before_shorts;
-    if !applied {
-        project.board = original_board; // revert: don't make it worse
+    if applied {
+        if let Err(status) = publish_routing_edit(&state, &id, baseline, project).await {
+            reporter.report(|p| {
+                p.running = false;
+                p.status = "error".into();
+                p.message = "Short repair discarded. Re-read the board.".into();
+            });
+            return (status, "Short repair discarded. Re-read the board.").into_response();
+        }
     }
     let final_shorts = if applied { after_shorts } else { before_shorts };
 
@@ -766,13 +801,6 @@ pub(crate) async fn fix_shorts_handler(
         );
     });
 
-    state.persist_project(&mut project);
-    {
-        let mut projects = state.projects.write().await;
-        if let Some(current) = projects.get_mut(&id) {
-            *current = project;
-        }
-    }
 
     (
         StatusCode::OK,

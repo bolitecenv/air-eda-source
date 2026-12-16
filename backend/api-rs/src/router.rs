@@ -1,7 +1,9 @@
+#[path = "local/agents.rs"]
+mod agents;
 use crate::AppState;
-use axum::{middleware, Router};
 #[cfg(feature = "local-web")]
 use axum::routing::get;
+use axum::{middleware, Router};
 
 pub(crate) fn workspace_router(state: AppState) -> Router {
     let router = build_router();
@@ -21,5 +23,5 @@ pub(crate) fn build_router() -> Router<AppState> {
     let router = Router::new();
     let router = router.merge(crate::kicad_library::routes());
     let router = router.merge(crate::project_folders::routes());
-    crate::design_routes::mount(router)
+    agents::mount(crate::design_routes::mount(router))
 }

@@ -46,6 +46,8 @@ Schematic, multi-layer PCB, 3D view, SPICE simulation, DC/thermal/3D FDTD solver
 
 [GUI and MCP comparison with PCB text examples (Japanese)](docs/gui-mcp-parity.md) · [Tool inventory](docs/gui-mcp-inventory.md)
 
+[Parallel PCB design with local MCP clients (Japanese)](docs/parallel-design.md) · [Agent Skill](mcp-server/skills/air-eda-parallel-design/SKILL.md)
+
 ## Download
 
 Get the desktop installer (bundles local solvers + MCP runtime) from **[GitHub Releases](https://github.com/bolitecenv/air-eda-source/releases)**:

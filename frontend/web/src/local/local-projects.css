@@ -998,3 +998,17 @@
   color: var(--ws-blue); font-size: 12px; cursor: pointer;
 }
 .home-account-panel button:hover { text-decoration: underline; }
+
+.agent-monitor { margin: 0 0 24px; border-block: 1px solid var(--ws-line); font-size: 13px; }
+.agent-monitor header, .agent-row { display: flex; align-items: center; gap: 14px; padding: 10px 12px; }
+.agent-monitor header { justify-content: space-between; background: var(--ws-feature); }
+.agent-monitor span { color: var(--ws-muted); font-variant-numeric: tabular-nums; }
+.agent-row { display: grid; grid-template-columns: 1fr 2fr 1.4fr 1.6fr; border-top: 1px solid var(--ws-line); }
+.agent-row > * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-row button { color: var(--ws-blue); font: inherit; text-align: left; background: none; border: none; padding: 0; cursor: pointer; }
+.agent-row button:hover { text-decoration: underline; }
+.agent-row [data-busy="true"] { color: var(--ws-blue); font-weight: 650; }
+.agent-row [data-busy="true"]::before { content: "●"; margin-right: 6px; }
+@media (max-width: 850px) {
+  .agent-row { grid-template-columns: 1fr 1.6fr; gap: 6px; }
+}

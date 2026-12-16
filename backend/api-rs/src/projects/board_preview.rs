@@ -20,8 +20,7 @@ pub(crate) async fn preview_board_changeset(
     State(state): State<AppState>,
     Json(changeset): Json<ChangeSet>,
 ) -> impl IntoResponse {
-    let projects = state.projects.read().await;
-    let Some(project) = projects.get(&id) else {
+    let Some(snapshot) = state.projects.read().await.get(&id).cloned() else {
         return (
             StatusCode::NOT_FOUND,
             Json(ErrorResponse {
@@ -30,6 +29,7 @@ pub(crate) async fn preview_board_changeset(
         )
             .into_response();
     };
+    let project = &snapshot;
     let library = state.project_footprints(project).await;
     match preview_board_changeset_for_project(project, &library, &state.paths.root, &changeset) {
         Ok(mut response) => {

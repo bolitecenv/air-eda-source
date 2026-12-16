@@ -443,32 +443,65 @@ pub(crate) async fn apply_project_changeset(
     State(state): State<AppState>,
     Json(changeset): Json<ChangeSet>,
 ) -> impl IntoResponse {
+    // Prepare on a private snapshot. The registry is shared only for lookup
+    // and publication, never for geometry or schematic reconstruction.
+    let Some(mut candidate) = state.projects.read().await.get(&id).cloned() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let worker = state.clone();
+    let prepared = tokio::task::spawn_blocking(move || {
+        let base = crate::project_revision(&candidate);
+        let before = prepare_changeset(&worker, &mut candidate, &changeset)?;
+        Ok::<_, String>((base, before, candidate, changeset))
+    })
+    .await;
+    let (base, before, mut candidate, changeset) = match prepared {
+        Ok(Ok(v)) => v,
+        Ok(Err(error)) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ErrorResponse { error }),
+            )
+                .into_response()
+        }
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
     let mut projects = state.projects.write().await;
     let Some(project) = projects.get_mut(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if crate::project_revision(project) != base {
         return (
-            StatusCode::NOT_FOUND,
+            StatusCode::CONFLICT,
             Json(ErrorResponse {
-                error: format!("project not found: {}", id),
+                error: "Project changed during edit. Re-read and retry.".into(),
             }),
         )
             .into_response();
-    };
-    match apply_changeset_to_project(&state, &id, project, &changeset).await {
-        Ok(revision) => (
-            StatusCode::OK,
-            crate::revision_header(revision),
-            Json(ChangeSetApplyResponse {
-                project: project.clone(),
-                applied_changeset_id: changeset.id,
-            }),
-        )
-            .into_response(),
-        Err(error) => (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(ErrorResponse { error }),
-        )
-            .into_response(),
     }
+    if !state.store_project(&mut candidate) {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    *project = candidate;
+    state
+        .project_history
+        .write()
+        .await
+        .entry(id)
+        .or_default()
+        .record(before, project.clone(), changeset.clone());
+    let revision = state.announce_revision(project);
+    let saved = project.clone();
+    drop(projects);
+    (
+        StatusCode::OK,
+        crate::revision_header(revision),
+        Json(ChangeSetApplyResponse {
+            project: saved,
+            applied_changeset_id: changeset.id,
+        }),
+    )
+        .into_response()
 }
 
 /// Apply, record history, persist. The caller holds the projects write lock,
@@ -480,6 +513,27 @@ pub(crate) async fn apply_changeset_to_project(
     project: &mut Project,
     changeset: &ChangeSet,
 ) -> Result<u64, String> {
+    let before = prepare_changeset(state, project, changeset)?;
+    if !state.store_project(project) {
+        *project = before;
+        return Err("Could not persist changeset".into());
+    }
+    {
+        let mut histories = state.project_history.write().await;
+        histories.entry(id.to_string()).or_default().record(
+            before,
+            project.clone(),
+            changeset.clone(),
+        );
+    }
+    Ok(state.announce_revision(project))
+}
+
+fn prepare_changeset(
+    state: &AppState,
+    project: &mut Project,
+    changeset: &ChangeSet,
+) -> Result<Project, String> {
     if changeset_has_legacy_wire_layout(changeset) {
         return Err(
             "legacy routes and wire_links are migration-only; submit authored wires".to_string(),
@@ -510,13 +564,7 @@ pub(crate) async fn apply_changeset_to_project(
             return Err("Extraction preview is missing or stale; preview the exact selection again before applying".into());
         }
         *project = candidate;
-        let mut histories = state.project_history.write().await;
-        histories.entry(id.to_string()).or_default().record(
-            original,
-            project.clone(),
-            changeset.clone(),
-        );
-        return Ok(state.persist_project(project));
+        return Ok(original);
     }
     migrate::freeze_wires(project, &graphics);
     let before = project.clone();
@@ -537,15 +585,7 @@ pub(crate) async fn apply_changeset_to_project(
         return Err(format!("connection postcondition failed: {lost}{hint}"));
     }
 
-    {
-        let mut histories = state.project_history.write().await;
-        histories.entry(id.to_string()).or_default().record(
-            before,
-            project.clone(),
-            changeset.clone(),
-        );
-    }
-    Ok(state.persist_project(project))
+    Ok(before)
 }
 
 fn changeset_has_legacy_wire_layout(changeset: &ChangeSet) -> bool {
