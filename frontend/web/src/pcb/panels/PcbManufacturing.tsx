@@ -1,8 +1,9 @@
+import { WorkspaceIcon } from '../../project/WorkspaceIcon';
 import {colorTransferLimits,isColorLayerIssue} from '../colorSilk';
 import type { ViaInPadPlan } from '../usePcbDesignRules';
 import type { PcbVia } from '../types';
 import { diagnosticMessage, diagnosticHint, diagnosticSeverity } from '../../common/diagnostics';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { drcCodeMeta } from '../drcCheckModel';
 import { useLanguage, useText } from '../../common/language';
 import { WorkspaceDialog } from '../../project/WorkspaceDialog';
@@ -76,6 +77,10 @@ export function PcbManufacturing({ layers,vias,viaPlan,color, projectId, output=
   const [blockers, setBlockers] = useState<Issue[]>([]);
   const [checked, setChecked] = useState<CheckedExport | null>(null);
   const [disposition, setDisposition] = useState('');
+  const resultRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!busy && (error || notice || checked)) resultRef.current?.scrollIntoView({block: 'nearest'});
+  }, [busy, error, notice, checked]);
   const base = `/api/v1/projects/${encodeURIComponent(projectId)}`;
   async function json<T>(path: string): Promise<T> {
     const response = await fetch(`${base}${path}`);
@@ -97,7 +102,7 @@ export function PcbManufacturing({ layers,vias,viaPlan,color, projectId, output=
   }
   async function run(action: () => Promise<void>) {
     if (busy) return;
-    setBusy(true); setError(''); setNotice(''); setSubmitted(false);
+    setBlockers([]); setBusy(true); setError(''); setNotice(''); setSubmitted(false);
     try { await flush(); await action(); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
@@ -123,8 +128,10 @@ export function PcbManufacturing({ layers,vias,viaPlan,color, projectId, output=
     const board = await json<{ report: { issues: Issue[] } }>('/board/design-check');
     const combined = distinctIssues([...validation.report.issues, ...board.report.issues]);
     setIssues(combined);
-    const errors = combined.filter(issue => issue.severity?.toLowerCase() === 'error');
-    if (errors.length && !(bridge && layers>4 && errors.every(isColorLayerIssue))) {
+    // Keep all diagnostics visible, but only count issues that block this output.
+    const errors = combined.filter(issue => issue.severity?.toLowerCase() === 'error'
+      && !(bridge && layers > 4 && isColorLayerIssue(issue)));
+    if (errors.length) {
       setBlockers(errors);
       throw new Error(uiText('ui.0_verification_error_s_found_fix_them', errors.length));
     }
@@ -141,6 +148,10 @@ export function PcbManufacturing({ layers,vias,viaPlan,color, projectId, output=
         const key=e instanceof Error ? e.message : '';
         throw Error(uiText(/^(bridge\.|silk\.)/.test(key)?key:'silk.retry'));
       }
+      return;
+    }
+    if (color) {
+      setNotice(uiText('mfg.checked'));
       return;
     }
     // Never use preview=true: the server enforces the full fabrication gate.
@@ -164,13 +175,28 @@ export function PcbManufacturing({ layers,vias,viaPlan,color, projectId, output=
   }
   return <WorkspaceDialog title={uiText('ui.manufacturing_export')} onClose={onClose} busy={busy}>
     <div className="pcb-manufacturing">
-      <p>{uiText('ui.saves_current_edits_and_exports_data_that')}</p>
-      <button className="ws-primary" disabled={busy} onClick={() => void run(checkAndExport)}>{busy ? uiText('ui.saving_verifying_exporting') : uiText('ui.run_drc_and_dfm_export_submission_zip')}</button>
-      {color && <section>
-        <h3>{uiText('silk.title')} · EasyEDA Pro</h3>
-        <p className="ws-help">{uiText('bridge.info')}</p>
-        {limits.map(key=><p key={key} role="alert">{uiText(key)}</p>)}
-        <button className="ws-secondary" disabled={busy} onClick={()=>void run(()=>checkAndExport(true))}>{uiText(limits.length?'bridge.preview':'bridge.button')}</button>
+      <section className="mfg-section">
+        <h3><WorkspaceIcon name="board" />{uiText('mfg.fabrication')}
+          {color && <span className="mfg-tag">{uiText('mfg.unavailable')}</span>}
+        </h3>
+        <p>{uiText(color ? 'mfg.colorHold' : 'ui.saves_current_edits_and_exports_data_that')}</p>
+        <button className={color ? 'ws-secondary' : 'ws-primary'} disabled={busy} onClick={() => void run(checkAndExport)}>
+          {!color && <WorkspaceIcon name="download" size={16} />}
+          {uiText(color ? 'mfg.check' : 'ui.run_drc_and_dfm_export_submission_zip')}
+        </button>
+      </section>
+      {color && <section className="mfg-section">
+        <h3><WorkspaceIcon name="clone" />{uiText('silk.title')} · EasyEDA Pro
+          {limits.length > 0 && <span className="mfg-tag mfg-review">{uiText('mfg.review')}</span>}
+        </h3>
+        <p>{uiText('bridge.info')}</p>
+        {limits.length > 0 && <ul className="mfg-limits">
+          {limits.map(key => <li key={key}>{key === 'silk.layers' ? uiText('mfg.layerLimit', layers) : uiText('mfg.viaLimit')}</li>)}
+        </ul>}
+        <button className="ws-primary" disabled={busy} onClick={()=>void run(()=>checkAndExport(true))}>
+          <WorkspaceIcon name="download" size={16} />
+          {uiText(limits.length?'bridge.preview':'bridge.button')}
+        </button>
         {viaProcess && <>
           <p className="ws-help">{uiText('bridge.processInfo')}</p>
           <button className="ws-secondary" disabled={busy} onClick={()=>void run(async()=>{
@@ -179,27 +205,31 @@ export function PcbManufacturing({ layers,vias,viaPlan,color, projectId, output=
           })}>{uiText('bridge.process')}</button>
         </>}
       </section>}
+      <section className="mfg-section">
+      <h3><WorkspaceIcon name="footprint" />{uiText('mfg.assembly')}</h3>
+      <p>{uiText('ui.verify_against_your_assembly_house_s_component')}</p>
       <div className="pcb-manufacturing-actions">
         <button className="ws-secondary" disabled={busy} onClick={() => void run(async () => {
           const response = await fetch(`${base}/export/bom`);
           if (!response.ok) throw await apiError(response);
           downloadBlob(await response.blob(), `${output}-bom.csv`); setNotice(uiText('ui.exported_bom'));
-        })}>{uiText('ui.bom_csv')}</button>
+        })}><WorkspaceIcon name="download" size={16} />{uiText('ui.bom_csv')}</button>
         <button className="ws-secondary" disabled={busy} onClick={() => void run(async () => {
           const data = await json<{ content: string }>('/export/placement');
           downloadBlob(new Blob([data.content], { type: 'text/csv;charset=utf-8' }), `${output}-placement.csv`); setNotice(uiText('ui.exported_placement_csv'));
-        })}>{uiText('ui.placement_csv')}</button>
+        })}><WorkspaceIcon name="download" size={16} />{uiText('ui.placement_csv')}</button>
       </div>
-      <p className="ws-help">{uiText('ui.verify_against_your_assembly_house_s_component')}</p>
-      {error && <div className="ws-alert" role="alert">{error}</div>}
-      {notice && <p role="status" className={submitted ? 'pcb-submission-ok' : undefined}>{notice}</p>}
-      {(checked || blockers.length > 0) && <strong role="status">
-        {checked || blockers.every(i => ['MFG_HDI_STACKUP_REQUIRED','DFM_CHECKS_DISABLED'].includes(i.code))
-          ? uiText('ui.design_review_needed') : uiText('ui.changes_required')}
-      </strong>}
-      {blockers.length > 0 && <section className="pcb-manufacturing-blockers" aria-label={uiText('ui.blocking_items')}>
-        <h3>{uiText('ui.blocking_items_0', blockers.length)}</h3>
-        <p>{uiText('ui.even_when_listed_as_warning_during_checks')}</p>
+      </section>
+      {busy && <p role="status">{uiText('ui.saving_verifying_exporting')}</p>}
+      {!blockers.length && (error || notice || checked) && <section ref={resultRef}>
+        {error && <div className="ws-alert" role="alert">{error}</div>}
+        {notice && <div role="status" className={submitted ? 'pcb-submission-ok' : undefined}>{notice}</div>}
+        {checked && <strong role="status">{uiText('ui.design_review_needed')}</strong>}
+      </section>}
+      {blockers.length > 0 && <section ref={resultRef} className="pcb-manufacturing-blockers" aria-label={uiText('ui.blocking_items')}>
+        <h3 role="alert">{uiText('ui.blocking_items_0', blockers.length)}</h3>
+        {blockers.some(i => i.severity?.toLowerCase() === 'warning') &&
+          <p>{uiText('ui.even_when_listed_as_warning_during_checks')}</p>}
         {[...new Set(blockers.map(issue => issue.code))].map(code => {
           const group = blockers.filter(issue => issue.code === code);
           const guidance = blockerGuidance[code];

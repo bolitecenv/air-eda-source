@@ -374,6 +374,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     },
   });
   const textTool = usePcbTextTool({
+    silkMinimum: (boardState.serverBoard ?? project?.board)?.silkscreen_policy?.min_line_width ?? 1.5,
     projectId, activeTool, setActiveTool, activeLayer, setActiveLayer, texts, selected, setTexts, selectOnly,
     markDirty: boardState.markDirty,
     showLayer: (id) => setLayers(all => all.some(layer => layer.id === id && !layer.visible)

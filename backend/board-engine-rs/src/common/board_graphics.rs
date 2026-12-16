@@ -16,6 +16,11 @@ pub fn silk_side(layer: &str) -> Option<&'static str> {
     }
 }
 
+/// Board units (10 per mm). A missing policy uses the legacy legend minimum.
+pub fn legend_min_width(board: &core_rs::Board) -> f64 {
+    board.silkscreen_policy.as_ref().map_or(1.5, |p| p.min_line_width)
+}
+
 /// Compact preview ledger: avoid returning thousands of font segments.
 pub fn silk_summary(
     project: &Project,
@@ -126,7 +131,7 @@ pub fn legend_drc(
         });
         return issues;
     }
-    let min_width = policy.map_or(1.5, |p| p.min_line_width);
+    let min_width = legend_min_width(&project.board);
     let min_mask = policy.map_or(1.0, |p| p.mask_clearance);
     let min_edge = policy.map_or(2.0, |p| p.edge_clearance);
     let mut authored = if candidate.is_some() { Vec::new() } else { project.board.traces.clone() };
@@ -161,6 +166,7 @@ pub fn legend_drc(
             }
         }
     }
+    let mut thin_texts = std::collections::HashSet::new();
     for t in &authored {
         let Some(side) = silk_side(&t.layer) else {
             continue;
@@ -192,7 +198,20 @@ pub fn legend_drc(
                 .all(|x| x.is_finite())
             || t.width < min_width - 1e-6
         {
-            add("BOARD_SILK_INVALID",format!("Authored legend {} needs finite geometry, width >={:.3} mm, and no electrical net",t.id,min_width/10.0));
+            // One editable width controls all glyph segments. Report that defect
+            // once per text, retaining the first location and all unrelated errors.
+            let mut id = &t.id;
+            if t.width < min_width - 1e-6 && t.net_name.is_none()
+                && [t.width, t.x1, t.y1, t.x2, t.y2].iter().all(|v| v.is_finite())
+            {
+                if let Some((text_id, _)) = text_locations.get(&t.id) {
+                    if !thin_texts.insert(text_id) {
+                        continue;
+                    }
+                    id = text_id;
+                }
+            }
+            add("BOARD_SILK_INVALID",format!("Authored legend {} needs finite geometry, width >={:.3} mm, and no electrical net",id,min_width/10.0));
             continue;
         }
         if outline.as_ref().is_none_or(|o| {

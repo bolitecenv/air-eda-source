@@ -105,5 +105,5 @@ node scripts/easyeda-coupon.mjs http://127.0.0.1:5214 ./coupon-output
 
 - [JLCPCB多色印刷仕様](https://jlcpcb.com/help/article/how-to-design-multi-color-silkscreen-using-easyeda)の対象は2層と4層です。[HDIの対応層数](https://jlcpcb.com/help/article/hdi-pcb-capabilities-faq)と区別してください。
 - 4層・1段HDI合成基板で、白レジスト、ENIG、1 oz、Pluggedを選ぶと、HDI構造費と多色印刷費が同時に表示されました。埋め込みビアと積層は手動見積です。Epoxy Filled & Capped と Copper paste Filled & Capped はいずれも多色選択が無効になりました。Plugged は充填・キャップの代替工程として扱えません。レーザービアの銅充填と注文画面の Via Covering の適用範囲は製造元に確認してください。
-- 6層以上、ビアの充填・キャップ指定あり、または基板のパッド内ビア工程指定ありの場合は検証専用です。「検証専用で書き出す」を選び、EasyEDA Pro の Advanced → AIR-Preview-xxxxxxxx から新規PCBを作成します。層数以外の検証エラーは解消してください。通常の入稿判定は維持します。
+- 6層以上、ビアの充填・キャップ指定あり、または基板のパッド内ビア工程指定ありの場合は検証専用です。「検証用ファイルを出力」を選び、EasyEDA Pro の Advanced → AIR-Preview-xxxxxxxx から新規PCBを作成します。層数以外の検証エラーは解消してください。通常の入稿判定は維持します。
 - 8層合成基板で、EasyEDA Pro 4.1.128の公式Gerberに銅箔8層、L1–2・L2–7・L7–8のドリル、ランド10か所、両面のカラー版を確認しました。円形の塗りつぶしで直径に0.00508 mmが加算されたため、層別ランドの追加銅箔には2本の半円を使用しています。L1は直径0.25 mm、L2は直径0.30 mmで一致しました。8層の多色入稿には使用できません。

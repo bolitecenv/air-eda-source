@@ -1989,7 +1989,49 @@
   cursor: default;
 }
 
-.pcb-manufacturing { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.workspace-dialog:has(> .pcb-manufacturing) {
+  width: min(590px, calc(100vw - 24px));
+  padding-block: 16px 20px;
+}
+.workspace-dialog:has(> .pcb-manufacturing) > header {
+  margin-bottom: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ws-line);
+}
+.pcb-manufacturing { display: grid; grid-template-columns: minmax(0, 1fr); font-size: 13px; line-height: 1.6; }
+.mfg-section { display: grid; justify-items: start; gap: 10px; padding: 18px 0; }
+.mfg-section + .mfg-section { border-top: 1px solid var(--ws-line); }
+.mfg-section:last-child { padding-bottom: 0; }
+.mfg-section h3 {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 0; font-size: 15px; font-weight: 600; line-height: 1.45;
+}
+.mfg-section h3 svg { color: var(--ws-blue); }
+.mfg-section p { color: var(--ws-muted); font-size: 13px; margin: 0; line-height: 1.6; }
+.mfg-tag {
+  font-size: 12px; font-weight: 500; border-radius: 4px; padding: 2px 7px;
+  background: var(--ws-bg); color: var(--ws-muted); border: 1px solid var(--ws-line);
+}
+.mfg-review, .mfg-limits {
+  background: #fff5df; color: #79470b; border-color: #f2daaa;
+}
+.mfg-limits {
+  margin: 0; padding: 10px 14px 10px 30px; border-radius: 5px;
+  width: 100%; box-sizing: border-box; list-style: disc;
+}
+.mfg-limits li + li { margin-top: 4px; }
+:root[data-workspace-theme="graphite"] :is(.mfg-review, .mfg-limits) {
+  color: #ffda9e; background: #443827; border-color: #79603d;
+}
+.pcb-manufacturing button { white-space: normal; max-width: 100%; font-size: 13px; }
+.pcb-manufacturing > :not(.mfg-section) { margin: 10px 0 0; overflow-wrap: anywhere; }
+.pcb-manufacturing summary { cursor: pointer; }
+.pcb-manufacturing button:focus-visible { outline: 2px solid var(--ws-blue); outline-offset: 2px; }
+@media (max-width: 480px) {
+  .mfg-section { padding-block: 14px; }
+  .mfg-section > button, .mfg-section .pcb-manufacturing-actions { width: 100%; }
+  .pcb-manufacturing-actions button { flex: 1 1 auto; }
+}
 .pcb-submission-ok { padding: 12px; border-radius: 6px; background: #e2f5ea; color: #11695f; font-weight: 600; }
 .pcb-manufacturing-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .pcb-manufacturing-issues { max-height: 32vh; overflow: auto; padding-left: 20px; }

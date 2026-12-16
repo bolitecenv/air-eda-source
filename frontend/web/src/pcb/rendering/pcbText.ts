@@ -17,3 +17,13 @@ export function textBounds(text: BoardTextDto) {
   const margin = Math.max(text.thickness/2,1);
   return { x1: Math.min(...points.map((p)=>p[0]))-margin, y1: Math.min(...points.map((p)=>p[1]))-margin, x2: Math.max(...points.map((p)=>p[0]))+margin, y2: Math.max(...points.map((p)=>p[1]))+margin };
 }
+
+/** Stroke widths in canvas units. Documentation layers have no print minimum. */
+export function textMinimumWidth(layer: PcbLayerId, silkMinimum: number): number {
+  return layer === 'silkscreen' || layer === 'silkscreen_back' ? Math.max(1.5, silkMinimum) : 0.5;
+}
+
+// Remove binary floating-point noise from mm inputs and the HTML step base.
+export function textMillimeters(units: number): number {
+  return Number((units / 10).toFixed(8));
+}

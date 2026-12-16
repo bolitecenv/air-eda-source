@@ -138,6 +138,11 @@ fn prepare(
         return Err("Unsupported PCB text layer".into());
     }
     let same = old.as_ref().filter(|t| t.layer == layer);
+    let default_width = if silk_side(&layer).is_some() {
+        board_engine_rs::common::board_graphics::legend_min_width(&p.board)
+    } else {
+        1.5
+    };
     let style = TextGeometryRequest {
         text: req
             .text
@@ -150,7 +155,7 @@ fn prepare(
         thickness: req
             .thickness
             .or_else(|| old.as_ref().map(|t| t.thickness))
-            .unwrap_or(1.5),
+            .unwrap_or(default_width),
         rotation: req
             .rotation
             .or_else(|| old.as_ref().map(|t| t.rotation))
@@ -371,6 +376,27 @@ mod tests {
             vec![foreign]
         );
     }
+    #[test]
+    fn text_defaults_respect_both_legend_faces_and_report_one_width_error() {
+        let mut p = board();
+        p.board.silkscreen_policy = Some(core_rs::BoardSilkscreenPolicy {
+            min_line_width: 2.2, mask_clearance: 2.5, edge_clearance: 3.,
+        });
+        for layer in ["front_silkscreen", "back_silkscreen", "front_fab"] {
+            let mut q = json!({"action":"preview","text":"Text","layer":layer,"x":300,"y":300});
+            let (r, _) = run(&p, q.clone()).unwrap();
+            assert_eq!(r["can_apply"], true);
+            assert_eq!(r["item"]["thickness"], if layer == "front_fab" {1.5} else {2.2});
+            if layer == "front_fab" { continue; }
+            q["thickness"] = json!(1.5);
+            let (r, _) = run(&p, q.clone()).unwrap();
+            assert_eq!(r["issue_count"], 1);
+            assert_eq!(r["issues"][0]["code"], "BOARD_SILK_INVALID");
+            q["action"] = json!("add");
+            assert!(run(&p, q).is_err());
+        }
+    }
+
     #[test]
     fn preview_reports_rule_violations_and_writes_never_waive_them() {
         let p = board();

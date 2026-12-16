@@ -6,7 +6,7 @@ use crate::{AppState, ErrorResponse};
 use axum::{extract::Path, http::StatusCode, response::IntoResponse, Json};
 use board_engine_rs::board::build_project_mask;
 use board_engine_rs::common::{
-    board_graphics::{mask_gap, via_hole_gap},
+    board_graphics::{legend_min_width, mask_gap, via_hole_gap},
     footprint::{courtyard_bounds, resolve_board_pads, resolve_part_geometry, resolved_courtyard_corners},
     geometry::{board_outline_polygon, point_in_polygon, segment_polygon_boundary_distance},
 };
@@ -363,7 +363,7 @@ pub(crate) async fn move_refdes(
         .line_width_mm
         .map(|v| v * 10.0)
         .or_else(|| existing.as_ref().map(|t| t.thickness))
-        .unwrap_or(1.5)
+        .unwrap_or_else(|| legend_min_width(&project.board))
         .clamp(1.0, size / 2.0);
     let world_rot = req
         .rotation
@@ -455,7 +455,7 @@ pub(crate) async fn auto_place_silkscreen(
     };
     let library = state.project_footprints(project).await;
     let size = (req.text_height_mm.unwrap_or(0.8) * 10.0).clamp(4.0, 40.0);
-    let thickness = (req.line_width_mm.unwrap_or(0.15) * 10.0).clamp(1.0, size / 2.0);
+    let thickness = req.line_width_mm.map(|mm| mm * 10.).unwrap_or_else(|| legend_min_width(&project.board)).clamp(1.0, size / 2.0);
     let clearance = (req.clearance_mm.unwrap_or(0.18) * 10.0).max(0.5);
 
     let pads = resolve_board_pads(project, &library);

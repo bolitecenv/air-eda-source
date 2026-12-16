@@ -3038,7 +3038,7 @@ const textStyle = {
   text: textContent.optional(),
   layer: textLayer.optional(),
   height: z.number().min(2).max(200).optional().describe("Canvas height, default 10 (1 mm)."),
-  thickness: z.number().min(0.5).max(20).optional().describe("Stroke width, default 1.5 (0.15 mm). At most half the height."),
+  thickness: z.number().min(0.5).max(20).optional().describe("Stroke width in canvas units, at most half the height. Omit for the board silkscreen minimum (otherwise 1.5) on creation. Updates preserve existing width."),
   rotation: z.number().min(-36000).max(36000).optional().describe("Clockwise degrees."),
   mirrored: z.boolean().optional().describe("New back layers default to mirrored. Omit to preserve when staying on the same layer."),
 };
