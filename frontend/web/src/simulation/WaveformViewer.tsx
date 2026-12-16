@@ -232,7 +232,7 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
 
       {hover && selected.length > 0 ? (
         <div className="sim-tooltip" style={{ left: hover.clientX + 14, top: hover.clientY + 14 }} role="status">
-          <div className="sim-tooltip-x">{x.label} {formatSi(xs[hover.index], x.unit, 5)}</div>
+          <div className="sim-tooltip-x">{uiText(x.labelKey, x.source)} {formatSi(xs[hover.index], x.unit, 5)}</div>
           {selected.map((trace) => (
             <div key={trace.key} className="sim-tooltip-row">
               <span className="sim-swatch" data-slot={slots[trace.key]} />
@@ -256,6 +256,7 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
 /// The same data as numbers, at most ~200 evenly spaced rows.
 function WaveTable({ processed, traces, ac }: { processed: ProcessedResult; traces: Trace[]; ac: boolean }) {
   const labelText = useLabel();
+  const uiText = useText();
   const xs = processed.x!.values;
   const stride = Math.max(1, Math.ceil(xs.length / 200));
   const rows = xs.map((_, i) => i).filter((i) => i % stride === 0 || i === xs.length - 1);
@@ -264,7 +265,7 @@ function WaveTable({ processed, traces, ac }: { processed: ProcessedResult; trac
       <table>
         <thead>
           <tr>
-            <th>{processed.x!.label}</th>
+            <th>{uiText(processed.x!.labelKey, processed.x!.source)}</th>
             {traces.map((t) => <th key={t.key}>{t.label}</th>)}
           </tr>
         </thead>

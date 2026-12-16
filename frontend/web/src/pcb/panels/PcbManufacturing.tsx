@@ -14,55 +14,42 @@ type Issue = { code: string; severity?: string; message: string; hint?: string;
 type Gerber = { submission_files?: Record<string, string>; files: Record<string, string>; release_eligible: boolean; blocking_issues?: Issue[] };
 type CheckedExport = { gerber: Gerber; revision: string; issues: Issue[] };
 
-const blockerGuidance: Record<string, { title: string; titleEn: string; action: string; actionEn: string }> = {
+const blockerGuidance: Record<string, { titleKey: string; actionKey: string }> = {
   BOARD_DESIGN_RULES_LAYER_MISMATCH: {
-    title:'層数と設計ルールが一致しません',titleEn:'Layer count mismatch',
-    action:'PCB設定の銅層数を確認し、設計ルールで対応する製造プロファイルを適用してください。',actionEn:'Check Copper Layers and apply the matching manufacturing profile in Design Rules.',
+    titleKey: 'manufacturing.BOARD_DESIGN_RULES_LAYER_MISMATCH.title',
+    actionKey: 'manufacturing.BOARD_DESIGN_RULES_LAYER_MISMATCH.action',
   },
   BOARD_FABRICATION_PROFILE_INVALID: {
-    title:'製造条件が基板と一致しません',titleEn:'Incompatible fabrication profile',
-    action:'設計ルールで製造プロファイル、ビア構成、実積層表を確認してください。',actionEn:'Review the fabrication profile, via spans and physical stackup in Design Rules.',
+    titleKey: 'manufacturing.BOARD_FABRICATION_PROFILE_INVALID.title',
+    actionKey: 'manufacturing.BOARD_FABRICATION_PROFILE_INVALID.action',
   },
   MFG_HDI_STACKUP_REQUIRED: {
-    title: 'HDI積層条件の指定が必要です', titleEn: 'HDI build-up required',
-    action: '設計ルールでENIGと積層条件を指定してください。既存の積層表がある場合は仕上げを確認してください。',
-    actionEn: 'Specify ENIG and build-up requirements or correct the finish on the physical stackup.',
+    titleKey: 'manufacturing.MFG_HDI_STACKUP_REQUIRED.title',
+    actionKey: 'manufacturing.MFG_HDI_STACKUP_REQUIRED.action',
   },
   BOARD_PART_OVERLAP: {
-    title: '部品の配置領域の重なり',
-    titleEn: 'Component Courtyard Overlap',
-    action: '対象部品の配置領域（コートヤード）を確認し、配置と接続を修正してください。',
-    actionEn: 'Check the affected components’ courtyard areas and fix their placement and connections.',
+    titleKey: 'manufacturing.BOARD_PART_OVERLAP.title',
+    actionKey: 'manufacturing.BOARD_PART_OVERLAP.action',
   },
   DFM_VIA_IN_PAD_PROCESS: {
-    title: 'パッド内ビアの工程・形状を確認',
-    titleEn: 'Via-in-Pad Process Unconfirmed',
-    action: '工程を指定し、穴が同じネットのパッド内に収まり、充填とキャップが設定されていることを確認してください。',
-    actionEn: 'Specify the process and check same-net containment, filling and capping.',
+    titleKey: 'manufacturing.DFM_VIA_IN_PAD_PROCESS.title',
+    actionKey: 'manufacturing.DFM_VIA_IN_PAD_PROCESS.action',
   },
   DFM_CHECKS_DISABLED: {
-    title: '製造チェックが無効',
-    titleEn: 'Manufacturing Checks Disabled',
-    action: '設計ルールの製造チェックを有効にし、検査を実行してください。',
-    actionEn: 'Enable manufacturing checks in the design rules and run verification.',
+    titleKey: 'manufacturing.DFM_CHECKS_DISABLED.title',
+    actionKey: 'manufacturing.DFM_CHECKS_DISABLED.action',
   },
   BOARD_NET_UNROUTED: {
-    title: '未接続の配線',
-    titleEn: 'Unrouted Nets',
-    action: '対象ネットの未接続パッドを確認し、配線を完成させてください。',
-    actionEn: 'Inspect unrouted pads on the affected net and complete routing.',
+    titleKey: 'manufacturing.BOARD_NET_UNROUTED.title',
+    actionKey: 'manufacturing.BOARD_NET_UNROUTED.action',
   },
   MFG_PTH_DRILL_UNSUPPORTED: {
-    title: '出力できないスルーホール穴形状',
-    titleEn: 'Unsupported Plated Through-Hole Shape',
-    action: '穴径・長穴形状の定義を確認してください。穴を省略した製造データは出力できません。',
-    actionEn: 'Check the drill diameter and slot shape definition. Manufacturing outputs cannot omit holes.',
+    titleKey: 'manufacturing.MFG_PTH_DRILL_UNSUPPORTED.title',
+    actionKey: 'manufacturing.MFG_PTH_DRILL_UNSUPPORTED.action',
   },
   MFG_IMPORT_INCOMPLETE: {
-    title: 'インポートで再現できていない要素',
-    titleEn: 'Incomplete Import Elements',
-    action: 'インポートレポートに記録された要素を確認し、元の設計との差を解消してください。',
-    actionEn: 'Check the elements recorded in the import report and resolve differences from the original design.',
+    titleKey: 'manufacturing.MFG_IMPORT_INCOMPLETE.title',
+    actionKey: 'manufacturing.MFG_IMPORT_INCOMPLETE.action',
   },
 };
 
@@ -183,8 +170,8 @@ export function PcbManufacturing({ projectId, output=projectId, flush, onClose }
           const group = blockers.filter(issue => issue.code === code);
           const guidance = blockerGuidance[code];
           return <details key={code} open={group.length <= 4}>
-            <summary>{guidance ? (uiText(guidance.title, guidance.titleEn)) : drcCodeMeta(code,language).label}{uiText('ui.0_3', group.length)}</summary>
-            {guidance && <p>{uiText(guidance.action, guidance.actionEn)}</p>}
+            <summary>{guidance ? uiText(guidance.titleKey) : drcCodeMeta(code,language).label}{uiText('ui.0_3', group.length)}</summary>
+            {guidance && <p>{uiText(guidance.actionKey)}</p>}
             <ul className="pcb-manufacturing-issues">{group.map((issue, i) => <li key={i}>
               <p>{diagnosticMessage(issue, language)}</p>
               {issue.location?.via_id && <p>{uiText('ui.via_2')} <code>{issue.location.via_id}</code>{issue.detail?.collision?.other?.pad && uiText('ui.pad_0', issue.detail.collision.other.pad)}</p>}

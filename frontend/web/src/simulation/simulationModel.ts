@@ -144,7 +144,7 @@ export type Trace = {
 
 export type ProcessedResult = {
   analysis: SimAnalysis['kind'];
-  x: { label: string; unit: string; values: number[]; log: boolean } | null;
+  x: { labelKey: 'simulation.time' | 'simulation.frequency' | 'simulation.sweep'; source?: string; unit: string; values: number[]; log: boolean } | null;
   traces: Trace[];
   /// Operating point: net → volts.
   voltages: Record<string, number>;
@@ -179,12 +179,12 @@ export function processResult(raw: RawResult, netlist: NetlistResult, analysis: 
   const sweep = raw.data.find((vector) => ['time', 'frequency'].includes(vector.type)
     || /^(time|frequency|[vi]-sweep|[vi]\([vi]-sweep\))$/i.test(vector.name));
   let x: ProcessedResult['x'] = null;
-  if (analysis.kind === 'transient') x = { label: '時間', unit: 's', values: (sweep?.values ?? []).map(real), log: false };
-  if (analysis.kind === 'ac') x = { label: '周波数', unit: 'Hz', values: (sweep?.values ?? []).map(real), log: true };
+  if (analysis.kind === 'transient') x = { labelKey: 'simulation.time', unit: 's', values: (sweep?.values ?? []).map(real), log: false };
+  if (analysis.kind === 'ac') x = { labelKey: 'simulation.frequency', unit: 'Hz', values: (sweep?.values ?? []).map(real), log: true };
   if (analysis.kind === 'dc_sweep') {
     const source = netlist.elements.find((e) => e.source_id === analysis.source_id);
     const unit = source?.kind === 'current_source' ? 'A' : 'V';
-    x = { label: `掃引 ${source?.name ?? analysis.source_id}`, unit, values: (sweep?.values ?? []).map(real), log: false };
+    x = { labelKey: 'simulation.sweep', source: source?.name ?? analysis.source_id, unit, values: (sweep?.values ?? []).map(real), log: false };
   }
   const driven = new Set(netlist.elements.filter((e) => e.kind === 'voltage_source').flatMap((e) => e.nets));
   const traces: Trace[] = [];

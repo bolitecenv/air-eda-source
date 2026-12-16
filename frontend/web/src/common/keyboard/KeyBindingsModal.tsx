@@ -74,13 +74,13 @@ export function KeyBindingsEditor({ onClose, onCapturingChange }: EditorProps) {
           {KEY_BINDING_ACTIONS.map((action) => (
             <tr key={action.id} className={conflicts.has(action.id) ? 'key-bindings-conflict' : undefined}>
               <td>{action.scope === 'Schematic' ? uiText('ui.schematic') : 'PCB'}</td>
-              <td>{uiText(action.label, action.englishLabel)}</td>
+              <td>{uiText(action.labelKey)}</td>
               <td>
                 <button
                   type="button"
                   className={`key-bindings-key ${capturing === action.id ? 'key-bindings-key-capturing' : ''}`}
                   onClick={() => setCapturing(action.id)}
-                  aria-label={uiText('ui.change_shortcut_1', uiText(action.label, action.englishLabel))}
+                  aria-label={uiText('ui.change_shortcut_1', uiText(action.labelKey))}
                 >
                   {capturing === action.id ? uiText('ui.press_a_key') : <kbd>{draft[action.id].toUpperCase()}</kbd>}
                 </button>

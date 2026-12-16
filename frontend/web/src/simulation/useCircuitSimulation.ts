@@ -1,4 +1,5 @@
-import { useText } from '../common/language';
+import { localized } from '../common/catalog';
+import { useText, useLocalizedMessage } from '../common/language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiError } from '../common/projectTransfer';
 import { runSimulation, SimulationError, stopSimulationEngine } from './simulationClient';
@@ -37,7 +38,7 @@ export function useCircuitSimulation(projectId: string, open: boolean, designKey
   const [running, setRunning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useLocalizedMessage();
   const sequence = useRef(0);
   const draftRef = useRef(draft);
   draftRef.current = draft;
@@ -102,7 +103,7 @@ export function useCircuitSimulation(projectId: string, open: boolean, designKey
         body: JSON.stringify({ expected_revision: view.revision, settings: draft }),
       });
       if (response.status === 409) {
-        setNotice('設計が更新されています。再読込してから保存してください。');
+        setNotice(localized('simulation.stale'));
         return;
       }
       if (!response.ok) throw await apiError(response);
@@ -111,7 +112,7 @@ export function useCircuitSimulation(projectId: string, open: boolean, designKey
       setDraft(normalise(data.settings));
       setPreview({ netlist: data.netlist, revision: data.revision, nets: data.nets });
       setDirty(false);
-      setNotice('シミュレーション条件を保存しました。回路・基板は変更していません。');
+      setNotice(localized('simulation.saved'));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

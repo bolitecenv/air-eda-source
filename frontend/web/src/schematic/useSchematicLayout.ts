@@ -1,3 +1,5 @@
+import { localized } from '../common/catalog';
+import type { LocalizedMessage } from '../common/language';
 /// Where every symbol and module block sits on the sheet, and keeping that in
 /// step with the copy the server holds.
 ///
@@ -82,7 +84,7 @@ type Params = {
   /// The undo step in force. Layout writes echo it back so the server coalesces
   /// a whole drag into one step rather than one per debounce.
   historyToken: () => string;
-  onStatus: (message: string) => void;
+  onStatus: (message: LocalizedMessage) => void;
   /// The placements changed, so the drawing the backend resolves from them has
   /// too and must be fetched again.
   onSheetChanged: () => void;
@@ -330,7 +332,7 @@ export function useSchematicLayout(params: Params) {
           }
         })
         .catch(() => {
-          paramsRef.current.onStatus('回路図の自動配置に失敗しました（バックエンド未接続）');
+          paramsRef.current.onStatus(localized('schematic.offlinePlace'));
         });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -381,7 +383,7 @@ export function useSchematicLayout(params: Params) {
         })
         .catch(() => {
           pendingRef.current = null;
-          paramsRef.current.onStatus('回路図レイアウトの保存に失敗しました（バックエンド未接続）');
+          paramsRef.current.onStatus(localized('schematic.offlineSave'));
         });
       inFlightWriteRef.current = request;
       void request.then(

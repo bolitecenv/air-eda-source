@@ -1,5 +1,6 @@
 import { useLabel } from '../common/labels';
-import { useText } from '../common/language';
+import { localized } from '../common/catalog';
+import { useLanguage, useText, type LocalizedMessage } from '../common/language';
 import {
   createElement,
   useCallback,
@@ -53,10 +54,10 @@ export type { LibraryKind } from './libraryEditorConfig';
 
 // ── The "Open" dialog's rows ──────────────────────────────────────────
 
-type BrowserRow = { id: string; title: string; detail: string; group: string };
+type BrowserRow = { id: string; title: string; detail: string; pinCount?: number; group: string };
 
 function symbolRow(entry: SymbolCatalogEntry): BrowserRow {
-  return { id: entry.key, title: entry.name, detail: entry.footprint ?? `ピン ${entry.pinCount}`, group: entry.library };
+  return { id: entry.key, title: entry.name, detail: entry.footprint ?? '', pinCount: entry.pinCount, group: entry.library };
 }
 
 function footprintRow(entry: FootprintEntry): BrowserRow {
@@ -67,17 +68,19 @@ function mapCategories<From>(categories: BrowserCategory<From>[], row: (from: Fr
   return categories.map((c) => ({ ...c, groups: c.groups.map((g) => ({ ...g, rows: g.rows.map(row) })) }));
 }
 
-const BROWSER_COLUMNS: Record<LibraryKind, BrowserColumn<BrowserRow>[]> = {
-  symbols: [
-    { key: 'title', label: '名前', width: 260, minWidth: 140, cell: (row) => row.title, className: 'library-browser-cell-strong' },
-    { key: 'id', label: 'ID', width: 260, minWidth: 140, cell: (row) => row.id, className: 'library-browser-cell-data' },
-    { key: 'detail', label: 'フットプリント', width: 320, minWidth: 140, cell: (row) => row.detail, className: 'library-browser-cell-muted' },
-  ],
-  footprints: [
-    { key: 'title', label: '名前', width: 420, minWidth: 160, cell: (row) => row.title, className: 'library-browser-cell-data' },
-    { key: 'group', label: 'ライブラリ', width: 260, minWidth: 120, cell: (row) => row.group, className: 'library-browser-cell-muted' },
-  ],
-};
+function browserColumns(t: ReturnType<typeof useText>): Record<LibraryKind, BrowserColumn<BrowserRow>[]> {
+  return {
+    symbols: [
+      { key: 'title', label: t('ui.name'), width: 260, minWidth: 140, cell: (row) => row.title, className: 'library-browser-cell-strong' },
+      { key: 'id', label: 'ID', width: 260, minWidth: 140, cell: (row) => row.id, className: 'library-browser-cell-data' },
+      { key: 'detail', label: t('library.footprint'), width: 320, minWidth: 140, cell: (row) => row.detail || t('library.pins', row.pinCount), className: 'library-browser-cell-muted' },
+    ],
+    footprints: [
+      { key: 'title', label: t('ui.name'), width: 420, minWidth: 160, cell: (row) => row.title, className: 'library-browser-cell-data' },
+      { key: 'group', label: t('ui.library'), width: 260, minWidth: 120, cell: (row) => row.group, className: 'library-browser-cell-muted' },
+    ],
+  };
+}
 
 const browserRowText = (row: BrowserRow) => `${row.id} ${row.title} ${row.detail}`;
 
@@ -134,14 +137,16 @@ function storeGrid(kind: LibraryKind, grid: GridState) {
 
 export function LibraryEditor({ projectId, kind }: { projectId: string; kind: LibraryKind }) {
   const labelText = useLabel();
+  const language = useLanguage();
   const uiText = useText();
+  const columns = useMemo(() => browserColumns(uiText)[kind], [kind, uiText]);
   const { copy, tools } = useMemo(() => libraryEditorConfig(kind, uiText), [kind, uiText]);
   const base = `/api/v1/projects/${encodeURIComponent(projectId)}/editor-libraries/${kind}`;
   const isFootprint = kind === 'footprints';
   const scale = unitScale(kind);
 
-  const [status, setStatus] = useState<{ text: string; tone: 'info' | 'ok' | 'error' }>({ text: '', tone: 'info' });
-  const say = useCallback((text: string, tone: 'info' | 'ok' | 'error' = 'info') => setStatus({ text, tone }), []);
+  const [status, setStatus] = useState<{ text: LocalizedMessage; tone: 'info' | 'ok' | 'error' }>({ text: '', tone: 'info' });
+  const say = useCallback((text: LocalizedMessage, tone: 'info' | 'ok' | 'error' = 'info') => setStatus({ text, tone }), []);
   const [tool, setToolState] = useState<Tool>('select');
   const [pin, setPinState] = useState<PinTemplate>(templates.pin);
   const [pad, setPadState] = useState<PadTemplate>(templates.pad);
@@ -248,7 +253,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
     // click already sent has landed.
     void drawing.id.then(() => doc.settled()).then(() => {
       doc.undo();
-      say(uiText('ui.drawingCancelled'));
+      say(localized('ui.drawingCancelled'));
     });
   }, [doc, say]);
 
@@ -373,7 +378,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
     const items = doc.latest()?.items ?? [];
     const [previousId, lastId] = placedRef.current.length === 2 ? placedRef.current : [undefined, placedRef.current[0]];
     const last = items.find((i) => i.id === lastId);
-    if (!last) { say(uiText('ui.nothingToRepeat')); return; }
+    if (!last) { say(localized('ui.nothingToRepeat')); return; }
     const previous = items.find((i) => i.id === previousId);
     const anchor = (item: LibraryItem): [number, number] => (item.kind === 'pad'
       ? [Number(item.x) + Number(item.width) / 2, Number(item.y) + Number(item.height) / 2]
@@ -510,7 +515,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
       return;
     }
     if (key === 'enter' && drawingRef.current) { event.preventDefault(); finishDrawing(); return; }
-    if (key === 'o') { event.preventDefault(); guarded('別の項目を開く', () => showDialog('open')); return; }
+    if (key === 'o') { event.preventDefault(); guarded(uiText('library.openAnother'), () => showDialog('open')); return; }
     if (key === 'n') { event.preventDefault(); guarded(uiText('ui.create_new'), () => showDialog('create')); return; }
     if (!draft) return;
     if (key === 'delete' || key === 'backspace') { event.preventDefault(); void run('delete', 'commit', { selected: true }); return; }
@@ -569,7 +574,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
     <section className={`libed${draft ? '' : ' libed-nodoc'}`} aria-label={uiText('ui.0_editor', copy.title)}>
       <header className="libed-bar">
         <div className="libed-bar-actions">
-          <button type="button" className="libed-bar-button" onClick={() => guarded('別の項目を開く', () => showDialog('open'))} title={uiText('ui.open_0_o', copy.noun)}>
+          <button type="button" className="libed-bar-button" onClick={() => guarded(uiText('library.openAnother'), () => showDialog('open'))} title={uiText('ui.open_0_o', copy.noun)}>
             {uiText('ui.open_0', copy.noun)}<kbd>O</kbd>
           </button>
           <button type="button" className="libed-bar-button" onClick={() => guarded(uiText('ui.create_new'), () => showDialog('create'))} title={uiText('ui.new_0_n', copy.noun)}>
@@ -579,7 +584,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
         {draft ? (
           <div className="libed-title">
             <h3>{draft.name}</h3>
-            <span className="libed-title-meta">{draft.id} · r{doc.saved?.revision ?? 0} · {isFootprint ? `パッド ${padCount}` : `ピン ${pinCount}`}</span>
+            <span className="libed-title-meta">{draft.id} · r{doc.saved?.revision ?? 0} · {isFootprint ? uiText('library.pads', padCount) : uiText('library.pins', pinCount)}</span>
           </div>
         ) : <span className="libed-title-placeholder">{uiText('ui.0_editor', copy.title)}</span>}
         {draft ? (
@@ -648,7 +653,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
           )}
           {draft ? (
             <p className={`libed-status libed-status-${status.tone}`} role="status" aria-live="polite">
-              {status.text || `${activeTool?.hint ?? ''}　ホイールで拡大縮小、中ボタンのドラッグで移動`}
+              {(typeof status.text === 'string' ? status.text : status.text[language]) || [activeTool?.hint, uiText('library.navigate')].filter(Boolean).join(' ')}
             </p>
           ) : null}
         </div>
@@ -689,7 +694,7 @@ export function LibraryEditor({ projectId, kind }: { projectId: string; kind: Li
         categories={catalog.categories}
         loading={catalog.loading}
         loadError={catalog.error}
-        columns={BROWSER_COLUMNS[kind]}
+        columns={columns}
         rowKey={(row) => row.id}
         rowText={browserRowText}
         search={searchLibrary}

@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import type { MouseEvent } from 'react';
 import type { HierarchyCanvasModel } from './hierarchyCanvas';
 import { modulePortMarkerPath, movableLabelHitBox, truncateLabel } from './schematicHelpers';
@@ -27,6 +28,7 @@ type Props = Pick<SchematicWorkspaceProps, 'onSelectComponent' | 'onSelectCompon
 
 /** Label paint order and hit targets, independent of persistence and circuit commands. */
 export function SchematicLabels(props: Props) {
+  const t = useText();
   const {
     hierarchyCanvas, sheetSelection, heldConnection, selectionFilter,
     toolMode, annotationConnectedLabels, labelMirrors, netLabelIsConnected,
@@ -100,8 +102,9 @@ export function SchematicLabels(props: Props) {
           </text>
         ) : null}
         <title>
-          {port.required ? 'required ' : ''}{port.direction} {port.signal_type}, {port.width} bit
-          {port.net_name ? ` · net ${port.net_name}` : ' · 未接続'}
+          {t(port.required ? 'schematic.portRequired' : 'schematic.port',
+            t(`library.pinType.${port.direction}`), t(`schematic.signal.${port.signal_type}`), port.width)}
+          {' · '}{port.net_name ? t('schematic.net', port.net_name) : t('schematic.unconnected')}
         </title>
       </g>
     ))}
@@ -167,7 +170,7 @@ export function SchematicLabels(props: Props) {
         key={label.key}
         className={`schematic-net-label-free ${sheetSelection.isSelected(label.key) ? 'schematic-net-label-free-selected' : ''} ${heldConnection.heldNetLabel?.key === label.key ? 'schematic-net-label-free-pending' : ''}`}
         pointerEvents={selectionFilter.labels ? 'auto' : 'none'}
-        aria-label={`Net label ${label.net}`}
+        aria-label={t('schematic.label', label.net)}
         onMouseDown={(event) => {
           if (toolMode === 'wire') {
             beginNetLabelConnection(label, event);
@@ -222,10 +225,10 @@ export function SchematicLabels(props: Props) {
         </text>
         <title>
           {connected
-            ? `net ${label.net}`
+            ? t('schematic.net', label.net)
             : annotationConnectedLabels.has(label.key)
-              ? `${label.net} · 配線あり（ネットリストには未反映）`
-              : `${label.net} · 未接続`}
+              ? `${label.net} · ${t('schematic.wiredPending')}`
+              : `${label.net} · ${t('schematic.unconnected')}`}
         </title>
       </g>;
     })}

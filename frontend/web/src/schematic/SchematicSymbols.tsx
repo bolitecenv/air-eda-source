@@ -130,7 +130,7 @@ export function SchematicSymbols(props: Props) {
               && !annotationConnectedPins.has(pinId)
               && !(entry.graphic && isPowerGraphic(entry.graphic));
             return (
-              <g key={pinId} data-pin={pinId} aria-label={`Pin ${pinId}`}>
+              <g key={pinId} data-pin={pinId} aria-label={t('schematic.pin', pinId)}>
                 <circle
                   cx={pin.x}
                   cy={pin.y}
@@ -151,7 +151,7 @@ export function SchematicSymbols(props: Props) {
                     className="pin-no-connect"
                     pointerEvents="none"
                   >
-                    <title>{`${pinId} · 未使用（No Connect）`}</title>
+                    <title>{`${pinId} · ${t('schematic.noConnect')}`}</title>
                   </path>
                 ) : (
                   <circle
@@ -161,7 +161,7 @@ export function SchematicSymbols(props: Props) {
                     className={`pin-node ${pinOpen ? 'pin-node-open' : ''} ${pinSelected ? 'pin-node-selected' : ''}`}
                     pointerEvents="none"
                   >
-                    <title>{pinOpen ? `${pinId} · 未接続` : pinId}</title>
+                    <title>{pinOpen ? `${pinId} · ${t('schematic.unconnected')}` : pinId}</title>
                   </circle>
                 )}
               </g>

@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useLabel } from '../common/labels';
 import {
   FIELD_LABEL,
@@ -32,6 +33,11 @@ type Props = {
 /// The selected item's fields (lengths in mm) and the library check.
 export function PropertiesPanel({ kind, item, selectedCount, issues, onField, onDelete, onRotate, onSelect, onError, children }: Props) {
   const labelText = useLabel();
+  const t = useText();
+  function lookup(keys: Map<string, string>, id: string, fallback = id) {
+    const key = keys.get(id);
+    return key ? t(key) : fallback;
+  }
   function commit(field: string, raw: string) {
     if (!item) return;
     const current = item[field];
@@ -39,7 +45,7 @@ export function PropertiesPanel({ kind, item, selectedCount, issues, onField, on
     if (typeof current === 'number' && LENGTH_FIELDS.has(field)) {
       const parsed = Number(raw);
       if (!Number.isFinite(parsed)) {
-        onError(`${FIELD_LABEL[field]} には数値を入れてください`);
+        onError(t('library.numeric', lookup(FIELD_LABEL, field)));
         return;
       }
       value = String(parsed * unitScale(kind));
@@ -56,7 +62,7 @@ export function PropertiesPanel({ kind, item, selectedCount, issues, onField, on
       return (
         <select key={key} defaultValue={String(current)} onChange={(e) => commit(field, e.target.value)}>
           {known ? null : <option value={String(current)}>{String(current)}</option>}
-          {PIN_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {PIN_TYPES.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
         </select>
       );
     }
@@ -65,7 +71,7 @@ export function PropertiesPanel({ kind, item, selectedCount, issues, onField, on
       return (
         <select key={key} defaultValue={String(current)} onChange={(e) => commit(field, e.target.value)}>
           {known ? null : <option value={String(current)}>{String(current)}</option>}
-          {PAD_SHAPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {PAD_SHAPES.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
         </select>
       );
     }
@@ -74,7 +80,7 @@ export function PropertiesPanel({ kind, item, selectedCount, issues, onField, on
       return (
         <select key={key} defaultValue={known ? String(Number(current)) : String(current)} onChange={(e) => commit(field, e.target.value)}>
           {known ? null : <option value={String(current)}>{String(current)}°</option>}
-          {PIN_ORIENTATIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {PIN_ORIENTATIONS.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
         </select>
       );
     }
@@ -109,7 +115,7 @@ export function PropertiesPanel({ kind, item, selectedCount, issues, onField, on
   const fields = item ? FIELD_ORDER.filter((f) => typeof item[f] === 'string' || typeof item[f] === 'number') : [];
   // A footprint's silk width is a stroke, not a size.
   const shownFields = item?.kind === 'polyline' ? fields.filter((f) => f === 'side') : fields;
-  const noun = item ? ITEM_NOUN[item.kind] ?? item.kind : '';
+  const noun = item ? lookup(ITEM_NOUN, item.kind) : '';
 
   return (
     <aside className="libed-props" aria-label={labelText('properties')}>
@@ -123,7 +129,7 @@ export function PropertiesPanel({ kind, item, selectedCount, issues, onField, on
           <form className="libed-fields" onSubmit={(e) => e.preventDefault()}>
             {shownFields.map((field) => (
               <label key={field} className="libed-field">
-                <span>{FIELD_LABEL[field] ?? field}</span>
+                <span>{lookup(FIELD_LABEL, field)}</span>
                 {control(field)}
               </label>
             ))}
@@ -149,7 +155,7 @@ export function PropertiesPanel({ kind, item, selectedCount, issues, onField, on
             {issues.map((issue, index) => (
               <li key={`${issue.code}-${index}`}>
                 <button type="button" disabled={!issue.item_id} onClick={() => issue.item_id && onSelect(issue.item_id)}>
-                  {ISSUE_TEXT[issue.code] ?? issue.message}
+                  {lookup(ISSUE_TEXT, issue.code, issue.message)}
                 </button>
               </li>
             ))}

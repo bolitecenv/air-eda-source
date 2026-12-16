@@ -1,3 +1,4 @@
+import { useLanguage } from '../../common/language';
 import { useLabel } from '../../common/labels';
 import { preparePads, pourInstances, requiresSvgPour } from './surfaceInstances';
 import { traceInstances, viaInstances, layerOpacity, LAYER_DIM } from './copperInstances';
@@ -1015,7 +1016,8 @@ const ViaArtwork = memo(function ViaArtwork({ via, viaSelected, opacity, showLab
   const viaNet = via.netName;
   const kind = viaDisplayKind(via);
   const [startLayer, endLayer] = viaLayerSpan(via);
-  const title = <title>{`${viaKindLabel(kind)}${layerLabel(startLayer)}–${layerLabel(endLayer)}${viaNet ? ` · ${viaNet}` : ''}`}</title>;
+  const language = useLanguage();
+  const title = <title>{`${viaKindLabel(kind, language)}${layerLabel(startLayer)}–${layerLabel(endLayer)}${viaNet ? ` · ${viaNet}` : ''}`}</title>;
   const label = viaNet && showLabel ? (
     <text x={via.x + outerRadius + 0.8} y={via.y - outerRadius - 0.8}
       className="pcb-via-label" fontSize={3.5} opacity={gpu && opacity < 1 ? opacity : undefined}>{viaNet}</text>

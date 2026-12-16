@@ -1,4 +1,5 @@
-import { useText } from '../common/language';
+import { localText, localized } from '../common/catalog';
+import type { Language, LocalizedMessage } from '../common/language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SERVER_MESSAGE, type LibraryKind } from './libraryEditorConfig';
 
@@ -42,7 +43,7 @@ export type CommandOptions = {
 };
 
 type Answer = { document: LibraryDocument; selection: string[]; changed: boolean };
-type Say = (text: string, tone?: 'info' | 'ok' | 'error') => void;
+type Say = (text: LocalizedMessage, tone?: 'info' | 'ok' | 'error') => void;
 
 type DraftState = {
   saved: LibraryDocument | null;
@@ -70,10 +71,15 @@ if (typeof window !== 'undefined') {
   });
 }
 
-export async function readError(response: Response): Promise<string> {
+export function libraryError(language: Language, message: string) {
+  const key = SERVER_MESSAGE.get(message);
+  return key ? localText(language, key) : message;
+}
+
+async function readError(response: Response): Promise<string> {
   try {
     const body = await response.json() as { error?: string };
-    if (body.error) return SERVER_MESSAGE[body.error] ?? body.error;
+    if (typeof body.error === 'string' && body.error) return body.error;
   } catch { /* not JSON */ }
   return `HTTP ${response.status}`;
 }
@@ -86,7 +92,6 @@ export async function readError(response: Response): Promise<string> {
 /// apart from the draft and are disposable. Commits are queued and applied in
 /// order; cancelling one would lose an edit.
 export function useLibraryDraft(base: string, say: Say, view: () => View | null) {
-  const uiText = useText();
   const [state, setState] = useState<DraftState>(() => drafts.get(base) ?? EMPTY);
   const [preview, setPreview] = useState<LibraryDocument | null>(null);
   const [selection, setSelectionState] = useState<string[]>([]);
@@ -175,7 +180,12 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
         const response = await post(ids);
         if (!response.ok) {
           setPreview(null);
-          say(response.status === 404 ? uiText('ui.noItemHere') : await readError(response), response.status === 404 ? 'info' : 'error');
+          if (response.status === 404) say(localized('ui.noItemHere'));
+          else {
+            const message = await readError(response);
+            const key = SERVER_MESSAGE.get(message);
+            say(key ? localized(key) : message, 'error');
+          }
           return null;
         }
         const answer = await response.json() as Answer;
@@ -195,7 +205,7 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
         }
         return answer;
       } catch (error) {
-        say(uiText('ui.libraryCommunication', (error as Error).message), 'error');
+        say(localized('ui.libraryCommunication', (language) => [libraryError(language, (error as Error).message)]), 'error');
         return null;
       } finally {
         pending.current -= 1;
@@ -204,7 +214,7 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
     const result = chain.current.then(task);
     chain.current = result;
     return result;
-  }, [base, say, uiText, setSelection, update, view]);
+  }, [base, say, setSelection, update, view]);
 
   const clearPreview = useCallback(() => {
     previewAbort.current?.abort();
@@ -225,15 +235,15 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
       if (!response.ok) throw new Error(await readError(response));
       const doc = await response.json() as LibraryDocument;
       load(doc);
-      say(uiText('ui.opened', doc.name));
+      say(localized('ui.opened', doc.name));
       return doc;
     } catch (error) {
-      say(uiText('ui.libraryOpenError', (error as Error).message), 'error');
+      say(localized('ui.libraryOpenError', (language) => [libraryError(language, (error as Error).message)]), 'error');
       return null;
     } finally {
       setBusy(false);
     }
-  }, [base, load, say, uiText]);
+  }, [base, load, say]);
 
   const create = useCallback(async (id: string, name: string): Promise<LibraryDocument | null> => {
     setBusy(true);
@@ -248,15 +258,15 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
       // first in a list, which is how edits once landed on another part.
       const doc = await response.json() as LibraryDocument;
       load(doc);
-      say(uiText('ui.libraryCreated', doc.name), 'ok');
+      say(localized('ui.libraryCreated', doc.name), 'ok');
       return doc;
     } catch (error) {
-      say(uiText('ui.libraryCreateError', (error as Error).message), 'error');
+      say(localized('ui.libraryCreateError', (language) => [libraryError(language, (error as Error).message)]), 'error');
       return null;
     } finally {
       setBusy(false);
     }
-  }, [base, load, say, uiText]);
+  }, [base, load, say]);
 
   const save = useCallback(async (): Promise<boolean> => {
     await chain.current;
@@ -272,23 +282,23 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
       if (!response.ok) {
         const message = await readError(response);
         say(response.status === 409
-          ? uiText('ui.libraryConflict', message)
-          : uiText('ui.librarySaveError', message), 'error');
+          ? localized('ui.libraryConflict', (language) => [libraryError(language, message)])
+          : localized('ui.librarySaveError', (language) => [libraryError(language, message)]), 'error');
         return false;
       }
       const stored = await response.json() as LibraryDocument;
       setSelection([]);
       // Keep the history: undo after saving gives back the earlier drafts.
       update({ saved: stored, draft: stored, past: [...past, draft].slice(-HISTORY_LIMIT), future });
-      say(uiText('ui.librarySaved', stored.revision), 'ok');
+      say(localized('ui.librarySaved', stored.revision), 'ok');
       return true;
     } catch (error) {
-      say(uiText('ui.librarySaveError', (error as Error).message), 'error');
+      say(localized('ui.librarySaveError', (language) => [libraryError(language, (error as Error).message)]), 'error');
       return false;
     } finally {
       setBusy(false);
     }
-  }, [base, say, uiText, setSelection, update]);
+  }, [base, say, setSelection, update]);
 
   /// Undo, redo and revert take their turn in the edit queue. Applied at once,
   /// an edit still in flight (the last click of a polygon) would land after
@@ -305,16 +315,16 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
     if (!draft || past.length === 0) return;
     setSelection([]);
     update({ saved, draft: past[past.length - 1], past: past.slice(0, -1), future: [draft, ...future] });
-    say(uiText('ui.libraryUndo'));
-  }), [queue, say, uiText, setSelection, update]);
+    say(localized('ui.libraryUndo'));
+  }), [queue, say, setSelection, update]);
 
   const redo = useCallback(() => queue(() => {
     const { saved, draft, past, future } = stateRef.current;
     if (!draft || future.length === 0) return;
     setSelection([]);
     update({ saved, draft: future[0], past: [...past, draft], future: future.slice(1) });
-    say(uiText('ui.libraryRedo'));
-  }), [queue, say, uiText, setSelection, update]);
+    say(localized('ui.libraryRedo'));
+  }), [queue, say, setSelection, update]);
 
   /// Throw away the draft and go back to what the library holds.
   const revert = useCallback(() => queue(() => {

@@ -19,12 +19,7 @@ export type TextLookup = (key: string, ...args: unknown[]) => string;
 
 export function localText(language: Language, key: string, ...args: unknown[]): string {
   const dictionary = catalogs[language];
-  // Runtime labels from library metadata can be supplied by an older server.
-  if (!Object.prototype.hasOwnProperty.call(dictionary, key)) {
-    const source = args[0];
-    if (typeof source !== 'string') return key;
-    return dictionary['meta.' + source] ?? (language === 'ja' ? key : source);
-  }
+  if (!Object.prototype.hasOwnProperty.call(dictionary, key)) return key;
   const text = dictionary[key];
   if (!args.length) return text;
   const values = typeof args[0] === 'function' ? args[0](language) : args;

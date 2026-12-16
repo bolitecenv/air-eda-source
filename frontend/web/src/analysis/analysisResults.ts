@@ -2,16 +2,16 @@
  * their own adapters; far-field angles must never be treated as PCB coordinates. */
 import { type TextLookup } from '../common/catalog';
 export const resultAdapters = {
-  'dc-current-voltage': { kind: 'dc', name: 'DC電流・電圧降下', visualization: 'board-scalar', note: '固定温度の抵抗モデルによる電流・電圧降下です。', englishName: 'DC current and voltage drop', englishNote: 'Current and voltage drop from a fixed-temperature resistance model.' },
-  'thermal-steady-2d5': { kind: 'thermal', name: '温度分布', visualization: 'board-scalar', note: '保存時の条件による基板温度です。部品の接合温度ではありません。', englishName: 'Board temperature', englishNote: 'Board temperature under the saved conditions. Component junction temperatures are outside this model.' },
-  'dc-loss': { kind: 'thermal', name: 'DC損失分布', visualization: 'board-scalar', note: '銅箔の局所損失を表示します。温度分布ではありません。', englishName: 'DC loss distribution', englishNote: 'Shows local copper loss.' },
-  'emc-radiation-openems': { kind: 'radiation', name: '電磁解析', visualization: 'far-field-polar', note: '保存された励振ポートを中心に遠方界の方向パターンを表示します。基板表面の電界強度ではありません。', englishName: 'Electromagnetic analysis', englishNote: 'Shows the far-field pattern around the saved excitation port. The pattern represents radiation direction, not electric field strength on the board surface.' },
+  'dc-current-voltage': { kind: 'dc', nameKey: 'analysis.dc-current-voltage.name', visualization: 'board-scalar', noteKey: 'analysis.dc-current-voltage.note' },
+  'thermal-steady-2d5': { kind: 'thermal', nameKey: 'analysis.thermal-steady-2d5.name', visualization: 'board-scalar', noteKey: 'analysis.thermal-steady-2d5.note' },
+  'dc-loss': { kind: 'thermal', nameKey: 'analysis.dc-loss.name', visualization: 'board-scalar', noteKey: 'analysis.dc-loss.note' },
+  'emc-radiation-openems': { kind: 'radiation', nameKey: 'analysis.emc-radiation-openems.name', visualization: 'far-field-polar', noteKey: 'analysis.emc-radiation-openems.note' },
 } as const;
 export type ResultExtension = keyof typeof resultAdapters;
 export function resultAdapter(extension: string) { return Object.prototype.hasOwnProperty.call(resultAdapters, extension) ? resultAdapters[extension as ResultExtension] : undefined; }
 export function localizedResultAdapter(extension: string, text: TextLookup) {
   const adapter = resultAdapter(extension);
-  return adapter && { name: text(adapter.name, adapter.englishName), note: text(adapter.note, adapter.englishNote) };
+  return adapter && { name: text(adapter.nameKey), note: text(adapter.noteKey) };
 }
 export type SavedResult = { id: string; extension: string };
 export type ResultSummary = SavedResult & { status: string; created: number; stale?: boolean; error?: string | null;

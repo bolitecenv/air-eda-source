@@ -7,11 +7,11 @@ export type SheetColors = {
   wire: string;
 };
 
-export const SHEET_COLOR_PRESETS: Array<{ name: string; label: string; japaneseLabel: string; colors: SheetColors }> = [
-  { name: 'light', label: 'Light', japaneseLabel: 'ライト', colors: { background: '#f8fbff', grid: '#dbe4f4', wire: '#3d6cb1' } },
-  { name: 'paper', label: 'Paper', japaneseLabel: '紙', colors: { background: '#fbf8f1', grid: '#e7dcc7', wire: '#8a5a2b' } },
-  { name: 'mono', label: 'Mono', japaneseLabel: 'モノクロ', colors: { background: '#ffffff', grid: '#e6e6e6', wire: '#3f3f46' } },
-  { name: 'mint', label: 'Mint', japaneseLabel: 'ミント', colors: { background: '#f4fbf8', grid: '#cfe8dd', wire: '#1f7a5c' } },
+export const SHEET_COLOR_PRESETS: Array<{ name: string; labelKey: string; colors: SheetColors }> = [
+  { name: 'light', labelKey: 'theme.light', colors: { background: '#f8fbff', grid: '#dbe4f4', wire: '#3d6cb1' } },
+  { name: 'paper', labelKey: 'theme.paper', colors: { background: '#fbf8f1', grid: '#e7dcc7', wire: '#8a5a2b' } },
+  { name: 'mono', labelKey: 'theme.mono', colors: { background: '#ffffff', grid: '#e6e6e6', wire: '#3f3f46' } },
+  { name: 'mint', labelKey: 'theme.mint', colors: { background: '#f4fbf8', grid: '#cfe8dd', wire: '#1f7a5c' } },
 ];
 
 export const DEFAULT_SHEET_COLORS: SheetColors = SHEET_COLOR_PRESETS[0].colors;

@@ -1,5 +1,19 @@
+import type { TextLookup } from '../common/catalog';
 import { cloudCall } from '../local/cloudWorkspace';
 import { jsonRequest, workspaceApi } from '../project/workspaceApi';
+
+// Sources also arrive from older local library servers. Keep the original values for grouping.
+const originKeys = new Map([
+  ['プロジェクト', 'library.project'], ['AIR-edaサーバー', 'library.server'],
+  ['KiCad公式', 'library.official'], ['モデル参照', 'library.reference'],
+]);
+export function originLabel(origin: string, t: TextLookup) {
+  const key = originKeys.get(origin);
+  return key ? t(key) : origin;
+}
+export function familyLabel(value: string, t: TextLookup) {
+  return value === '未分類' ? t('library.other') : value;
+}
 
 export type Kind = 'symbol' | 'footprint';
 export type Place = 'pc' | 'server' | 'project';

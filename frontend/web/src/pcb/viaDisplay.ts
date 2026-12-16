@@ -23,10 +23,10 @@ export const VIA_DISPLAY_DEFAULTS: ViaDisplaySettings = {
   dimOffLayer: true,
 };
 
-export const VIA_DISPLAY_KINDS: ReadonlyArray<{ kind: ViaDisplayKind; label: string; enLabel: string; color: string }> = [
-  { kind: 'through', label: '貫通ビア', enLabel: 'Through via', color: '#2dd4bf' },
-  { kind: 'blind_buried', label: 'ブラインド/ベリードビア', enLabel: 'Blind / buried via', color: '#d4a373' },
-  { kind: 'micro', label: 'マイクロビア', enLabel: 'Microvia', color: '#e2e8f0' },
+export const VIA_DISPLAY_KINDS: ReadonlyArray<{ kind: ViaDisplayKind; labelKey: string; color: string }> = [
+  { kind: 'through', labelKey: 'via.through', color: '#2dd4bf' },
+  { kind: 'blind_buried', labelKey: 'via.blind_buried', color: '#d4a373' },
+  { kind: 'micro', labelKey: 'via.micro', color: '#e2e8f0' },
 ];
 
 export function viaKindColor(kind: ViaDisplayKind): string {
@@ -36,7 +36,7 @@ export function viaKindColor(kind: ViaDisplayKind): string {
 export function viaKindLabel(kind: ViaDisplayKind, language: Language = 'ja'): string {
   const entry = VIA_DISPLAY_KINDS.find((candidate) => candidate.kind === kind);
   if (!entry) return localText(language, 'ui.via');
-  return localText(language, entry.label, entry.enLabel);
+  return localText(language, entry.labelKey);
 }
 
 export function loadViaDisplay(raw: string | null): ViaDisplaySettings {

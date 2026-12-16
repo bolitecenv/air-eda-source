@@ -1,3 +1,5 @@
+import { originLabel, familyLabel } from './managedCatalog';
+import { useText } from '../common/language';
 import { useErrorText } from '../common/language';
 import { useLabel } from '../common/labels';
 import { useEffect, useMemo, useState } from 'react';
@@ -218,14 +220,15 @@ function CatalogBrowser({
     () => (activeFamily ? typedRows.filter((r) => r.family === activeFamily) : typedRows),
     [typedRows, activeFamily],
   );
+  const t = useText();
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q
       ? group.filter((r) =>
-          [r.id, r.name, r.origin, r.family, r.footprint].some((v) => v?.toLowerCase().includes(q)),
+          [r.id, r.name, r.origin, originLabel(r.origin, t), r.family, familyLabel(r.family, t), r.footprint].some((v) => v?.toLowerCase().includes(q)),
         )
       : group;
-  }, [group, query]);
+  }, [group, query, t]);
   const current = visible.find((r) => rowKey(r) === selected) || visible[0];
   function selectFamily(f: string) {
     setFamily(f);
@@ -252,7 +255,7 @@ function CatalogBrowser({
         {families.map(([f, n]) => (
           <button key={f} aria-pressed={family === f} onClick={() => selectFamily(f)}>
             <span>
-              {f}
+              {familyLabel(f, t)}
               <small>
                 {n} {kindName(labelText)[kind]}
               </small>
@@ -262,7 +265,7 @@ function CatalogBrowser({
       </aside>
       <div className="lm-list">
         <div className="lm-list-head">
-          <h2>{activeFamily || labelText(kind === 'symbol' ? 'allSymbols' : 'allFootprints')}</h2>
+          <h2>{familyLabel(activeFamily, t) || labelText(kind === 'symbol' ? 'allSymbols' : 'allFootprints')}</h2>
           {activeFamily && source.place !== 'pc' && !source.hosted && (
             <button onClick={() => setBatch(true)}>{labelText('seriesToThisComputer')}</button>
           )}
@@ -296,7 +299,7 @@ function CatalogBrowser({
                 <span>
                   {r.name}
                   <small>
-                    {kindName(labelText)[r.kind]} · {r.origin}
+                    {kindName(labelText)[r.kind]} · {originLabel(r.origin, t)}
                   </small>
                 </span>
               </button>
@@ -326,6 +329,7 @@ function CatalogBrowser({
 }
 
 function PartDetail({ row, source, data, canShare }: { canShare: boolean; row: Row; source: Source; data: Data }) {
+  const t = useText();
   const labelText = useLabel();
   const describeError = useErrorText();
   const [details, setDetails] = useState<{ record: Definition; fp?: Definition; missing?: string }>();
@@ -357,7 +361,7 @@ function PartDetail({ row, source, data, canShare }: { canShare: boolean; row: R
   return (
     <>
       <small>
-        {row.family} / {kindName(labelText)[row.kind]}
+        {familyLabel(row.family, t)} / {kindName(labelText)[row.kind]}
       </small>
       <h2>{row.name}</h2>
       <div className="lm-copy-row">

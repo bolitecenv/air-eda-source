@@ -1,3 +1,4 @@
+import { originLabel } from './managedCatalog';
 import { useErrorText } from '../common/language';
 import { useText } from '../common/language';
 import { useLabel } from '../common/labels';
@@ -58,10 +59,10 @@ export function ModelBrowser({ source, connected = false }: { source: Source; co
     const q = query.trim().toLowerCase();
     return (
       models?.filter(
-        (m) => !q || [m.path, m.origin, ...m.footprints].some((s) => s.toLowerCase().includes(q)),
+        (m) => !q || [m.path, m.origin, originLabel(m.origin, t), ...m.footprints].some((s) => s.toLowerCase().includes(q)),
       ) ?? []
     );
-  }, [models, query]);
+  }, [models, query, t]);
   const current = visible.find((m) => m.key === key) || visible[0];
   if (error)
     return (
@@ -100,7 +101,7 @@ export function ModelBrowser({ source, connected = false }: { source: Source; co
               <button aria-pressed={model.key === current?.key} onClick={() => setKey(model.key)}>
                 <span>
                   {model.path.split('/').pop()}
-                  <small>{model.origin}</small>
+                  <small>{originLabel(model.origin, t)}</small>
                 </span>
               </button>
             </li>
@@ -231,7 +232,7 @@ function ModelDetail({
       <code>{model.path}</code>
       <dl>
         <dt>{labelText('provider')}</dt>
-        <dd>{model.origin}</dd>
+        <dd>{originLabel(model.origin, t)}</dd>
         <dt>{labelText('status')}</dt>
         <dd>{pin ? state === 'available' ? labelText('uiAvailableOnThisDevice') : state === 'missing' ? labelText('uiOfficialModelAvailableForDownload') : state === 'unknown' ? labelText('uiCannotCheckLocalAvailability') : labelText('uiChecking') : model.asset ? labelText('uiRegistered') : labelText('uiReferenceOnly')}</dd>
         {model.license && (

@@ -43,30 +43,35 @@ export function libraryEditorConfig(kind: LibraryKind, t: TextLookup) {
 
 /// KiCad's electrical pin types.
 export const PIN_TYPES = [
-  ['input', '入力'],
-  ['output', '出力'],
-  ['bidirectional', '双方向'],
-  ['tri_state', 'トライステート'],
-  ['passive', 'パッシブ'],
-  ['free', 'フリー'],
-  ['unspecified', '未指定'],
-  ['power_in', '電源入力'],
-  ['power_out', '電源出力'],
-  ['open_collector', 'オープンコレクタ'],
-  ['open_emitter', 'オープンエミッタ'],
-  ['no_connect', '未接続'],
+  ['input', 'library.pinType.input'],
+  ['output', 'library.pinType.output'],
+  ['bidirectional', 'library.pinType.bidirectional'],
+  ['tri_state', 'library.pinType.tri_state'],
+  ['passive', 'library.pinType.passive'],
+  ['free', 'library.pinType.free'],
+  ['unspecified', 'library.pinType.unspecified'],
+  ['power_in', 'library.pinType.power_in'],
+  ['power_out', 'library.pinType.power_out'],
+  ['open_collector', 'library.pinType.open_collector'],
+  ['open_emitter', 'library.pinType.open_emitter'],
+  ['no_connect', 'library.pinType.no_connect'],
 ] as const;
 
 /// Pin orientation as KiCad names it: the way the pin points from its
 /// connection end toward the body. Angles are in the editor's y-down space.
 export const PIN_ORIENTATIONS = [
-  ['0', '右'],
-  ['90', '下'],
-  ['180', '左'],
-  ['270', '上'],
+  ['0', 'library.orientation.0'],
+  ['90', 'library.orientation.90'],
+  ['180', 'library.orientation.180'],
+  ['270', 'library.orientation.270'],
 ] as const;
 
-export const PAD_SHAPES = [['rect', '角'], ['roundrect', '角丸'], ['circle', '円'], ['oval', '長円']] as const;
+export const PAD_SHAPES = [
+  ['rect', 'library.padShape.rect'],
+  ['roundrect', 'library.padShape.roundrect'],
+  ['circle', 'library.padShape.circle'],
+  ['oval', 'library.padShape.oval'],
+] as const;
 
 export type PinTemplate = { angle: number; length: number; type: string; name: string };
 export type PadTemplate = { mount: 'smd' | 'tht'; shape: string; width: number; height: number; drill: number };
@@ -81,37 +86,55 @@ export const DEFAULT_PAD: Record<PadTemplate['mount'], PadTemplate> = {
 };
 export const DEFAULT_SILK: SilkTemplate = { width: 0.12, side: 'front' };
 
-export const ITEM_NOUN: Record<string, string> = {
-  pin: 'ピン', pad: 'パッド', rect: '矩形', circle: '円', line: '線', polyline: '線', arc: '円弧', text: '文字',
-};
+export const ITEM_NOUN = new Map([
+  ['pin', 'library.item.pin'],
+  ['pad', 'library.item.pad'],
+  ['rect', 'library.item.rect'],
+  ['circle', 'library.item.circle'],
+  ['line', 'library.item.line'],
+  ['polyline', 'library.item.polyline'],
+  ['arc', 'library.item.arc'],
+  ['text', 'library.item.text'],
+]);
 
-export const FIELD_LABEL: Record<string, string> = {
-  number: '番号', name: '名前', type: '電気的種類', shape: '形状', text: '文字',
-  x: 'X', y: 'Y', width: '幅', height: '高さ', radius: '半径', length: '長さ', angle: '向き', side: '面',
-};
+export const FIELD_LABEL = new Map([
+  ['number', 'library.field.number'],
+  ['name', 'library.field.name'],
+  ['type', 'library.field.type'],
+  ['shape', 'library.field.shape'],
+  ['text', 'library.field.text'],
+  ['x', 'library.field.x'],
+  ['y', 'library.field.y'],
+  ['width', 'library.field.width'],
+  ['height', 'library.field.height'],
+  ['radius', 'library.field.radius'],
+  ['length', 'library.field.length'],
+  ['angle', 'library.field.angle'],
+  ['side', 'library.field.side'],
+]);
 export const FIELD_ORDER = ['number', 'name', 'type', 'shape', 'text', 'x', 'y', 'width', 'height', 'radius', 'length', 'angle', 'side'];
 export const LENGTH_FIELDS = new Set(['x', 'y', 'width', 'height', 'radius', 'length']);
 
-export const ISSUE_TEXT: Record<string, string> = {
-  NO_PINS: 'ピンがありません。シンボルには最低 1 本必要です。',
-  NO_PADS: 'パッドがありません。フットプリントには最低 1 つ必要です。',
-  MISSING_NUMBER: '番号が空のピンがあります。',
-  DUPLICATE_ITEM_ID: '項目 ID が重複しています。',
-  INVALID_SIZE: '幅と高さは正の値にしてください。',
-  INVALID_RADIUS: '半径は正の値にしてください。',
-  INVALID_COORDINATE: '座標が数値ではありません。',
-  INVALID_POINTS: '線には 2 点以上が必要です。',
-  MISSING_NAME: '名前が空です。',
-};
+export const ISSUE_TEXT = new Map([
+  ['NO_PINS', 'library.issue.NO_PINS'],
+  ['NO_PADS', 'library.issue.NO_PADS'],
+  ['MISSING_NUMBER', 'library.issue.MISSING_NUMBER'],
+  ['DUPLICATE_ITEM_ID', 'library.issue.DUPLICATE_ITEM_ID'],
+  ['INVALID_SIZE', 'library.issue.INVALID_SIZE'],
+  ['INVALID_RADIUS', 'library.issue.INVALID_RADIUS'],
+  ['INVALID_COORDINATE', 'library.issue.INVALID_COORDINATE'],
+  ['INVALID_POINTS', 'library.issue.INVALID_POINTS'],
+  ['MISSING_NAME', 'library.issue.MISSING_NAME'],
+]);
 
 /// The library's own refusals, said the way the editor's user needs them.
-export const SERVER_MESSAGE: Record<string, string> = {
-  'footprint has no pads': '最後のパッドは削除できません（フットプリントには最低 1 つ必要です）',
-  'symbol has no pins': '最後のピンは削除できません（シンボルには最低 1 本必要です）',
-  'library item already exists': '同じ ID がすでにあります',
-  'invalid library id': 'ID の形式が正しくありません',
-  'invalid footprint ref': 'ID は「ライブラリ名:名前」の形にしてください',
-};
+export const SERVER_MESSAGE = new Map<string, keyof typeof import('../locales/en.json')>([
+  ['footprint has no pads', 'library.server.lastPad'],
+  ['symbol has no pins', 'library.server.lastPin'],
+  ['library item already exists', 'library.server.duplicateId'],
+  ['invalid library id', 'library.server.invalidId'],
+  ['invalid footprint ref', 'library.server.invalidRef'],
+]);
 
 /// Footprints are stored in canvas units (10 per mm). The editor shows and
 /// accepts millimetres; symbols are already in millimetres.

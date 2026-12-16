@@ -28,7 +28,7 @@ export function ProjectOverview({ onInfo,project, projectId, summary, summaryErr
           <div className="project-document-list">{documents.map(({ page, icon, title, description, detail }) => <button className="project-document-row" key={page} type="button" disabled={!project} onClick={() => onSelectPage(page)}>
             <span className={`project-document-icon project-document-icon-${page}`}><WorkspaceIcon name={icon} size={25} /></span>
             <span className="project-document-copy"><strong>{title}</strong><span>{description}</span></span>
-            <span className="project-document-count">{project ? detail : '読み込み待ち'}</span><WorkspaceIcon name="chevron" size={16} />
+            <span className="project-document-count">{project ? detail : uiText('ui.awaitingData')}</span><WorkspaceIcon name="chevron" size={16} />
           </button>)}</div>
           {summary?.can_edit && project && components === 0 && parts === 0 ? <p className="project-start-hint">{uiText('ui.open_the_schematic_and_choose_add_to')}</p> : null}
         </section>

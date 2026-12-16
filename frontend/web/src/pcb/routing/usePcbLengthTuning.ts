@@ -12,7 +12,18 @@ import {
   type TuneRun,
 } from '../../common/lengthTuning';
 
-/** Interactive KiCad-style meander tuning of one stored copper or silkscreen line. */
+const tuningReasons = new Map([
+  ['Curve too tight for this meander', 'meander.tightCurve'],
+  ['Target length already reached', 'meander.targetReached'],
+  ['Cannot move an interior pad or via', 'meander.interiorPad'],
+  ['Cannot move a branch', 'meander.branch'],
+  ['Meander violates copper or board-edge clearance', 'meander.clearance'],
+  ['Meander would touch another segment', 'meander.contact'],
+  ['Bend radius too small', 'meander.radius'],
+  ['Meander folds too close. Increase spacing or reduce amplitude', 'meander.spacing'],
+]);
+
+/** Interactive meander tuning of one stored copper or silkscreen line. */
 export function usePcbLengthTuning({
   projectId,
   routingRevision,
@@ -31,17 +42,8 @@ export function usePcbLengthTuning({
   const uiText = useText();
   const explain = (error: unknown) => {
     const message = (error as Error).message;
-    const reasons: Record<string, string> = {
-      'Curve too tight for this meander': '曲がりが急です。振幅を小さくするか、区間を変えてください。',
-      'Target length already reached': 'すでに目標長に達しています。',
-      'Cannot move an interior pad or via': 'パッドやビアをまたがない区間を選んでください。',
-      'Cannot move a branch': '分岐をまたがない区間を選んでください。',
-      'Meander violates copper or board-edge clearance': '他の銅箔や基板端との間隔が不足しています。',
-      'Meander would touch another segment': '別の配線区間に接触します。',
-      'Bend radius too small': '折り返し半径が小さすぎます。',
-      'Meander folds too close. Increase spacing or reduce amplitude': '折り返しが近すぎます。間隔を広げるか振幅を小さくしてください。',
-    };
-    return uiText(reasons[message] ?? message, message);
+    const key = tuningReasons.get(message);
+    return key ? uiText(key) : message;
   };
   const compute = useRef(new LocalBoardCompute());
   useEffect(() => {

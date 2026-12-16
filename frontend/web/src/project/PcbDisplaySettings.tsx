@@ -36,7 +36,7 @@ export function PcbDisplaySettings() {
     </section>
     <section className="editor-settings-group">
       <h3>{t('ui.via_display')}</h3>
-      {VIA_DISPLAY_KINDS.map(({kind,label,enLabel}) => <Toggle key={kind} label={t(label,enLabel)} checked={vias[kind]}
+      {VIA_DISPLAY_KINDS.map(({kind,labelKey}) => <Toggle key={kind} label={t(labelKey)} checked={vias[kind]}
         toggle={() => setVias(prev => ({ ...prev, [kind]: !prev[kind] }))} />)}
       <Toggle label={t('ui.dim_off_layer_vias')} checked={vias.dimOffLayer}
         toggle={() => setVias(prev => ({ ...prev, dimOffLayer: !prev.dimOffLayer }))} />

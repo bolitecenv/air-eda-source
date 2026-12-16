@@ -148,7 +148,7 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
                         <span className="editor-sheet-color-swatch-grid" style={{ background: preset.colors.grid }} />
                         <span className="editor-sheet-color-swatch-wire" style={{ background: preset.colors.wire }} />
                       </span>
-                      <span>{uiText(preset.japaneseLabel, preset.label)}</span>
+                      <span>{uiText(preset.labelKey)}</span>
                     </button>
                   );
                 })}

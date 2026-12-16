@@ -1,6 +1,5 @@
-import { useErrorText } from '../common/language';
+import { useErrorText, useText } from '../common/language';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useText } from '../common/language';
 import { WorkspaceDialog } from '../project/WorkspaceDialog';
 import { WorkspaceIcon } from '../project/WorkspaceIcon';
 import '../styles/project-workspace.css';
@@ -10,6 +9,11 @@ import {
   type FolderBrowseResult,
   type FolderEntry,
 } from './projectFolders';
+
+const folderKeys = new Map([
+  ['Home', 'folder.home'], ['Desktop', 'folder.desktop'], ['Documents', 'folder.documents'],
+  ['Development', 'folder.development'], ['Projects', 'folder.projects'],
+]);
 
 type Props = {
   title: string;
@@ -45,6 +49,10 @@ export function FolderBrowserDialog({
 }: Props) {
   const describeError = useErrorText();
   const uiText = useText();
+  function shortcutLabel(shortcut: FolderBrowseResult['shortcuts'][number]) {
+    const key = folderKeys.get(shortcut.english_label);
+    return key ? uiText(key) : shortcut.label;
+  }
   const [data, setData] = useState<FolderBrowseResult | null>(null);
   const [selected, setSelected] = useState<FolderEntry | null>(null);
   const [loading, setLoading] = useState(true);
@@ -176,7 +184,7 @@ export function FolderBrowserDialog({
                   onClick={() => void load(shortcut.path)}
                 >
                   <WorkspaceIcon name="folder" size={15} />
-                  <span>{uiText(shortcut.label, shortcut.english_label)}</span>
+                  <span>{shortcutLabel(shortcut)}</span>
                 </button>
               ))}
             </aside>

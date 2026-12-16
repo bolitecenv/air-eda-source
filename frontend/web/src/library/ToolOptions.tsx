@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useLabel } from '../common/labels';
 import {
   DEFAULT_PAD,
@@ -44,20 +45,21 @@ function NumberField({ label, value, unit, onChange, min = 0 }: { label: string;
 /// defaults, shown beside the tool that uses them.
 export function ToolOptions({ tool, isFootprint, pin, pad, silk, onPin, onPad, onSilk }: Props) {
   const labelText = useLabel();
+  const t = useText();
   if (tool === 'pin') {
     return (
       <div className="libed-options" aria-label={labelText('pinSettings')}>
         <label className="libed-option">
           <span>{labelText('orientation')}</span>
           <select value={String(pin.angle)} onChange={(e) => onPin({ ...pin, angle: Number(e.target.value) })} title={labelText('pressRToRotate')}>
-            {PIN_ORIENTATIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {PIN_ORIENTATIONS.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
           </select>
         </label>
         <NumberField label={labelText('length')} value={pin.length} unit="mm" onChange={(length) => onPin({ ...pin, length })} />
         <label className="libed-option">
           <span>{labelText('type')}</span>
           <select value={pin.type} onChange={(e) => onPin({ ...pin, type: e.target.value })}>
-            {PIN_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {PIN_TYPES.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
           </select>
         </label>
         <label className="libed-option">
@@ -85,14 +87,14 @@ export function ToolOptions({ tool, isFootprint, pin, pad, silk, onPin, onPad, o
               className={pad.mount === mount ? 'libed-segment-active' : ''}
               onClick={() => onPad(DEFAULT_PAD[mount])}
             >
-              {mount === 'smd' ? '表面実装' : 'スルーホール'}
+              {t(mount === 'smd' ? 'library.mountSmd' : 'library.mountTht')}
             </button>
           ))}
         </div>
         <label className="libed-option">
           <span>{labelText('shape')}</span>
           <select value={pad.shape} onChange={(e) => onPad({ ...pad, shape: e.target.value })}>
-            {PAD_SHAPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {PAD_SHAPES.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
           </select>
         </label>
         <NumberField label={labelText('width')} value={pad.width} unit="mm" onChange={(width) => onPad({ ...pad, width })} />
