@@ -147,12 +147,12 @@ export function PropertiesModal(props: Props) {
 
   const title =
     target.kind === 'component'
-      ? uiText(`プロパティ — ${target.component.refdes}`, `Properties — ${target.component.refdes}`)
+      ? uiText('ui.properties_0', target.component.refdes)
       : target.kind === 'module'
-        ? uiText(`モジュールプロパティ — ${target.refdes}`, `Module Properties — ${target.refdes}`)
+        ? uiText('ui.module_properties_0', target.refdes)
         : target.kind === 'port'
-          ? uiText(`階層ラベルプロパティ — ${target.port.name}`, `Port Properties — ${target.port.name}`)
-          : uiText('ラベルプロパティ', 'Label Properties');
+          ? uiText('ui.port_properties_0', target.port.name)
+          : uiText('ui.label_properties');
 
   const blankFootprint = target.kind === 'component' && footprint.trim() === '' && Boolean(target.component.footprint_ref);
   const blankName = target.kind !== 'component' && value.trim() === '';
@@ -203,7 +203,7 @@ export function PropertiesModal(props: Props) {
             </label>
             {blankFootprint ? (
               <p className="schematic-create-module-meta">
-                {uiText('Footprint は空にできません。空のまま適用すると変更しません。', 'Footprint cannot be blank; leaving it blank keeps the current value.')}
+                {uiText('ui.footprint_cannot_be_blank_leaving_it_blank')}
               </p>
             ) : null}
           </>
@@ -214,7 +214,7 @@ export function PropertiesModal(props: Props) {
               <input value={target.refdes} readOnly disabled />
             </label>
             <label className="schematic-create-module-field">
-              <span>{uiText('モジュール名', 'Module name')}</span>
+              <span>{uiText('ui.module_name')}</span>
               <input
                 ref={firstFieldRef}
                 value={value}
@@ -226,7 +226,7 @@ export function PropertiesModal(props: Props) {
             </label>
             <div className="schematic-create-module-row">
               <label className="schematic-create-module-field">
-                <span>{uiText('幅 (Width)', 'Width')}</span>
+                <span>{uiText('ui.width')}</span>
                 <input
                   type="number"
                   min={180}
@@ -237,7 +237,7 @@ export function PropertiesModal(props: Props) {
                 />
               </label>
               <label className="schematic-create-module-field">
-                <span>{uiText('高さ (Height)', 'Height')}</span>
+                <span>{uiText('ui.height')}</span>
                 <input
                   type="number"
                   min={80}
@@ -249,16 +249,13 @@ export function PropertiesModal(props: Props) {
               </label>
             </div>
             <p className="schematic-create-module-meta">
-              {uiText(
-                'モジュール名を変更すると、同じモジュールを参照するすべてのシートブロックに反映されます。',
-                'Renaming updates all instances of this module.',
-              )}
+              {uiText('ui.renaming_updates_all_instances_of_this_module')}
             </p>
           </>
         ) : target.kind === 'port' ? (
           <>
             <label className="schematic-create-module-field">
-              <span>{uiText('ポート名', 'Port name')}</span>
+              <span>{uiText('ui.port_name')}</span>
               <input
                 ref={firstFieldRef}
                 value={value}
@@ -270,7 +267,7 @@ export function PropertiesModal(props: Props) {
             </label>
             <div className="schematic-create-module-row">
               <label className="schematic-create-module-field">
-                <span>{uiText('方向', 'Direction')}</span>
+                <span>{uiText('ui.direction_2')}</span>
                 <select
                   value={direction}
                   onChange={(event) => setDirection(event.target.value as ModulePortDto['direction'])}
@@ -280,7 +277,7 @@ export function PropertiesModal(props: Props) {
                 </select>
               </label>
               <label className="schematic-create-module-field">
-                <span>{uiText('信号種別', 'Signal type')}</span>
+                <span>{uiText('ui.signal_type')}</span>
                 <select
                   value={signalType}
                   onChange={(event) => setSignalType(event.target.value as ModulePortDto['signal_type'])}
@@ -297,13 +294,13 @@ export function PropertiesModal(props: Props) {
                 onChange={(event) => setRequired(event.target.checked)}
                 disabled={!props.canEdit}
               />
-              <span>{uiText('必須ポート (required)', 'Required port')}</span>
+              <span>{uiText('ui.required_port')}</span>
             </label>
           </>
         ) : (
           <>
             <label className="schematic-create-module-field">
-              <span>{uiText('ネット名', 'Net name')}</span>
+              <span>{uiText('ui.net_name')}</span>
               <input
                 ref={firstFieldRef}
                 value={value}
@@ -319,22 +316,22 @@ export function PropertiesModal(props: Props) {
             </label>
             {target.pin ? (
               <p className="schematic-create-module-meta">
-                {uiText('接続先ピン', 'Target pin')}: <code>{target.pin}</code>
+                {uiText('ui.target_pin')}: <code>{target.pin}</code>
               </p>
             ) : null}
             <p className="schematic-create-module-meta">
               {props.existingNets.includes(value.trim()) && value.trim() !== target.name
-                ? uiText(`既存のネット "${value.trim()}" と同じ名前になり、接続されます。`, `Will join existing net "${value.trim()}".`)
-                : uiText('同じ名前のラベルは同じネットとして接続されます。', 'Labels with the same name share a net.')}
+                ? uiText('ui.will_join_existing_net_0', value.trim())
+                : uiText('ui.labels_with_the_same_name_share_a')}
             </p>
           </>
         )}
         <div className="schematic-create-module-actions">
           <button type="button" className="schematic-fp-btn schematic-fp-btn-secondary" onClick={props.onClose}>
-            {uiText('キャンセル', 'Cancel')}
+            {uiText('ui.cancel')}
           </button>
           <button type="submit" className="schematic-fp-btn" disabled={!props.canEdit || props.busy || blankName}>
-            {uiText('適用', 'Apply')}
+            {uiText('ui.apply')}
           </button>
         </div>
       </form>

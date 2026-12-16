@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
+import { localText, type TextLookup } from './catalog';
 import { errorText, locales, translate, type Language } from './messages';
 export type { Language } from './messages';
 function isLanguage(value: string | null): value is Language {
@@ -48,19 +49,15 @@ export function useLanguage(): Language {
 
 export function useText() {
   const { language } = useContext(LanguageContext);
-  return useCallback((ja: string, en: string) => (language === 'ja' ? ja : en), [language]);
+  return useCallback<TextLookup>((key, ...args) => localText(language, key, ...args), [language]);
 }
 
 export type LocalizedMessage = string | Record<Language, string>;
-export function useLocalizedMessage(initial: LocalizedMessage | readonly [string, string] = '') {
+export function useLocalizedMessage(initial: LocalizedMessage = '') {
   const language = useLanguage();
   const [message, setMessage] = useState(initial);
   return [
-    typeof message === 'string'
-      ? message
-      : 'ja' in message
-        ? message[language]
-        : message[language === 'ja' ? 0 : 1],
+    typeof message === 'string' ? message : message[language],
     setMessage,
   ] as const;
 }

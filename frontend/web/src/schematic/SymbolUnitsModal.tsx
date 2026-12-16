@@ -60,7 +60,7 @@ export function SymbolUnitsModal(props:Props) {
         {preview.library_component_id?<p>{labelText('destinationLibrary')} <code>{preview.library_component_id}</code></p>:null}
         <ul>{preview.views.map(v=><li key={v.key}>{v.reference} — {v.pin_count} {labelText('pins')}</li>)}</ul></div>:null}
       {error?<p role="alert">{describeError(error)}</p>:null}
-      <div className="symbol-units-actions"><button disabled={busy||!catalog} onClick={()=>void submit(false)}>{uiText('プレビュー', 'Preview')}</button>
+      <div className="symbol-units-actions"><button disabled={busy||!catalog} onClick={()=>void submit(false)}>{uiText('ui.preview')}</button>
         <button disabled={busy||!preview?.safe_to_apply} onClick={()=>void submit(true)}>{labelText('saveAndPlace')}</button></div>
     </div>
   </Modal>;

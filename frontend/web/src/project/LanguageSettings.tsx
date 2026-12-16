@@ -7,7 +7,7 @@ import { WorkspaceIcon } from './WorkspaceIcon';
 export function LanguageSettings() {
   const [open, setOpen] = useState(false);
   const t = useText();
-  const title = t('表示設定', 'Display settings');
+  const title = t('ui.display_settings');
   return <>
     <button type="button" className="display-settings-button" title={title} aria-label={title} aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <WorkspaceIcon name="globe" size={16} /><span>{title}</span>

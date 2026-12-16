@@ -18,14 +18,19 @@ let pendingZipPath = null;
 // The local server port can change on every launch, so localStorage alone
 // cannot carry the user's display language across desktop sessions.
 const languagePath = path.join(app.getPath('userData'), 'display-language');
+const menuCatalog = require('./menus.json');
+const supportsLanguage = value => typeof value === 'string' && Object.hasOwn(menuCatalog, value);
 let displayLanguage;
 try {
   const value = fs.readFileSync(languagePath, 'utf8');
-  if (value === 'ja' || value === 'en') displayLanguage = value;
+  if (supportsLanguage(value)) displayLanguage = value;
 } catch { /* First launch uses the editor preference. */ }
 
-function isJapanese() {
-  return displayLanguage ? displayLanguage === 'ja' : app.getLocale().startsWith('ja');
+function menuText(key) {
+  const locale = app.getLocale();
+  const system = locale.startsWith('ja') ? 'ja' : /^zh-(TW|HK|MO|Hant)/i.test(locale) ? 'zh-TW'
+    : locale.startsWith('zh') ? 'zh-CN' : 'en';
+  return menuCatalog[displayLanguage ?? system][key];
 }
 
 function fail(message) {
@@ -175,7 +180,6 @@ function buildAppMenu(origin, window) {
     '[mcp_servers.air-eda-local.env]',
     ...Object.entries(env).map(([key, value]) => `${key} = ${JSON.stringify(value)}`),
   ].join('\n');
-  const ja = isJapanese();
   const sendAction = (action) => {
     if (!window.isDestroyed()) window.webContents.send('air-menu-action', action);
   };
@@ -188,7 +192,7 @@ function buildAppMenu(origin, window) {
   const openZipDialog = async () => {
     if (window.isDestroyed()) return;
     const result = await dialog.showOpenDialog(window, {
-      title: ja ? 'プロジェクト ZIP を開く' : 'Open project ZIP',
+      title: menuText('menu.open_project_zip'),
       properties: ['openFile'],
       filters: [{ name: 'AIR-eda ZIP', extensions: ['zip'] }],
     });
@@ -199,7 +203,7 @@ function buildAppMenu(origin, window) {
   const openFolderDialog = async () => {
     if (window.isDestroyed()) return;
     const result = await dialog.showOpenDialog(window, {
-      title: ja ? 'プロジェクトフォルダを開く' : 'Open project folder',
+      title: menuText('menu.open_project_folder'),
       properties: ['openDirectory'],
     });
     if (!result.canceled && result.filePaths[0]) {
@@ -210,22 +214,22 @@ function buildAppMenu(origin, window) {
   // Electron localizes role-only items to the OS. Explicit captions keep
   // their native shortcuts and actions while following the editor locale.
   const roleLabels = {
-    services: ['サービス', 'Services'], hide: ['AIR-eda を隠す', 'Hide AIR-eda'],
-    hideOthers: ['ほかを隠す', 'Hide Others'], unhide: ['すべてを表示', 'Show All'],
-    quit: ['AIR-eda を終了', 'Quit AIR-eda'], close: ['閉じる', 'Close'],
-    undo: ['元に戻す', 'Undo'], redo: ['やり直す', 'Redo'], cut: ['切り取り', 'Cut'],
-    copy: ['コピー', 'Copy'], paste: ['貼り付け', 'Paste'], delete: ['削除', 'Delete'],
-    selectAll: ['すべて選択', 'Select All'], togglefullscreen: ['フルスクリーン切替', 'Toggle Full Screen'],
-    reload: ['再読み込み', 'Reload'], forceReload: ['強制再読み込み', 'Force Reload'],
-    toggleDevTools: ['開発者ツールの切替', 'Toggle Developer Tools'],
-    minimize: ['最小化', 'Minimize'], zoom: ['拡大／縮小', 'Zoom'], front: ['すべてを手前に移動', 'Bring All to Front'],
+    services: menuText('menu.services'), hide: menuText('menu.hide_air_eda'),
+    hideOthers: menuText('menu.hide_others'), unhide: menuText('menu.show_all'),
+    quit: menuText('menu.quit_air_eda'), close: menuText('menu.close'),
+    undo: menuText('menu.undo'), redo: menuText('menu.redo'), cut: menuText('menu.cut'),
+    copy: menuText('menu.copy'), paste: menuText('menu.paste'), delete: menuText('menu.delete'),
+    selectAll: menuText('menu.select_all'), togglefullscreen: menuText('menu.toggle_full_screen'),
+    reload: menuText('menu.reload'), forceReload: menuText('menu.force_reload'),
+    toggleDevTools: menuText('menu.toggle_developer_tools'),
+    minimize: menuText('menu.minimize'), zoom: menuText('menu.zoom'), front: menuText('menu.bring_all_to_front'),
   };
   const template = [];
   if (process.platform === 'darwin') {
     template.push({
       label: app.name,
       submenu: [
-        { label: ja ? 'AIR-eda について・アップデートを確認…' : 'About AIR-eda & Check for Updates…', click: openUpdateDialog },
+        { label: menuText('menu.about_air_eda_check_for_updates'), click: openUpdateDialog },
         { type: 'separator' },
         { role: 'services' },
         { type: 'separator' },
@@ -238,20 +242,20 @@ function buildAppMenu(origin, window) {
     });
   }
   template.push({
-    label: ja ? 'ファイル' : 'File',
+    label: menuText('menu.file'),
     submenu: [
-      { label: ja ? '新規プロジェクト…' : 'New Project…', accelerator: 'CmdOrCtrl+N', click: () => sendAction('new-project') },
-      { label: ja ? 'プロジェクトを切り替え…' : 'Switch Project…', accelerator: 'CmdOrCtrl+O', click: () => sendAction('open-project') },
-      { label: ja ? 'フォルダを開く…' : 'Open Project Folder…', accelerator: 'CmdOrCtrl+Alt+O', click: () => { void openFolderDialog(); } },
-      { label: ja ? 'ZIP を開く…' : 'Open Project ZIP…', accelerator: 'CmdOrCtrl+Shift+O', click: () => { void openZipDialog(); } },
+      { label: menuText('menu.new_project'), accelerator: 'CmdOrCtrl+N', click: () => sendAction('new-project') },
+      { label: menuText('menu.switch_project'), accelerator: 'CmdOrCtrl+O', click: () => sendAction('open-project') },
+      { label: menuText('menu.open_project_folder_2'), accelerator: 'CmdOrCtrl+Alt+O', click: () => { void openFolderDialog(); } },
+      { label: menuText('menu.open_project_zip_2'), accelerator: 'CmdOrCtrl+Shift+O', click: () => { void openZipDialog(); } },
       { type: 'separator' },
-      { label: ja ? 'ホーム（プロジェクト一覧）' : 'Project Home', click: () => sendAction('go-home') },
+      { label: menuText('menu.project_home'), click: () => sendAction('go-home') },
       { type: 'separator' },
       { role: process.platform === 'darwin' ? 'close' : 'quit' },
     ],
   });
   template.push({
-    label: ja ? '編集' : 'Edit',
+    label: menuText('menu.edit'),
     submenu: [
       { role: 'undo' },
       { role: 'redo' },
@@ -264,11 +268,11 @@ function buildAppMenu(origin, window) {
     ],
   });
   template.push({
-    label: ja ? '表示' : 'View',
+    label: menuText('menu.view'),
     submenu: [
-      { label: ja ? '拡大' : 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => sendAction('zoom-in') },
-      { label: ja ? '縮小' : 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => sendAction('zoom-out') },
-      { label: ja ? '全体表示' : 'Fit to Window', accelerator: 'CmdOrCtrl+0', click: () => sendAction('zoom-fit') },
+      { label: menuText('menu.zoom_in'), accelerator: 'CmdOrCtrl+Plus', click: () => sendAction('zoom-in') },
+      { label: menuText('menu.zoom_out'), accelerator: 'CmdOrCtrl+-', click: () => sendAction('zoom-out') },
+      { label: menuText('menu.fit_to_window'), accelerator: 'CmdOrCtrl+0', click: () => sendAction('zoom-fit') },
       { type: 'separator' },
       { role: 'togglefullscreen' },
       ...(process.env.AIR_EDA_DEVTOOLS === '1' ? [
@@ -280,7 +284,7 @@ function buildAppMenu(origin, window) {
     ],
   });
   template.push({
-    label: ja ? 'ウィンドウ' : 'Window',
+    label: menuText('menu.window'),
     submenu: [
       { role: 'minimize' },
       { role: 'zoom' },
@@ -292,33 +296,33 @@ function buildAppMenu(origin, window) {
     submenu: [
       {
         id: 'copy-mcp-json',
-        label: ja ? '接続設定をコピー（JSON）' : 'Copy connection settings (JSON)',
+        label: menuText('menu.copy_connection_settings_json'),
         click: () => {
           clipboard.writeText(JSON.stringify(config, null, 2));
-          sendToast(ja ? 'MCP 接続設定（JSON）をコピーしました' : 'Copied MCP connection settings (JSON)');
+          sendToast(menuText('menu.copied_mcp_connection_settings_json'));
         },
       },
       {
         id: 'copy-mcp-toml',
-        label: ja ? 'Codex 用の設定をコピー（TOML）' : 'Copy Codex settings (TOML)',
+        label: menuText('menu.copy_codex_settings_toml'),
         click: () => {
           clipboard.writeText(toml);
-          sendToast(ja ? 'Codex 用 MCP 設定（TOML）をコピーしました' : 'Copied Codex MCP settings (TOML)');
+          sendToast(menuText('menu.copied_codex_mcp_settings_toml'));
         },
       },
     ],
   });
   if (process.platform !== 'darwin') {
     template.push({
-      label: ja ? 'ヘルプ' : 'Help',
+      label: menuText('menu.help'),
       submenu: [
-        { label: ja ? 'AIR-eda について・アップデートを確認…' : 'About AIR-eda & Check for Updates…', click: openUpdateDialog },
+        { label: menuText('menu.about_air_eda_check_for_updates'), click: openUpdateDialog },
       ],
     });
   }
   for (const group of template) {
     for (const item of group.submenu) {
-      if (item.role && roleLabels[item.role]) item.label = roleLabels[item.role][ja ? 0 : 1];
+      if (item.role && roleLabels[item.role]) item.label = roleLabels[item.role];
     }
   }
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -387,7 +391,7 @@ async function openEditor(origin) {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
         new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
     if (value === undefined) return displayLanguage;
-    if (value !== 'ja' && value !== 'en') throw new Error('Invalid display language');
+    if (!supportsLanguage(value)) throw new Error('Invalid display language');
     if (value === displayLanguage) return value;
     displayLanguage = value;
     buildAppMenu(origin, window);
@@ -406,9 +410,8 @@ async function openEditor(origin) {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
         new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
     const safeName = path.basename(String(filename || 'project.air-eda.zip'));
-    const ja = isJapanese();
     const result = await dialog.showSaveDialog(window, {
-      title: ja ? 'プロジェクト ZIP を書き出す' : 'Export project ZIP',
+      title: menuText('menu.export_project_zip'),
       defaultPath: safeName,
       filters: [{ name: 'AIR-eda ZIP', extensions: ['zip'] }],
     });
@@ -422,13 +425,12 @@ async function openEditor(origin) {
   ipcMain.handle('air-pick-folder', async (event, options) => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
         new URL(event.senderFrame.url).origin !== origin) throw new Error('Invalid editor frame');
-    const ja = isJapanese();
     const create = Boolean(options && options.create);
     const properties = create ? ['openDirectory', 'createDirectory'] : ['openDirectory'];
     const result = await dialog.showOpenDialog(window, {
       title: (options && options.title) || (create
-        ? (ja ? '保存先フォルダを選択' : 'Choose project folder')
-        : (ja ? 'プロジェクトフォルダを開く' : 'Open project folder')),
+        ? (menuText('menu.choose_project_folder'))
+        : (menuText('menu.open_project_folder'))),
       properties,
     });
     if (result.canceled || !result.filePaths[0]) return null;
@@ -479,10 +481,9 @@ function start() {
   child.on('exit', () => {
     clearActiveServer(child?.pid);
     if (!quitting) {
-      const ja = isJapanese();
       const headline = started
-        ? (ja ? 'ローカルサーバーが停止しました。AIR-eda を再起動してください。' : 'The local server stopped. Please restart AIR-eda.')
-        : (ja ? 'AIR-eda を起動できませんでした。他の AIR-eda が起動中の場合は閉じてからもう一度お試しください。' : 'Could not start AIR-eda. If another instance is running, close it and try again.');
+        ? (menuText('menu.the_local_server_stopped_please_restart_air'))
+        : (menuText('menu.could_not_start_air_eda_if_another'));
       fail(headline + (details ? '\n\n' + details.trim() : ''));
     }
   });

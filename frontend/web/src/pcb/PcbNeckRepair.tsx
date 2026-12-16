@@ -63,7 +63,7 @@ export function useNeckRepair(projectId: string, revision: number,
         const result = await post<{result: {project: {board: BoardDto}}}>(base + '/candidates/' + id + '/apply', {});
         if (generation.current !== token) return;
         setPlan(null);
-        apply(result.result.project.board, t('くびれ修正を適用しました', 'Copper neck repair applied'));
+        apply(result.result.project.board, t('ui.copper_neck_repair_applied'));
         rerun();
       } else {
         const result = await post<Plan>(base + '/pour/neck-repair-preview', { max_via_travel_mm: 0.08 });
@@ -91,29 +91,29 @@ export function PcbNeckRepair({ repair, count, rerun }: {
   const p = plan?.preview;
   if (!count && !busy && !plan) return null;
   return <section className="pcb-neck-repair" aria-live="polite">
-    {busy ? <span>{busy === 'apply' ? t('適用中…', 'Applying…') :
-      t('銅箔幅と接続を検証中… 数分かかる場合があります。', 'Checking copper width and connectivity… This may take several minutes.')}</span>
+    {busy ? <span>{busy === 'apply' ? t('ui.applying') :
+      t('ui.checking_copper_width_and_connectivity_this_may')}</span>
       : plan && p ? <>
-        <strong>{t('銅箔のくびれ', 'Copper necks')} {p.before_issue_counts.DFM_POUR_NECK} → {p.after_issue_counts.DFM_POUR_NECK ?? 0}</strong>
-        <span>{t('変更・追加する配線', 'Changed or added traces')} {plan.trace_ids.length} · {t('移動するビア', 'Moved vias')} {plan.via_ids.length}</span>
+        <strong>{t('ui.copper_necks')} {p.before_issue_counts.DFM_POUR_NECK} → {p.after_issue_counts.DFM_POUR_NECK ?? 0}</strong>
+        <span>{t('ui.changed_or_added_traces')} {plan.trace_ids.length} · {t('ui.moved_vias')} {plan.via_ids.length}</span>
         {groupDrcIssues(p.new_issues, language).map(group => <details key={group.key}>
           <summary>{group.label} · {group.issues.length}</summary>
           {group.issues.map((i, index) => <p key={index}>
             <strong>{i.location?.via_id ?? i.location?.trace_id ?? i.code}</strong> · {i.message}
           </p>)}
         </details>)}
-        {!canReviewNeckPlan(p) ? <strong>{t('安全性を確認できないため適用できません', 'Cannot apply this candidate safely')}</strong> :
+        {!canReviewNeckPlan(p) ? <strong>{t('ui.cannot_apply_this_candidate_safely')}</strong> :
           !p.safe_to_apply && <label><input type="checkbox" checked={reviewed === plan}
             onChange={e => setReviewed(e.target.checked ? plan : null)} />
-            {t('差分を確認しました。製造未確認のまま手動で適用します', 'I reviewed the changes. Apply manually without manufacturing approval.')}</label>}
+            {t('ui.i_reviewed_the_changes_apply_manually_without')}</label>}
         <div>
           <button type="button" disabled={!canReviewNeckPlan(p) || (!p.safe_to_apply && reviewed !== plan)}
-            onClick={() => void run(rerun)}>{t('適用して再検査', 'Apply and rerun DRC')}</button>
-          <button type="button" onClick={reset}>{t('破棄', 'Discard')}</button>
+            onClick={() => void run(rerun)}>{t('ui.apply_and_rerun_drc')}</button>
+          <button type="button" onClick={reset}>{t('ui.discard')}</button>
         </div>
       </> : <>
-        <div><button type="button" onClick={() => void run()}>{t('銅箔のくびれを自動修正', 'Auto-repair copper necks')} ({count})</button></div>
-        <span>{t('ビア移動は最大 0.08 mm。適用前に候補を確認できます。', 'Preview before applying. Via travel limited to 0.08 mm.')}</span>
+        <div><button type="button" onClick={() => void run()}>{t('ui.auto_repair_copper_necks')} ({count})</button></div>
+        <span>{t('ui.preview_before_applying_via_travel_limited_to')}</span>
         {error && <span role="alert">{error}</span>}
       </>}
   </section>;

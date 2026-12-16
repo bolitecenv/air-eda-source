@@ -84,7 +84,7 @@ export function usePcbAutoRoute({
     setAutoRoutePartial(null);
     setAutoRouteActiveNets(null);
     setAutoRouteProgress(null);
-    setStatus(uiText('計算を中止しました', 'Cancelled calculation'));
+    setStatus(uiText('ui.cancelled_calculation'));
   };
 
   useEffect(() => {
@@ -103,14 +103,14 @@ export function usePcbAutoRoute({
     if (autoRouteRunning) return;
     const run = ++generation.current;
     setAutoRouteRunning(true);
-    setStatus(uiText('自動配置を計算中…', 'Running auto-placement…'));
+    setStatus(uiText('ui.running_auto_placement'));
     try {
       await persistCurrentBoard();
       if (run !== generation.current) return;
       const { result, board } = await compute.current.commit<{ placed: number; skipped_unresolved: string[] }>(projectId, { kind: 'auto_place', options: { replace: true } });
       if (run !== generation.current) return;
-      applyServerBoard(board, uiText(`自動配置完了: ${result.placed} 部品`, `Auto-placement finished: ${result.placed} parts`));
-    } catch (error) { if (run === generation.current) setStatus(uiText(`自動配置に失敗: ${describeFailure('ja', error)}`, `Auto-placement failed: ${describeFailure('en', error)}`)); }
+      applyServerBoard(board, uiText('ui.auto_placement_finished_0_parts', result.placed));
+    } catch (error) { if (run === generation.current) setStatus(uiText('ui.auto_placement_failed_0', (locale: import('../../common/messages').Language) => [describeFailure(locale, error)])); }
     finally { if (run === generation.current) setAutoRouteRunning(false); }
   };
 
@@ -133,7 +133,7 @@ export function usePcbAutoRoute({
       current_net: '',
       trial: 1,
       trials: 1,
-      message: uiText('自動配線を開始中…', 'Starting auto-route…'),
+      message: uiText('ui.starting_auto_route'),
       partial_traces: [],
       partial_vias: [],
     };
@@ -142,7 +142,7 @@ export function usePcbAutoRoute({
     setAutoRouteProgress(initialProgress);
     setAutoRoutePartial(null);
     setAutoRouteActiveNets(targetNets ? new Set(targetNets) : null);
-    setStatus(uiText('自動配線を開始…', 'Starting auto-route…'));
+    setStatus(uiText('ui.starting_auto_route_2'));
     try {
       await persistCurrentBoard();
       let lengthTargets: Record<string, number> | undefined;
@@ -200,10 +200,7 @@ export function usePcbAutoRoute({
           setAutoRouteProgress(progress);
           setAutoRoutePartial({ traces: progress.partial_traces ?? [], vias: progress.partial_vias ?? [] });
           if (progress.running) {
-            setStatus(uiText(
-              `自動配線中… ${progress.current_net || ''} (${progress.routed}/${progress.total_conns})`,
-              `Auto-routing… ${progress.current_net || ''} (${progress.routed}/${progress.total_conns})`,
-            ));
+            setStatus(uiText('ui.auto_routing_0_1_2', progress.current_net || '', progress.routed, progress.total_conns));
           } else if (progress.status !== 'starting') {
             finalProgress = progress;
             break;
@@ -213,7 +210,7 @@ export function usePcbAutoRoute({
         if (run !== generation.current || !finalProgress) return;
         if (finalProgress.status === 'cancelled') {
           setAutoRouteProgress(null);
-          setStatus(uiText('計算を中止しました', 'Cancelled calculation'));
+          setStatus(uiText('ui.cancelled_calculation'));
           return;
         }
         if (finalProgress.status === 'error') {
@@ -225,7 +222,7 @@ export function usePcbAutoRoute({
         const nextProject = (await boardResponse.json()) as { board?: BoardDto };
         if (run !== generation.current) return;
         if (!nextProject.board) throw new Error('Routed board payload was empty');
-        const summary = finalProgress.message || uiText('自動配線完了', 'Auto-route finished');
+        const summary = finalProgress.message || uiText('ui.auto_route_finished');
         applyServerBoard(nextProject.board, summary);
         setAutoRouteProgress({
           ...finalProgress,
@@ -245,19 +242,13 @@ export function usePcbAutoRoute({
           lastProgress = progress;
           setAutoRouteProgress(progress);
           setAutoRoutePartial({ traces: progress.partial_traces ?? [], vias: progress.partial_vias ?? [] });
-          setStatus(uiText(
-            `自動配線中… ${progress.current_net || ''} (${progress.routed}/${progress.total_conns})`,
-            `Auto-routing… ${progress.current_net || ''} (${progress.routed}/${progress.total_conns})`,
-          ));
+          setStatus(uiText('ui.auto_routing_0_1_2', progress.current_net || '', progress.routed, progress.total_conns));
         });
         if (run !== generation.current) return;
         const unroutedCount = result.unrouted_connections?.length ?? 0;
         const summary = unroutedCount > 0
-          ? uiText(
-            `自動配線完了: ${result.nets_routed} ネット接続 (未配線 ${unroutedCount} 件)`,
-            `Auto-route finished: ${result.nets_routed} net(s) routed (${unroutedCount} unrouted)`,
-          )
-          : uiText(`自動配線完了: ${result.nets_routed} ネットを接続`, `Auto-route finished: ${result.nets_routed} net(s) routed`);
+          ? uiText('ui.auto_route_finished_0_net_s_routed', result.nets_routed, unroutedCount)
+          : uiText('ui.auto_route_finished_0_net_s_routed_2', result.nets_routed);
         applyServerBoard(board, summary);
         setAutoRouteProgress({
           ...lastProgress,
@@ -271,7 +262,7 @@ export function usePcbAutoRoute({
     } catch (error) {
       nativeRunning.current = false;
       if (run === generation.current) {
-        const errorMessage = uiText(`自動配線に失敗: ${describeFailure('ja', error)}`, `Auto-route failed: ${describeFailure('en', error)}`);
+        const errorMessage = uiText('ui.auto_route_failed_0', (locale: import('../../common/messages').Language) => [describeFailure(locale, error)]);
         if ((error as Error).name === 'AbortError') {
           setAutoRouteProgress(null);
         } else {

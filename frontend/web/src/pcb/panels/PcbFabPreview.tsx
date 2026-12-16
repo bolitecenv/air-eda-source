@@ -28,18 +28,18 @@ export function PcbFabPreview({ projectId }: { projectId: string }) {
   return (
     <div className="pcb-editor-canvas-wrap pcb-fab-preview">
       <div className="pcb-fab-preview-bar">
-        <span>{uiText('製造プレビュー — バックエンド描画（Gerberと同一ジオメトリ）', 'Fabrication Preview — Backend Render (identical to Gerber geometry)')}</span>
+        <span>{uiText('ui.fabrication_preview_backend_render_identical_to_gerber')}</span>
         <button type="button" className="pcb-sync-button" onClick={() => setTick((t) => t + 1)}>
-          {uiText('再読み込み', 'Reload')}
+          {uiText('ui.reload')}
         </button>
       </div>
       {error ? (
-        <div className="pcb-fab-preview-msg">{uiText(`レンダー取得に失敗: ${error}`, `Failed to load render: ${error}`)}</div>
+        <div className="pcb-fab-preview-msg">{uiText('ui.failed_to_load_render_0', error)}</div>
       ) : svg ? (
         // eslint-disable-next-line react/no-danger
         <div className="pcb-fab-preview-svg" dangerouslySetInnerHTML={{ __html: svg }} />
       ) : (
-        <div className="pcb-fab-preview-msg">{uiText('レンダー生成中…', 'Generating render…')}</div>
+        <div className="pcb-fab-preview-msg">{uiText('ui.generating_render')}</div>
       )}
     </div>
   );

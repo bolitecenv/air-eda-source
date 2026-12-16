@@ -1,3 +1,4 @@
+import { localized } from '../common/catalog';
 import { useLocalizedMessage, useText } from '../common/language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiError } from '../common/projectTransfer';
@@ -40,7 +41,7 @@ export function usePcbDcAnalysis(projectId: string, designKey: string, flushPend
   const active = () => mounted.current && identity.current.generation === generation;
   const base = `/api/v1/projects/${encodeURIComponent(projectId)}/board/dc-analysis`;
   useEffect(() => { mounted.current = true; setConditions(null); setDraft(null); setReport(null); setJob(null); setDirty(false); setBusy(false); setError(''); setNotice(''); setVisible(false); return () => { mounted.current = false; sequence.current++; }; }, [projectId]);
-  useEffect(() => { sequence.current++; setJob(null); setReport((old) => { if (old) setNotice(['設計が変わったため結果を消去しました。条件を再読み込みして解析してください。', 'The design changed. Reload the settings and run the analysis again.']); return null; }); }, [designKey]);
+  useEffect(() => { sequence.current++; setJob(null); setReport((old) => { if (old) setNotice(localized('ui.the_design_changed_reload_the_settings_and')); return null; }); }, [designKey]);
   const load = useCallback(async () => {
     const token = ++sequence.current;
     const response = await fetch(base);
@@ -57,15 +58,15 @@ export function usePcbDcAnalysis(projectId: string, designKey: string, flushPend
     let cancelled = false;
     const timer = window.setInterval(() => {
       void fetch(base).then(async (r) => { if (!r.ok) throw await apiError(r); return await r.json() as Conditions; }).then((d) => {
-        if (!cancelled && d.fingerprint !== report.fingerprint) { sequence.current++; setReport(null); setNotice(['サーバーの設計・ライブラリーが変わりました。結果は無効です。', 'The design or library on the server changed. This result is out of date.']); }
-      }).catch(() => { if (!cancelled) { sequence.current++; setReport(null); setNotice(['結果の最新性を確認できないため表示を停止しました。', 'The result is hidden because its validity could not be confirmed.']); } });
+        if (!cancelled && d.fingerprint !== report.fingerprint) { sequence.current++; setReport(null); setNotice(localized('ui.the_design_or_library_on_the_server')); }
+      }).catch(() => { if (!cancelled) { sequence.current++; setReport(null); setNotice(localized('ui.the_result_is_hidden_because_its_validity')); } });
     }, 5000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [report, base]);
-  function edit(next: Case) { sequence.current++; setJob(null); setDraft(next); setDirty(true); setReport(null); setNotice(['条件を変更しました。再解析してください。', 'Settings changed. Run the analysis again.']); }
+  function edit(next: Case) { sequence.current++; setJob(null); setDraft(next); setDirty(true); setReport(null); setNotice(localized('ui.settings_changed_run_the_analysis_again')); }
   function choose(id: string) { sequence.current++; setJob(null); setDraft(conditions?.cases.find((c) => c.id === id) ?? null); setDirty(false); setReport(null); setNotice(''); }
   function addCase() {
-    edit({ id: `dc-${Date.now()}`, name: uiText('DC条件', 'DC case'), net: '', source: null, loads: [], layers: (conditions?.copper_layers ?? []).map((layer) => ({ layer, copper_um: null, z_mm: null })), temperature_c: null, via_plating_um: null, mesh_step_mm: null });
+    edit({ id: `dc-${Date.now()}`, name: uiText('ui.dc_case'), net: '', source: null, loads: [], layers: (conditions?.copper_layers ?? []).map((layer) => ({ layer, copper_um: null, z_mm: null })), temperature_c: null, via_plating_um: null, mesh_step_mm: null });
   }
   async function run(action: () => Promise<void>) { setBusy(true); setError(''); try { await action(); } catch (e) { if (active()) setError(e instanceof Error ? e.message : String(e)); } finally { if (active()) setBusy(false); } }
   async function save() {
@@ -76,7 +77,7 @@ export function usePcbDcAnalysis(projectId: string, designKey: string, flushPend
     if (!response.ok) throw await apiError(response);
     const data = await response.json() as { revision: string; cases: Case[] };
     if (!active() || token !== sequence.current) return;
-    setConditions({ ...conditions, revision: data.revision, cases: data.cases }); setDraft(data.cases.find((c) => c.id === draft.id) ?? null); setDirty(false); setNotice(['条件を保存しました。', 'Settings saved.']);
+    setConditions({ ...conditions, revision: data.revision, cases: data.cases }); setDraft(data.cases.find((c) => c.id === draft.id) ?? null); setDirty(false); setNotice(localized('ui.settings_saved'));
     return { ...conditions, revision: data.revision, cases: data.cases };
   }
   async function analyze(saveDirty = false) {
@@ -101,7 +102,7 @@ export function usePcbDcAnalysis(projectId: string, designKey: string, flushPend
     const savedCase = saved.cases.find((c) => c.id === expectedDraft.id);
     if (saved.revision !== expectedConditions.revision || stable(savedCase) !== stable(expectedDraft)) {
       setConditions(saved); setDraft(savedCase ?? saved.cases[0] ?? null); setDirty(false); setReport(null);
-      setNotice(['保存条件・設計が更新されました。更新された条件を確認して再解析してください。', 'The saved settings or design changed. Review the settings and run the analysis again.']); return;
+      setNotice(localized('ui.the_saved_settings_or_design_changed_review')); return;
     }
     const token = ++sequence.current; setReport(null); setNotice('');
     const response = await fetch(`${base}/${encodeURIComponent(expectedDraft.id)}/analyze`, { method: 'POST' });
@@ -119,7 +120,7 @@ export function usePcbDcAnalysis(projectId: string, designKey: string, flushPend
     if (!current.ok) throw await apiError(current);
     const latest = await current.json() as Conditions;
     if (!active() || sequence.current !== token) return;
-    if (latest.fingerprint !== result.fingerprint || stable(latest.cases.find((c) => c.id === expectedDraft.id)) !== stable(expectedDraft)) { setNotice(['解析中に設計が変わりました。再解析してください。', 'The design changed during analysis. Run it again.']); return; }
+    if (latest.fingerprint !== result.fingerprint || stable(latest.cases.find((c) => c.id === expectedDraft.id)) !== stable(expectedDraft)) { setNotice(localized('ui.the_design_changed_during_analysis_run_it')); return; }
     setVisible(result.status === 'estimated'); setLayer(result.layers[0] ?? 'front_copper'); setReport(result);
   }
   async function selectJob(id: string, token = ++sequence.current): Promise<DcJob | null> {
@@ -127,26 +128,26 @@ export function usePcbDcAnalysis(projectId: string, designKey: string, flushPend
     if (!response.ok) throw await apiError(response);
     const next = await response.json() as DcJob;
     if (!active() || sequence.current !== token) return null;
-    if (next.extension !== 'dc-current-voltage') throw new Error(uiText('DC電流・電圧降下の結果ではありません。', 'This result is not a DC current and voltage drop analysis.'));
+    if (next.extension !== 'dc-current-voltage') throw new Error(uiText('ui.this_result_is_not_a_dc_current'));
     setJob(next); setReport(null);
     rememberAnalysisResult(projectId, { id, extension: next.extension });
-    if (next.stale) { setNotice(['設計が変わったため結果は表示できません。再解析してください。', 'The design changed. Run the analysis again to view a current result.']); return next; }
+    if (next.stale) { setNotice(localized('ui.the_design_changed_run_the_analysis_again')); return next; }
     if (next.status === 'succeeded' && next.result) {
       const current = await fetch(base);
       if (!current.ok) throw await apiError(current);
       const latest = await current.json() as Conditions;
       if (!active() || sequence.current !== token) return null;
       if (latest.fingerprint !== next.fingerprint || stable(latest.cases.find(c => c.id === next.parameters.case_id)) !== stable(next.result.case)) {
-        setNotice(['設計・条件が更新されました。再解析してください。', 'The design or settings changed. Run the analysis again.']); return null;
+        setNotice(localized('ui.the_design_or_settings_changed_run_the')); return null;
       }
       setReport(next.result); setVisible(next.result.status === 'estimated');
       setLayer(next.result.layers[0] ?? 'front_copper');
       setDraft(latest.cases.find(c => c.id === next.parameters.case_id) ?? null); setDirty(false);
-      setNotice(['PCでのDC解析が完了しました。', 'DC analysis completed on your computer.']);
-    } else if (next.status === 'failed') setError(next.error || uiText('PCでの解析に失敗しました。', 'Analysis failed on your computer.'));
-    else if (next.status === 'queued') setNotice(conditions?.execution?.mode === 'desktop' ? ['計算開始を待っています。', 'Waiting for computation to start.'] : ['PCの接続・計算開始を待っています。', 'Waiting for the computer to connect and start computation.']);
-    else if (next.status === 'running') setNotice([(conditions?.execution?.mode === 'desktop' ? desktopComputer() : 'PC') + 'でDC解析を計算中です。', 'Running DC analysis on your computer.']);
-    else setNotice(['解析を中止しました。', 'Analysis cancelled.']);
+      setNotice(localized('ui.dc_analysis_completed_on_your_computer'));
+    } else if (next.status === 'failed') setError(next.error || uiText('ui.analysis_failed_on_your_computer'));
+    else if (next.status === 'queued') setNotice(conditions?.execution?.mode === 'desktop' ? localized('ui.waiting_for_computation_to_start') : localized('ui.waiting_for_the_computer_to_connect_and'));
+    else if (next.status === 'running') setNotice(localized('ui.running_dc_analysis_on_your_computer', (conditions?.execution?.mode === 'desktop' ? desktopComputer() : 'PC')));
+    else setNotice(localized('ui.analysis_cancelled'));
     return next;
   }
   useEffect(() => {
@@ -170,45 +171,45 @@ type State = ReturnType<typeof usePcbDcAnalysis>;
 
 function Numeric({ label, value, onChange }: { label: string; value: number | null; onChange: (v: number | null) => void }) {
   const uiText = useText();
-  return <label>{label}<input type="number" step="any" value={value ?? ''} onChange={(e) => onChange(numberOrNull(e.target.value))} placeholder={uiText('未設定', 'Not set')} /></label>;
+  return <label>{label}<input type="number" step="any" value={value ?? ''} onChange={(e) => onChange(numberOrNull(e.target.value))} placeholder={uiText('ui.not_set')} /></label>;
 }
 export function PcbDcPanel({ state: s, autoSave = false }: { state: State; autoSave?: boolean }) {
   const uiText = useText();
   const c = s.draft;
   const pads = s.conditions?.pads.filter((p) => p.net === c?.net) ?? [];
-  const padOptions = <><option value="">{uiText('物理パッドを選択', 'Select a physical pad')}</option>{pads.map((p) => <option key={p.key} value={p.key}>{p.refdes}.{p.pin} · {p.side} ({format(p.x / 10)}, {format(p.y / 10)}) mm · {p.component_path}</option>)}</>;
-  const padName = (key: string) => { const p = s.conditions?.pads.find((p) => p.key === key); return p ? `${p.refdes}.${p.pin} (${p.side})` : uiText('パッド欠落', 'Missing pad'); };
+  const padOptions = <><option value="">{uiText('ui.select_a_physical_pad')}</option>{pads.map((p) => <option key={p.key} value={p.key}>{p.refdes}.{p.pin} · {p.side} ({format(p.x / 10)}, {format(p.y / 10)}) mm · {p.component_path}</option>)}</>;
+  const padName = (key: string) => { const p = s.conditions?.pads.find((p) => p.key === key); return p ? `${p.refdes}.${p.pin} (${p.side})` : uiText('ui.missing_pad'); };
   return <details className="pcb-dc-panel" open={s.opened} onToggle={(e) => s.setOpened(e.currentTarget.open)}>
-    <summary>{uiText('DC電流・電圧降下', 'DC current and voltage drop')}</summary>
-    <details><summary>{uiText('DCモデルの前提', 'DC model assumptions')}</summary><p>{uiText('電源1点と定電流負荷を指定します。帰路は理想基準電位、パッドとビアランドは等電位と仮定します。接触抵抗と自己発熱は対象外です。', 'Specify one voltage source and constant-current loads. The return path is an ideal reference, and pads and via lands are equipotential. The model excludes contact resistance and self-heating.')}</p><p>{uiText('銅の抵抗率は20 °Cで1.7241×10⁻⁸ Ω·m、温度係数は0.00393/°Cです。', 'Copper resistivity is 1.7241×10⁻⁸ Ω·m at 20 °C, with a temperature coefficient of 0.00393/°C.')}</p></details>
+    <summary>{uiText('ui.dc_current_and_voltage_drop')}</summary>
+    <details><summary>{uiText('ui.dc_model_assumptions')}</summary><p>{uiText('ui.specify_one_voltage_source_and_constant_current')}</p><p>{uiText('ui.copper_resistivity_is_1_7241_10_m')}</p></details>
     {s.error ? <p role="alert">{s.error}</p> : null}{s.notice ? <p role="status">{s.notice}</p> : null}
-    {s.job && ['queued', 'running'].includes(s.job.status) && <button type="button" disabled={s.busy} onClick={() => void s.cancelJob()}>{uiText('DC解析を中止', 'Cancel DC analysis')}</button>}
-    <div className="pcb-dc-actions"><button type="button" disabled={s.busy} onClick={() => void s.load()}>{uiText('条件を再読み込み', 'Reload settings')}</button><button type="button" disabled={s.busy || !s.conditions} onClick={s.addCase}>{uiText('新しい解析条件', 'New analysis case')}</button></div>
-    <label>{uiText('保存条件', 'Saved case')}<select value={c?.id ?? ''} disabled={s.busy} onChange={(e) => s.choose(e.target.value)}><option value="">{uiText('条件を選択', 'Select a case')}</option>{s.conditions?.cases.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-    {c ? <fieldset disabled={s.busy}><legend>{uiText('電源・負荷条件', 'Source and load settings')}</legend>
-      <label>{uiText('条件名', 'Case name')}<input value={c.name} onChange={(e) => s.edit({ ...c, name: e.target.value })} /></label>
-      <label>{uiText('解析ネット', 'Net to analyze')}<select value={c.net} onChange={(e) => s.edit({ ...c, net: e.target.value, source: null, loads: [] })}><option value="">{uiText('ネットを選択', 'Select a net')}</option>{[...new Set(s.conditions?.pads.map((p) => p.net).filter((n): n is string => Boolean(n)))].sort().map((n) => <option key={n}>{n}</option>)}</select></label>
-      <label>{uiText('電源パッド', 'Source pad')}<select value={c.source?.pad_key ?? ''} onChange={(e) => s.edit({ ...c, source: { pad_key: e.target.value, voltage_v: c.source?.voltage_v ?? 0 } })}>{padOptions}</select></label>
-      <Numeric label={uiText('電源電圧 V', 'Source voltage (V)')} value={c.source?.voltage_v ?? null} onChange={(v) => s.edit({ ...c, source: { pad_key: c.source?.pad_key ?? '', voltage_v: v ?? 0 } })} />
-      {c.loads.map((l, i) => <fieldset key={l.id}><legend>{uiText('負荷', 'Load')} {i + 1}</legend><label>{uiText('負荷パッド', 'Load pad')}<select value={l.pad_key} onChange={(e) => s.edit({ ...c, loads: c.loads.map((item, j) => j === i ? { ...item, pad_key: e.target.value } : item) })}>{padOptions}</select></label><Numeric label={uiText(`負荷 ${i + 1} 電流 A`, `Load ${i + 1} current (A)`)} value={l.current_a} onChange={(v) => s.edit({ ...c, loads: c.loads.map((item, j) => j === i ? { ...item, current_a: v ?? 0 } : item) })} /><Numeric label={uiText(`負荷 ${i + 1} 最低電圧 V（任意）`, `Load ${i + 1} minimum voltage (V, optional)`)} value={l.min_voltage_v} onChange={(v) => s.edit({ ...c, loads: c.loads.map((item, j) => j === i ? { ...item, min_voltage_v: v } : item) })} /><button type="button" onClick={() => s.edit({ ...c, loads: c.loads.filter((_, j) => j !== i) })}>{uiText('この負荷を削除', 'Remove this load')}</button></fieldset>)}
-      <button type="button" onClick={() => s.edit({ ...c, loads: [...c.loads, { id: `load-${Date.now()}`, pad_key: '', current_a: 0, min_voltage_v: null }] })}>{uiText('負荷を追加', 'Add load')}</button>
-      <Numeric label={uiText('銅箔の固定温度 °C', 'Fixed copper temperature (°C)')} value={c.temperature_c} onChange={(v) => s.edit({ ...c, temperature_c: v })} />
-      {c.layers.map((l, i) => <fieldset key={l.layer}><legend>{l.layer}</legend><Numeric label={uiText(`${l.layer} 銅厚 µm`, `${l.layer} copper thickness (µm)`)} value={l.copper_um} onChange={(v) => s.edit({ ...c, layers: c.layers.map((item, j) => j === i ? { ...item, copper_um: v } : item) })} /><Numeric label={uiText(`${l.layer} 層高さ mm`, `${l.layer} elevation (mm)`)} value={l.z_mm} onChange={(v) => s.edit({ ...c, layers: c.layers.map((item, j) => j === i ? { ...item, z_mm: v } : item) })} /></fieldset>)}
-      <Numeric label={uiText('ビア・PTHめっき厚 µm', 'Via and PTH plating thickness (µm)')} value={c.via_plating_um} onChange={(v) => s.edit({ ...c, via_plating_um: v })} />
-      <Numeric label={uiText('粗メッシュ刻み mm', 'Coarse mesh spacing (mm)')} value={c.mesh_step_mm} onChange={(v) => s.edit({ ...c, mesh_step_mm: v })} />
+    {s.job && ['queued', 'running'].includes(s.job.status) && <button type="button" disabled={s.busy} onClick={() => void s.cancelJob()}>{uiText('ui.cancel_dc_analysis')}</button>}
+    <div className="pcb-dc-actions"><button type="button" disabled={s.busy} onClick={() => void s.load()}>{uiText('ui.reload_settings')}</button><button type="button" disabled={s.busy || !s.conditions} onClick={s.addCase}>{uiText('ui.new_analysis_case')}</button></div>
+    <label>{uiText('ui.saved_case')}<select value={c?.id ?? ''} disabled={s.busy} onChange={(e) => s.choose(e.target.value)}><option value="">{uiText('ui.select_a_case')}</option>{s.conditions?.cases.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+    {c ? <fieldset disabled={s.busy}><legend>{uiText('ui.source_and_load_settings')}</legend>
+      <label>{uiText('ui.case_name')}<input value={c.name} onChange={(e) => s.edit({ ...c, name: e.target.value })} /></label>
+      <label>{uiText('ui.net_to_analyze')}<select value={c.net} onChange={(e) => s.edit({ ...c, net: e.target.value, source: null, loads: [] })}><option value="">{uiText('ui.select_a_net')}</option>{[...new Set(s.conditions?.pads.map((p) => p.net).filter((n): n is string => Boolean(n)))].sort().map((n) => <option key={n}>{n}</option>)}</select></label>
+      <label>{uiText('ui.source_pad')}<select value={c.source?.pad_key ?? ''} onChange={(e) => s.edit({ ...c, source: { pad_key: e.target.value, voltage_v: c.source?.voltage_v ?? 0 } })}>{padOptions}</select></label>
+      <Numeric label={uiText('ui.source_voltage_v')} value={c.source?.voltage_v ?? null} onChange={(v) => s.edit({ ...c, source: { pad_key: c.source?.pad_key ?? '', voltage_v: v ?? 0 } })} />
+      {c.loads.map((l, i) => <fieldset key={l.id}><legend>{uiText('ui.load')} {i + 1}</legend><label>{uiText('ui.load_pad')}<select value={l.pad_key} onChange={(e) => s.edit({ ...c, loads: c.loads.map((item, j) => j === i ? { ...item, pad_key: e.target.value } : item) })}>{padOptions}</select></label><Numeric label={uiText('ui.load_0_current_a', i + 1)} value={l.current_a} onChange={(v) => s.edit({ ...c, loads: c.loads.map((item, j) => j === i ? { ...item, current_a: v ?? 0 } : item) })} /><Numeric label={uiText('ui.load_0_minimum_voltage_v_optional', i + 1)} value={l.min_voltage_v} onChange={(v) => s.edit({ ...c, loads: c.loads.map((item, j) => j === i ? { ...item, min_voltage_v: v } : item) })} /><button type="button" onClick={() => s.edit({ ...c, loads: c.loads.filter((_, j) => j !== i) })}>{uiText('ui.remove_this_load')}</button></fieldset>)}
+      <button type="button" onClick={() => s.edit({ ...c, loads: [...c.loads, { id: `load-${Date.now()}`, pad_key: '', current_a: 0, min_voltage_v: null }] })}>{uiText('ui.add_load')}</button>
+      <Numeric label={uiText('ui.fixed_copper_temperature_c')} value={c.temperature_c} onChange={(v) => s.edit({ ...c, temperature_c: v })} />
+      {c.layers.map((l, i) => <fieldset key={l.layer}><legend>{l.layer}</legend><Numeric label={uiText('ui.0_copper_thickness_m', l.layer)} value={l.copper_um} onChange={(v) => s.edit({ ...c, layers: c.layers.map((item, j) => j === i ? { ...item, copper_um: v } : item) })} /><Numeric label={uiText('ui.0_elevation_mm', l.layer)} value={l.z_mm} onChange={(v) => s.edit({ ...c, layers: c.layers.map((item, j) => j === i ? { ...item, z_mm: v } : item) })} /></fieldset>)}
+      <Numeric label={uiText('ui.via_and_pth_plating_thickness_m')} value={c.via_plating_um} onChange={(v) => s.edit({ ...c, via_plating_um: v })} />
+      <Numeric label={uiText('ui.coarse_mesh_spacing_mm')} value={c.mesh_step_mm} onChange={(v) => s.edit({ ...c, mesh_step_mm: v })} />
 
-      <button type="button" disabled={!s.dirty} onClick={() => void s.save()}>{uiText('DC条件を保存', 'Save DC case')}</button>
-      <button type="button" data-analysis-run aria-label={uiText('DC分布を解析', 'Analyze DC distribution')} disabled={(!autoSave && s.dirty) || s.conditions?.execution?.mode === 'disabled' || !!s.job && ['queued', 'running'].includes(s.job.status)} onClick={() => void (autoSave ? s.saveAndAnalyze() : s.analyze())}>{s.busy ? uiText('解析中…', 'Analyzing…') : autoSave ? uiText('解析する', 'Run analysis') : uiText('DC分布を解析', 'Analyze DC distribution')}</button>
+      <button type="button" disabled={!s.dirty} onClick={() => void s.save()}>{uiText('ui.save_dc_case')}</button>
+      <button type="button" data-analysis-run aria-label={uiText('ui.analyze_dc_distribution')} disabled={(!autoSave && s.dirty) || s.conditions?.execution?.mode === 'disabled' || !!s.job && ['queued', 'running'].includes(s.job.status)} onClick={() => void (autoSave ? s.saveAndAnalyze() : s.analyze())}>{s.busy ? uiText('ui.analyzing') : autoSave ? uiText('ui.run_analysis') : uiText('ui.analyze_dc_distribution')}</button>
     </fieldset> : null}
-    {s.report ? <div className="pcb-dc-results" aria-label={uiText('DC解析結果', 'DC analysis results')}><h5>{s.report.status === 'estimated' ? uiText('抵抗メッシュ概算結果', 'Resistive mesh estimate') : uiText('未検証・解析未完了', 'Unverified or incomplete analysis')}</h5>{s.report.reason ? <p role="alert">{s.report.reason}</p> : null}{s.report.note ? <p>{s.report.note}</p> : null}
-      {s.report.result ? <><p>{s.report.result.nodes}{uiText('節点 ·', 'nodes ·')} {s.report.result.mesh_step_mm} mm · {s.report.result.iterations}{uiText('反復', 'iterations')}</p><table><thead><tr><th>{uiText('端子', 'Terminal')}</th><th>A</th><th>V</th><th>{uiText('降下mV', 'Drop (mV)')}</th></tr></thead><tbody>{[s.report.result.source, ...s.report.result.loads].map((t, i) => <tr key={t.pad_key}><th>{i === 0 ? uiText('電源', 'Source') : t.id} {padName(t.pad_key)}</th><td>{format(t.current_a)}</td><td>{format(t.voltage_v)}</td><td>{format(t.drop_mv ?? 0)}{t.nonpositive_voltage ? uiText(' ⚠ 指定負荷を維持できません', ' ⚠ Cannot sustain the specified load') : t.below_limit ? uiText(' ⚠ 最低電圧未達', ' ⚠ Below minimum voltage') : ''}</td></tr>)}</tbody></table>
-      <p>{uiText('銅損失', 'Copper loss')} {format(s.report.result.copper_loss_w)} {uiText('W · KCL残差', 'W · KCL residual')} {format(s.report.result.max_kcl_residual_a)} {uiText('A · 電力収支誤差', 'A · Power balance error')} {format(s.report.result.power_balance_error_w)} W</p>
+    {s.report ? <div className="pcb-dc-results" aria-label={uiText('ui.dc_analysis_results')}><h5>{s.report.status === 'estimated' ? uiText('ui.resistive_mesh_estimate') : uiText('ui.unverified_or_incomplete_analysis')}</h5>{s.report.reason ? <p role="alert">{s.report.reason}</p> : null}{s.report.note ? <p>{s.report.note}</p> : null}
+      {s.report.result ? <><p>{s.report.result.nodes}{uiText('ui.nodes')} {s.report.result.mesh_step_mm} mm · {s.report.result.iterations}{uiText('ui.iterations')}</p><table><thead><tr><th>{uiText('ui.terminal')}</th><th>A</th><th>V</th><th>{uiText('ui.drop_mv')}</th></tr></thead><tbody>{[s.report.result.source, ...s.report.result.loads].map((t, i) => <tr key={t.pad_key}><th>{i === 0 ? uiText('ui.source') : t.id} {padName(t.pad_key)}</th><td>{format(t.current_a)}</td><td>{format(t.voltage_v)}</td><td>{format(t.drop_mv ?? 0)}{t.nonpositive_voltage ? uiText('ui.cannot_sustain_the_specified_load') : t.below_limit ? uiText('ui.below_minimum_voltage') : ''}</td></tr>)}</tbody></table>
+      <p>{uiText('ui.copper_loss')} {format(s.report.result.copper_loss_w)} {uiText('ui.w_kcl_residual')} {format(s.report.result.max_kcl_residual_a)} {uiText('ui.a_power_balance_error')} {format(s.report.result.power_balance_error_w)} W</p>
       {s.report.result.warnings.map((w) => <p key={w} className="pcb-dc-warning">{w}</p>)}
-      {s.report.refinement ? <details><summary>{uiText('粗・細メッシュの負荷電圧差', 'Load voltage difference between coarse and fine meshes')}</summary><p>{uiText('許容差: 0.5 mV または 5%。電流密度ピークの収束を保証しません。', 'Tolerance is 0.5 mV or 5%. Peak current density may still change with refinement.')}</p>{s.report.refinement.loads.map((l) => <p key={l.load_id}>{l.load_id}: {format(l.coarse_drop_mv)} → {format(l.fine_drop_mv)} {uiText('mV、差', 'mV, difference')} {format(l.difference_mv)} mV ({format(l.relative_difference * 100)}%)</p>)}</details> : null}
-      <details><summary>{uiText('ビア・PTHの電流', 'Via and PTH current')}</summary>{s.report.result.barrels.map((b, i) => <p key={i}>{b.id}: {format(b.current_a)} A / {format(b.drop_mv)} mV</p>)}</details>
-      <label><input type="checkbox" checked={s.visible} onChange={(e) => s.setVisible(e.target.checked)} />{uiText('基板上に表示', 'Show on board')}{s.report.status === 'unverified' ? uiText('（未検証の参考値）', '(unverified estimate)') : ''}</label>
-      <label>{uiText('表示量', 'Quantity')}<select value={s.metric} onChange={(e) => s.setMetric(e.target.value as State['metric'])}><option value="drop_mv">{uiText('電圧降下 mV', 'Voltage drop (mV)')}</option><option value="current_density_a_mm2">{uiText('面内電流密度 A/mm²', 'In-plane current density (A/mm²)')}</option><option value="voltage_v">{uiText('電位 V', 'Potential (V)')}</option><option value="loss_w">{uiText('局所損失 W / cell', 'Local loss (W/cell)')}</option></select></label>
-      <label>{uiText('解析表示層', 'Analysis display layer')}<select value={s.layer} onChange={(e) => s.setLayer(e.target.value)}>{s.report.layers.map((l) => <option key={l}>{l}</option>)}</select></label>
+      {s.report.refinement ? <details><summary>{uiText('ui.load_voltage_difference_between_coarse_and_fine')}</summary><p>{uiText('ui.tolerance_is_0_5_mv_or_5')}</p>{s.report.refinement.loads.map((l) => <p key={l.load_id}>{l.load_id}: {format(l.coarse_drop_mv)} → {format(l.fine_drop_mv)} {uiText('ui.mv_difference')} {format(l.difference_mv)} mV ({format(l.relative_difference * 100)}%)</p>)}</details> : null}
+      <details><summary>{uiText('ui.via_and_pth_current')}</summary>{s.report.result.barrels.map((b, i) => <p key={i}>{b.id}: {format(b.current_a)} A / {format(b.drop_mv)} mV</p>)}</details>
+      <label><input type="checkbox" checked={s.visible} onChange={(e) => s.setVisible(e.target.checked)} />{uiText('ui.show_on_board_2')}{s.report.status === 'unverified' ? uiText('ui.unverified_estimate') : ''}</label>
+      <label>{uiText('ui.quantity')}<select value={s.metric} onChange={(e) => s.setMetric(e.target.value as State['metric'])}><option value="drop_mv">{uiText('ui.voltage_drop_mv')}</option><option value="current_density_a_mm2">{uiText('ui.in_plane_current_density_a_mm')}</option><option value="voltage_v">{uiText('ui.potential_v')}</option><option value="loss_w">{uiText('ui.local_loss_w_cell')}</option></select></label>
+      <label>{uiText('ui.analysis_display_layer')}<select value={s.layer} onChange={(e) => s.setLayer(e.target.value)}>{s.report.layers.map((l) => <option key={l}>{l}</option>)}</select></label>
       <DcLegend state={s} />
       </> : null}</div> : null}
   </details>;
@@ -219,12 +220,12 @@ function scale(s: State): [number, number] {
 }
 function color(value: number, min: number, max: number) { return `hsl(${240 - Math.min(1, Math.max(0, (value - min) / (max - min || 1))) * 240} 90% 55%)`; }
 export function DcLegend({ state: s }: { state: State }) {
-  const uiText = useText(); const [min, max] = scale(s); return <div className="pcb-dc-legend"><div /><span>{format(min)} → {format(max)} {s.metric === 'drop_mv' ? 'mV' : s.metric === 'voltage_v' ? 'V' : s.metric === 'loss_w' ? 'W / cell' : 'A/mm²'}</span><small>{uiText('灰色は未解析領域', 'Gray indicates unanalyzed areas')}</small></div>; }
+  const uiText = useText(); const [min, max] = scale(s); return <div className="pcb-dc-legend"><div /><span>{format(min)} → {format(max)} {s.metric === 'drop_mv' ? 'mV' : s.metric === 'voltage_v' ? 'V' : s.metric === 'loss_w' ? 'W / cell' : 'A/mm²'}</span><small>{uiText('ui.gray_indicates_unanalyzed_areas')}</small></div>; }
 export function PcbDcOverlay({ state: s }: { state: State }) {
   const uiText = useText();
   if (!s.visible || !s.report?.result) return null;
   const [min, max] = scale(s);
-  return <g className="pcb-dc-heatmap" aria-label={uiText('DC分布ヒートマップ', 'DC distribution heatmap')} pointerEvents="none">
-    <g opacity={s.report.status === 'estimated' ? 0.75 : 0.4}>{s.report.result.cells.filter((c) => s.report!.layers[c.layer_index] === s.layer).map((c, i) => <path key={i} d={c.contours.map((p) => `M${p.map(([x, y]) => `${x},${y}`).join(' L')} Z`).join(' ')} fillRule="evenodd" fill={c.floating || c[s.metric] === null ? '#64748b' : color(c[s.metric]!, min, max)}><title>{c.floating ? uiText('浮遊銅箔・未解析', 'Floating copper, not analyzed') : c[s.metric] === null ? uiText('理想接点内は未評価', 'Ideal contacts are not evaluated') : `${format(c[s.metric]!)} ${s.metric}`}</title></path>)}</g>
+  return <g className="pcb-dc-heatmap" aria-label={uiText('ui.dc_distribution_heatmap')} pointerEvents="none">
+    <g opacity={s.report.status === 'estimated' ? 0.75 : 0.4}>{s.report.result.cells.filter((c) => s.report!.layers[c.layer_index] === s.layer).map((c, i) => <path key={i} d={c.contours.map((p) => `M${p.map(([x, y]) => `${x},${y}`).join(' L')} Z`).join(' ')} fillRule="evenodd" fill={c.floating || c[s.metric] === null ? '#64748b' : color(c[s.metric]!, min, max)}><title>{c.floating ? uiText('ui.floating_copper_not_analyzed') : c[s.metric] === null ? uiText('ui.ideal_contacts_are_not_evaluated') : `${format(c[s.metric]!)} ${s.metric}`}</title></path>)}</g>
   </g>;
 }

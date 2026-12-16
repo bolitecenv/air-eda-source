@@ -19,20 +19,20 @@ export function ViaPlanField({
   const uiText = useText();
   return (
     <label className="pcb-dr-field">
-      <span className="pcb-dr-field-label">{uiText('パッド内ビア工程', 'Via-in-pad plan')}</span>
+      <span className="pcb-dr-field-label">{uiText('ui.via_in_pad_plan')}</span>
       <select
         className="pcb-dr-preset-select"
         value={value}
         disabled={disabled}
         onChange={(e) => change(e.target.value as ViaInPadPlan)}
       >
-        <option value="unspecified">{uiText('未指定', 'Unspecified')}</option>
+        <option value="unspecified">{uiText('ui.unspecified')}</option>
         <option disabled={!laser} value="copper_filled_planarized">
-          {uiText('銅充填・平坦化（レーザー）', 'Copper fill and planarization (laser)')}
+          {uiText('ui.copper_fill_and_planarization_laser')}
         </option>
-        <option value="epoxy_filled_capped">{uiText('樹脂充填・銅キャップ', 'Epoxy fill and copper cap')}</option>
+        <option value="epoxy_filled_capped">{uiText('ui.epoxy_fill_and_copper_cap')}</option>
         <option disabled={!laser} value="both">
-          {uiText('両工程', 'Both processes')}
+          {uiText('ui.both_processes')}
         </option>
       </select>
     </label>
@@ -54,7 +54,7 @@ export function ProfileFields({
     <fieldset className="fab-profile">
       <legend>JLCPCB · FR-4</legend>
       <label>
-        {t('銅層数', 'Copper layers')}
+        {t('ui.copper_layers')}
         <select
           disabled={fixed}
           value={p.layer_count}
@@ -69,7 +69,7 @@ export function ProfileFields({
         </select>
       </label>
       <label>
-        {t('積層構成', 'Build-up')}
+        {t('ui.build_up')}
         <select
           value={p.hdi_steps}
           onChange={(e) => {
@@ -79,13 +79,13 @@ export function ProfileFields({
         >
           {orders(p.layer_count).map((n) => (
             <option key={n} value={n}>
-              {n ? 'HDI ' + buildUp(p.layer_count, n) : t('標準', 'Standard')}
+              {n ? 'HDI ' + buildUp(p.layer_count, n) : t('ui.standard')}
             </option>
           ))}
         </select>
       </label>
       <label>
-        {t('表面処理', 'Finish')}
+        {t('ui.finish')}
         <select
           disabled={p.hdi_steps > 0}
           value={p.finish}
@@ -97,29 +97,26 @@ export function ProfileFields({
         </select>
       </label>
       <label>
-        {t('板厚 (mm)', 'Thickness (mm)')}
+        {t('ui.thickness_mm_2')}
         <input
           type="number"
           min={0.4}
           max={4.5}
           step="any"
-          placeholder={t('任意', 'Optional')}
+          placeholder={t('ui.optional')}
           value={p.thickness_mm ?? ''}
           onChange={(e) => change({ ...p, thickness_mm: e.target.value ? Number(e.target.value) : undefined })}
         />
       </label>
-      <div className="fab-strata" aria-label={t('積層断面', 'Layer cross-section')}>
+      <div className="fab-strata" aria-label={t('ui.layer_cross_section')}>
         {Array.from({ length: p.layer_count }, (_, i) => (
           <span key={i} data-build={i < p.hdi_steps || i >= p.layer_count - p.hdi_steps} title={'L' + (i + 1)} />
         ))}
       </div>
       <small>
         {p.hdi_steps
-          ? t(
-              'レーザー穴・銅充填 ／ コアは樹脂充填・銅キャップ',
-              'Copper-filled laser vias and epoxy-filled, capped core vias',
-            )
-          : t('貫通ビア', 'Through vias')}
+          ? t('ui.copper_filled_laser_vias_and_epoxy_filled')
+          : t('ui.through_vias')}
       </small>
     </fieldset>
   );
@@ -137,14 +134,14 @@ function StackTable({ stack, change }: { stack: Stackup; change: (s: Stackup) =>
   return (
     <div className="fab-stack">
       <label>
-        {t('積層表の仕上げ', 'Stackup finish')}
+        {t('ui.stackup_finish')}
         <input
           value={stack.copper_finish ?? ''}
           onChange={(e) => change({ ...stack, copper_finish: e.target.value })}
         />
       </label>
       <label>
-        {t('積層表の板厚 (mm)', 'Stackup thickness (mm)')}
+        {t('ui.stackup_thickness_mm')}
         <input
           type="number"
           min="0"
@@ -161,21 +158,18 @@ function StackTable({ stack, change }: { stack: Stackup; change: (s: Stackup) =>
           checked={!!stack.impedance_controlled}
           onChange={(e) => change({ ...stack, impedance_controlled: e.target.checked })}
         />
-        {t('インピーダンス管理指定（εr 必須）', 'Controlled impedance requested (requires εr)')}
+        {t('ui.controlled_impedance_requested_requires_r')}
       </label>
       <p>
-        {t(
-          '実積層表の数値を入力してください。銅・絶縁層の合計',
-          'Use physical stack data. Copper + dielectric total',
-        )}{' '}
+        {t('ui.use_physical_stack_data_copper_dielectric_total')}{' '}
         {total.toFixed(4)} mm
       </p>
       <table>
         <thead>
           <tr>
-            <th>{t('層', 'Layer')}</th>
+            <th>{t('ui.layer')}</th>
             <th>mm</th>
-            <th>{t('材質', 'Material')}</th>
+            <th>{t('ui.material')}</th>
             <th>εr</th>
             <th>tan δ</th>
           </tr>
@@ -269,15 +263,12 @@ export function ProfileEditor({
   return (
     <details className="fab-editor">
       <summary>
-        {t('製造プロファイル', 'Fabrication profile')} ·{' '}
-        {saved ? buildUp(saved.layer_count, saved.hdi_steps) + ' ' + saved.finish : t('設定', 'Set up')}
+        {t('ui.fabrication_profile')} ·{' '}
+        {saved ? buildUp(saved.layer_count, saved.hdi_steps) + ' ' + saved.finish : t('ui.set_up')}
       </summary>
       {saved && saved.layer_count !== count && (
         <p role="alert">
-          {t(
-            '層数が変更されました。積層構成を確認して再適用してください。',
-            'Layer count changed. Check the build-up and reapply the profile.',
-          )}
+          {t('ui.layer_count_changed_check_the_build_up')}
         </p>
       )}
       <ProfileFields
@@ -290,7 +281,7 @@ export function ProfileEditor({
       />
       {stack && stack.layers.filter((l) => l.kind === 'copper').length !== count && (
         <p role="alert">
-          {t('積層表が基板の層数と異なります。', 'Physical stack does not match the layer count.')}
+          {t('ui.physical_stack_does_not_match_the_layer')}
           <button
             type="button"
             onClick={() => {
@@ -298,7 +289,7 @@ export function ProfileEditor({
               edit(template(p));
             }}
           >
-            {t('新しい積層表を入力', 'Enter replacement stackup')}
+            {t('ui.enter_replacement_stackup')}
           </button>
         </p>
       )}
@@ -318,7 +309,7 @@ export function ProfileEditor({
             edit(template(p));
           }}
         >
-          {t('実積層表を入力', 'Enter physical stackup')}
+          {t('ui.enter_physical_stackup')}
         </button>
       )}
       {stack && !config.physical_stackup && (
@@ -329,7 +320,7 @@ export function ProfileEditor({
             edit(undefined);
           }}
         >
-          {t('積層表の入力を取り消す', 'Discard stackup draft')}
+          {t('ui.discard_stackup_draft')}
         </button>
       )}
       {!same && (
@@ -342,15 +333,12 @@ export function ProfileEditor({
               keep(e.target.checked);
             }}
           />
-          {t('既存の線幅・間隔・ビア寸法を引き継ぐ', 'Retain existing trace, clearance and via dimensions')}
+          {t('ui.retain_existing_trace_clearance_and_via_dimensions')}
         </label>
       )}
       {!same && !keepDimensions && (
         <p>
-          {t(
-            '適用すると線幅・間隔・ビアの設定を推奨値に置き換えます。既存の配線は移動しません。',
-            'Applying replaces track, clearance and via defaults. Existing copper stays in place.',
-          )}
+          {t('ui.applying_replaces_track_clearance_and_via_defaults')}
         </p>
       )}
       <button
@@ -381,9 +369,9 @@ export function ProfileEditor({
           }
         }}
       >
-        {t('製造条件を保存', 'Save manufacturing settings')}
+        {t('ui.save_manufacturing_settings')}
       </button>
-      {done && <p role="status">{t('保存しました。DRCを再実行してください。', 'Saved. Rerun DRC.')}</p>}
+      {done && <p role="status">{t('ui.saved_rerun_drc')}</p>}
     </details>
   );
 }

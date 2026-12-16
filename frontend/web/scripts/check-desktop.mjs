@@ -150,6 +150,10 @@ try {
   ));
   await language.selectOption('en');
   await expect.poll(menuLabels).toEqual(expect.arrayContaining(['File', 'Edit', 'Copy', 'Undo']));
+  await language.selectOption('zh-CN');
+  await expect.poll(menuLabels).toEqual(expect.arrayContaining(['文件', '编辑', '复制', '撤销']));
+  await language.selectOption('zh-TW');
+  await expect.poll(menuLabels).toEqual(expect.arrayContaining(['檔案', '編輯', '複製', '復原']));
   await language.selectOption('ja');
   await expect.poll(menuLabels).toEqual(expect.arrayContaining(['ファイル', '編集', 'コピー', '元に戻す']));
   await expect(settings.getByLabel('白磁色と深緑')).toBeChecked();

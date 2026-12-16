@@ -45,13 +45,13 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
 
   return (
     <WorkspaceDialog
-      title={uiText('設定', 'Settings')}
+      title={uiText('ui.settings')}
       busy={savingTheme}
       onClose={onClose}
       disableEscapeClose={capturingKey}
     >
       <div className="editor-settings-modal">
-        <div className="editor-settings-tabs" role="tablist" aria-label={uiText('設定項目', 'Settings sections')}>
+        <div className="editor-settings-tabs" role="tablist" aria-label={uiText('ui.settings_sections')}>
           <button
             type="button"
             role="tab"
@@ -62,13 +62,13 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
             onClick={() => setTab('display')}
           >
             <WorkspaceIcon name="globe" size={15} />
-            <span>{uiText('表示設定', 'Display')}</span>
+            <span>{uiText('ui.display_2')}</span>
           </button>
           <button type="button" role="tab" id="editor-settings-tab-pcb" aria-selected={tab === 'pcb'}
             aria-controls="editor-settings-panel-pcb" className={`editor-settings-tab ${tab === 'pcb' ? 'is-active' : ''}`}
             onClick={() => setTab('pcb')}>
             <WorkspaceIcon name="board" size={15} />
-            <span>{uiText('PCB表示', 'PCB display')}</span>
+            <span>{uiText('ui.pcb_display')}</span>
           </button>
           <button
             type="button"
@@ -80,7 +80,7 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
             onClick={() => setTab('keybindings')}
           >
             <WorkspaceIcon name="keyboard" size={15} />
-            <span>{uiText('キーバインド', 'Key Bindings')}</span>
+            <span>{uiText('ui.key_bindings_2')}</span>
           </button>
           <button
             type="button"
@@ -92,7 +92,7 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
             onClick={() => setTab('sync')}
           >
             <WorkspaceIcon name="refresh" size={15} />
-            <span>{uiText('同期', 'Sync')}</span>
+            <span>{uiText('ui.sync')}</span>
           </button>
         </div>
 
@@ -104,12 +104,12 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
             className="editor-settings-panel"
           >
             <section className="editor-settings-group">
-              <h3>{uiText('言語', 'Language')}</h3>
+              <h3>{uiText('ui.language')}</h3>
               <LanguageSelect />
             </section>
 
             <section className="editor-settings-group">
-              <h3>{uiText('画面の配色', 'Workspace colors')}</h3>
+              <h3>{uiText('ui.workspace_colors')}</h3>
               <fieldset className="editor-theme-options" disabled={savingTheme}>
                 {(['porcelain', 'graphite'] as const).map((value) => (
                   <label data-swatch={value} key={value} className={theme === value ? 'is-selected' : undefined}>
@@ -121,8 +121,8 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
                     />
                     <span>
                       {value === 'porcelain'
-                        ? uiText('白磁色と深緑', 'Porcelain and green')
-                        : uiText('グラファイトと銅色', 'Graphite and copper')}
+                        ? uiText('ui.porcelain_and_green')
+                        : uiText('ui.graphite_and_copper')}
                     </span>
                     <span className="editor-theme-swatch" aria-hidden="true" />
                   </label>
@@ -132,8 +132,8 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
             </section>
 
             <section className="editor-settings-group">
-              <h3>{uiText('回路図の配色', 'Schematic colors')}</h3>
-              <div className="editor-sheet-color-presets" role="group" aria-label={uiText('回路図の配色プリセット', 'Schematic color presets')}>
+              <h3>{uiText('ui.schematic_colors')}</h3>
+              <div className="editor-sheet-color-presets" role="group" aria-label={uiText('ui.schematic_color_presets')}>
                 {SHEET_COLOR_PRESETS.map((preset) => {
                   const selected = activeSheetPreset?.name === preset.name;
                   return (
@@ -156,9 +156,9 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
               <div className="editor-sheet-color-pickers">
                 {(
                   [
-                    { key: 'background', label: uiText('背景', 'Background') },
-                    { key: 'grid', label: uiText('グリッド', 'Grid') },
-                    { key: 'wire', label: uiText('配線', 'Wire') },
+                    { key: 'background', label: uiText('ui.background') },
+                    { key: 'grid', label: uiText('ui.grid') },
+                    { key: 'wire', label: uiText('ui.wire') },
                   ] as const
                 ).map((row) => (
                   <label className="editor-sheet-color-picker" key={row.key} htmlFor={`editor-sheet-color-${row.key}`}>
@@ -173,25 +173,22 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
                 ))}
               </div>
               <p className="editor-settings-hint">
-                {uiText('表示だけの設定です。ブラウザに保存され、回路データには入りません。', 'Display preference saved in this browser; not stored in the project.')}
+                {uiText('ui.display_preference_saved_in_this_browser_not')}
               </p>
             </section>
 
             <section className="editor-settings-group">
-              <h3>{uiText('画面レイアウト', 'Workspace layout')}</h3>
+              <h3>{uiText('ui.workspace_layout')}</h3>
               <label className="editor-settings-checkbox">
                 <input
                   type="checkbox"
                   checked={activityExpanded}
                   onChange={(event) => setActivityExpanded(event.target.checked)}
                 />
-                <span>{uiText('画面下の作業履歴タイムラインを表示', 'Show bottom activity timeline')}</span>
+                <span>{uiText('ui.show_bottom_activity_timeline')}</span>
               </label>
               <p className="editor-settings-hint">
-                {uiText(
-                  '閉じた場合も編集画面右下の「履歴」ボタンからいつでも再表示できます。',
-                  'When hidden, you can reopen it anytime from the History button at the bottom right of the editor.',
-                )}
+                {uiText('ui.when_hidden_you_can_reopen_it_anytime')}
               </p>
             </section>
           </div>
@@ -212,21 +209,18 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
             className="editor-settings-panel"
           >
             <section className="editor-settings-group">
-              <h3>{uiText('更新の同期', 'Sync changes')}</h3>
+              <h3>{uiText('ui.sync_changes')}</h3>
               <label className="editor-settings-checkbox">
                 <input
                   type="checkbox"
                   checked={liveSync}
                   onChange={(event) => setLiveSync(event.target.checked)}
                 />
-                <span>{uiText('他の操作による設計の更新を自動で取り込む', 'Automatically load changes from other sessions')}</span>
+                <span>{uiText('ui.automatically_load_changes_from_other_sessions')}</span>
               </label>
               <div className="editor-settings-sync-row">
                 <p className="editor-settings-hint" role="status">
-                  {projectSync?.status || uiText(
-                    '通常は自動で最新状態に同期されます。手動で取り込みたい場合のみ再読み込みできます。',
-                    'Changes sync automatically by default. Reload manually only if needed.',
-                  )}
+                  {projectSync?.status || uiText('ui.changes_sync_automatically_by_default_reload_manually')}
                 </p>
                 {projectSync ? (
                   <button
@@ -236,27 +230,24 @@ export function EditorSettingsModal({ projectSync, onClose }: Props) {
                     onClick={projectSync.onReload}
                   >
                     <WorkspaceIcon name="refresh" size={14} />
-                    <span>{uiText('今すぐ再読み込み', 'Reload now')}</span>
+                    <span>{uiText('ui.reload_now')}</span>
                   </button>
                 ) : null}
               </div>
             </section>
             {desktop ? (
               <section className="editor-settings-group">
-                <h3>{uiText('クラウド自動同期', 'Cloud auto-sync')}</h3>
+                <h3>{uiText('ui.cloud_auto_sync')}</h3>
                 <label className="editor-settings-checkbox">
                   <input
                     type="checkbox"
                     checked={cloudAutoSync}
                     onChange={(event) => setCloudAutoSync(event.target.checked)}
                   />
-                  <span>{uiText('クラウド同期プロジェクトを自動で双方向同期する', 'Automatically sync linked cloud projects')}</span>
+                  <span>{uiText('ui.automatically_sync_linked_cloud_projects')}</span>
                 </label>
                 <p className="editor-settings-hint">
-                  {uiText(
-                    'オンにすると、プロジェクトを開いた時の最新取り込み・編集停止後や MCP 更新後の自動送信を行います。Web 側と競合した場合は自動で上書きせず確認ダイアログを表示します。',
-                    'When enabled, linked projects auto-pull on open and auto-push after local or MCP edits. Conflicts always ask before overwriting.',
-                  )}
+                  {uiText('ui.when_enabled_linked_projects_auto_pull_on')}
                 </p>
               </section>
             ) : null}

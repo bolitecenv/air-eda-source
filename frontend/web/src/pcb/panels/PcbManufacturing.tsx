@@ -94,11 +94,8 @@ export function PcbManufacturing({ projectId, output=projectId, flush, onClose }
         setBlockers(findings);
         setIssues(previous => distinctIssues([...previous, ...findings]));
         throw new Error(findings.length
-          ? uiText(
-            `製造出力を停止しました。未解決の項目が${findings.length}件あります。下の「出力を止めている項目」を確認してください。`,
-            `Manufacturing export stopped. There are ${findings.length} unresolved item(s). Check "Blocking items" below.`,
-          )
-          : uiText('製造出力の条件を満たしていません。検査結果を確認してください。', 'Manufacturing export requirements are not met. Please check the verification results.'));
+          ? uiText('ui.manufacturing_export_stopped_there_are_0_unresolved', findings.length)
+          : uiText('ui.manufacturing_export_requirements_are_not_met_please'));
       }
       if (Array.isArray(body?.issues)) setIssues(body.issues);
       throw await apiError(response);
@@ -116,7 +113,7 @@ export function PcbManufacturing({ projectId, output=projectId, flush, onClose }
   async function save(result: CheckedExport) {
     if (await revision() !== result.revision) {
       setChecked(null);
-      throw new Error(uiText('検証後に設計が変更されました。もう一度検証して出力してください。', 'The design changed after verification. Please verify and export again.'));
+      throw new Error(uiText('ui.the_design_changed_after_verification_please_verify'));
     }
     const files = { ...result.gerber.files, ...result.gerber.submission_files, 'air-eda-validation.json': JSON.stringify({
       project_id: projectId, project_revision: result.revision, exported_at: new Date().toISOString(),
@@ -124,7 +121,7 @@ export function PcbManufacturing({ projectId, output=projectId, flush, onClose }
       release_eligible: result.gerber.release_eligible,
     }, null, 2) };
     downloadBlob(filesZip(files), `${output}-gerber.zip`);
-    setChecked(null); setSubmitted(true); setNotice(uiText('✓ 製造リリース提出OK · Gerber・ドリル・製造仕様書・検査報告書をZIPで出力しました。', 'Ready for submission · Exported Gerber, drill files, requirements and inspection reports.'));
+    setChecked(null); setSubmitted(true); setNotice(uiText('ui.ready_for_submission_exported_gerber_drill_files'));
   }
   async function checkAndExport() {
     setChecked(null); setIssues([]); setBlockers([]); setDisposition('');
@@ -136,70 +133,70 @@ export function PcbManufacturing({ projectId, output=projectId, flush, onClose }
     const errors = combined.filter(issue => issue.severity?.toLowerCase() === 'error');
     if (errors.length) {
       setBlockers(errors);
-      throw new Error(uiText(`検証エラーが${errors.length}件あります。修正後に再実行してください。`, `${errors.length} verification error(s) found. Fix them and run again.`));
+      throw new Error(uiText('ui.0_verification_error_s_found_fix_them', errors.length));
     }
     // Never use preview=true: the server enforces the full fabrication gate.
     const gerber = await json<Gerber>('/export/gerber');
     if (!gerber.release_eligible || (gerber.blocking_issues ?? []).length) {
       setBlockers(gerber.blocking_issues ?? []);
       setIssues(distinctIssues([...combined, ...(gerber.blocking_issues ?? [])]));
-      throw new Error(uiText('製造出力の条件を満たしていません。', 'Manufacturing export requirements are not met.'));
+      throw new Error(uiText('ui.manufacturing_export_requirements_are_not_met'));
     }
     if (!gerber.submission_files?.['board-inspection.json'] || !gerber.submission_files['fabrication-requirements.md']) {
-      throw new Error(uiText('提出用仕様書と検査報告書がありません。APIを更新してください。', 'Missing submission documents. Update the API.'));
+      throw new Error(uiText('ui.missing_submission_documents_update_the_api'));
     }
     const report = JSON.parse(gerber.submission_files['board-inspection.json']);
     if (report.revision !== before || report.project !== projectId || report.status !== 'ready_for_submission') {
-      throw new Error(uiText('検査報告書と対象設計が一致しません。再実行してください。', 'Inspection report does not match the design. Please run again.'));
+      throw new Error(uiText('ui.inspection_report_does_not_match_the_design'));
     }
     const result = { gerber, revision: before, issues: combined };
-    if (await revision() !== before) throw new Error(uiText('検証中に設計が変更されました。再実行してください。', 'The design changed during verification. Please run again.'));
+    if (await revision() !== before) throw new Error(uiText('ui.the_design_changed_during_verification_please_run'));
     if (combined.some(issue => issue.severity?.toLowerCase() === 'warning')) setChecked(result);
     else await save(result);
   }
-  return <WorkspaceDialog title={uiText('製造出力', 'Manufacturing Export')} onClose={onClose} busy={busy}>
+  return <WorkspaceDialog title={uiText('ui.manufacturing_export')} onClose={onClose} busy={busy}>
     <div className="pcb-manufacturing">
-      <p>{uiText('現在の編集を保存し、プロジェクト検証・基板チェック・製造出力チェックを通過したデータを出力します。', 'Saves current edits and exports data that passes project validation, board check, and fabrication gate checks.')}</p>
-      <button className="ws-primary" disabled={busy} onClick={() => void run(checkAndExport)}>{busy ? uiText('保存・検証・出力中…', 'Saving, verifying, exporting…') : uiText('DRC・DFMを実行して製造提出ZIPを出力', 'Run DRC and DFM & Export Submission ZIP')}</button>
+      <p>{uiText('ui.saves_current_edits_and_exports_data_that')}</p>
+      <button className="ws-primary" disabled={busy} onClick={() => void run(checkAndExport)}>{busy ? uiText('ui.saving_verifying_exporting') : uiText('ui.run_drc_and_dfm_export_submission_zip')}</button>
       <div className="pcb-manufacturing-actions">
         <button className="ws-secondary" disabled={busy} onClick={() => void run(async () => {
           const response = await fetch(`${base}/export/bom`);
           if (!response.ok) throw await apiError(response);
-          downloadBlob(await response.blob(), `${output}-bom.csv`); setNotice(uiText('BOMを出力しました。', 'Exported BOM.'));
-        })}>{uiText('BOM（CSV）', 'BOM (CSV)')}</button>
+          downloadBlob(await response.blob(), `${output}-bom.csv`); setNotice(uiText('ui.exported_bom'));
+        })}>{uiText('ui.bom_csv')}</button>
         <button className="ws-secondary" disabled={busy} onClick={() => void run(async () => {
           const data = await json<{ content: string }>('/export/placement');
-          downloadBlob(new Blob([data.content], { type: 'text/csv;charset=utf-8' }), `${output}-placement.csv`); setNotice(uiText('部品配置を出力しました。', 'Exported placement CSV.'));
-        })}>{uiText('部品配置（CSV）', 'Placement (CSV)')}</button>
+          downloadBlob(new Blob([data.content], { type: 'text/csv;charset=utf-8' }), `${output}-placement.csv`); setNotice(uiText('ui.exported_placement_csv'));
+        })}>{uiText('ui.placement_csv')}</button>
       </div>
-      <p className="ws-help">{uiText('実装業者の部品選定・回転角規約に合わせて確認してください。', 'Verify against your assembly house’s component selection and rotation conventions.')}</p>
+      <p className="ws-help">{uiText('ui.verify_against_your_assembly_house_s_component')}</p>
       {error && <div className="ws-alert" role="alert">{error}</div>}
       {notice && <p role="status" className={submitted ? 'pcb-submission-ok' : undefined}>{notice}</p>}
       {(checked || blockers.length > 0) && <strong role="status">
         {checked || blockers.every(i => ['MFG_HDI_STACKUP_REQUIRED','DFM_CHECKS_DISABLED'].includes(i.code))
-          ? uiText('設計確認待ち', 'Design review needed') : uiText('要修正', 'Changes required')}
+          ? uiText('ui.design_review_needed') : uiText('ui.changes_required')}
       </strong>}
-      {blockers.length > 0 && <section className="pcb-manufacturing-blockers" aria-label={uiText('出力を止めている項目', 'Blocking items')}>
-        <h3>{uiText(`出力を止めている項目（${blockers.length}件）`, `Blocking items (${blockers.length})`)}</h3>
-        <p>{uiText('検査上は「警告」でも、部品の重なりや未確認の製造工程は修正・確認が必要です。', 'Even when listed as "Warning" during checks, component overlaps or unconfirmed fabrication processes must be fixed or confirmed.')}</p>
+      {blockers.length > 0 && <section className="pcb-manufacturing-blockers" aria-label={uiText('ui.blocking_items')}>
+        <h3>{uiText('ui.blocking_items_0', blockers.length)}</h3>
+        <p>{uiText('ui.even_when_listed_as_warning_during_checks')}</p>
         {[...new Set(blockers.map(issue => issue.code))].map(code => {
           const group = blockers.filter(issue => issue.code === code);
           const guidance = blockerGuidance[code];
           return <details key={code} open={group.length <= 4}>
-            <summary>{guidance ? (language === 'ja' ? guidance.title : guidance.titleEn) : drcCodeMeta(code,language).label}{uiText(`：${group.length}件`, `: ${group.length}`)}</summary>
-            {guidance && <p>{language === 'ja' ? guidance.action : guidance.actionEn}</p>}
+            <summary>{guidance ? (uiText(guidance.title, guidance.titleEn)) : drcCodeMeta(code,language).label}{uiText('ui.0_3', group.length)}</summary>
+            {guidance && <p>{uiText(guidance.action, guidance.actionEn)}</p>}
             <ul className="pcb-manufacturing-issues">{group.map((issue, i) => <li key={i}>
               <p>{diagnosticMessage(issue, language)}</p>
-              {issue.location?.via_id && <p>{uiText('ビア:', 'Via:')} <code>{issue.location.via_id}</code>{issue.detail?.collision?.other?.pad && uiText(` ／ パッド: ${issue.detail.collision.other.pad}`, ` / Pad: ${issue.detail.collision.other.pad}`)}</p>}
+              {issue.location?.via_id && <p>{uiText('ui.via_2')} <code>{issue.location.via_id}</code>{issue.detail?.collision?.other?.pad && uiText('ui.pad_0', issue.detail.collision.other.pad)}</p>}
               {issue.hint && <small>{hint(issue)}</small>}
             </li>)}</ul>
           </details>;
         })}
       </section>}
-      {issues.length > 0 && <details open={!blockers.length && issues.length < 20}><summary>{uiText(`すべての検証結果（${issues.length}件）`, `All verification results (${issues.length})`)}</summary><ul className="pcb-manufacturing-issues">{issues.map((issue, i) => <li key={i}><strong>{diagnosticSeverity(issue.severity,language)} · {drcCodeMeta(issue.code,language).label}</strong><p>{diagnosticMessage(issue, language)}</p>{issue.hint && <small>{hint(issue)}</small>}</li>)}</ul></details>}
+      {issues.length > 0 && <details open={!blockers.length && issues.length < 20}><summary>{uiText('ui.all_verification_results_0', issues.length)}</summary><ul className="pcb-manufacturing-issues">{issues.map((issue, i) => <li key={i}><strong>{diagnosticSeverity(issue.severity,language)} · {drcCodeMeta(issue.code,language).label}</strong><p>{diagnosticMessage(issue, language)}</p>{issue.hint && <small>{hint(issue)}</small>}</li>)}</ul></details>}
       {checked && <div>
-        <label>{uiText('警告への対応・許容理由（ZIPの検証記録に含めます）', 'Warning disposition / rationale (included in ZIP validation log)')}<textarea value={disposition} onChange={event => setDisposition(event.target.value)} disabled={busy} /></label>
-        <button className="ws-primary" disabled={busy || !disposition.trim()} onClick={() => void run(() => save(checked))}>{uiText('警告への対応を記録してZIPを出力', 'Record Disposition & Export ZIP')}</button>
+        <label>{uiText('ui.warning_disposition_rationale_included_in_zip_validation')}<textarea value={disposition} onChange={event => setDisposition(event.target.value)} disabled={busy} /></label>
+        <button className="ws-primary" disabled={busy || !disposition.trim()} onClick={() => void run(() => save(checked))}>{uiText('ui.record_disposition_export_zip')}</button>
       </div>}
     </div>
   </WorkspaceDialog>;

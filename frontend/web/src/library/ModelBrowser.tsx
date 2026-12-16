@@ -30,8 +30,8 @@ export function ModelBrowser({ source, connected = false }: { source: Source; co
       );
       setSyncNote(
         res.imported > 0
-          ? t(`クラウド共有モデル ${res.imported} 件を取り込みました（全 ${res.total} 件）`, `Imported ${res.imported} of ${res.total} shared models.`)
-          : t(`最新の状態です（共有モデル ${res.total} 件）`, `All ${res.total} shared models are up to date.`),
+          ? t('ui.imported_0_of_1_shared_models', res.imported, res.total)
+          : t('ui.all_0_shared_models_are_up_to', res.total),
       );
       setRetry((n) => n + 1);
     } catch (e) {
@@ -158,7 +158,7 @@ function ModelDetail({
         'model-publish',
         model.contribution_id,
       );
-      setShareNote(t(`クラウド共有ライブラリーへ公開しました（Rev.${res.revision}）`, `Published revision ${res.revision} to the shared cloud library.`));
+      setShareNote(t('ui.published_revision_0_to_the_shared_cloud', res.revision));
       onChanged();
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));

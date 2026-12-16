@@ -12,7 +12,7 @@ import { layerLabel, type PcbLayerId } from '../pcb/types';
 export type AnalysisKind = 'dc' | 'thermal' | 'radiation';
 export function useAnalysisNames(): Record<AnalysisKind, string> {
   const uiText = useText();
-  return { dc: uiText('DC電流・電圧降下', 'DC current and voltage drop'), thermal: uiText('熱・DC損失', 'Heat and DC loss'), radiation: uiText('電磁解析', 'Electromagnetic analysis') };
+  return { dc: uiText('ui.dc_current_and_voltage_drop'), thermal: uiText('ui.heat_and_dc_loss'), radiation: uiText('ui.electromagnetic_analysis') };
 }
 export type AnalysisStates = { dc: ReturnType<typeof usePcbDcAnalysis>; thermal: ReturnType<typeof usePcbThermalAnalysis>; emc: EmcState };
 
@@ -25,7 +25,7 @@ export function PcbAnalysisPanel({ kind, open, runnerSetupOpen = false, onClose,
   const hasDraft = kind === 'dc' ? !!dc.draft : kind === 'thermal' ? !!thermal.draft : !!emc.draft;
   const run = kind === 'dc' ? dc.saveAndAnalyze : kind === 'thermal' ? thermal.submit : emc.submit;
   const execution = kind === 'dc' ? dc.conditions?.execution : kind === 'thermal' ? thermal.conditions?.execution : kind === 'radiation' ? emc.conditions?.execution : undefined;
-  const runLabel = kind === 'dc' ? uiText('DC分布を解析', 'Analyze DC distribution') : kind === 'thermal' ? uiText('解析ジョブを実行', 'Run analysis job') : emc.draft?.output_xy_mm ? uiText('2ポート解析を実行', 'Run two-port analysis') : uiText('放射解析を実行', 'Run radiation analysis');
+  const runLabel = kind === 'dc' ? uiText('ui.analyze_dc_distribution') : kind === 'thermal' ? uiText('ui.run_analysis_job') : emc.draft?.output_xy_mm ? uiText('ui.run_two_port_analysis') : uiText('ui.run_radiation_analysis');
   // Only a newly accepted run/history selection closes the window. Polling an
   // existing job must not dismiss conditions the user deliberately reopened.
   const accepted = kind === 'dc' ? (dc.job?.id ?? (dc.report?.result ? dc.report : null))
@@ -45,10 +45,10 @@ export function PcbAnalysisPanel({ kind, open, runnerSetupOpen = false, onClose,
       document.getElementById('pcb-analysis-settings-button')?.focus();
     }
   }, [open]);
-  return <dialog ref={dialog} className="pcb-analysis-panel project-light" aria-label={uiText('解析条件', 'Analysis settings')}
+  return <dialog ref={dialog} className="pcb-analysis-panel project-light" aria-label={uiText('ui.analysis_settings')}
     onCancel={event => { event.preventDefault(); onClose(); }} onClose={onClose}
     onKeyDown={event => event.stopPropagation()}>
-    <header><div><h3>{uiText('解析条件', 'Analysis settings')}</h3><label className="pcb-analysis-kind">{uiText('解析の種類', 'Analysis type')}<select aria-label={uiText('解析する機能', 'Analysis to run')} value={kind} onChange={event => onKindChange(event.target.value as AnalysisKind)}>{(Object.keys(analysisNames) as AnalysisKind[]).map(id => <option key={id} value={id}>{analysisNames[id]}</option>)}</select></label></div><button type="button" autoFocus onClick={onClose} aria-label={uiText('解析条件を閉じる', 'Close analysis settings')}>×</button></header>
+    <header><div><h3>{uiText('ui.analysis_settings')}</h3><label className="pcb-analysis-kind">{uiText('ui.analysis_type')}<select aria-label={uiText('ui.analysis_to_run')} value={kind} onChange={event => onKindChange(event.target.value as AnalysisKind)}>{(Object.keys(analysisNames) as AnalysisKind[]).map(id => <option key={id} value={id}>{analysisNames[id]}</option>)}</select></label></div><button type="button" autoFocus onClick={onClose} aria-label={uiText('ui.close_analysis_settings')}>×</button></header>
     <div className="pcb-analysis-panel-content">
       <AnalysisRunner key={thermal.projectId} projectId={thermal.projectId} active={open} initiallyExpanded={runnerSetupOpen} />
       <div hidden={kind !== 'dc'}><PcbDcPanel state={dc} autoSave /></div>
@@ -56,10 +56,10 @@ export function PcbAnalysisPanel({ kind, open, runnerSetupOpen = false, onClose,
       <div hidden={kind !== 'radiation'}><PcbEmcPanel state={emc} /></div>
     </div>
     <footer className="pcb-analysis-modal-actions">
-      <button type="button" className="pcb-analysis-saved-results" onClick={onResults}>{uiText('保存した結果を見る', 'View saved results')}</button>
+      <button type="button" className="pcb-analysis-saved-results" onClick={onResults}>{uiText('ui.view_saved_results')}</button>
       {!form.opened && form.error && <p role="alert" className="pcb-analysis-warning">{form.error}</p>}
-      <button type="button" onClick={onClose}>{uiText('基板に戻る', 'Back to board')}</button>
-      <button type="button" className="pcb-analysis-run" aria-label={runLabel} disabled={busy || !hasDraft || execution?.mode === 'disabled' || kind === 'dc' && !!dc.job && ['queued', 'running'].includes(dc.job.status)} onClick={() => void run()}>{busy ? uiText('解析中…', 'Analyzing…') : uiText('解析する', 'Run analysis')}</button>
+      <button type="button" onClick={onClose}>{uiText('ui.back_to_board')}</button>
+      <button type="button" className="pcb-analysis-run" aria-label={runLabel} disabled={busy || !hasDraft || execution?.mode === 'disabled' || kind === 'dc' && !!dc.job && ['queued', 'running'].includes(dc.job.status)} onClick={() => void run()}>{busy ? uiText('ui.analyzing') : uiText('ui.run_analysis')}</button>
     </footer>
   </dialog>;
 }
@@ -88,54 +88,54 @@ export function PcbAnalysisLegend({ kind, dc, thermal, emc, opacity, onOpacity, 
 
   const stale = kind === 'thermal' ? !!thermal.job?.result && !thermal.current : kind === 'radiation' && !!emc.r && !emc.valid;
   const title = kind === 'thermal' && thermal.job
-    ? thermal.job.extension === 'dc-loss' ? uiText('銅箔のDC損失', 'Copper DC loss') : uiText('基板温度', 'Board temperature')
-    : kind === 'radiation' ? emc.r?.field_plane ? uiText('2ポート透過特性', 'Two-port transmission') : uiText('遠方界パターン', 'Far-field pattern') : analysisNames[kind];
+    ? thermal.job.extension === 'dc-loss' ? uiText('ui.copper_dc_loss') : uiText('ui.board_temperature')
+    : kind === 'radiation' ? emc.r?.field_plane ? uiText('ui.two_port_transmission') : uiText('ui.far_field_pattern') : analysisNames[kind];
   const dcNotice = kind === 'dc' ? dc.notice : '';
-  return <section className="pcb-analysis-legend project-light" aria-label={uiText('解析の表示設定', 'Analysis display')}>
+  return <section className="pcb-analysis-legend project-light" aria-label={uiText('ui.analysis_display')}>
     <header>
       <strong>{title}</strong>
       {ready && <label className="pcb-analysis-visibility">
-        {unverified && <span className="pcb-analysis-quality">{uiText('未検証', 'Unverified')}</span>}
+        {unverified && <span className="pcb-analysis-quality">{uiText('ui.unverified')}</span>}
         <input type="checkbox" checked={visible} onChange={e => setVisible(e.target.checked)}
-          aria-label={unverified ? uiText('未検証の参考結果を重ねる', 'Show unverified overlay') : uiText('結果を重ねる', 'Show overlay')} />
-        {uiText('表示', 'Show')}
+          aria-label={unverified ? uiText('ui.show_unverified_overlay') : uiText('ui.show_overlay')} />
+        {uiText('ui.show')}
       </label>}
     </header>
     {dcNotice && <p role="status">{dcNotice}</p>}
-    {processing && !dcNotice && <p role="status">{job?.status === 'queued' ? uiText('計算開始を待っています', 'Queued') : embedded ? uiText(desktopComputer() + 'で計算中…', 'Calculating on this computer…') : uiText('計算中…', 'Calculating…')}</p>}
-    {failed && !jobError && !dcNotice && <p role="status">{job?.status === 'cancelled' ? uiText('解析を中止しました', 'Cancelled') : uiText('解析に失敗しました', 'Analysis failed')}</p>}
+    {processing && !dcNotice && <p role="status">{job?.status === 'queued' ? uiText('ui.queued') : embedded ? uiText('ui.calculating_on_this_computer', desktopComputer()) : uiText('ui.calculating')}</p>}
+    {failed && !jobError && !dcNotice && <p role="status">{job?.status === 'cancelled' ? uiText('ui.cancelled') : uiText('ui.analysis_failed')}</p>}
     {jobError && <p className="pcb-analysis-warning" role="alert">{jobError}</p>}
-    {stale && <p role="status">{uiText('設計・条件が変わったため、結果を再確認してください。', 'Design or settings changed. Recheck the result.')}</p>}
+    {stale && <p role="status">{uiText('ui.design_or_settings_changed_recheck_the_result')}</p>}
     {!ready && !processing && !failed && !jobError && !stale && !dcNotice &&
-      <p>{uiText('「解析条件」で実行するか、「解析結果」から選択してください。', 'Run an analysis or select a saved result.')}</p>}
+      <p>{uiText('ui.run_an_analysis_or_select_a_saved')}</p>}
     {ready && <>
-      {kind === 'dc' && <label>{uiText('表示量', 'Quantity')}<select aria-label={uiText('重ね表示の量', 'Overlay quantity')} value={dc.metric} onChange={e => dc.setMetric(e.target.value as typeof dc.metric)}>
-        <option value="drop_mv">{uiText('電圧降下', 'Voltage drop')} mV</option><option value="voltage_v">{uiText('電位', 'Voltage')} V</option>
-        <option value="current_density_a_mm2">{uiText('電流密度', 'Current density')} A/mm²</option><option value="loss_w">{uiText('局所損失', 'Local loss')} W / cell</option>
+      {kind === 'dc' && <label>{uiText('ui.quantity')}<select aria-label={uiText('ui.overlay_quantity')} value={dc.metric} onChange={e => dc.setMetric(e.target.value as typeof dc.metric)}>
+        <option value="drop_mv">{uiText('ui.voltage_drop')} mV</option><option value="voltage_v">{uiText('ui.voltage')} V</option>
+        <option value="current_density_a_mm2">{uiText('ui.current_density')} A/mm²</option><option value="loss_w">{uiText('ui.local_loss')} W / cell</option>
       </select></label>}
-      {kind !== 'radiation' && <label>{uiText('層', 'Layer')}<select aria-label={uiText('重ね表示の層', 'Overlay layer')}
+      {kind !== 'radiation' && <label>{uiText('ui.layer')}<select aria-label={uiText('ui.overlay_layer')}
         value={kind === 'dc' ? dc.layer : thermal.layer} onChange={e => (kind === 'dc' ? dc.setLayer : thermal.setLayer)(e.target.value)}>
         {(kind === 'dc' ? dc.report?.layers : thermal.job?.parameters?.layers.map(l => l.layer))?.map(layer =>
           <option key={layer} value={layer}>{layerLabel(layer as PcbLayerId)}</option>)}
       </select></label>}
       {kind === 'radiation' && emc.r && emc.sample && <>
-        <label>{uiText('周波数', 'Frequency')}<select aria-label={uiText('重ね表示の周波数', 'Overlay frequency')} value={emc.frequency} onChange={e => emc.setFrequency(Number(e.target.value))}>
+        <label>{uiText('ui.frequency')}<select aria-label={uiText('ui.overlay_frequency')} value={emc.frequency} onChange={e => emc.setFrequency(Number(e.target.value))}>
           {emc.r.samples.map((s, i) => <option key={i} value={i}>{s.frequency_mhz} MHz</option>)}
         </select></label>
         {emc.r.field_plane ? <>
           <Spectrum samples={emc.r.samples} selected={emc.frequency} select={emc.setFrequency}/>
-          <p>{uiText('垂直電界 |Ez| · 表面から', 'Vertical electric field |Ez| · depth from surface')} {emc.r.field_plane.depth_mm.toFixed(2)} mm</p>
+          <p>{uiText('ui.vertical_electric_field_ez_depth_from_surface')} {emc.r.field_plane.depth_mm.toFixed(2)} mm</p>
           <div className="pcb-ez-scale"/><p>0 – {fieldPeak(emc.r.samples).toPrecision(3)} V/m RMS</p>
         </> : <><p>θ = {emc.r.theta_deg[radiationSlice(emc)]}° · {emc.r.distance_m} m · −40–0 dB</p>
-        <details><summary>{uiText('目盛りと方位', 'Scale and orientation')}</summary><p>{uiText('半径は全球ピークに対する相対電界。中心は給電ポート、φは+Xから−Y方向。', 'Radius shows field relative to the global peak. The origin is the feed port. φ runs from +X toward −Y.')}</p></details></>}
+        <details><summary>{uiText('ui.scale_and_orientation')}</summary><p>{uiText('ui.radius_shows_field_relative_to_the_global')}</p></details></>}
       </>}
       {kind === 'thermal' && thermal.job?.extension === 'thermal-steady-2d5' && <p className="pcb-analysis-result-context">
-        {uiText('周囲', 'Ambient')} {thermal.job.parameters?.ambient_c ?? '—'} °C
-        {Number.isFinite(thermal.job.result?.max_temperature_c) && <> · {uiText('最高', 'Peak')} {thermal.job.result!.max_temperature_c.toFixed(1)} °C</>}
+        {uiText('ui.ambient')} {thermal.job.parameters?.ambient_c ?? '—'} °C
+        {Number.isFinite(thermal.job.result?.max_temperature_c) && <> · {uiText('ui.peak')} {thermal.job.result!.max_temperature_c.toFixed(1)} °C</>}
       </p>}
       {kind === 'dc' && <DcLegend state={dc} />}
       {kind === 'thermal' && <div className="pcb-dc-legend"><div /><span>{data.min.toFixed(2)} → {data.max.toFixed(2)} {data.unit}</span></div>}
-      <label>{uiText('不透明度', 'Opacity')} <input aria-label={uiText('解析結果の不透明度', 'Overlay opacity')} type="range" min="0" max="100" step="5" value={Math.round(opacity * 100)} onChange={e => onOpacity(Number(e.target.value) / 100)} /><span>{Math.round(opacity * 100)}%</span></label>
+      <label>{uiText('ui.opacity')} <input aria-label={uiText('ui.overlay_opacity')} type="range" min="0" max="100" step="5" value={Math.round(opacity * 100)} onChange={e => onOpacity(Number(e.target.value) / 100)} /><span>{Math.round(opacity * 100)}%</span></label>
     </>}
   </section>;
 }
@@ -167,11 +167,11 @@ export function PcbRadiationOverlay({ state: s, radius }: { state: EmcState; rad
     return [[x + Math.cos(phi * Math.PI / 180) * length, y - Math.sin(phi * Math.PI / 180) * length]];
   });
   if (points.length < 3) return null;
-  return <g className="pcb-radiation-overlay" aria-label={uiText('遠方界の方向パターン', 'Far-field radiation pattern')} pointerEvents="none" stroke="#67e8f9" strokeWidth="1.5" fill="none">
+  return <g className="pcb-radiation-overlay" aria-label={uiText('ui.far_field_radiation_pattern')} pointerEvents="none" stroke="#67e8f9" strokeWidth="1.5" fill="none">
     {[.5, 1].map(r => <circle key={r} cx={x} cy={y} r={radius * r} vectorEffect="non-scaling-stroke" strokeDasharray="4 4" />)}
     <path d={`M${x - radius},${y}H${x + radius}M${x},${y - radius}V${y + radius}`} vectorEffect="non-scaling-stroke" opacity="../pcb/.6" />
     <polygon points={points.map(p => p.join(',')).join(' ')} fill="#22d3ee" fillOpacity="../pcb/.25" vectorEffect="non-scaling-stroke" />
-    <circle cx={x} cy={y} r={radius * .025} fill="#fff" vectorEffect="non-scaling-stroke"><title>{uiText('保存された励振ポート', 'Saved excitation port')}</title></circle>
+    <circle cx={x} cy={y} r={radius * .025} fill="#fff" vectorEffect="non-scaling-stroke"><title>{uiText('ui.saved_excitation_port')}</title></circle>
     <text x={x + radius} y={y - radius * .05} fill="#e2e8f0" stroke="none" fontSize={radius * .07}>+X / φ0°</text>
     <text x={x + radius * .04} y={y - radius} fill="#e2e8f0" stroke="none" fontSize={radius * .07}>−Y / φ90°</text>
   </g>;

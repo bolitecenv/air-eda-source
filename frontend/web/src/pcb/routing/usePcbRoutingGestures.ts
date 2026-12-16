@@ -1,3 +1,4 @@
+import { localText } from '../../common/catalog';
 import { diagnosticMessage } from '../../common/diagnostics';
 import { describeFailure } from '../../common/messages';
 import { LocalBoardCompute } from '../compute/localBoardCompute';
@@ -123,91 +124,62 @@ export function blocksDragForInteriorContacts(
 /** Why the server refused a bus route, in the editor's words. The server
  * names the member that failed; that is what the operator needs to see. */
 export function busRefusal(body: string, language: Language = 'ja'): string {
-  const en = language === 'en';
   let reason = body;
   try { reason = (JSON.parse(body) as { error?: string }).error ?? body; } catch { /* plain text */ }
   const blocked = /^no clear route for (.+)$/.exec(reason);
   if (blocked) {
-    return en
-      ? `No clear route found for ${blocked[1]}. Remove or reposition conflicting traces or obstacles.`
-      : `${blocked[1]} の経路が見つかりません（障害物を避けられません）。この線を外すか、位置を変えてください`;
+    return localText(language, 'ui.no_clear_route_found_for_0_remove', blocked[1]);
   }
   const unmatched = /^no matching destination pad for (.+)$/.exec(reason);
   if (unmatched) {
-    return en
-      ? `No matching destination pad for ${unmatched[1]} on the clicked part.`
-      : `${unmatched[1]} の接続先パッドが、クリックした部品にありません`;
+    return localText(language, 'ui.no_matching_destination_pad_for_0_on', unmatched[1]);
   }
   const open = /^route for (.+) does not connect its endpoints$/.exec(reason);
   if (open) {
-    return en
-      ? `Cannot connect ${open[1]} between both endpoints.`
-      : `${open[1]} を両端までつなげられません`;
+    return localText(language, 'ui.cannot_connect_0_between_both_endpoints', open[1]);
   }
   if (reason === 'bus route fails board validation') {
-    return en
-      ? 'Cannot route bus because the result violates design rules.'
-      : '引いた結果がデザインルールに違反するため、配線できません';
+    return localText(language, 'ui.cannot_route_bus_because_the_result_violates');
   }
   if (reason === 'no clear bus route') {
-    return en ? 'No clear route around obstacles.' : '障害物を避ける経路が見つかりません';
+    return localText(language, 'ui.no_clear_route_around_obstacles');
   }
   if (reason === 'route the bus away from its pads before changing layer') {
-    return en
-      ? 'Click open space first to route the bus away from its pads before changing layers.'
-      : '先に空きスペースをクリックして、束をパッドから引き出してください';
+    return localText(language, 'ui.click_open_space_first_to_route_the');
   }
   if (reason === 'no room for the via row') {
-    return en
-      ? 'No room for the via row. Route the bus further into open space and try again.'
-      : 'ビアを並べる場所がありません。束をもう少し先まで引いてから試してください';
+    return localText(language, 'ui.no_room_for_the_via_row_route');
   }
   if (reason === 'the via row fails board validation') {
-    return en
-      ? 'The via row violates design rules. Route the bus into clearer space and try again.'
-      : 'ビア列がデザインルールに違反します。周りの空いた場所まで束を引いてから試してください';
+    return localText(language, 'ui.the_via_row_violates_design_rules_route');
   }
-  return reason || (en ? 'No clear route around obstacles.' : '障害物を避ける経路が見つかりません');
+  return reason || (localText(language, 'ui.no_clear_route_around_obstacles'));
 }
 
 /** Human-readable explanation when server board validation rejects a trace drag. */
 export function dragValidationRefusal(result: DragRouteResult, language: Language = 'ja'): string {
-  const en = language === 'en';
   const issue = result.preview.regression_issues?.[0];
   if (!issue) {
-    return en ? 'Cannot maintain connections or clearance' : '接続またはクリアランスを維持できません';
+    return localText(language, 'ui.cannot_maintain_connections_or_clearance');
   }
   switch (issue.code) {
     case 'DFM_TRACE_SPACING':
     case 'DFM_TRACE_PAD_SPACING':
     case 'DFM_VIA_SPACING':
     case 'DFM_VIA_TO_PAD':
-      if (en) {
-        return issue.message
-          ? `Cannot maintain clearance (${issue.code}: ${issue.message})`
-          : `Cannot maintain clearance (${issue.code})`;
-      }
-      return issue.message
-        ? `クリアランスを維持できません (${issue.code}: ${diagnosticMessage({code:issue.code ?? "",message:issue.message},'ja')})`
-        : `クリアランスを維持できません (${issue.code})`;
+      return localText(language, 'ui.dragClearance', issue.message
+        ? issue.code + ': ' + diagnosticMessage({ code: issue.code, message: issue.message }, language)
+        : issue.code);
     case 'DFM_SHORT_SEGMENT':
-      return en
-        ? 'Cannot move trace: would create a short segment under 0.3 mm'
-        : '0.3 mm 未満の短い配線セグメントが発生するため移動できません';
+      return localText(language, 'ui.cannot_move_trace_would_create_a_short');
     case 'DFM_ACUTE_CORNER':
-      return en
-        ? 'Cannot move trace: would create an acute corner (< 90°)'
-        : '鋭角（90°未満）の配線コーナーが発生するため移動できません';
+      return localText(language, 'ui.cannot_move_trace_would_create_an_acute');
     case 'DFM_NON_45_SEGMENT':
-      return en
-        ? 'Cannot move trace: would create a non-0°/45°/90° angle'
-        : '0°/45°/90° 以外の角度の配線が発生するため移動できません';
+      return localText(language, 'ui.cannot_move_trace_would_create_a_non');
     case 'DFM_BOARD_EDGE':
-      return en
-        ? 'Cannot maintain clearance from board outline'
-        : '基板外形とのクリアランスを維持できません';
+      return localText(language, 'ui.cannot_maintain_clearance_from_board_outline');
     default:
-      return issue.message ? diagnosticMessage({code:issue.code ?? "",message:issue.message},language) : (en ? 'Cannot maintain connections or clearance' : '接続またはクリアランスを維持できません');
+      return issue.message ? diagnosticMessage({code:issue.code ?? "",message:issue.message},language) : (localText(language, 'ui.cannot_maintain_connections_or_clearance'));
   }
 }
 
@@ -255,15 +227,15 @@ export function usePcbRoutingGestures({
       });
       if (!routeDragQueue.current?.isCurrent(generation) || !routeDragRef.current) return;
       if (local === null) return;
-      if (local.error) throw new Error(uiTextRef.current('この位置を通る経路がありません', 'No clear route through this position'));
+      if (local.error) throw new Error(uiTextRef.current('ui.no_clear_route_through_this_position'));
       setRouteDragPreview(local.traces.map(t => ({ ...t, netName: t.net_name })));
       setRouteDragRemovedIds(local.removed_trace_ids ?? []);
-      setStatus(uiTextRef.current('ドラッグ中: 経路候補を表示しています', 'Dragging: showing route candidate'));
+      setStatus(uiTextRef.current('ui.dragCandidate'));
     } catch (error) {
       if (!routeDragQueue.current?.isCurrent(generation) || !routeDragRef.current) return;
       setRouteDragPreview([]);
       setRouteDragRemovedIds([]);
-      setStatus(uiTextRef.current(`経路を作れません: ${(error as Error).message}`, `Cannot create route: ${(error as Error).message}`));
+      setStatus(uiTextRef.current('ui.routeError', (error as Error).message));
     }
   });
   const [busAnchors, setBusAnchors] = useState<BusAnchor[]>([]);
@@ -367,7 +339,7 @@ export function usePcbRoutingGestures({
     const generation = busGeneration.current;
     busBusy.current = true;
     localBus.current?.invalidate(); busQueue.current?.invalidate();
-    setStatus(uiText('バス配線の経路と接続を確認しています…', 'Checking bus routes and connections…'));
+    setStatus(uiText('ui.checking_bus_routes_and_connections'));
     try {
       await flushPendingWrite();
       const base = `/api/v1/projects/${encodeURIComponent(projectId)}`;
@@ -380,25 +352,25 @@ export function usePcbRoutingGestures({
       const local = await requireLocalPreview<LocalBusResult>({ contextKey: key, url: `${base}/board/bus-route-preview`, body: key, point: { x: end_x, y: end_y } });
       if (local.error) throw new Error(busRefusal(JSON.stringify({ error: local.error }), language));
       const candidate = await compute();
-      if (!candidate.preview.candidate_id) throw new Error(uiText('接続またはクリアランスを維持できません', 'Cannot maintain connections or clearance'));
+      if (!candidate.preview.candidate_id) throw new Error(uiText('ui.cannot_maintain_connections_or_clearance'));
       if (generation !== busGeneration.current) return;
       const applied = await fetch(`${base}/board/candidates/${encodeURIComponent(candidate.preview.candidate_id)}/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       if (!applied.ok) throw new Error(await applied.text());
       const result = await applied.json();
-      if (!result.result?.project?.board) throw new Error(uiText('更新後の基板を取得できませんでした', 'Failed to load updated board'));
+      if (!result.result?.project?.board) throw new Error(uiText('ui.failed_to_load_updated_board'));
       applyServerBoard(
         result.result.project.board,
         destinationPad
-          ? uiText('バス配線を接続しました', 'Bus route connected')
-          : uiText('バス配線を追加しました。クリックで続行、Escで終了', 'Bus route added. Click to continue, Esc to finish'),
+          ? uiText('ui.bus_route_connected')
+          : uiText('ui.bus_route_added_click_to_continue_esc'),
       );
       if (generation !== busGeneration.current) return;
       setBusAnchors(destinationPad ? [] : anchors.map(anchor => {
         const member = candidate.members.find(m => m.net_name === anchor.netName);
-        if (!member) throw new Error(uiText('配線端を取得できませんでした', 'Failed to resolve route endpoint'));
+        if (!member) throw new Error(uiText('ui.failed_to_resolve_route_endpoint'));
         return { ...anchor, x: member.end_x, y: member.end_y, tipTraceId: member.tip_trace_id, viaId: undefined };
       }));
-    } catch (error) { setStatus(uiText(`バス配線を追加できませんでした: ${describeFailure('ja', error)}`, `Failed to add bus route: ${describeFailure('en', error)}`)); }
+    } catch (error) { setStatus(uiText('ui.failed_to_add_bus_route_0', (locale: import('../../common/messages').Language) => [describeFailure(locale, error)])); }
     finally { busBusy.current = false; }
   }
 
@@ -408,22 +380,16 @@ export function usePcbRoutingGestures({
     const anchors = busAnchors;
     if (busBusy.current || anchors.length < 2) return;
     if (anchors.some(a => !a.tipTraceId)) {
-      setStatus(uiText(
-        '束の層を変えるには、先に空きスペースをクリックしてパッドから引き出してください',
-        'Click open space first to route the bus away from pads before changing layers',
-      ));
+      setStatus(uiText('ui.click_open_space_first_to_route_the_2'));
       return;
     }
     if (anchors.some(a => a.viaId)) {
-      setStatus(uiText(
-        'ビアを打った直後です。先にこの層で束を引いてください',
-        'Just placed vias. Route the bus on this layer before switching again',
-      ));
+      setStatus(uiText('ui.just_placed_vias_route_the_bus_on'));
       return;
     }
     const generation = busGeneration.current;
     busBusy.current = true;
-    setStatus(uiText('束のビア列を配置しています…', 'Placing bus via row…'));
+    setStatus(uiText('ui.placing_bus_via_row'));
     try {
       await flushPendingWrite();
       if (generation !== busGeneration.current) return;
@@ -431,17 +397,17 @@ export function usePcbRoutingGestures({
           sources: anchors.map(a => ({ component_id: a.componentId, component_path: a.componentPath ?? null, pin: a.pinNumber, net_name: a.netName, x: a.x, y: a.y, width: netSettings[a.netName]?.traceWidth ?? traceWidth, tip_trace_id: a.tipTraceId ?? null })),
           layer: activeLayer, next_layer: nextLayer,
         } });
-      applyServerBoard(board, uiText('束をビアで別の層へ移しました', 'Moved bus to another layer with vias'));
+      applyServerBoard(board, uiText('ui.moved_bus_to_another_layer_with_vias'));
       if (generation !== busGeneration.current) return;
       const next = anchors.map(anchor => {
         const member = candidate.members.find(m => m.net_name === anchor.netName);
-        if (!member) throw new Error(uiText('ビアの位置を取得できませんでした', 'Failed to resolve via position'));
+        if (!member) throw new Error(uiText('ui.failed_to_resolve_via_position'));
         return { ...anchor, x: member.end_x, y: member.end_y, tipTraceId: member.tip_trace_id, viaId: member.via_id };
       });
       keepBusOnLayerChange.current = true;
       setBusAnchors(next);
       setActiveLayer(nextLayer);
-    } catch (error) { setStatus(uiText(`束の層を切り替えられませんでした: ${describeFailure('ja', error)}`, `Failed to switch bus layer: ${describeFailure('en', error)}`)); }
+    } catch (error) { setStatus(uiText('ui.failed_to_switch_bus_layer_0', (locale: import('../../common/messages').Language) => [describeFailure(locale, error)])); }
     finally { busBusy.current = false; }
   }
 
@@ -458,14 +424,11 @@ export function usePcbRoutingGestures({
     if (blocksDragForInteriorContacts(drag, traces, vias, livePads)) {
       setRouteDragPreview([]);
       setRouteDragRemovedIds([]);
-      setStatus(uiText(
-        '分岐、パッド、ビアのある区間は1本ずつ移動してください。',
-        'Move one trace at a time at branches, pads and vias.',
-      ));
+      setStatus(uiText('ui.move_one_trace_at_a_time_at'));
       return;
     }
     routeDragBusy.current = true;
-    setStatus(uiText('配線の接続と干渉を確認しています…', 'Checking trace connections and clearance…'));
+    setStatus(uiText('ui.checking_trace_connections_and_clearance'));
     try {
       await flushPendingWrite();
       const base = `/api/v1/projects/${encodeURIComponent(projectId)}`;
@@ -476,14 +439,14 @@ export function usePcbRoutingGestures({
       };
       const input = dragRouteInput(drag);
       const local = await requireLocalPreview<LocalDragResult>({ contextKey: 'commit', url: `${base}/board/drag-route-preview`, body: JSON.stringify(input), point: { x: input.cursor_x, y: input.cursor_y } });
-      if (local.error) throw new Error(uiText('この位置を通る経路がありません', 'No clear route through this position'));
+      if (local.error) throw new Error(uiText('ui.no_clear_route_through_this_position'));
       const candidate = await compute();
       if (!candidate.preview.candidate_id) throw new Error(dragValidationRefusal(candidate, language));
       const applied = await fetch(`${base}/board/candidates/${encodeURIComponent(candidate.preview.candidate_id)}/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       if (!applied.ok) throw new Error(await applied.text());
       const result = await applied.json();
-      if (!result.result?.project?.board) throw new Error(uiText('更新後の基板を取得できませんでした', 'Failed to load updated board'));
-      applyServerBoard(result.result.project.board, uiText('接続を保って配線を移動しました', 'Moved trace while keeping connections'));
+      if (!result.result?.project?.board) throw new Error(uiText('ui.failed_to_load_updated_board'));
+      applyServerBoard(result.result.project.board, uiText('ui.moved_trace_while_keeping_connections'));
       if (drag.fromHandle) {
         const boardTraceIds = new Set((result.result.project.board.traces ?? []).map((t: { id: string }) => t.id));
         const reselected = candidate.traces
@@ -517,7 +480,7 @@ export function usePcbRoutingGestures({
         selectItems([]);
       }
     } catch (error) {
-      setStatus(uiText(`配線を移動できませんでした: ${describeFailure('ja', error)}`, `Failed to move trace: ${describeFailure('en', error)}`));
+      setStatus(uiText('ui.failed_to_move_trace_0', (locale: import('../../common/messages').Language) => [describeFailure(locale, error)]));
     } finally { routeDragBusy.current = false; setRouteDragPreview([]); setRouteDragRemovedIds([]); }
   }
 
@@ -572,18 +535,18 @@ export function usePcbRoutingGestures({
     if (routeDragBusy.current || busBusy.current) return;
     const pickedPad = padAtPointer({ x, y }, unitsPerPixel);
     if (additive && !routeInteraction.pendingStart) {
-      if (!pickedPad) { setStatus(uiText('Shiftを押しながら開始パッドをクリックしてください。', 'Hold Shift and click start pads to select them.')); return; }
-      if (busAnchors.some(a => a.tipTraceId)) { setStatus(uiText('配線中は開始パッドを変更できません。Escで終了してください。', 'Cannot change start pads while routing. Press Esc to finish.')); return; }
+      if (!pickedPad) { setStatus(uiText('ui.hold_shift_and_click_start_pads_to')); return; }
+      if (busAnchors.some(a => a.tipTraceId)) { setStatus(uiText('ui.cannot_change_start_pads_while_routing_press')); return; }
       const exists = busAnchors.some(a => a.key === pickedPad.key);
-      if (!exists && busAnchors.some(a => a.netName === pickedPad.netName)) { setStatus(uiText('開始パッドは各ネットから1つ選択してください。', 'Select only one start pad per net.')); return; }
+      if (!exists && busAnchors.some(a => a.netName === pickedPad.netName)) { setStatus(uiText('ui.select_only_one_start_pad_per_net')); return; }
       const next = exists ? busAnchors.filter(a => a.key !== pickedPad.key) : [...busAnchors, pickedPad];
       setBusAnchors(next);
-      setStatus(uiText(`バス開始パッド ${next.length} 個。Shift+クリックで追加、クリックで配線。`, `${next.length} bus start pad(s) selected. Shift+click to add, click to route.`));
+      setStatus(uiText('ui.0_bus_start_pad_s_selected_shift', next.length));
       return;
     }
     if (busAnchors.length) {
-      if (busAnchors.length < 2) { setStatus(uiText('バスの開始パッドを2個以上選択してください。', 'Select at least 2 start pads for bus routing.')); return; }
-      if (pickedPad && !busAnchors.some(a => a.netName === pickedPad.netName)) { setStatus(uiText('選んだネットの接続先パッド、または空き領域をクリックしてください。', 'Click a destination pad for the selected nets or click open space.')); return; }
+      if (busAnchors.length < 2) { setStatus(uiText('ui.select_at_least_2_start_pads_for')); return; }
+      if (pickedPad && !busAnchors.some(a => a.netName === pickedPad.netName)) { setStatus(uiText('ui.click_a_destination_pad_for_the_selected')); return; }
       const end = pickedPad ? { x: pickedPad.x, y: pickedPad.y } : point;
       void commitBusRoute(end, !!pickedPad);
       return;
@@ -595,7 +558,7 @@ export function usePcbRoutingGestures({
         const group = selectedTraceIds.includes(trace.id) && selectedTraceIds.length > 1
           ? traces.filter(item => selectedTraceIds.includes(item.id)) : [trace];
         if (group.some(item => item.layer !== trace.layer || !item.netName) || selectedItems.some(item => item.kind !== 'trace') && group.length > 1) {
-          setStatus(uiText('同じ銅層の配線だけを選択してください。', 'Select traces on the same copper layer only.'));
+          setStatus(uiText('ui.select_traces_on_the_same_copper_layer'));
           return;
         }
         const endpoint = group.length === 1 ? pickDragEndpoint(trace, x, y, unitsPerPixel) : undefined;

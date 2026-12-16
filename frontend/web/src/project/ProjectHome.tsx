@@ -6,7 +6,7 @@ import './project-home.css';
 
 export function ProjectBrand() {
   const t = useText();
-  return <a className="ws-brand" href="/" aria-label={t('AIR-eda ホーム', 'AIR-eda home')}>
+  return <a className="ws-brand" href="/" aria-label={t('ui.air_eda_home')}>
     <span className="ws-brand-mark"><Icon name="board" size={23} /></span>AIR<span className="ws-brand-suffix">eda</span>
   </a>;
 }
@@ -15,8 +15,8 @@ export function ProjectViewToggle({ layout, onChange }: {
   layout: 'list' | 'grid'; onChange: (value: 'list' | 'grid') => void;
 }) {
   const t = useText();
-  return <div className="ws-view-toggle" aria-label={t('表示形式', 'View mode')}>{(['list','grid'] as const).map(value =>
-    <button key={value} aria-label={value === 'list' ? t('リスト表示', 'List view') : t('グリッド表示', 'Grid view')}
+  return <div className="ws-view-toggle" aria-label={t('ui.view_mode')}>{(['list','grid'] as const).map(value =>
+    <button key={value} aria-label={value === 'list' ? t('ui.list_view') : t('ui.grid_view')}
       className={value === layout ? 'active' : ''} aria-pressed={value === layout}
       onClick={() => onChange(value)}><Icon name={value} /></button>)}</div>;
 }

@@ -29,16 +29,16 @@ export function PcbZonePanel({
   const clicked = draft.points.length;
   const help = draft.shape === 'rectangle'
     ? clicked === 0
-      ? uiText('対角の 1 点目をクリック（基板の外から囲ってもOK）', 'Click the first corner (may start outside the board)')
-      : uiText('対角の 2 点目をクリックで確定', 'Click the opposite corner to finish')
+      ? uiText('ui.click_the_first_corner_may_start_outside')
+      : uiText('ui.click_the_opposite_corner_to_finish')
     : clicked < 3
-      ? uiText('角を順にクリック', 'Click corners in order')
-      : uiText('最初の角をクリック、またはダブルクリックで閉じる', 'Click the first corner or double-click to close');
+      ? uiText('ui.click_corners_in_order')
+      : uiText('ui.click_the_first_corner_or_double_click');
   return (
-    <section className="pcb-outline-panel pcb-zone-panel" aria-label={uiText('ゾーン設定', 'Zone settings')}>
-      <h4>{uiText('ベタ（ゾーン）', 'Copper Pour (Zone)')}</h4>
-      <div className="pcb-outline-shapes" role="group" aria-label={uiText('ゾーンの外形', 'Zone shape')}>
-        {([['rectangle', uiText('矩形', 'Rectangle')], ['polygon', uiText('多角形', 'Polygon')]] as const).map(([key, label]) => (
+    <section className="pcb-outline-panel pcb-zone-panel" aria-label={uiText('ui.zone_settings')}>
+      <h4>{uiText('ui.copper_pour_zone')}</h4>
+      <div className="pcb-outline-shapes" role="group" aria-label={uiText('ui.zone_shape')}>
+        {([['rectangle', uiText('ui.rectangle')], ['polygon', uiText('ui.polygon')]] as const).map(([key, label]) => (
           <button
             key={key}
             type="button"
@@ -51,12 +51,12 @@ export function PcbZonePanel({
           </button>
         ))}
       </div>
-      <p className="pcb-layer-help">{tool.busy ? uiText('充填中…', 'Filling…') : uiText(`${help}。Esc で中止。`, `${help}. Esc to cancel.`)}</p>
+      <p className="pcb-layer-help">{tool.busy ? uiText('ui.filling') : uiText('ui.0_esc_to_cancel', help)}</p>
       <div className="pcb-setting-stack">
         <label className="pcb-setting-row">
-          {uiText('ネット', 'Net')}
+          {uiText('ui.net')}
           <select
-            aria-label={uiText('ゾーンのネット', 'Zone net')}
+            aria-label={uiText('ui.zone_net')}
             className="pcb-setting-input"
             value={settings.net}
             disabled={tool.busy}
@@ -66,9 +66,9 @@ export function PcbZonePanel({
           </select>
         </label>
         <label className="pcb-setting-row">
-          {uiText('層', 'Layer')}
+          {uiText('ui.layer')}
           <select
-            aria-label={uiText('ゾーンの層', 'Zone layer')}
+            aria-label={uiText('ui.zone_layer')}
             className="pcb-setting-input"
             value={settings.layer}
             disabled={tool.busy}
@@ -80,9 +80,9 @@ export function PcbZonePanel({
           </select>
         </label>
         <label className="pcb-setting-row">
-          {uiText('クリアランス (mm)', 'Clearance (mm)')}
+          {uiText('ui.clearance_mm')}
           <input
-            aria-label={uiText('ゾーンのクリアランス', 'Zone clearance')}
+            aria-label={uiText('ui.zone_clearance')}
             className="pcb-setting-input"
             type="number"
             step="0.05"
@@ -95,10 +95,10 @@ export function PcbZonePanel({
             }}
           />
         </label>
-        <label className="pcb-setting-row" title={uiText('外形だけ置いて、配線が終わってからベタを入れる', 'Place outline only and fill after routing')}>
-          {uiText('外形だけ置く', 'Outline only')}
+        <label className="pcb-setting-row" title={uiText('ui.place_outline_only_and_fill_after_routing')}>
+          {uiText('ui.outline_only')}
           <input
-            aria-label={uiText('外形だけ置く', 'Outline only')}
+            aria-label={uiText('ui.outline_only')}
             type="checkbox"
             checked={settings.outlineOnly ?? false}
             disabled={tool.busy}

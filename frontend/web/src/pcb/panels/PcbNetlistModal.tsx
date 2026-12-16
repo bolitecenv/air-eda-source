@@ -122,17 +122,17 @@ export function PcbNetlistModal({ items, onClose }: { items: PcbNetlistItem[]; o
   const isComplete = summary.overallPct === 100;
 
   return (
-    <Modal title={uiText('ネットリスト', 'Netlist')} onClose={onClose} className="pcb-netlist-dialog project-light">
+    <Modal title={uiText('ui.netlist')} onClose={onClose} className="pcb-netlist-dialog project-light">
       <div className="pcb-netlist-summary">
         <div className="pcb-netlist-summary-top">
           <div>
             <span className="pcb-netlist-summary-label">
-              {uiText('全体の配線進捗', 'Overall routing progress')}
+              {uiText('ui.overall_routing_progress')}
             </span>
             <span className="pcb-netlist-summary-sub">
               {summary.routableNetCount > 0
-                ? uiText(`${summary.doneNetCount} / ${summary.routableNetCount} ネット完了`, `${summary.doneNetCount} / ${summary.routableNetCount} nets routed`)
-                : uiText(`${items.length} ネット`, `${items.length} nets`)}
+                ? uiText('ui.0_1_nets_routed', summary.doneNetCount, summary.routableNetCount)
+                : uiText('ui.0_nets', items.length)}
             </span>
           </div>
           <span className={`pcb-netlist-summary-pct${isComplete ? ' is-complete' : ''}`}>
@@ -149,32 +149,29 @@ export function PcbNetlistModal({ items, onClose }: { items: PcbNetlistItem[]; o
           {summary.totalSegments > 0 ? (
             <>
               <span>
-                {uiText(
-                  `接続済み ${summary.connectedSegments} / ${summary.totalSegments}`,
-                  `${summary.connectedSegments} / ${summary.totalSegments} connected`,
-                )}
+                {uiText('ui.0_1_connected', summary.connectedSegments, summary.totalSegments)}
               </span>
               {summary.remainingSegments > 0 ? (
                 <span>
-                  {uiText(`未配線 ${summary.remainingSegments}`, `${summary.remainingSegments} unrouted`)}
+                  {uiText('ui.0_unrouted', summary.remainingSegments)}
                 </span>
               ) : (
-                <span className="is-complete">{uiText('すべて配線済み', 'All routed')}</span>
+                <span className="is-complete">{uiText('ui.all_routed')}</span>
               )}
             </>
           ) : (
-            <span>{uiText(`全 ${items.length} ネット`, `${items.length} nets total`)}</span>
+            <span>{uiText('ui.0_nets_total', items.length)}</span>
           )}
         </div>
       </div>
 
       <div className="pcb-netlist-toolbar">
-        <div className="pcb-netlist-filters" role="tablist" aria-label={uiText('ネット絞り込み', 'Filter nets')}>
+        <div className="pcb-netlist-filters" role="tablist" aria-label={uiText('ui.filter_nets')}>
           {(
             [
-              { id: 'all', label: uiText('すべて', 'All'), count: items.length },
-              { id: 'unrouted', label: uiText('未配線', 'Unrouted'), count: summary.incompleteNetCount },
-              { id: 'done', label: uiText('完了', 'Done'), count: summary.doneNetCount },
+              { id: 'all', label: uiText('ui.all'), count: items.length },
+              { id: 'unrouted', label: uiText('ui.unrouted_2'), count: summary.incompleteNetCount },
+              { id: 'done', label: uiText('ui.done'), count: summary.doneNetCount },
             ] as const
           ).map((tab) => (
             <button
@@ -195,16 +192,16 @@ export function PcbNetlistModal({ items, onClose }: { items: PcbNetlistItem[]; o
           className="pcb-netlist-search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder={uiText('ネット・ピンを検索', 'Search nets or pins')}
-          aria-label={uiText('ネットを検索', 'Search nets')}
+          placeholder={uiText('ui.search_nets_or_pins')}
+          aria-label={uiText('ui.search_nets')}
         />
       </div>
 
       <div className="pcb-netlist-body">
         {items.length === 0 ? (
-          <p className="pcb-netlist-empty">{uiText('ネットがありません', 'No nets')}</p>
+          <p className="pcb-netlist-empty">{uiText('ui.no_nets')}</p>
         ) : filteredNets.length === 0 ? (
-          <p className="pcb-netlist-empty">{uiText('一致するネットがありません', 'No matching nets')}</p>
+          <p className="pcb-netlist-empty">{uiText('ui.no_matching_nets')}</p>
         ) : (
           <div className="pcb-netlist-list">
             {filteredNets.map((net) => {

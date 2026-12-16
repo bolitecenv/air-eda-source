@@ -1,3 +1,4 @@
+import { localized } from '../common/catalog';
 import { apiError } from '../common/projectTransfer';
 import { errorText } from '../common/messages';
 import { useLocalizedMessage } from '../common/language';
@@ -13,7 +14,7 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
   const current = useRef(project);
   current.current = project;
   const [liveSync, setLiveSync] = useLiveSyncPreference();
-  const [status, setStatus] = useLocalizedMessage(['プロジェクトを読み込んでいます…', 'Loading project…']);
+  const [status, setStatus] = useLocalizedMessage(localized('ui.loading_project'));
   const [busy, setBusy] = useState(false);
 
   // The backend owns the project: always load it from the API, never from a
@@ -30,12 +31,12 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
         const data = await readProjectSnapshot(response);
         if (!disposed) {
           setProject(data);
-          setStatus(['プロジェクトを読み込みました', 'Project loaded']);
+          setStatus(localized('ui.loaded'));
         }
       } catch (error) {
         if (!disposed) {
           setProject(null);
-          setStatus([`プロジェクトの読み込みに失敗しました: ${errorText('ja', (error as Error).message)}`, `Could not load project: ${errorText('en', (error as Error).message)}`]);
+          setStatus(localized('ui.loadError', locale => [errorText(locale, (error as Error).message)]));
         }
       }
     }
@@ -52,7 +53,7 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
       current.current = data;
       setProject(data);
       if (!sameGeometry) refreshHierarchy();
-      setStatus(['MCP/APIの更新を同期しました', 'Synced MCP/API changes']);
+      setStatus(localized('ui.syncedMcp'));
     }, () => current.current);
   }, [projectId, liveSync, refreshHierarchy]);
 
@@ -78,7 +79,7 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
 
   async function reloadProject() {
     setBusy(true);
-    setStatus(['プロジェクト再取得中...', 'Reloading project…']);
+    setStatus(localized('ui.reloading'));
 
     try {
       const response = await fetch(`/api/v1/projects/${projectId}`);
@@ -90,9 +91,9 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
       const data = await readProjectSnapshot(response);
       setProject(data);
       refreshHierarchy();
-      setStatus(['プロジェクトを再取得しました', 'Project reloaded']);
+      setStatus(localized('ui.reloaded'));
     } catch (error) {
-      setStatus([`エラー: ${errorText('ja', (error as Error).message)}`, `Error: ${errorText('en', (error as Error).message)}`]);
+      setStatus(localized('ui.errorDetail', locale => [errorText(locale, (error as Error).message)]));
     } finally {
       setBusy(false);
     }

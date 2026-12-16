@@ -33,15 +33,15 @@ export function SheetSettingsModal(props: Props) {
 
   return (
     <Modal
-      title={uiText('シート設定', 'Sheet settings')}
+      title={uiText('ui.sheet_settings')}
       onClose={props.onClose}
       className="sheet-settings-panel project-light"
     >
       <div className="overlay-content sheet-settings-content">
         <section className="sheet-settings-section">
-          <h4>{uiText('用紙 (Page)', 'Page')}</h4>
+          <h4>{uiText('ui.page')}</h4>
           <label className="sheet-settings-row" htmlFor="sheet-settings-page">
-            <span>{uiText('サイズ', 'Size')}</span>
+            <span>{uiText('ui.size')}</span>
             <select
               id="sheet-settings-page"
               value={props.page?.name ?? ''}
@@ -51,7 +51,7 @@ export function SheetSettingsModal(props: Props) {
                 props.onSelectPage(preset ?? null);
               }}
             >
-              <option value="">{uiText('なし（無限シート）', 'None (infinite sheet)')}</option>
+              <option value="">{uiText('ui.none_infinite_sheet')}</option>
               {props.pagePresets.map((preset) => (
                 <option key={preset.name} value={preset.name}>
                   {`${preset.name} — ${preset.width_mm}×${preset.height_mm} mm`}
@@ -61,15 +61,15 @@ export function SheetSettingsModal(props: Props) {
           </label>
           <p className="sheet-settings-caption">
             {props.page
-              ? `${uiText('枠つき:', 'Page size:')} ${props.page.width_mm}×${props.page.height_mm} mm`
-              : uiText('枠なし。どこまでも描けます。', 'Unbounded sheet.')}
+              ? `${uiText('ui.page_size')} ${props.page.width_mm}×${props.page.height_mm} mm`
+              : uiText('ui.unbounded_sheet')}
           </p>
         </section>
 
         <section className="sheet-settings-section">
-          <h4>{uiText('グリッド (Grid)', 'Grid')}</h4>
+          <h4>{uiText('ui.grid_2')}</h4>
           <label className="sheet-settings-row" htmlFor="sheet-settings-grid-unit">
-            <span>{uiText('単位', 'Units')}</span>
+            <span>{uiText('ui.units')}</span>
             <select
               id="sheet-settings-grid-unit"
               value={props.gridUnit}
@@ -80,7 +80,7 @@ export function SheetSettingsModal(props: Props) {
             </select>
           </label>
           <label className="sheet-settings-row" htmlFor="sheet-settings-grid-step">
-            <span>{uiText('間隔', 'Spacing')}</span>
+            <span>{uiText('ui.spacing')}</span>
             <input
               id="sheet-settings-grid-step"
               type="number"
@@ -96,7 +96,7 @@ export function SheetSettingsModal(props: Props) {
             />
           </label>
           <label className="sheet-settings-row" htmlFor="sheet-settings-grid-preset">
-            <span>{uiText('KiCad プリセット', 'KiCad presets')}</span>
+            <span>{uiText('ui.kicad_presets')}</span>
             <select
               id="sheet-settings-grid-preset"
               value={props.selectedGridPresetMil ?? 'custom'}
@@ -105,7 +105,7 @@ export function SheetSettingsModal(props: Props) {
                 props.onSetGridPresetMil(Number(event.target.value));
               }}
             >
-              <option value="custom">{uiText('カスタム', 'Custom')}</option>
+              <option value="custom">{uiText('ui.custom')}</option>
               {props.gridPresetsMil.map((mil) => (
                 <option key={mil} value={mil}>
                   {`${mil} mil (${(mil * MM_PER_MIL).toFixed(4)} mm)`}
@@ -114,8 +114,8 @@ export function SheetSettingsModal(props: Props) {
             </select>
           </label>
           <p className="sheet-settings-caption">
-            {uiText('現在:', 'Current:')} {Math.round(props.gridStepMil)} mil / {props.gridStepMm.toFixed(3)} {uiText('mm ・ ズーム', 'mm · Zoom')}{' '}
-            {props.zoom.toFixed(2)}{uiText('x (Shift + ホイール)', 'x (Shift + wheel)')}
+            {uiText('ui.current_2')} {Math.round(props.gridStepMil)} mil / {props.gridStepMm.toFixed(3)} {uiText('ui.mm_zoom')}{' '}
+            {props.zoom.toFixed(2)}{uiText('ui.x_shift_wheel')}
           </p>
         </section>
       </div>

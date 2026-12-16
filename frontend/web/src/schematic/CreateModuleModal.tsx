@@ -42,7 +42,7 @@ export function CreateModuleModal(props: Props) {
 
   return (
     <Modal
-      title={uiText('新しいモジュールを作成', 'Create Module')}
+      title={uiText('ui.create_module')}
       onClose={props.onClose}
       className="schematic-create-module-dialog project-light"
     >
@@ -59,18 +59,18 @@ export function CreateModuleModal(props: Props) {
         }}
       >
         <label className="schematic-create-module-field">
-          <span>{uiText('モジュール名', 'Module name')}</span>
+          <span>{uiText('ui.module_name')}</span>
           <input
             autoFocus
             value={name}
             disabled={props.busy}
-            placeholder={uiText('例: Power / MCU / USB_IF', 'e.g. Power, MCU, USB_IF')}
+            placeholder={uiText('ui.e_g_power_mcu_usb_if')}
             onChange={(event) => setName(event.target.value)}
           />
         </label>
 
         <label className="schematic-create-module-field">
-          <span>{uiText('参照符号 (RefDes)', 'Reference designator')}</span>
+          <span>{uiText('ui.reference_designator')}</span>
           <input
             value={refdes}
             disabled={props.busy}
@@ -80,10 +80,7 @@ export function CreateModuleModal(props: Props) {
         </label>
 
         <div className="schematic-create-module-meta">
-          {uiText(
-            `配置位置: (${Math.round(props.rect.x)}, ${Math.round(props.rect.y)}) ・ サイズ: ${finalWidth} × ${finalHeight}`,
-            `Position: (${Math.round(props.rect.x)}, ${Math.round(props.rect.y)}) · Size: ${finalWidth} × ${finalHeight}`,
-          )}
+          {uiText('ui.position_0_1_size_2_3', Math.round(props.rect.x), Math.round(props.rect.y), finalWidth, finalHeight)}
         </div>
 
         <label className="schematic-create-module-check">
@@ -93,7 +90,7 @@ export function CreateModuleModal(props: Props) {
             disabled={props.busy}
             onChange={(event) => setOpenAfterCreate(event.target.checked)}
           />
-          <span>{uiText('作成後にモジュールの回路図へ移動する', 'Open module schematic after creating')}</span>
+          <span>{uiText('ui.open_module_schematic_after_creating')}</span>
         </label>
 
         <div className="schematic-create-module-actions">
@@ -103,14 +100,14 @@ export function CreateModuleModal(props: Props) {
             disabled={props.busy}
             onClick={props.onClose}
           >
-            {uiText('キャンセル', 'Cancel')}
+            {uiText('ui.cancel')}
           </button>
           <button
             type="submit"
             className="schematic-fp-btn"
             disabled={props.busy || !trimmedName}
           >
-            {uiText('作成して配置', 'Create & Place')}
+            {uiText('ui.create_place')}
           </button>
         </div>
       </form>

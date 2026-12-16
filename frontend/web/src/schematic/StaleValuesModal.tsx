@@ -42,7 +42,7 @@ export function StaleValuesModal({ fixes, busy, onApply, onClose }: Props) {
           </tbody>
         </table>
         <div className="actions">
-          <button type="button" onClick={onClose}>{uiText('取消', 'Cancel')}</button>
+          <button type="button" onClick={onClose}>{uiText('ui.cancel_2')}</button>
           <button
             type="button"
             disabled={busy || fixes.length === 0}

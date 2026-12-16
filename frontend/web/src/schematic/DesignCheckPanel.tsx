@@ -152,13 +152,13 @@ export function DesignCheckPanel(props: Props) {
           onClick={props.onRerun}
           disabled={props.running}
         >
-          {props.running ? uiText('実行中…', 'Running…') : uiText('再実行', 'Rerun')}
+          {props.running ? uiText('ui.running_4') : uiText('ui.rerun')}
         </button>
         <button
           type="button"
           className="pcb-drc-close"
           onClick={props.onClose}
-          aria-label={uiText('設計チェックパネルを閉じる', 'Close design check')}
+          aria-label={uiText('ui.close_design_check')}
         >
           ✕
         </button>
@@ -168,8 +168,8 @@ export function DesignCheckPanel(props: Props) {
         <div className="pcb-drc-body">
           <p className="pcb-drc-empty">
             {props.running
-              ? uiText('デザインチェックを実行しています…', 'Running design check…')
-              : uiText('デザインチェックはまだ実行されていません', 'Design check has not been run yet')}
+              ? uiText('ui.running_design_check')
+              : uiText('ui.design_check_has_not_been_run_yet')}
           </p>
         </div>
       ) : (
@@ -178,21 +178,18 @@ export function DesignCheckPanel(props: Props) {
             <div className="pcb-pcba-status">
               <span>
                 {errors === 0 && warnings === 0
-                  ? uiText(`エラー・警告なし（参考 ${infos}件）`, `No errors or warnings (${infos} info)`)
-                  : uiText(
-                      `エラー ${errors} · 警告 ${warnings} · 参考 ${infos}`,
-                      `Errors ${errors} · Warnings ${warnings} · Info ${infos}`,
-                    )}
+                  ? uiText('ui.no_errors_or_warnings_0_info', infos)
+                  : uiText('ui.errors_0_warnings_1_info_2', errors, warnings, infos)}
               </span>
             </div>
 
-            <div className="pcb-pcba-filters" role="group" aria-label={uiText('重要度フィルタ', 'Severity filter')}>
+            <div className="pcb-pcba-filters" role="group" aria-label={uiText('ui.severity_filter')}>
               <button
                 type="button"
                 className={props.severityFilter === 'all' ? 'is-active' : ''}
                 onClick={() => props.onSetSeverityFilter('all')}
               >
-                {uiText('すべて', 'All')} {props.issues.length}
+                {uiText('ui.all')} {props.issues.length}
               </button>
               <button
                 type="button"
@@ -224,8 +221,8 @@ export function DesignCheckPanel(props: Props) {
             ) : groups.length === 0 ? (
               <p className="pcb-drc-clean">
                 {props.issues.length === 0
-                  ? uiText('問題は検出されませんでした', 'No issues found')
-                  : uiText('該当項目なし', 'No matching items')}
+                  ? uiText('ui.no_issues_found')
+                  : uiText('ui.no_matching_items_2')}
               </p>
             ) : (
               <div className="pcb-dfm-tree">
@@ -243,15 +240,12 @@ export function DesignCheckPanel(props: Props) {
                           <span className="pcb-dfm-chevron">{collapsed ? '▸' : '▾'}</span>
                           <span className="pcb-dfm-group-name">{group.label}</span>
                         </button>
-                        <HelpTip text={group.hint} label={uiText(`${group.label}の説明`, `About ${group.label}`)} />
+                        <HelpTip text={group.hint} label={uiText('ui.about_0', group.label)} />
                         <button
                           type="button"
                           className="pcb-dfm-group-count-btn"
                           onClick={() => toggleGroup(group.code)}
-                          aria-label={uiText(
-                            `${group.label} を${collapsed ? '展開' : '折りたたみ'}`,
-                            `${collapsed ? 'Expand' : 'Collapse'} ${group.label}`,
-                          )}
+                          aria-label={uiText('ui.2_0', group.label, uiText(collapsed ? 'ui.expandGroup' : 'ui.collapseGroup'))}
                         >
                           <span className={`pcb-dfm-pill ${severityPillClass(group.highestSeverity)}`}>
                             {group.entries.length}

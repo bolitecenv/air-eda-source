@@ -24,24 +24,24 @@ export function usePcbPlacementRepair({ projectId, revision, parts, selectedPart
     if (repairBusy) return;
     const dx = Number(repairDx) * 10, dy = Number(repairDy) * 10;
     const selected = parts.filter(p => selectedPartIds.includes(p.id));
-    if (!selected.length || !Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) { setStatus(uiText('部品を選択し、移動量を指定してください', 'Select parts and specify an offset.')); return; }
-    const run = ++generation.current; setRepairBusy(true); setRepairPlan(null); setStatus(uiText('配置と配線の候補を計算しています…', 'Calculating placement and routing…'));
+    if (!selected.length || !Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) { setStatus(uiText('ui.select_parts_and_specify_an_offset')); return; }
+    const run = ++generation.current; setRepairBusy(true); setRepairPlan(null); setStatus(uiText('ui.calculating_placement_and_routing'));
     try {
       await persistCurrentBoard(); if (run !== generation.current) return;
       const operations = selected.map(p => ({ op: 'move_part', part_id: p.id, x: p.x + dx, y: p.y + dy }));
       const plan = await client.current.plan(projectId, { kind: repairMode, options: { operations, repair: true, max_iterations: 1 } }, p => {
-        if (run === generation.current) setStatus(uiText(`配置と配線を計算中… ${p.routed}/${p.total_conns}`, `Calculating placement and routing… ${p.routed}/${p.total_conns}`));
+        if (run === generation.current) setStatus(uiText('ui.calculating_placement_and_routing_0_1', p.routed, p.total_conns));
       });
       if (run !== generation.current) return;
-      setRepairPlan(plan); setStatus(plan.preview.candidate_id ? uiText('配置と配線の候補を計算しました。適用できます', 'Placement and routing are ready to apply.') : uiText('適用候補を取得できませんでした', 'No applicable placement and routing plan was found.'));
-    } catch (error) { if (run === generation.current) setStatus(uiText(`配置と配線の計算に失敗: ${describeFailure('ja', error)}`, `Placement and routing failed: ${describeFailure('en', error)}`)); }
+      setRepairPlan(plan); setStatus(plan.preview.candidate_id ? uiText('ui.placement_and_routing_are_ready_to_apply') : uiText('ui.no_applicable_placement_and_routing_plan_was'));
+    } catch (error) { if (run === generation.current) setStatus(uiText('ui.placement_and_routing_failed_0', (locale: import('../../common/messages').Language) => [describeFailure(locale, error)])); }
     finally { if (run === generation.current) setRepairBusy(false); }
   };
   const applyPlacementRepair = async () => {
     if (!repairPlan || repairBusy) return;
     const run = generation.current; setRepairBusy(true);
-    try { const { board } = await client.current.apply(repairPlan); if (run === generation.current) { applyServerBoard(board, uiText('配置と配線を更新しました', 'Updated placement and routing.')); setRepairPlan(null); } }
-    catch (error) { if (run === generation.current) setStatus(uiText(`配置と配線を保存できませんでした: ${describeFailure('ja', error)}`, `Could not save placement and routing: ${describeFailure('en', error)}`)); }
+    try { const { board } = await client.current.apply(repairPlan); if (run === generation.current) { applyServerBoard(board, uiText('ui.updated_placement_and_routing')); setRepairPlan(null); } }
+    catch (error) { if (run === generation.current) setStatus(uiText('ui.could_not_save_placement_and_routing_0', (locale: import('../../common/messages').Language) => [describeFailure(locale, error)])); }
     finally { if (run === generation.current) setRepairBusy(false); }
   };
   const repairPreviewTraces = (repairPlan?.output.operations ?? []).flatMap(op => {

@@ -1,5 +1,6 @@
 /** Common result metadata and presentation adapters. Solver fields stay typed in
  * their own adapters; far-field angles must never be treated as PCB coordinates. */
+import { type TextLookup } from '../common/catalog';
 export const resultAdapters = {
   'dc-current-voltage': { kind: 'dc', name: 'DC電流・電圧降下', visualization: 'board-scalar', note: '固定温度の抵抗モデルによる電流・電圧降下です。', englishName: 'DC current and voltage drop', englishNote: 'Current and voltage drop from a fixed-temperature resistance model.' },
   'thermal-steady-2d5': { kind: 'thermal', name: '温度分布', visualization: 'board-scalar', note: '保存時の条件による基板温度です。部品の接合温度ではありません。', englishName: 'Board temperature', englishNote: 'Board temperature under the saved conditions. Component junction temperatures are outside this model.' },
@@ -8,7 +9,7 @@ export const resultAdapters = {
 } as const;
 export type ResultExtension = keyof typeof resultAdapters;
 export function resultAdapter(extension: string) { return Object.prototype.hasOwnProperty.call(resultAdapters, extension) ? resultAdapters[extension as ResultExtension] : undefined; }
-export function localizedResultAdapter(extension: string, text: (ja: string, en: string) => string) {
+export function localizedResultAdapter(extension: string, text: TextLookup) {
   const adapter = resultAdapter(extension);
   return adapter && { name: text(adapter.name, adapter.englishName), note: text(adapter.note, adapter.englishNote) };
 }

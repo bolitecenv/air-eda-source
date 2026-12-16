@@ -28,7 +28,7 @@ async function save(t: ReturnType<typeof useText>, base: Identity, name: string,
   if (
     legend_changes.length &&
     !window.confirm(
-      t('PCBの文字も変更されます。保存後にDRCを再実行してください。変更を保存しますか？', 'PCB text will change. Run DRC after saving. Save changes?') + '\n\n' +
+      t('ui.pcb_text_will_change_run_drc_after') + '\n\n' +
         legend_changes.map((l) => l.layer + '  ' + l.before + ' → ' + l.after).join('\n'),
     )
   )
@@ -77,20 +77,20 @@ export function ProjectName({ id, name, onSaved }: { id: string; name: string; o
         >
           <input
             name="name"
-            aria-label={t('プロジェクト名', 'Project name')}
+            aria-label={t('ui.project_name')}
             required
             maxLength={120}
             autoFocus
             onFocus={(e) => e.target.select()}
             defaultValue={base.name}
           />
-          <button disabled={busy} title={t('保存', 'Save')}>
+          <button disabled={busy} title={t('ui.save')}>
             ✓
           </button>
           <button
             type="button"
             disabled={busy}
-            title={t('キャンセル', 'Cancel')}
+            title={t('ui.cancel')}
             onClick={() => {
               set(undefined);
               fail('');
@@ -103,8 +103,8 @@ export function ProjectName({ id, name, onSaved }: { id: string; name: string; o
         <>
           <h1 title={name}>{name}</h1>
           <button
-            title={t('名前を変更', 'Rename')}
-            aria-label={t('名前を変更', 'Rename')}
+            title={t('ui.rename')}
+            aria-label={t('ui.rename')}
             disabled={busy}
             onClick={() => void act()}
           >
@@ -127,7 +127,7 @@ function thumbnail(t: ReturnType<typeof useText>, source: CanvasImageSource, wid
   const ctx = canvas.getContext('2d')!;
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   const value = canvas.toDataURL('image/webp', 0.86);
-  if (value.length > 350000) throw Error(t('画像サイズが大きすぎます', 'The image is too large'));
+  if (value.length > 350000) throw Error(t('ui.the_image_is_too_large'));
   return value;
 }
 export function ProjectSettings({
@@ -152,12 +152,12 @@ export function ProjectSettings({
     archive = mode === 'archive',
     full = mode === 'settings';
   const action = copy
-    ? t('複製', 'Duplicate')
+    ? t('ui.duplicate')
     : archive
       ? base?.info.archived
-        ? t('復元', 'Restore')
-        : t('アーカイブ', 'Archive')
-      : t('保存', 'Save');
+        ? t('ui.restore')
+        : t('ui.archive')
+      : t('ui.save');
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
@@ -253,14 +253,14 @@ export function ProjectSettings({
         <header>
           <h2 id="pi-title">
             {full
-              ? t('プロジェクト設定', 'Project settings')
+              ? t('ui.project_settings')
               : archive
                 ? action
                 : copy
-                  ? t('プロジェクトを複製', 'Duplicate project')
-                  : t('名前を変更', 'Rename')}
+                  ? t('ui.duplicate_project')
+                  : t('ui.rename')}
           </h2>
-          <button type="button" aria-label={t('閉じる', 'Close')} disabled={busy} onClick={onClose}>
+          <button type="button" aria-label={t('ui.close')} disabled={busy} onClick={onClose}>
             ×
           </button>
         </header>
@@ -270,12 +270,12 @@ export function ProjectSettings({
               <p className="pi-wide">
                 {base.name}{' '}
                 {base.info.archived
-                  ? t('を一覧に戻します。', 'will return to your list.')
-                  : t('をアーカイブします。データは保持されます。', 'will be archived. All data is retained.')}
+                  ? t('ui.will_return_to_your_list')
+                  : t('ui.will_be_archived_all_data_is_retained')}
               </p>
             ) : (
               <label className="pi-wide">
-                {t('プロジェクト名', 'Project name')}
+                {t('ui.project_name')}
                 <input
                   name="name"
                   required
@@ -288,50 +288,50 @@ export function ProjectSettings({
             {full && (
               <>
                 <label className="pi-wide">
-                  {t('説明', 'Description')}
+                  {t('ui.description')}
                   <textarea name="description" rows={3} maxLength={4000} defaultValue={base.info.description} />
                 </label>
                 {(['product_number', 'revision', 'author', 'organization'] as const).map((k, i) => (
                   <label key={k}>
                     {
                       [
-                        t('製品型番', 'Product number'),
-                        t('リビジョン', 'Revision'),
-                        t('作成者', 'Author'),
-                        t('会社・組織名', 'Organization'),
+                        t('ui.product_number'),
+                        t('ui.revision'),
+                        t('ui.author'),
+                        t('ui.organization'),
                       ][i]
                     }
                     <input name={k} maxLength={120} defaultValue={base.info[k]} />
                   </label>
                 ))}
                 <label>
-                  {t('開発ステータス', 'Development stage')}
+                  {t('ui.development_stage')}
                   <select name="stage" defaultValue={base.info.stage}>
                     {['', 'Prototype', 'EVT', 'DVT', 'PVT', 'MP', 'EOL'].map((value) => (
                       <option value={value} key={value}>
-                        {value || t('未設定', 'Not set')}
+                        {value || t('ui.not_set')}
                       </option>
                     ))}
                   </select>
                 </label>
                 <label>
-                  {t('タグ', 'Tags')}
+                  {t('ui.tags')}
                   <input
                     name="tags"
                     defaultValue={base.info.tags.join(', ')}
-                    placeholder={t('カンマ区切り', 'Comma-separated')}
+                    placeholder={t('ui.comma_separated')}
                   />
                 </label>
                 <div className="pi-wide pi-thumb">
                   <img
-                    alt={t('サムネイル', 'Thumbnail')}
+                    alt={t('ui.thumbnail')}
                     src={image || url(id).replace(/info$/, 'thumbnail.svg')}
                   />
                   <div>
-                    <strong>{t('サムネイル', 'Thumbnail')}</strong>
+                    <strong>{t('ui.thumbnail')}</strong>
                     <div>
                       <label className="pi-upload">
-                        {t('画像を選択', 'Choose image')}
+                        {t('ui.choose_image')}
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp"
@@ -355,12 +355,12 @@ export function ProjectSettings({
                             )
                           }
                         >
-                          {t('現在の3D表示', 'Current 3D view')}
+                          {t('ui.current_3d_view')}
                         </button>
                       )}
                       {image && (
                         <button type="button" onClick={() => picture('')}>
-                          {t('自動に戻す', 'Reset')}
+                          {t('ui.reset')}
                         </button>
                       )}
                     </div>
@@ -374,7 +374,7 @@ export function ProjectSettings({
         {error && <p role="alert">{describeError(error)}</p>}
         <footer>
           <button type="button" disabled={busy} onClick={onClose}>
-            {t('キャンセル', 'Cancel')}
+            {t('ui.cancel')}
           </button>
           <button className="pi-save" disabled={!base || busy}>
             {busy ? '…' : action}

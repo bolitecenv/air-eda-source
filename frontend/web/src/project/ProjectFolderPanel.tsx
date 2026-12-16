@@ -73,7 +73,7 @@ export function ProjectFolderPanel({ projectId, readOnly, onSynced }: Props) {
     await run(async () => {
       const next = await linkProjectFolder(projectId, trimmed);
       setStatus(next);
-      setNotice(uiText('フォルダに紐づけ、設計ファイルを書き出しました。', 'Linked folder and wrote project files.'));
+      setNotice(uiText('ui.linked_folder_and_wrote_project_files'));
       onSynced();
     });
   }
@@ -81,7 +81,7 @@ export function ProjectFolderPanel({ projectId, readOnly, onSynced }: Props) {
   async function handlePickAndLink() {
     if (desktop?.pickFolder) {
       const picked = await desktop.pickFolder({
-        title: uiText('紐づけるフォルダを選択（Git リポジトリ内など）', 'Choose a folder to sync with (e.g. inside a Git repo)'),
+        title: uiText('ui.choose_a_folder_to_sync_with_e'),
         create: true,
       });
       if (picked) {
@@ -104,9 +104,9 @@ export function ProjectFolderPanel({ projectId, readOnly, onSynced }: Props) {
       });
       if (result.updated) {
         onSynced();
-        setNotice(uiText('フォルダの変更を取り込みました。', 'Loaded changes from folder.'));
+        setNotice(uiText('ui.loaded_changes_from_folder'));
       } else {
-        setNotice(uiText('フォルダと同期済みです（差分なし）。', 'Already up to date with folder.'));
+        setNotice(uiText('ui.already_up_to_date_with_folder'));
       }
     });
   }
@@ -115,7 +115,7 @@ export function ProjectFolderPanel({ projectId, readOnly, onSynced }: Props) {
     await run(async () => {
       await unlinkProjectFolder(projectId);
       setStatus({ linked: false });
-      setNotice(uiText('フォルダとの紐づけを解除しました（フォルダ内のファイルはそのまま残ります）。', 'Unlinked folder (files on disk were kept).'));
+      setNotice(uiText('ui.unlinked_folder_files_on_disk_were_kept'));
       onSynced();
     });
   }
@@ -132,17 +132,11 @@ export function ProjectFolderPanel({ projectId, readOnly, onSynced }: Props) {
       <div className="project-folder-head">
         <WorkspaceIcon name="folder" size={20} />
         <div>
-          <h3 id="project-folder-title">{uiText('ローカルフォルダ連携（Git 管理）', 'Local folder sync (Git)')}</h3>
+          <h3 id="project-folder-title">{uiText('ui.local_folder_sync_git')}</h3>
           <p className="project-folder-desc">
             {status.linked
-              ? uiText(
-                '編集内容は自動で JSON ファイルに書き出され、Git の pull / checkout 等による外部変更も自動で取り込まれます。',
-                'Edits automatically write JSON files to this folder, and external Git changes reload automatically.',
-              )
-              : uiText(
-                '任意のフォルダに紐づけると、SolidCraft（.sc）などと同じ Git リポジトリ内で基板設計を直接管理できます。',
-                'Link a local folder to keep board JSON files right alongside SolidCraft (.sc) files in the same Git repo.',
-              )}
+              ? uiText('ui.edits_automatically_write_json_files_to_this')
+              : uiText('ui.link_a_local_folder_to_keep_board')}
           </p>
         </div>
       </div>
@@ -152,23 +146,23 @@ export function ProjectFolderPanel({ projectId, readOnly, onSynced }: Props) {
           <div className="project-folder-path-row">
             <code className="project-folder-path" title={status.folder_path}>{status.folder_path}</code>
             <span className={`project-folder-state ${status.exists ? 'is-ok' : 'is-missing'}`}>
-              {status.exists ? uiText('同期中', 'Synced') : uiText('フォルダが見つかりません', 'Folder missing')}
+              {status.exists ? uiText('ui.synced') : uiText('ui.folder_missing')}
             </span>
           </div>
           <div className="project-folder-actions">
             {desktop?.revealPath ? (
               <button type="button" disabled={busy || !status.exists} onClick={() => void handleReveal(status.folder_path)}>
                 <WorkspaceIcon name="folder" size={14} />
-                <span>{uiText('フォルダを開く', 'Reveal folder')}</span>
+                <span>{uiText('ui.reveal_folder')}</span>
               </button>
             ) : null}
             <button type="button" disabled={busy || !status.exists} onClick={() => void handleSync()}>
               <WorkspaceIcon name="refresh" size={14} />
-              <span>{uiText('フォルダから再読み込み', 'Reload from folder')}</span>
+              <span>{uiText('ui.reload_from_folder')}</span>
             </button>
             {!readOnly ? (
               <button type="button" className="project-folder-unlink" disabled={busy} onClick={() => void handleUnlink()}>
-                {uiText('紐づけ解除', 'Unlink')}
+                {uiText('ui.unlink')}
               </button>
             ) : null}
           </div>
@@ -177,7 +171,7 @@ export function ProjectFolderPanel({ projectId, readOnly, onSynced }: Props) {
         <div className="project-folder-link-controls">
           <button type="button" disabled={busy} onClick={() => void handlePickAndLink()}>
             <WorkspaceIcon name="folder" size={15} />
-            <span>{uiText('フォルダを選択して紐づける…', 'Choose folder to link…')}</span>
+            <span>{uiText('ui.choose_folder_to_link')}</span>
           </button>
         </div>
       ) : null}
@@ -187,7 +181,7 @@ export function ProjectFolderPanel({ projectId, readOnly, onSynced }: Props) {
 
       {browserOpen ? (
         <FolderBrowserDialog
-          title={uiText('紐づけるフォルダを選択', 'Choose folder to link')}
+          title={uiText('ui.choose_folder_to_link_2')}
           mode="select"
           onSelect={(picked) => { void handleLink(picked); }}
           onClose={() => setBrowserOpen(false)}

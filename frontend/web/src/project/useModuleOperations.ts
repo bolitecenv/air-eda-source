@@ -1,3 +1,4 @@
+import { localized } from '../common/catalog';
 import type { LocalizedMessage } from '../common/language';
 import type { ModulePortDto } from '../schematic/types';
 import type { ProjectDto } from './projectModel';
@@ -53,9 +54,9 @@ export function useModuleOperations({ projectId, activeModuleId, topModuleId, se
       if (activeModuleId === moduleId) {
         setActiveModuleId(topModuleId);
       }
-      setStatus({ ja: `モジュールを削除しました: ${moduleId}`, en: `Module deleted: ${moduleId}` });
+      setStatus(localized('ui.module_deleted_0', moduleId));
     } catch (error) {
-      setStatus({ ja: `モジュールの削除に失敗: ${extractReason(error)}`, en: `Could not delete the module: ${extractReason(error)}` });
+      setStatus(localized('ui.could_not_delete_the_module_0', extractReason(error)));
     } finally {
       setBusy(false);
     }
@@ -70,7 +71,7 @@ export function useModuleOperations({ projectId, activeModuleId, topModuleId, se
       setStatus(done);
       return true;
     } catch (error) {
-      setStatus({ ja: `失敗: ${extractReason(error)}`, en: `Operation failed: ${extractReason(error)}` });
+      setStatus(localized('ui.operation_failed_0', extractReason(error)));
       return false;
     } finally {
       setBusy(false);
@@ -81,7 +82,7 @@ export function useModuleOperations({ projectId, activeModuleId, topModuleId, se
     return applyModuleEdit(
       { op: 'update_module', module_id: moduleId, name, description: null },
       `rename module ${moduleId}`,
-      { ja: `モジュール名を変更しました: ${name}`, en: `Module renamed: ${name}` },
+      localized('ui.module_renamed_0', name),
     );
   }
 
@@ -89,7 +90,7 @@ export function useModuleOperations({ projectId, activeModuleId, topModuleId, se
     return applyModuleEdit(
       { op: 'update_module_port', module_id: moduleId, port_id: portId, port },
       `update port ${portId} in ${moduleId}`,
-      { ja: `ポートを更新しました: ${port.name}`, en: `Port updated: ${port.name}` },
+      localized('ui.port_updated_0', port.name),
     );
   }
 

@@ -66,7 +66,7 @@ export function usePcbLengthMatching({
 
   const cancelLengthMatching = () => {
     generation.current++; compute.current.cancel(); setLengthMatchBusy(false); setDiffPairBusy(false);
-    setStatus(uiText('計算を中止しました', 'Cancelled calculation'));
+    setStatus(uiText('ui.cancelled_calculation'));
   };
 
   const matchLengths = async (mode: boolean | "bezier" = false, groupFile?: File) => {
@@ -79,7 +79,7 @@ export function usePcbLengthMatching({
         ? raw.split(',').map((name) => name.trim()).filter(Boolean)
         : availableNets.filter((name) => name.startsWith(raw));
       if (nets.length === 0) {
-        setStatus(uiText(`等長配線: ネットが見つかりません (${raw})`, `Length matching: no nets found (${raw})`));
+        setStatus(uiText('ui.length_matching_no_nets_found_0', raw));
         return;
       }
     }
@@ -87,19 +87,16 @@ export function usePcbLengthMatching({
     const target = lengthMatchTarget.trim() ? parseFloat(lengthMatchTarget) * 10 : undefined;
     const tolerance = lengthMatchTolerance.trim() ? Number(lengthMatchTolerance) * 10 : 10;
     if (!groupFile && !reconstructOnly && (!Number.isFinite(tolerance) || tolerance < 0)) {
-      setStatus(uiText('許容差には0以上の数値を指定してください', 'Tolerance must be a nonnegative number'));
+      setStatus(uiText('ui.tolerance_must_be_a_nonnegative_number'));
       return;
     }
     const run = ++generation.current;
     setLengthMatchBusy(true);
-    setStatus(groupFile ? uiText('グループごとに配線を調整中…', 'Tuning signal groups…') : reconstructOnly ? uiText('配線長を保って経路を再構成中…', 'Reconstructing routes at fixed lengths…') : uiText(
-      `等長配線を実行中… (${nets ? nets.length : '全ネット'})`,
-      `Matching lengths… (${nets ? nets.length : 'all nets'})`,
-    ));
+    setStatus(groupFile ? uiText('ui.tuning_signal_groups') : reconstructOnly ? uiText('ui.reconstructing_routes_at_fixed_lengths') : uiText('ui.matching_lengths_1', nets ? nets.length : uiText('ui.allNets')));
     try {
       const groups: unknown = groupFile ? JSON.parse(await groupFile.text()) : undefined;
       if (groupFile && (!Array.isArray(groups) || !groups.length)) {
-        throw new Error(uiText('グループの配列が必要です', 'Expected a non-empty array of groups'));
+        throw new Error(uiText('ui.expected_a_non_empty_array_of_groups'));
       }
       if (run !== generation.current) return;
       await persistCurrentBoard(); if (run !== generation.current) return;
@@ -109,10 +106,7 @@ export function usePcbLengthMatching({
         });
         if (run !== generation.current) return;
         setLengthMatchResult(null);
-        applyServerBoard(board, uiText(
-          `${result.groups_matched}グループ、${result.signals_matched}信号を等長化しました`,
-          `Matched ${result.signals_matched} signals in ${result.groups_matched} groups`,
-        ));
+        applyServerBoard(board, uiText('ui.matched_1_signals_in_0_groups', result.groups_matched, result.signals_matched));
         return;
       }
       if (reconstructOnly) {
@@ -122,13 +116,10 @@ export function usePcbLengthMatching({
         if (run !== generation.current) return;
         setLengthMatchResult(null);
         if (mode === "bezier" && !result.reconstructed) {
-          setStatus(uiText('曲線化できる区間がありません。半円ミアンダと周囲の空きを確認してください。', 'No eligible route. Check semicircular tuning and clearance.'));
+          setStatus(uiText('ui.no_eligible_route_check_semicircular_tuning_and'));
           return;
         }
-        applyServerBoard(board, uiText(
-          `配線長を保って${result.reconstructed}ネットを再構成しました`,
-          `Reconstructed ${result.reconstructed} net(s) at fixed lengths`,
-        ));
+        applyServerBoard(board, uiText('ui.reconstructed_0_net_s_at_fixed_lengths', result.reconstructed));
         return;
       }
       const { result, board } = await compute.current.commit<MatchLengthsResult>(projectId, { kind: 'match_lengths', options: { nets, target, tolerance } });
@@ -136,13 +127,10 @@ export function usePcbLengthMatching({
       setLengthMatchResult(result);
       applyServerBoard(
         board,
-        uiText(
-          `等長配線完了: ${result.nets_matched} nets に +${result.traces_added} セグメント追加 (target ${(result.target / 10).toFixed(1)}mm)`,
-          `Length matching complete: +${result.traces_added} segments across ${result.nets_matched} net(s) (target ${(result.target / 10).toFixed(1)}mm)`,
-        ),
+        uiText('ui.length_matching_complete_1_segments_across_0', result.nets_matched, result.traces_added, (result.target / 10).toFixed(1)),
       );
     } catch (error) {
-      if (run === generation.current) setStatus(uiText(`等長配線失敗: ${describeFailure('ja', error)}`, `Length matching failed: ${describeFailure('en', error)}`));
+      if (run === generation.current) setStatus(uiText('ui.length_matching_failed_0', (locale: import('../../common/messages').Language) => [describeFailure(locale, error)]));
     } finally {
       if (run === generation.current) setLengthMatchBusy(false);
     }
@@ -166,10 +154,7 @@ export function usePcbLengthMatching({
     const pairs = diffPairs.length > 0 ? diffPairs : detectDiffPairs();
     const manualNames = diffPairManual.split(',').map((name) => name.trim()).filter(Boolean);
     if (pairs.length === 0 && manualNames.length < 2) {
-      setStatus(uiText(
-        '差動ペア: ペアが見つかりません（_P/_N など、または手動指定してください）',
-        'Diff pairs: none found (name them _P/_N or enter them manually)',
-      ));
+      setStatus(uiText('ui.diff_pairs_none_found_name_them_p'));
       return;
     }
     const offset = diffPairOffset.trim() ? (parseFloat(diffPairOffset) || 0) * 10 : 0;
@@ -178,10 +163,7 @@ export function usePcbLengthMatching({
       : 5;
     const run = ++generation.current;
     setDiffPairBusy(true);
-    setStatus(uiText(
-      `差動ペア等長化を実行中… (${pairs.length || manualNames.length / 2} ペア候補)`,
-      `Matching differential pairs… (${pairs.length || manualNames.length / 2} candidate pair(s))`,
-    ));
+    setStatus(uiText('ui.matching_differential_pairs_0_candidate_pair_s', pairs.length || manualNames.length / 2));
     try {
       await persistCurrentBoard(); if (run !== generation.current) return;
       const computed = await compute.current.commit<{ results: Array<{ base: string; plus: string; minus: string; before_plus: number; after_plus: number; before_minus: number; after_minus: number; traces_added: number }> }>(projectId, { kind: 'match_diff_pairs', options: { manual_names: manualNames, offset, tolerance } });
@@ -201,10 +183,7 @@ export function usePcbLengthMatching({
       const totalAdded = results.reduce((sum, result) => sum + result.tracesAdded, 0);
       applyServerBoard(
         data.board,
-        uiText(
-          `差動ペア等長化完了: ${results.length} ペア, +${totalAdded} セグメント`,
-          `Diff-pair matching complete: ${results.length} pair(s), +${totalAdded} segment(s)`,
-        ),
+        uiText('ui.diff_pair_matching_complete_0_pair_s', results.length, totalAdded),
       );
       setDiffPairs(results.map((result) => ({
         base: result.base,
@@ -214,7 +193,7 @@ export function usePcbLengthMatching({
         lenMinus: result.afterMinus,
       })));
     } catch (error) {
-      if (run === generation.current) setStatus(uiText(`差動ペア等長化失敗: ${describeFailure('ja', error)}`, `Diff-pair matching failed: ${describeFailure('en', error)}`));
+      if (run === generation.current) setStatus(uiText('ui.diff_pair_matching_failed_0', (locale: import('../../common/messages').Language) => [describeFailure(locale, error)]));
     } finally {
       if (run === generation.current) setDiffPairBusy(false);
     }

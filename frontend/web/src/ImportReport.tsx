@@ -21,11 +21,8 @@ const settingNames = (labelText: ReturnType<typeof useLabel>): Record<string,str
 
 function findingLabel(code: string, t: ReturnType<typeof useText>): string | null {
   const fields = code.split(':');
-  if (fields[0] === 'FOOTPRINT_TEXT_NOT_IMPORTED' && t('ja','en') === 'en') return 'Footprint text on ' + fields[1];
-  if (fields[0] === 'GRAPHIC_NOT_IMPORTED' && t('ja','en') === 'en') return (fields[1] === 'gr_text' ? 'Text on ' : 'Graphic on ') + fields[2];
-  const layers: Record<string, string> = { 'F.SilkS': '表面シルク', 'B.SilkS': '裏面シルク', 'F.Mask': '表面マスク', 'B.Mask': '裏面マスク', 'Cmts.User': 'コメント層' };
-  if (fields[0] === 'FOOTPRINT_TEXT_NOT_IMPORTED') return `${layers[fields[1]] ?? fields[1]}の部品文字`;
-  if (fields[0] === 'GRAPHIC_NOT_IMPORTED') return `${layers[fields[2]] ?? fields[2]}の${fields[1] === 'gr_text' ? '文字' : '図形'}`;
+  if (fields[0] === 'FOOTPRINT_TEXT_NOT_IMPORTED') return t('ui.fpTextOn', fields[1]);
+  if (fields[0] === 'GRAPHIC_NOT_IMPORTED') return t(fields[1] === 'gr_text' ? 'ui.textOn' : 'ui.graphicOn', fields[2]);
   return null;
 }
 
@@ -49,14 +46,14 @@ export function ImportReport({ report, artwork, projectId, onUpdated, zoneSettin
       if (!response.ok) throw await apiError(response);
       const result=await response.json() as {version:number};
       await onUpdated?.();
-      setStatus(t(`取り込みを更新しました（保存版 v${result.version}）。`, `Import updated (saved version v${result.version}).`));
+      setStatus(t('ui.import_updated_saved_version_v_0', result.version));
     } catch(error) {setStatus(error instanceof Error ? error.message : String(error));}
     finally {setBusy(false);if(upload.current) upload.current.value='';}
   }
   return <section className="panel" aria-labelledby="import-report-title">
     <h2 id="import-report-title">{labelText('importResults')}</h2>
     <p>{report.format} {labelText('fileFormat')} {report.source_version}</p>
-    {artwork ? <p>{labelText('importedText')} {artwork.texts}{labelText('includingHidden')} {artwork.maskGraphics}{labelText('fillCount')} {artwork.zones}{labelText('holeCount')} {artwork.holes}{t('個','')}</p> : null}
+    {artwork ? <p>{labelText('importedText')} {artwork.texts}{labelText('includingHidden')} {artwork.maskGraphics}{labelText('fillCount')} {artwork.zones}{labelText('holeCount')} {artwork.holes}{t('ui.value')}</p> : null}
     {projectId ? <div>
       <input ref={upload} type="file" accept=".kicad_pcb" aria-label={labelText('originalKiCadBoard')} hidden onChange={(event)=>{const file=event.target.files?.[0];if(file) void refresh(file);}} />
       <button type="button" disabled={busy} onClick={()=>upload.current?.click()}>{busy ? labelText('uiUpdating') : labelText('uiUpdateFromOriginalKiCadBoard')}</button>
@@ -65,7 +62,7 @@ export function ImportReport({ report, artwork, projectId, onUpdated, zoneSettin
     </div> : null}
     <p>{blocked ? labelText('uiUnsupportedFabricationDataPreventsManufacturingGerber') : labelText('uiImportFindings')}</p>
     <ul>{report.findings.map((finding) => <li key={finding.code}>
-      {findingLabel(finding.code, t) ? <strong>{findingLabel(finding.code, t)}: </strong> : null}{describeError(finding.message)}{t('（',' (')}{finding.count}{labelText('endCount')}{finding.blocks_fabrication ? labelText('uiActionRequired') : ''}
+      {findingLabel(finding.code, t) ? <strong>{findingLabel(finding.code, t)}: </strong> : null}{describeError(finding.message)}{t('ui.value_2')}{finding.count}{labelText('endCount')}{finding.blocks_fabrication ? labelText('uiActionRequired') : ''}
     </li>)}</ul>
     {report.omitted_footprint_copper?.length ? <details>
       <summary>{labelText('originalCopperInFootprints')}{report.omitted_footprint_copper.length}{labelText('endCount')}</summary>

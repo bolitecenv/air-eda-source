@@ -230,14 +230,8 @@ export function usePcbZoneTool({
     setDraft({ shape, points: [] });
     setEditingZoneId(null);
     setStatus(shape === 'rectangle'
-      ? uiText(
-        `${next.net} のベタ: 対角の2点をクリック（基板全体を囲んでも構いません）。Esc で中止`,
-        `${next.net} zone: click two opposite corners (around the whole board is fine). Esc to cancel`,
-      )
-      : uiText(
-        `${next.net} のベタ: 角を順にクリック。最初の角をクリックするかダブルクリックで閉じます。Esc で中止`,
-        `${next.net} zone: click corners in order. Click first corner or double-click to close. Esc to cancel`,
-      ));
+      ? uiText('ui.0_zone_click_two_opposite_corners_around', next.net)
+      : uiText('ui.0_zone_click_corners_in_order_click', next.net));
   }
 
   /// Change the shape or pour settings of the zone being drawn. A new shape
@@ -270,14 +264,8 @@ export function usePcbZoneTool({
         unfilled: settings.outlineOnly ?? false,
       });
       await reloadBoard(settings.outlineOnly
-        ? uiText(
-          `${settings.net} のベタ外形を置きました（銅はまだ入っていません。配線後に充填してください）`,
-          `Placed ${settings.net} zone outline (unfilled — fill after routing)`,
-        )
-        : uiText(
-          `${settings.net} のベタを追加して充填しました`,
-          `Added and filled ${settings.net} zone`,
-        ));
+        ? uiText('ui.placed_0_zone_outline_unfilled_fill_after', settings.net)
+        : uiText('ui.added_and_filled_0_zone', settings.net));
       setDraft(null);
       setEditingZoneId(result.zone_id);
       onDrawingFinished();
@@ -285,11 +273,8 @@ export function usePcbZoneTool({
       const reason = (error as Error).message;
       // The server names its own API call here; say which tool that is.
       setStatus(/no board outline/i.test(reason)
-        ? uiText(
-          'ベタを作成できません: 基板外形がありません。先に左の「Board Outline」ツールで外形を作成してください',
-          'Cannot create zone: no board outline. Use the Board Outline tool on the left first',
-        )
-        : uiText(`ベタを作成できませんでした: ${reason}`, `Failed to create zone: ${reason}`));
+        ? uiText('ui.cannot_create_zone_no_board_outline_use')
+        : uiText('ui.failed_to_create_zone_0', reason));
       setDraft((current) => (current ? { ...current, points: [] } : current));
     } finally {
       setBusy(false);
@@ -313,9 +298,9 @@ export function usePcbZoneTool({
         ...(zoneIds ? { zone_ids: zoneIds } : {}),
         include_unfilled: includeUnfilled,
       });
-      applyServerBoard(result.board, uiText(`ベタを ${result.filled} 個充填しました`, `Filled ${result.filled} zone(s)`));
+      applyServerBoard(result.board, uiText('ui.filled_0_zone_s', result.filled));
     } catch (error) {
-      setStatus(uiText(`ベタを充填できませんでした: ${describeFailure('ja', error)}`, `Failed to fill zones: ${describeFailure('en', error)}`));
+      setStatus(uiText('ui.failed_to_fill_zones_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     } finally {
       setBusy(false);
     }
@@ -327,9 +312,9 @@ export function usePcbZoneTool({
     setBusy(true);
     try {
       const result = await post<{ unfilled: number; board: BoardDto }>('/unfill', zoneIds ? { zone_ids: zoneIds } : {});
-      applyServerBoard(result.board, uiText(`ベタを ${result.unfilled} 個外しました（外形は残っています）`, `Unfilled ${result.unfilled} zone(s) (outlines kept)`));
+      applyServerBoard(result.board, uiText('ui.unfilled_0_zone_s_outlines_kept', result.unfilled));
     } catch (error) {
-      setStatus(uiText(`ベタを外せませんでした: ${describeFailure('ja', error)}`, `Failed to unfill zones: ${describeFailure('en', error)}`));
+      setStatus(uiText('ui.failed_to_unfill_zones_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     } finally {
       setBusy(false);
     }
@@ -347,10 +332,10 @@ export function usePcbZoneTool({
         edge_clearance: patch.edgeClearance,
         thermal_relief: patch.thermalRelief,
       });
-      applyServerBoard(result.board, uiText('ベタを更新して再充填しました', 'Updated and refilled zone'));
+      applyServerBoard(result.board, uiText('ui.updated_and_refilled_zone'));
       return true;
     } catch (error) {
-      setStatus(uiText(`ベタを変更できませんでした: ${describeFailure('ja', error)}`, `Failed to update zone: ${describeFailure('en', error)}`));
+      setStatus(uiText('ui.failed_to_update_zone_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
       return false;
     } finally {
       setBusy(false);
@@ -361,9 +346,9 @@ export function usePcbZoneTool({
     try {
       await post('/remove', { zone_id: zoneId });
       if (editingZoneId === zoneId) setEditingZoneId(null);
-      await reloadBoard(uiText('ベタを削除しました', 'Removed zone'));
+      await reloadBoard(uiText('ui.removed_zone'));
     } catch (error) {
-      setStatus(uiText(`ベタを削除できませんでした: ${describeFailure('ja', error)}`, `Failed to remove zone: ${describeFailure('en', error)}`));
+      setStatus(uiText('ui.failed_to_remove_zone_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     }
   }
 

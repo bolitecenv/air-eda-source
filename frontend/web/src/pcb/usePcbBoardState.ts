@@ -356,8 +356,7 @@ export function usePcbBoardState({
       });
       if (response.status === 409) {
         const { error } = await response.json();
-        const message = text('編集が競合しました。未保存の編集を確認してから基板を再読み込みしてください。',
-          'Conflicting PCB edit. Review your unsaved changes before reloading the board.');
+        const message = text('ui.conflicting_pcb_edit_review_your_unsaved_changes');
         throw new Error(`${message} (${error})`);
       }
       if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
@@ -401,7 +400,7 @@ export function usePcbBoardState({
   const finishBoardGesture = () => {
     if (!dirtyRef.current) return;
     void persistCurrentBoard().catch((error) => {
-      setStatus(text(`プロジェクトに保存できませんでした: ${(error as Error).message}`, `Failed to save to project: ${(error as Error).message}`));
+      setStatus(text('ui.failed_to_save_to_project_0', (error as Error).message));
     });
   };
 
@@ -427,7 +426,7 @@ export function usePcbBoardState({
       autosaveTimerRef.current = null;
       if (!dirtyRef.current) return;
       void persistCurrentBoard().catch((error) => {
-        setStatus(text(`プロジェクトに保存できませんでした: ${(error as Error).message}`, `Failed to save to project: ${(error as Error).message}`));
+        setStatus(text('ui.failed_to_save_to_project_0', (error as Error).message));
       });
     }, autosaveDelay.current);
     autosaveTimerRef.current = timer;
@@ -441,10 +440,7 @@ export function usePcbBoardState({
 
   const loadFromProjectBoard = async () => {
     if (!serverBoard) {
-      setStatus(text(
-        'このプロジェクトにはまだ基板レイアウトがありません（API/MCP で作成してから Load してください）',
-        'This project does not have a board layout yet (create it via API/MCP and click Load)',
-      ));
+      setStatus(text('ui.this_project_does_not_have_a_board'));
       return;
     }
     try {
@@ -461,15 +457,12 @@ export function usePcbBoardState({
   };
 
   const saveToProjectBoard = async () => {
-    setStatus(text('基板をプロジェクトに保存しています…', 'Saving board to project…'));
+    setStatus(text('ui.saving_board_to_project'));
     try {
       const board = await persistCurrentBoard();
-      setStatus(text(
-        `プロジェクトに保存しました: 部品 ${board.parts?.length ?? 0}、配線 ${board.traces?.length ?? 0}`,
-        `Saved to project: ${board.parts?.length ?? 0} parts, ${board.traces?.length ?? 0} traces`,
-      ));
+      setStatus(text('ui.saved_to_project_0_parts_1_traces', board.parts?.length ?? 0, board.traces?.length ?? 0));
     } catch (error) {
-      setStatus(text(`プロジェクトに保存できませんでした: ${(error as Error).message}`, `Failed to save to project: ${(error as Error).message}`));
+      setStatus(text('ui.failed_to_save_to_project_0', (error as Error).message));
     }
   };
 

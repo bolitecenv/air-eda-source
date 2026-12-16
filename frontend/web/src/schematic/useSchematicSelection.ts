@@ -1,3 +1,4 @@
+import { localized } from '../common/catalog';
 import type { LocalizedMessage } from '../common/language';
 import { useEffect, useState } from 'react';
 import { physicalComponentId } from './symbolUnits';
@@ -67,25 +68,25 @@ export function useSchematicSelection({ stateScopeKey, project, moduleInstanceId
     setSelectedPins((previous) => {
       if (previous.includes(pin)) {
         const next = previous.filter((value) => value !== pin);
-        setStatus({ ja: `ピン選択: ${next.length}件`, en: `Selected pins: ${next.length}` });
+        setStatus(localized('ui.selected_pins_0', next.length));
         return next;
       }
 
       if (previous.length >= 2) {
         const next = [previous[1], pin];
-        setStatus({ ja: `ピン選択: ${next.join(' ↔ ')}`, en: `Selected pins: ${next.join(' ↔ ')}` });
+        setStatus(localized('ui.selected_pins_0_2', next.join(' ↔ ')));
         return next;
       }
 
       const next = [...previous, pin];
-      setStatus({ ja: `ピン選択: ${next.length}件`, en: `Selected pins: ${next.length}` });
+      setStatus(localized('ui.selected_pins_0', next.length));
       return next;
     });
   }
 
   function clearSelectedPins() {
     setSelectedPins([]);
-    setStatus({ ja: 'ピン選択をクリアしました', en: 'Pin selection cleared.' });
+    setStatus(localized('ui.pin_selection_cleared'));
   }
 
   return {

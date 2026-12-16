@@ -133,7 +133,7 @@ export function usePcbSelectionDetails({
       viaIds: current.filter((item) => item.kind === 'via').map((item) => item.id),
     };
     if (seed.traceIds.length === 0 && seed.viaIds.length === 0) {
-      setStatus(uiText('配線かビアを選択してから U を押してください', 'Select a track or via before pressing U.'));
+      setStatus(uiText('ui.select_a_track_or_via_before_pressing'));
       return;
     }
     const mode = lastConnectedSelectionRef.current === selectionSignature(current) ? 'net' : 'run';

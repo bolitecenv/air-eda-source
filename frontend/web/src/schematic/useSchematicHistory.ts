@@ -1,3 +1,4 @@
+import { localized } from '../common/catalog';
 import { describeFailure } from '../common/messages';
 import type { LocalizedMessage } from '../common/language';
 import { useCallback, useEffect, useRef } from 'react';
@@ -92,8 +93,8 @@ export function useSchematicHistory({
   /// history of the same design.
   async function undoRedo(direction: 'undo' | 'redo') {
     const labels = direction === 'undo'
-      ? { done: { ja: '元に戻しました', en: 'Undone.' }, empty: { ja: '取り消せる操作がありません', en: 'Nothing to undo.' } }
-      : { done: { ja: 'やり直しました', en: 'Redone.' }, empty: { ja: 'やり直せる操作がありません', en: 'Nothing to redo.' } };
+      ? { done: localized('ui.undone'), empty: localized('ui.nothing_to_undo') }
+      : { done: localized('ui.redone'), empty: localized('ui.nothing_to_redo') };
 
     setBusy(true);
     try {
@@ -121,7 +122,7 @@ export function useSchematicHistory({
       await adoptServerProject(data.project);
       setStatus(data.applied_changeset_id ? labels.done : labels.empty);
     } catch (error) {
-      setStatus({ ja: `エラー: ${direction} に失敗しました — ${describeFailure('ja', error)}`, en: `${direction} failed — ${describeFailure('en', error)}` });
+      setStatus(localized('ui.0_failed_1', (locale: import('../common/messages').Language) => [direction, describeFailure(locale, error)]));
     } finally {
       setBusy(false);
     }

@@ -115,8 +115,8 @@ function PcbDrcTab({
       <div className="pcb-drc-body">
         <p className="pcb-drc-empty">
           {running
-            ? uiText('DRC を実行しています…', 'Running DRC…')
-            : uiText('DRC はまだ実行されていません', 'DRC has not been run yet')}
+            ? uiText('ui.running_drc')
+            : uiText('ui.drc_has_not_been_run_yet')}
         </p>
       </div>
     );
@@ -128,11 +128,8 @@ function PcbDrcTab({
         <div className="pcb-pcba-status">
           <span>
             {counts.errors === 0 && counts.warnings === 0
-              ? uiText(`エラー・警告なし（参考 ${counts.info}件）`, `No errors or warnings (${counts.info} info)`)
-              : uiText(
-                  `エラー ${counts.errors} · 警告 ${counts.warnings} · 参考 ${counts.info}`,
-                  `Errors ${counts.errors} · Warnings ${counts.warnings} · Info ${counts.info}`,
-                )}
+              ? uiText('ui.no_errors_or_warnings_0_info', counts.info)
+              : uiText('ui.errors_0_warnings_1_info_2', counts.errors, counts.warnings, counts.info)}
           </span>
           {issues.some(hasCoordinates) ? (
             <label className="pcb-dfm-toggle">
@@ -141,18 +138,18 @@ function PcbDrcTab({
                 checked={showAllMarkers}
                 onChange={(event) => onToggleShowAllMarkers(event.target.checked)}
               />
-              {uiText('ピン表示', 'Show pins')}
+              {uiText('ui.show_pins')}
             </label>
           ) : null}
         </div>
 
-        <div className="pcb-pcba-filters" role="group" aria-label={uiText('重要度フィルタ', 'Severity filter')}>
+        <div className="pcb-pcba-filters" role="group" aria-label={uiText('ui.severity_filter')}>
           <button
             type="button"
             className={severityFilter === 'all' ? 'is-active' : ''}
             onClick={() => setSeverityFilter('all')}
           >
-            {uiText('すべて', 'All')} {counts.errors + counts.warnings + counts.info}
+            {uiText('ui.all')} {counts.errors + counts.warnings + counts.info}
           </button>
           <button
             type="button"
@@ -180,7 +177,7 @@ function PcbDrcTab({
 
       <div className="pcb-dfm-scroll-body">
         {groups.length === 0 ? (
-          <p className="pcb-drc-clean">{uiText('該当項目なし', 'No matching items')}</p>
+          <p className="pcb-drc-clean">{uiText('ui.no_matching_items_2')}</p>
         ) : (
           <div className="pcb-dfm-tree">
             {groups.map((group) => {
@@ -196,18 +193,15 @@ function PcbDrcTab({
                       <span className="pcb-dfm-chevron">{collapsed ? '▸' : '▾'}</span>
                       <span className="pcb-dfm-group-name">{group.label}</span>
                     </button>
-                    <HelpTip text={group.hint} label={uiText(`${group.label}の説明`, `About ${group.label}`)} />
+                    <HelpTip text={group.hint} label={uiText('ui.about_0', group.label)} />
                     <button
                       type="button"
                       className="pcb-dfm-group-count-btn"
                       onClick={() => toggleGroup(group.key)}
-                      aria-label={uiText(
-                        `${group.label} を${collapsed ? '展開' : '折りたたみ'}`,
-                        `${collapsed ? 'Expand' : 'Collapse'} ${group.label}`,
-                      )}
+                      aria-label={uiText('ui.2_0', group.label, uiText(collapsed ? 'ui.expandGroup' : 'ui.collapseGroup'))}
                     >
                       <span className={`pcb-dfm-pill ${severityPillClass(group.highestSeverity)}`}>
-                        {group.processGroup ? uiText(`1工程 · ${group.issues.length}箇所`, `1 process · ${group.issues.length} sites`) : group.issues.length}
+                        {group.processGroup ? uiText('ui.1_process_0_sites', group.issues.length) : group.issues.length}
                       </span>
                     </button>
                   </div>
@@ -255,10 +249,10 @@ export function PcbDrcPanel(props: Props) {
   const isCompactDrawer = mode === 'manufacturing' || mode === 'pcba';
   const title =
     mode === 'comparison'
-      ? 'JLCPCB DFM Check'
+      ? uiText('ui.dfmTitle')
       : mode === 'pcba'
-        ? uiText('PCBA 実装チェック', 'PCBA Check')
-        : 'Design Rule Check';
+        ? uiText('ui.pcba_check')
+        : uiText('ui.drcTitle');
 
   return (
     <div
@@ -272,16 +266,16 @@ export function PcbDrcPanel(props: Props) {
         <span className="pcb-drc-head-spacer" />
         {mode === 'manufacturing' ? (
           <button type="button" className="pcb-sync-button" onClick={props.onRerun} disabled={props.running || !!props.repair.busy}>
-            {props.running ? uiText('実行中…', 'Running…') : uiText('再実行', 'Rerun')}
+            {props.running ? uiText('ui.running_4') : uiText('ui.rerun')}
           </button>
         ) : null}
-        <button type="button" className="pcb-drc-close" onClick={props.onClose} aria-label={uiText('設計チェックパネルを閉じる', 'Close design rule check')}>
+        <button type="button" className="pcb-drc-close" onClick={props.onClose} aria-label={uiText('ui.close_design_rule_check')}>
           ✕
         </button>
       </header>
-      <div className="pcb-jlc-tabs" role="tablist" aria-label={uiText('検査基準', 'Check mode')}>
+      <div className="pcb-jlc-tabs" role="tablist" aria-label={uiText('ui.check_mode')}>
         <button type="button" role="tab" aria-selected={mode === 'manufacturing'} onClick={() => onModeChange('manufacturing')}>
-          {uiText('製造判定 (DRC)', 'Design Rules (DRC)')}
+          {uiText('ui.design_rules_drc')}
         </button>
         <button type="button" role="tab" aria-selected={mode === 'comparison'} onClick={() => onModeChange('comparison')}>
           JLCPCB DFM

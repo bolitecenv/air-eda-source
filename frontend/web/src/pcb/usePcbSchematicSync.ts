@@ -16,7 +16,7 @@ export function usePcbSchematicSync({ projectId, project, hydrated, applyServerB
   const uiText = useText();
   async function syncPartsFromSchematic(strategy: 'replace' | 'merge' = 'replace', options?: { apply?: boolean }) {
     if (!project?.schematic) {
-      setStatus(uiText('同期をスキップしました: プロジェクトのデータがまだ読み込まれていません', 'Sync skipped. The project has not loaded yet.'));
+      setStatus(uiText('ui.sync_skipped_the_project_has_not_loaded'));
       return;
     }
     const apply = options?.apply !== false;
@@ -37,8 +37,8 @@ export function usePcbSchematicSync({ projectId, project, hydrated, applyServerB
         applied: boolean;
         board: BoardDto;
       };
-      const status = uiText(`同期: +${result.added} / 維持 ${result.kept} / -${result.removed}`, `Synced: +${result.added} / kept ${result.kept} / -${result.removed}`)
-        + (result.traces_pruned > 0 ? uiText(`（配線削除 ${result.traces_pruned}）`, ` (tracks removed: ${result.traces_pruned})`) : '');
+      const status = uiText('ui.synced_0_kept_1_2', result.added, result.kept, result.removed)
+        + (result.traces_pruned > 0 ? uiText('ui.tracks_removed_0', result.traces_pruned) : '');
       if (result.applied) {
         // The server wrote it, so the editor takes the board it wrote.
         applyServerBoard(result.board, status);
@@ -52,7 +52,7 @@ export function usePcbSchematicSync({ projectId, project, hydrated, applyServerB
       }
       retainSelectedPart((partId) => (result.board.parts ?? []).some((part) => part.id === partId));
     } catch (error) {
-      setStatus(uiText(`回路図から同期できませんでした: ${describeFailure('ja', error)}`, `Could not sync from schematic: ${describeFailure('en', error)}`));
+      setStatus(uiText('ui.could_not_sync_from_schematic_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     }
   }
 

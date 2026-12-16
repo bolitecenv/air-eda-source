@@ -99,7 +99,7 @@ export function SchematicSymbols(props: Props) {
             ? renderPowerSymbol(entry.graphic, entry.layout)
             : entry.graphic
               ? renderMultiPinSymbol(entry.graphic, entry.layout, rotation)
-              : renderUnresolvedSymbol(t('シンボル未取得', 'Symbol unavailable'))}
+              : renderUnresolvedSymbol(t('ui.symbol_unavailable'))}
           {entry.graphic && isPowerGraphic(entry.graphic) ? null : (
             <g transform={rotation ? `rotate(${-rotation} ${entry.layout.cx} ${entry.layout.cy})` : undefined}>
               <text x={textX} y={refY} textAnchor={textAnchor} className="comp-ref">

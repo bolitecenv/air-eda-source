@@ -1,3 +1,4 @@
+import { localized } from '../common/catalog';
 import { describeFailure } from '../common/messages';
 import type { SchematicPoint } from './types';
 import { isPowerGraphic, parseSymbolRef, powerNetName } from './symbolGraphics';
@@ -41,7 +42,7 @@ export function createSchematicPlacementCommands({
       ? selectedComponentIds
       : selectedComponentId ? [selectedComponentId] : [];
     if (targets.length === 0) {
-      setStatus({ ja: '先に回路図上の部品を選択してください', en: 'Select a component on the schematic first.' });
+      setStatus(localized('ui.select_a_component_on_the_schematic_first'));
       return;
     }
 
@@ -56,7 +57,7 @@ export function createSchematicPlacementCommands({
       ? selectedComponentIds
       : selectedComponentId ? [selectedComponentId] : [];
     if (targets.length === 0) {
-      setStatus({ ja: '先に回路図上の部品を選択してください', en: 'Select a component on the schematic first.' });
+      setStatus(localized('ui.select_a_component_on_the_schematic_first'));
       return;
     }
 
@@ -64,13 +65,13 @@ export function createSchematicPlacementCommands({
     for (const target of targets) {
       rotateComponent(target, step);
     }
-    setStatus(targets.length > 1 ? { ja: `${targets.length}個の部品を回転しました`, en: `Components rotated: ${targets.length}` } : { ja: '部品を回転しました', en: 'Component rotated.' });
+    setStatus(targets.length > 1 ? localized('ui.components_rotated_0', targets.length) : localized('ui.component_rotated'));
   }
 
   async function placeSymbolItemToSchematic(symbolRef: string) {
     const normalizedSymbol = symbolRef.trim().toUpperCase();
     if (!normalizedSymbol) {
-      setStatus({ ja: 'symbol_ref が空です', en: 'symbol_ref is empty.' });
+      setStatus(localized('ui.symbol_ref_is_empty'));
       return;
     }
 
@@ -83,7 +84,7 @@ export function createSchematicPlacementCommands({
     const componentId = `cmp-${nextIndex}`;
 
     setBusy(true);
-    setStatus({ ja: `Symbol配置中: ${normalizedSymbol}`, en: `Placing symbol: ${normalizedSymbol}` });
+    setStatus(localized('ui.placing_symbol_0', normalizedSymbol));
 
     const directPlacement = changeSets.draft(`place symbol ${normalizedSymbol}`, [
       {
@@ -103,11 +104,11 @@ export function createSchematicPlacementCommands({
       setShowAddPartsOverlay(false);
       setStatus(
         footprintRef === 'UNKNOWN_FOOTPRINT'
-          ? { ja: `配置完了: ${refdes}（footprint未割当。LibraryページでSymbol↔Footprintを編集してください）`, en: `Placed ${refdes}. Assign a footprint to the symbol in the library.` }
-          : { ja: `配置完了: ${refdes} (${data.applied_changeset_id})`, en: `Placed ${refdes} (${data.applied_changeset_id})` },
+          ? localized('ui.placed_0_assign_a_footprint_to_the', refdes)
+          : localized('ui.placed_0_1', refdes, data.applied_changeset_id),
       );
     } catch (error) {
-      setStatus({ ja: `エラー: ${describeFailure('ja', error)}`, en: `Error: ${describeFailure('en', error)}` });
+      setStatus(localized('ui.error_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     } finally {
       setBusy(false);
     }
@@ -121,7 +122,7 @@ export function createSchematicPlacementCommands({
   async function placeSymbolGraphicToSchematic(symbolKey: string, at?: SchematicPoint) {
     const key = symbolKey.trim();
     if (!key) {
-      setStatus({ ja: 'symbol が空です', en: 'Symbol is empty.' });
+      setStatus(localized('ui.symbol_is_empty'));
       return;
     }
 
@@ -137,7 +138,7 @@ export function createSchematicPlacementCommands({
       }
     }
     if (!graphic) {
-      setStatus({ ja: `部品情報を読み込めませんでした: ${key}。部品を選び直してください。`, en: `Could not load part ${key}. Select the part again.` });
+      setStatus(localized('ui.could_not_load_part_0_select_the', key));
       return;
     }
     const referencePrefix = (graphic.reference || 'U').replace(/[0-9]+$/, '').trim() || 'U';
@@ -151,7 +152,7 @@ export function createSchematicPlacementCommands({
     const value = unit != null ? `${baseValue} (U${unit})` : baseValue;
 
     setBusy(true);
-    setStatus({ ja: `Symbol配置中: ${key}`, en: `Placing symbol: ${key}` });
+    setStatus(localized('ui.placing_symbol_0', key));
 
     if (at) {
       // Recorded before the part exists, and deliberately so. The response to
@@ -200,11 +201,11 @@ export function createSchematicPlacementCommands({
       }
       setStatus(
         footprintRef === 'UNKNOWN_FOOTPRINT'
-          ? { ja: `配置完了: ${refdes} ← ${key}（footprint未割当）`, en: `Placed ${refdes} ← ${key} (no footprint assigned)` }
-          : { ja: `配置完了: ${refdes} ← ${key} (${footprintRef})`, en: `Placed ${refdes} ← ${key} (${footprintRef})` },
+          ? localized('ui.placed_0_1_no_footprint_assigned', refdes, key)
+          : localized('ui.placed_0_1_2', refdes, key, footprintRef),
       );
     } catch (error) {
-      setStatus({ ja: `エラー: ${describeFailure('ja', error)}`, en: `Error: ${describeFailure('en', error)}` });
+      setStatus(localized('ui.error_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     } finally {
       setBusy(false);
     }
@@ -223,11 +224,11 @@ export function createSchematicPlacementCommands({
     const instanceId = draft.instanceId.trim();
     const refdes = draft.refdes.trim();
     if (!moduleId || !moduleName || !instanceId || !refdes) {
-      setStatus({ ja: 'モジュール情報が不足しています', en: 'Module details are missing.' });
+      setStatus(localized('ui.module_details_are_missing'));
       return false;
     }
     if (!moduleParentId) {
-      setStatus({ ja: '配置先のモジュールが不明です', en: 'The destination module is unknown.' });
+      setStatus(localized('ui.the_destination_module_is_unknown'));
       return false;
     }
 
@@ -235,7 +236,7 @@ export function createSchematicPlacementCommands({
     const height = Math.max(80, Math.round(at.height ?? 80));
 
     setBusy(true);
-    setStatus({ ja: `モジュール作成中: ${moduleId}`, en: `Creating module: ${moduleId}` });
+    setStatus(localized('ui.creating_module_0', moduleId));
 
     // Recorded before the instance exists on the backend, mirroring
     // placeSymbolGraphicToSchematic: the response re-runs the layout
@@ -268,10 +269,10 @@ export function createSchematicPlacementCommands({
       // The drop is a finished gesture, so the placement goes now rather than
       // waiting out a debounce that only exists to throttle a drag.
       flushLayoutWrite();
-      setStatus({ ja: `モジュール作成完了: ${moduleId} (${data.applied_changeset_id})`, en: `Module created: ${moduleId} (${data.applied_changeset_id})` });
+      setStatus(localized('ui.module_created_0_1', moduleId, data.applied_changeset_id));
       return true;
     } catch (error) {
-      setStatus({ ja: `エラー: ${describeFailure('ja', error)}`, en: `Error: ${describeFailure('en', error)}` });
+      setStatus(localized('ui.error_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
       return false;
     } finally {
       setBusy(false);

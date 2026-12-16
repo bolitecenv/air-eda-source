@@ -19,7 +19,7 @@ export function HelpTip({ text, label }: Props) {
   const [pos, setPos] = useState<Pos | null>(null);
   const trimmed = text?.trim();
   if (!trimmed) return null;
-  const resolvedLabel = label ?? uiText('説明を表示', 'Show help');
+  const resolvedLabel = label ?? uiText('ui.show_help');
 
   function openTip() {
     const el = triggerRef.current;

@@ -93,7 +93,7 @@ describe('schematic placement sequencing', () => {
     expect(params.flushLayoutWrite).not.toHaveBeenCalled();
     expect(params.setShowAddPartsOverlay).not.toHaveBeenCalled();
     expect(params.setBusy).toHaveBeenLastCalledWith(false);
-    expect(params.setStatus).toHaveBeenLastCalledWith({ ja: expect.stringContaining('422'), en: expect.stringContaining('422') });
+    expect(params.setStatus).toHaveBeenLastCalledWith({ ja: expect.stringContaining('422'), en: expect.stringContaining('422'), 'zh-CN': expect.stringContaining('422'), 'zh-TW': expect.stringContaining('422') });
   });
 
   it('nudges and rotates all components in a multi-selection together', () => {

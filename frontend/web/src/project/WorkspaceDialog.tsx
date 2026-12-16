@@ -44,7 +44,7 @@ export function WorkspaceDialog({
         <button
           type="button"
           className="ws-icon-button"
-          aria-label={uiText('閉じる', 'Close')}
+          aria-label={uiText('ui.close')}
           disabled={busy}
           onClick={onClose}
         >

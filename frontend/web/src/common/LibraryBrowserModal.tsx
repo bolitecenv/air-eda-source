@@ -112,8 +112,8 @@ export function LibraryBrowserModal<Row>(props: Props<Row>) {
 
   const rows = searchActive ? hits.rows : browsed;
   const countLabel = searchActive
-    ? hits.pending ? uiText('検索中…', 'Searching…') : `${hits.rows.length}${hits.truncated ? '+' : ''} ${uiText('件 · 全ライブラリ', 'results · All libraries')}`
-    : `${browsed.length} / ${group?.rows.length ?? 0} ${uiText('件', 'results')}`;
+    ? hits.pending ? uiText('ui.searching') : `${hits.rows.length}${hits.truncated ? '+' : ''} ${uiText('ui.results_all_libraries')}`
+    : `${browsed.length} / ${group?.rows.length ?? 0} ${uiText('ui.results')}`;
 
   return (
     <Modal title={props.title} onClose={onClose} className="library-browser-panel" headerActions={props.headerActions}>
@@ -126,23 +126,23 @@ export function LibraryBrowserModal<Row>(props: Props<Row>) {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={props.searchPlaceholder}
-              aria-label={uiText(`${props.noun}を全ライブラリから検索`, `Search all libraries: ${props.noun}`)}
+              aria-label={uiText('ui.search_all_libraries_0', props.noun)}
             />
             {searchActive ? (
-              <button type="button" className="library-browser-clear" onClick={() => setQuery('')}>{uiText('クリア', 'Clear')}</button>
+              <button type="button" className="library-browser-clear" onClick={() => setQuery('')}>{uiText('ui.clear')}</button>
             ) : null}
           </div>
 
           {props.loading ? (
-            <p className="library-browser-empty">{uiText(`${props.noun}ライブラリを読み込み中…`, 'Loading library…')}</p>
+            <p className="library-browser-empty">{uiText('ui.loading_library', props.noun)}</p>
           ) : props.loadError ? (
-            <p className="library-browser-empty">{uiText(`${props.noun}ライブラリを読み込めませんでした（${props.loadError}）。`, `Could not load library: ${props.loadError}`)}</p>
+            <p className="library-browser-empty">{uiText('ui.could_not_load_library_1', props.noun, props.loadError)}</p>
           ) : categories.length === 0 && !searchActive ? (
-            <p className="library-browser-empty">{uiText(`${props.noun}ライブラリが空です。`, 'Library is empty.')}</p>
+            <p className="library-browser-empty">{uiText('ui.library_is_empty', props.noun)}</p>
           ) : (
             <div className="library-browser-layout">
-              <nav className={`library-browser-pane${searchActive ? ' library-browser-pane-dimmed' : ''}`} aria-label={uiText('分類', 'Category')}>
-                <p className="library-browser-pane-title">{uiText('分類', 'Category')}</p>
+              <nav className={`library-browser-pane${searchActive ? ' library-browser-pane-dimmed' : ''}`} aria-label={uiText('ui.category')}>
+                <p className="library-browser-pane-title">{uiText('ui.category')}</p>
                 <div className="library-browser-nav">
                   {categories.map((c) => (
                     <button
@@ -159,8 +159,8 @@ export function LibraryBrowserModal<Row>(props: Props<Row>) {
                 </div>
               </nav>
 
-              <nav className={`library-browser-pane${searchActive ? ' library-browser-pane-dimmed' : ''}`} aria-label={uiText('ライブラリ', 'Library')}>
-                <p className="library-browser-pane-title">{uiText('ライブラリ', 'Library')}</p>
+              <nav className={`library-browser-pane${searchActive ? ' library-browser-pane-dimmed' : ''}`} aria-label={uiText('ui.library')}>
+                <p className="library-browser-pane-title">{uiText('ui.library')}</p>
                 <div className="library-browser-nav">
                   {(category?.groups ?? []).map((g) => (
                     <button
@@ -180,8 +180,8 @@ export function LibraryBrowserModal<Row>(props: Props<Row>) {
               <section className="library-browser-pane library-browser-results">
                 {searchActive ? (
                   <p className="library-browser-hint">
-                    {uiText('全ライブラリを検索中（分類の選択は使われません）。', 'Searching all libraries.')}
-                    {hits.truncated ? uiText(`先頭 ${SEARCH_LIMIT} 件のみ表示。絞り込んでください。`, `Showing the first ${SEARCH_LIMIT} hits. Refine your search.`) : ''}
+                    {uiText('ui.searching_all_libraries')}
+                    {hits.truncated ? uiText('ui.showing_the_first_0_hits_refine_your', SEARCH_LIMIT) : ''}
                   </p>
                 ) : (
                   <input
@@ -190,18 +190,18 @@ export function LibraryBrowserModal<Row>(props: Props<Row>) {
                     type="search"
                     value={filter}
                     onChange={(event) => setFilter(event.target.value)}
-                    placeholder={uiText(`${group?.label ?? ''} の中を絞り込み`, `Filter ${group?.label ?? ''}`)}
-                    aria-label={uiText('選択中のライブラリ内を絞り込み', 'Filter the selected library')}
+                    placeholder={uiText('ui.filter_0', group?.label ?? '')}
+                    aria-label={uiText('ui.filter_the_selected_library')}
                   />
                 )}
                 <p className="library-browser-count-line">{countLabel}</p>
 
                 {rows.length === 0 ? (
                   <p className="library-browser-empty">
-                    {searchActive ? (hits.pending ? '' : uiText(`該当する${props.noun}がありません。検索語を変えてください。`, 'No matches. Try another search.')) : uiText('該当する項目がありません。', 'No matching items.')}
+                    {searchActive ? (hits.pending ? '' : uiText('ui.no_matches_try_another_search', props.noun)) : uiText('ui.no_matching_items')}
                   </p>
                 ) : (
-                  <div className="library-browser-list" role="list" aria-label={uiText(`${props.noun}一覧`, `${props.noun} list`)} style={style}>
+                  <div className="library-browser-list" role="list" aria-label={uiText('ui.0_list', props.noun)} style={style}>
                     <div className="library-browser-list-header">
                       {props.columns.map((column, index) => (
                         <span key={column.key} className="library-browser-header-cell">
@@ -210,7 +210,7 @@ export function LibraryBrowserModal<Row>(props: Props<Row>) {
                             <button
                               type="button"
                               className="library-browser-resizer"
-                              aria-label={uiText(`${column.label} 列の幅を変える`, `Resize ${column.label} column`)}
+                              aria-label={uiText('ui.resize_0_column', column.label)}
                               onMouseDown={(event) => beginResize(event, column.key)}
                             />
                           ) : null}

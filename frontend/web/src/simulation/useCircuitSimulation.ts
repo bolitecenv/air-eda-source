@@ -127,7 +127,7 @@ export function useCircuitSimulation(projectId: string, open: boolean, designKey
       const fresh = await refreshPreview(settings);
       if (!fresh) return;
       if (!fresh.netlist.ok) {
-        setError(uiText('ネットリストにエラーがあるため実行できません。下の診断を解消してください。', 'Fix the netlist errors listed below before running.'));
+        setError(uiText('ui.fix_the_netlist_errors_listed_below_before'));
         return;
       }
       const started = performance.now();

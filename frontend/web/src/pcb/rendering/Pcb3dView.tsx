@@ -766,19 +766,10 @@ export function Pcb3dView({ artworks, onFirstFrame, parts, traces, drawings, pro
       }, 100);
     };
     const report = () => setStatus(completed < prepared.length
-      ? uiText(
-          `3Dモデル読込 ${completed} / ${prepared.length} 件（全体の外形を表示中）`,
-          `Loading 3D models ${completed} / ${prepared.length} (showing component outlines)`,
-        )
+      ? uiText('ui.loading_3d_models_0_1_showing_component', completed, prepared.length)
       : withModel < prepared.length
-        ? uiText(
-            `3Dモデル ${withModel} 件・簡易表示 ${prepared.length - withModel} 件 / ${parts.length} 件`,
-            `${withModel} 3D models · ${prepared.length - withModel} previews / ${parts.length} parts`,
-          )
-        : uiText(
-            `3Dモデル ${withModel} / ${parts.length} 件を表示`,
-            `Showing ${withModel} / ${parts.length} 3D models`,
-          ));
+        ? uiText('ui.0_3d_models_1_previews_2_parts', withModel, prepared.length - withModel, parts.length)
+        : uiText('ui.showing_0_1_3d_models', withModel, parts.length));
     report();
     const boardModels = projectId ? fetchBoardModels(projectId) : Promise.resolve(null);
     const needed = new Map<string, OfficialStep>();
@@ -821,7 +812,7 @@ export function Pcb3dView({ artworks, onFirstFrame, parts, traces, drawings, pro
             if (!loaded) needed.set(pin.sha256, pin);
             sourceRotation = pin.source_rotation;
             sourceBack = pin.source_back;
-          } else if (!cancelled) setModelError(uiText('公式モデルの参照情報が無効です。', 'Invalid official 3D model reference.'));
+          } else if (!cancelled) setModelError(uiText('ui.invalid_official_3d_model_reference'));
         } else {
           loaded = await loadFootprintModel(part.footprint, geometry.model3d);
         }
@@ -879,17 +870,17 @@ export function Pcb3dView({ artworks, onFirstFrame, parts, traces, drawings, pro
     <div className="pcb-3d-host" ref={hostRef}>
       {status ? <div className="pcb-3d-status" role="status">{status}</div> : null}
       {(missing.length > 0 || automatic || modelError) && <div className="pcb-model-download">
-        {dismissed ? <button onClick={() => setDismissed(false)}>{uiText('3Dモデルの取得設定', '3D model settings')}</button> : <>
-          {missing.length > 0 && <><strong>{uiText('この基板の公式3Dモデル', 'Official 3D models for this board')}</strong>
-            <span>{uiText(`${missing.length} 種類`, `${missing.length} models`)} · {(missing.reduce((n, m) => n + m.size, 0) / (1024 * 1024)).toFixed(2)} MiB</span>
-            <button onClick={() => setApproved(new Set(missing.map(m => m.sha256)))}>{uiText('この基板のモデルを取得', 'Download models for this board')}</button></>}
+        {dismissed ? <button onClick={() => setDismissed(false)}>{uiText('ui.3d_model_settings')}</button> : <>
+          {missing.length > 0 && <><strong>{uiText('ui.official_3d_models_for_this_board')}</strong>
+            <span>{uiText('ui.0_models', missing.length)} · {(missing.reduce((n, m) => n + m.size, 0) / (1024 * 1024)).toFixed(2)} MiB</span>
+            <button onClick={() => setApproved(new Set(missing.map(m => m.sha256)))}>{uiText('ui.download_models_for_this_board')}</button></>}
           <label><input type="checkbox" checked={automatic} onChange={e => {
             setAutomatic(e.target.checked);
             localStorage.setItem('air-eda-auto-official-step', e.target.checked ? 'yes' : 'no');
-          }}/> {uiText('今後は必要なモデルを自動取得', 'Automatically fetch required models from now on')}</label>
+          }}/> {uiText('ui.automatically_fetch_required_models_from_now_on')}</label>
           {modelError && <span role="alert">{describeError(modelError)}</span>}
           <small><a href={repository} target="_blank" rel="noreferrer">KiCad Library team and contributors</a> · <a href="https://www.kicad.org/libraries/license/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></small>
-          <button onClick={() => setDismissed(true)}>{missing.length ? uiText('今回はスキップ', 'Skip for now') : uiText('閉じる', 'Close')}</button>
+          <button onClick={() => setDismissed(true)}>{missing.length ? uiText('ui.skip_for_now') : uiText('ui.close')}</button>
         </>}
       </div>}
     </div>

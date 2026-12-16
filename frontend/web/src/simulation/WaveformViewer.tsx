@@ -142,7 +142,7 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
               className={`sim-trace-chip ${slot !== undefined ? 'sim-trace-chip-on' : ''}`}
               aria-pressed={slot !== undefined}
               disabled={full}
-              title={full ? uiText(`同時に表示できるのは ${SERIES_SLOTS} 本までです`, `Display up to ${SERIES_SLOTS} waveforms at once.`) : undefined}
+              title={full ? uiText('ui.display_up_to_0_waveforms_at_once', SERIES_SLOTS) : undefined}
               onClick={() => toggle(trace.key)}
             >
               <span className="sim-swatch" data-slot={slot ?? 'none'} />
@@ -177,7 +177,7 @@ export function WaveformViewer({ processed }: { processed: ProcessedResult }) {
         return (
           <figure key={group.id} className="sim-chart">
             <figcaption>{group.title} [{group.unit}]</figcaption>
-            <svg width={width} height={CHART_HEIGHT} role="img" aria-label={uiText(`${group.title}の波形`, `${group.title} waveforms`)}>
+            <svg width={width} height={CHART_HEIGHT} role="img" aria-label={uiText('ui.0_waveforms', group.title)}>
               {yTicks.map((v) => (
                 <g key={`y${v}`}>
                   <line className="sim-grid" x1={MARGIN.left} x2={MARGIN.left + plotWidth} y1={toY(v)} y2={toY(v)} />

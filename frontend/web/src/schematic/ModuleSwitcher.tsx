@@ -215,7 +215,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
   const check = preview && data?.checks[preview.id];
   function group(folder: Folder, index: number) {
     const free = index === -1;
-    const title = free ? t('未分類', 'Unfiled') : folder.name;
+    const title = free ? t('ui.unfiled') : folder.name;
     const hidden = !search && folded.has(title);
     const nodes = folder.module_ids.flatMap((id) => {
       const module = lookup.get(id);
@@ -267,7 +267,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
             <button
               className="folder-edit"
               type="button"
-              aria-label={t('フォルダを編集', 'Edit folder') + ' ' + title}
+              aria-label={t('ui.edit_folder') + ' ' + title}
               onClick={() => {
                 setEditing(index);
                 setName(title);
@@ -338,17 +338,17 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
             )}
             <span>{module.name}</span>
             {stale && (
-              <strong title={t('インターフェースの更新が必要', 'Interface update required')}>!</strong>
+              <strong title={t('ui.interface_update_required')}>!</strong>
             )}
             {erc && (erc.errors > 0 || erc.warnings > 0) && (
               <b
                 className={erc.errors ? 'sheet-errors' : 'sheet-warnings'}
-                title={t(`ERC · エラー ${erc.errors}件 · 警告 ${erc.warnings}件`, `ERC · ${erc.errors} errors · ${erc.warnings} warnings`)}
+                title={t('ui.erc_0_errors_1_warnings', erc.errors, erc.warnings)}
               >
                 ⚠ {erc.errors + erc.warnings}
               </b>
             )}
-            <small title={refs}>{root ? t('最上位', 'Root') : refs}</small>
+            <small title={refs}>{root ? t('ui.root') : refs}</small>
           </button>
           {deletable && (
             <button
@@ -356,7 +356,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
               className="schematic-module-remove"
               disabled={props.busy}
               aria-label={`Delete module ${module.name}`}
-              title={t('モジュールを削除', 'Delete module')}
+              title={t('ui.delete_module')}
               onClick={() => props.onRemoveModule(module.id)}
             >
               ✕
@@ -395,7 +395,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
     >
       <div className="navigator-heading">
         <strong>
-          {t('シート', 'Sheets')} <small>{modules.length}</small>
+          {t('ui.sheets')} <small>{modules.length}</small>
         </strong>
         <button
           type="button"
@@ -404,7 +404,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
             setError('');
             reload((n) => n + 1);
           }}
-          title={t('ERCを再確認', 'Refresh ERC')}
+          title={t('ui.refresh_erc')}
         >
           ↻
         </button>
@@ -417,7 +417,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
             localStorage.setItem('air.sheetNavigator.pinned', String(next));
             setAnchor(null);
           }}
-          title={pinned ? t('固定を解除', 'Unpin') : t('左に固定', 'Pin on left')}
+          title={pinned ? t('ui.unpin') : t('ui.pin_on_left')}
         >
           <svg
             width="14"
@@ -431,7 +431,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
             <rect x="1" y="2" width="16" height="14" rx="2" />
             <path d="M6 2v14" />
           </svg>
-          {pinned ? t('固定解除', 'Unpin') : t('左に固定', 'Pin left')}
+          {pinned ? t('ui.unpin_2') : t('ui.pin_left')}
         </button>
       </div>
       <div className="sheet-modes">
@@ -443,10 +443,10 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
             setMode('tree');
           }}
         >
-          {t('階層', 'Hierarchy')}
+          {t('ui.hierarchy')}
         </button>
         <button type="button" disabled={!data} aria-pressed={folders} onClick={() => setMode('folders')}>
-          {t('フォルダ', 'Folders')}
+          {t('ui.folders_2')}
         </button>
       </div>
       <div className="sheet-search">
@@ -454,8 +454,8 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
           type="search"
           autoFocus={!pinned}
           value={query}
-          aria-label={t('シートを検索', 'Find sheet')}
-          placeholder={t('シート名・参照番号で検索', 'Search sheets or references')}
+          aria-label={t('ui.find_sheet')}
+          placeholder={t('ui.search_sheets_or_references')}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape' && query) {
@@ -483,19 +483,19 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
             {children.length > 0 && <div className="sheet-branch">{children.map((c) => row(c))}</div>}
             {detached.length > 0 && (
               <>
-                <div className="sheet-unplaced">{t('未配置', 'Unplaced')}</div>
+                <div className="sheet-unplaced">{t('ui.unplaced_2')}</div>
                 {detached.map((c) => row(c))}
               </>
             )}
             {search && !children.length && !detached.length && (
-              <div className="sheet-unplaced">{t('該当する子シートなし', 'No matching child sheets')}</div>
+              <div className="sheet-unplaced">{t('ui.no_matching_child_sheets')}</div>
             )}
           </>
         )}
       </div>
       {loadFailed && (
         <div role="alert" className="nav-message">
-          {t('一覧を更新できません', 'Could not refresh sheet list')}
+          {t('ui.could_not_refresh_sheet_list')}
         </div>
       )}
       {error && (
@@ -507,12 +507,12 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
         <div className="folder-actions">
           {suggest ? (
             <>
-              <span>{t('分類案', 'Suggestion')}</span>
+              <span>{t('ui.suggestion')}</span>
               <button disabled={!editable} onClick={resetEdit}>
-                {t('戻る', 'Cancel')}
+                {t('ui.cancel_3')}
               </button>
               <button disabled={!editable} onClick={() => void save(nav)}>
-                {t('分類を適用', 'Apply groups')}
+                {t('ui.apply_groups')}
               </button>
             </>
           ) : editing !== undefined ? (
@@ -527,7 +527,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
               <input
                 autoFocus
                 maxLength={80}
-                aria-label={t('フォルダ名', 'Folder name')}
+                aria-label={t('ui.folder_name')}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => {
@@ -536,19 +536,19 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
                 }}
               />
               <button type="submit" disabled={!editable || !name.trim()}>
-                {t('保存', 'Save')}
+                {t('ui.save')}
               </button>
               <button type="button" onClick={resetEdit}>
-                {t('戻る', 'Cancel')}
+                {t('ui.cancel_3')}
               </button>
               {nav.folders[editing] && (
                 <button
                   disabled={!editable}
                   type="button"
-                  title={t('シートは未分類に移動', 'Sheets move to Unfiled')}
+                  title={t('ui.sheets_move_to_unfiled')}
                   onClick={() => void save(removeFolder(nav, editing))}
                 >
-                  {t('解散', 'Dissolve')}
+                  {t('ui.dissolve')}
                 </button>
               )}
             </form>
@@ -561,7 +561,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
                   setEditing(nav.folders.length);
                 }}
               >
-                ＋ {t('フォルダ', 'Folder')}
+                ＋ {t('ui.folder')}
               </button>
               <button
                 disabled={!editable}
@@ -571,7 +571,7 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
                   setSuggest(true);
                 }}
               >
-                {t('自動分類', 'Auto-group')}
+                {t('ui.auto_group')}
               </button>
             </>
           )}
@@ -604,8 +604,8 @@ export function ModuleSwitcher(props: ModuleSwitcherProps) {
         className={`editor-toolbar-button schematic-crumb${open ? ' editor-toolbar-button-active' : ''}`}
         aria-haspopup="true"
         aria-expanded={shown}
-        aria-label={`${t('モジュール階層', 'Module hierarchy')}: ${ancestors ? ancestors + ' / ' : ''}${activeName}`}
-        title={ancestors ? ancestors + ' / ' + activeName : t('モジュール階層', 'Module hierarchy')}
+        aria-label={`${t('ui.module_hierarchy')}: ${ancestors ? ancestors + ' / ' : ''}${activeName}`}
+        title={ancestors ? ancestors + ' / ' + activeName : t('ui.module_hierarchy')}
         onClick={() => {
           if (pinned) {
             menuRef.current?.querySelector('input')?.focus();

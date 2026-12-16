@@ -23,7 +23,7 @@ export function OpenProjectDialog({
 }) {
   const describeError = useErrorText();
   const t = useText();
-  const formatTime = timeFormat(t('ja-JP', 'en-US'));
+  const formatTime = timeFormat(t('ui.en_us'));
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -40,7 +40,7 @@ export function OpenProjectDialog({
       })
       .catch((err: Error) => {
         if (active) {
-          setError(err.message || t('プロジェクト一覧を読み込めませんでした。', 'Could not load projects.'));
+          setError(err.message || t('ui.could_not_load_projects'));
           setProjects([]);
         }
       });
@@ -66,15 +66,15 @@ export function OpenProjectDialog({
   }
 
   return (
-    <WorkspaceDialog title={t('プロジェクトを切り替え', 'Switch project')} onClose={onClose}>
+    <WorkspaceDialog title={t('ui.switch_project')} onClose={onClose}>
       <div className="open-project-picker">
         <label className="ws-search open-project-search">
           <Icon name="search" size={16} />
           <input
             autoFocus
             type="search"
-            aria-label={t('プロジェクトを検索', 'Search projects')}
-            placeholder={t('プロジェクト名または ID で検索…', 'Search by project name or ID…')}
+            aria-label={t('ui.search_projects')}
+            placeholder={t('ui.search_by_project_name_or_id')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -93,13 +93,13 @@ export function OpenProjectDialog({
         </label>
         {error ? <p className="home-error" role="alert">{describeError(error)}</p> : null}
         {projects === null ? (
-          <p className="open-project-empty" role="status">{t('読み込み中…', 'Loading…')}</p>
+          <p className="open-project-empty" role="status">{t('ui.loading')}</p>
         ) : filtered.length === 0 ? (
           <p className="open-project-empty">
-            {query ? t('一致するプロジェクトはありません。', 'No matching projects.') : t('保存されたプロジェクトはまだありません。', 'No saved projects yet.')}
+            {query ? t('ui.no_matching_projects') : t('ui.no_saved_projects_yet_2')}
           </p>
         ) : (
-          <ul className="open-project-list" role="listbox" aria-label={t('プロジェクト一覧', 'Project list')}>
+          <ul className="open-project-list" role="listbox" aria-label={t('ui.project_list')}>
             {filtered.map((p, index) => {
               const title = p.name || p.id;
               const isCurrent = p.id === currentProjectId;
@@ -117,12 +117,12 @@ export function OpenProjectDialog({
                     <span className="open-project-item-main">
                       <strong>
                         {title}
-                        {isCurrent ? <span className="open-project-current-badge">{t('表示中', 'Open')}</span> : null}
+                        {isCurrent ? <span className="open-project-current-badge">{t('ui.open')}</span> : null}
                       </strong>
-                      <small>{p.component_count} {t('部品', 'parts')} · {p.net_count} {t('ネット', 'nets')}</small>
+                      <small>{p.component_count} {t('ui.parts')} · {p.net_count} {t('ui.nets')}</small>
                     </span>
                     <span className="open-project-item-time">
-                      {p.updated_at ? formatTime.format(p.updated_at * 1000) : t('作成直後', 'Just created')}
+                      {p.updated_at ? formatTime.format(p.updated_at * 1000) : t('ui.just_created')}
                     </span>
                   </button>
                 </li>

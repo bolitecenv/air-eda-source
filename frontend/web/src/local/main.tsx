@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useErrorText, useLocalizedMessage } from '../common/language';
+import { localized } from '../common/catalog';
+import { useErrorText, useLocalizedMessage, type LocalizedMessage } from '../common/language';
 import { DesktopUpdates } from './DesktopUpdates';
 import { mountApp } from '../mountApp';
 import { ProjectApp } from '../ProjectApp';
@@ -40,7 +41,7 @@ function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
     const desktop = window.airDesktop;
     if (!desktop) return;
     let toastTimer: number | undefined;
-    const showToast = (msg: string | readonly [string,string]) => {
+    const showToast = (msg: LocalizedMessage) => {
       setToast(msg);
       window.clearTimeout(toastTimer);
       toastTimer = window.setTimeout(() => setToast(''), 3200);
@@ -76,7 +77,7 @@ function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
           const importedId = await importProject(file, crypto.randomUUID());
           setPickerOpen(false);
           window.dispatchEvent(new CustomEvent('air-desktop:open-project', { detail: importedId }));
-          showToast([`${payload.name} をインポートしました`, `Imported ${payload.name}`]);
+          showToast(localized('ui.imported', payload.name));
         } catch (err) {
           showToast((err as Error).message || 'ZIP のインポートに失敗しました');
         }
@@ -89,7 +90,7 @@ function LocalAppShell({ isDesktop }: { isDesktop: boolean }) {
           const opened = await openProjectFolder(folderPath);
           setPickerOpen(false);
           window.dispatchEvent(new CustomEvent('air-desktop:open-project', { detail: opened.id }));
-          showToast([`${opened.name} を開きました`, `Opened ${opened.name}`]);
+          showToast(localized('ui.opened', opened.name));
         } catch (err) {
           showToast((err as Error).message || 'フォルダを開けませんでした');
         }

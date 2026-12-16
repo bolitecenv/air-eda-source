@@ -42,35 +42,35 @@ export function PcbZoneEditPanel({
   const mm = (value: number) => Math.round(value * 1000) / 10000;
 
   return (
-    <section className="pcb-outline-panel pcb-zone-panel" aria-label={uiText('選択したゾーン', 'Selected zone')}>
-      <h4>{uiText('ゾーン', 'Zone')} {zone.netName} · {layerLabel(zone.layer)}{zone.unfilled ? uiText('（ベタ未適用）', ' (unfilled)') : ''}</h4>
+    <section className="pcb-outline-panel pcb-zone-panel" aria-label={uiText('ui.selected_zone')}>
+      <h4>{uiText('ui.zone_2')} {zone.netName} · {layerLabel(zone.layer)}{zone.unfilled ? uiText('ui.unfilled') : ''}</h4>
       <p className="pcb-layer-help">
         {imported
-          ? uiText('KiCad で保存されたゾーンです。編集は KiCad で行ってください。', 'Imported KiCad zone. Edit it in KiCad.')
+          ? uiText('ui.imported_kicad_zone_edit_it_in_kicad')
           : zone.unfilled
-            ? uiText('外形だけのゾーンです（銅箔なし・DRC/Gerber にも入りません）。角をドラッグして外形を編集。', 'Outline-only zone (no copper, excluded from DRC/Gerber). Drag corners to edit outline.')
-            : uiText('角をドラッグして外形を編集。Delete で削除、Esc で選択解除。', 'Drag corners to edit outline. Press Delete to remove, Esc to deselect.')}
-        {stale && !imported && !zone.unfilled ? uiText(' 充填が未更新です。', ' Fill is out of date.') : ''}
+            ? uiText('ui.outline_only_zone_no_copper_excluded_from')
+            : uiText('ui.drag_corners_to_edit_outline_press_delete')}
+        {stale && !imported && !zone.unfilled ? uiText('ui.fill_is_out_of_date') : ''}
       </p>
       {imported ? null : (
         <>
           <div className="pcb-setting-stack">
             <label className="pcb-setting-row">
-              {uiText('ネット', 'Net')}
-              <select aria-label={uiText('選択ゾーンのネット', 'Selected zone net')} className="pcb-setting-input" value={draft.net} disabled={tool.busy} onChange={(event) => set({ net: event.target.value })}>
+              {uiText('ui.net')}
+              <select aria-label={uiText('ui.selected_zone_net')} className="pcb-setting-input" value={draft.net} disabled={tool.busy} onChange={(event) => set({ net: event.target.value })}>
                 {(netNames.includes(draft.net) ? netNames : [draft.net, ...netNames]).map((name) => <option key={name} value={name}>{name}</option>)}
               </select>
             </label>
             <label className="pcb-setting-row">
-              {uiText('層', 'Layer')}
-              <select aria-label={uiText('選択ゾーンの層', 'Selected zone layer')} className="pcb-setting-input" value={draft.layer} disabled={tool.busy} onChange={(event) => set({ layer: event.target.value as PcbLayerId })}>
+              {uiText('ui.layer')}
+              <select aria-label={uiText('ui.selected_zone_layer')} className="pcb-setting-input" value={draft.layer} disabled={tool.busy} onChange={(event) => set({ layer: event.target.value as PcbLayerId })}>
                 {copperStackup(layerCount).map((id) => <option key={id} value={id}>{layerLabel(id)} · {layerLongLabel(id)}</option>)}
               </select>
             </label>
             <label className="pcb-setting-row">
-              {uiText('クリアランス (mm)', 'Clearance (mm)')}
+              {uiText('ui.clearance_mm')}
               <input
-                aria-label={uiText('選択ゾーンのクリアランス', 'Selected zone clearance')}
+                aria-label={uiText('ui.selected_zone_clearance')}
                 className="pcb-setting-input"
                 type="number"
                 step="0.05"
@@ -84,9 +84,9 @@ export function PcbZoneEditPanel({
               />
             </label>
             <label className="pcb-setting-row">
-              {uiText('基板端 (mm)', 'Board edge (mm)')}
+              {uiText('ui.board_edge_mm')}
               <input
-                aria-label={uiText('選択ゾーンの基板端クリアランス', 'Selected zone edge clearance')}
+                aria-label={uiText('ui.selected_zone_edge_clearance')}
                 className="pcb-setting-input"
                 type="number"
                 step="0.05"
@@ -100,9 +100,9 @@ export function PcbZoneEditPanel({
               />
             </label>
             <label className="pcb-setting-row">
-              {uiText('サーマルリリーフ', 'Thermal relief')}
+              {uiText('ui.thermal_relief')}
               <input
-                aria-label={uiText('選択ゾーンのサーマルリリーフ', 'Selected zone thermal relief')}
+                aria-label={uiText('ui.selected_zone_thermal_relief')}
                 type="checkbox"
                 checked={draft.thermalRelief}
                 disabled={tool.busy}
@@ -110,33 +110,33 @@ export function PcbZoneEditPanel({
               />
             </label>
           </div>
-          <div className="pcb-outline-shapes" role="group" aria-label={uiText('ゾーンの操作', 'Zone actions')}>
+          <div className="pcb-outline-shapes" role="group" aria-label={uiText('ui.zone_actions')}>
             <button type="button" className="pcb-mode-button pcb-mode-button-active" disabled={tool.busy || !changed} onClick={() => { void tool.update(zone.id, draft); }}>
-              {zone.unfilled ? uiText('適用', 'Apply') : uiText('適用して再充填', 'Apply & refill')}
+              {zone.unfilled ? uiText('ui.apply') : uiText('ui.apply_refill')}
             </button>
             {zone.unfilled ? (
               <button type="button" className="pcb-mode-button" disabled={tool.busy} onClick={() => { void tool.refill([zone.id]); }}>
-                {uiText('ベタを入れる', 'Fill')}
+                {uiText('ui.fill')}
               </button>
             ) : (
               <>
                 <button type="button" className="pcb-mode-button" disabled={tool.busy} onClick={() => { void tool.refill([zone.id]); }}>
-                  {uiText('再充填', 'Refill')}
+                  {uiText('ui.refill')}
                 </button>
-                <button type="button" className="pcb-mode-button" disabled={tool.busy} title={uiText('外形は残して銅箔だけ外す', 'Keep outline and remove copper fill')} onClick={() => { void tool.unfill([zone.id]); }}>
-                  {uiText('ベタを外す', 'Unfill')}
+                <button type="button" className="pcb-mode-button" disabled={tool.busy} title={uiText('ui.keep_outline_and_remove_copper_fill')} onClick={() => { void tool.unfill([zone.id]); }}>
+                  {uiText('ui.unfill')}
                 </button>
               </>
             )}
           </div>
         </>
       )}
-      <div className="pcb-outline-shapes" role="group" aria-label={uiText('ゾーンの削除', 'Delete zone')}>
+      <div className="pcb-outline-shapes" role="group" aria-label={uiText('ui.delete_zone')}>
         <button type="button" className="pcb-mode-button" disabled={tool.busy} onClick={() => { void tool.remove(zone.id); }}>
-          {uiText('削除', 'Delete')}
+          {uiText('ui.delete')}
         </button>
         <button type="button" className="pcb-mode-button" onClick={() => tool.setEditingZoneId(null)}>
-          {uiText('閉じる', 'Close')}
+          {uiText('ui.close')}
         </button>
       </div>
     </section>

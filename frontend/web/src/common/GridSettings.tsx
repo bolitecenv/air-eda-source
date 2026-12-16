@@ -34,10 +34,10 @@ export function GridSettings(props: Props) {
           checked={props.visible}
           onChange={(event) => props.onVisibleChange(event.target.checked)}
         />
-        <span>{uiText('グリッドを表示', 'Show grid')}</span>
+        <span>{uiText('ui.show_grid')}</span>
       </label>
       <label className="grid-settings-row" htmlFor={`${props.idPrefix}-grid-size`}>
-        <span>{props.valueLabel ?? uiText('間隔', 'Spacing')}</span>
+        <span>{props.valueLabel ?? uiText('ui.spacing')}</span>
         <select
           id={`${props.idPrefix}-grid-size`}
           value={String(props.value)}
@@ -56,7 +56,7 @@ export function GridSettings(props: Props) {
           checked={props.snap}
           onChange={(event) => props.onSnapChange(event.target.checked)}
         />
-        <span>{uiText('グリッドにスナップ', 'Snap to grid')}</span>
+        <span>{uiText('ui.snap_to_grid')}</span>
       </label>
       {props.children}
     </div>

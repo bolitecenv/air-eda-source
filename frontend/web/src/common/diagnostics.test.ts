@@ -1,21 +1,23 @@
 import { describe, it, expect } from 'vitest';
+import { localText } from './catalog';
 import { diagnosticPatterns, schematicChecks } from './diagnosticCatalog';
 import { diagnosticHint, diagnosticMessage, schematicCheckLabel } from './diagnostics';
 import { pcbaCodeMeta } from '../pcb/pcbaCheckModel';
 import { drcCodeMeta, formatDrcIssueRow, groupDrcIssues } from '../pcb/drcCheckModel';
 
 describe('diagnostic localization', () => {
-  it('matches every known template and retains all substitution values', () => {
-    for (const [code, source] of diagnosticPatterns) {
+  it.each(['ja', 'zh-CN', 'zh-TW'] as const)('retains all substitution values in %s', (locale) => {
+    for (const [code, source, key] of diagnosticPatterns) {
       let n = 0;
       const message = source.replaceAll('{}', () => `X${++n}_`);
       const issue = { code, message };
-      const localized = diagnosticMessage(issue, 'ja');
+      expect(localText('en', key).replace(/\$\d+/g, '{}')).toBe(source);
+      const localized = diagnosticMessage(issue, locale);
       expect(localized, source).not.toBe(message);
       expect(localized, source).not.toContain('undefined');
       for (let k = 1; k <= n; k++) expect(localized, source).toContain(`X${k}_`);
       expect(diagnosticMessage(issue, 'en')).toBe(message);
-      if (/^(ERC|HIER|SCH|DRC)_/.test(code)) expect(schematicChecks[code]).toBeDefined();
+      if (/^(ERC|HIER|SCH|DRC)_/.test(code)) expect(schematicChecks.has(code)).toBe(true);
       else if (code.startsWith('PCBA_')) expect(pcbaCodeMeta(code, 'ja').label, code).toMatch(/[ぁ-んァ-ヿ一-龥]/);
       else expect(drcCodeMeta(code, 'ja').label, code).toMatch(/[ぁ-んァ-ヿ一-龥]/);
     }

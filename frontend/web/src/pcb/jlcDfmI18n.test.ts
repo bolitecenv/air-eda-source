@@ -45,6 +45,6 @@ describe('jlcDfmI18n', () => {
     const enGroups = jlcDfmGroups('en');
     expect(enGroups.every((g) => !HAS_JAPANESE.test(g.label) && !g.sub)).toBe(true);
     const jaGroups = jlcDfmGroups('ja');
-    expect(jaGroups.every((g) => HAS_JAPANESE.test(g.label) && Boolean(g.sub))).toBe(true);
+    expect(jaGroups.every((g) => HAS_JAPANESE.test(g.label) && !g.sub)).toBe(true);
   });
 });

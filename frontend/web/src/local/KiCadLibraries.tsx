@@ -133,70 +133,66 @@ export function KiCadLibraries({ onInstalled }: { onInstalled?: (family: string,
   return <>
     <div className="lm-download-actions">
       {remaining === 0 && !bulk.running ? (
-        <span role="status">{t('すべてのシンボル・フットプリント系列を取り込み済みです。', 'All symbol and footprint families are installed.')}</span>
+        <span role="status">{t('ui.all_symbol_and_footprint_families_are_installed')}</span>
       ) : <button className="home-primary" type="button" disabled={disabled} aria-busy={bulk.running}
         onClick={() => void downloadMissingFamilies()}>
-        {t('AIR EDAから一括ダウンロード', 'Download all from AIR EDA')}
-        {remaining !== undefined && !bulk.running && <small>{t(`残り${remaining}系列`, `${remaining} remaining`)}</small>}
+        {t('ui.download_all_from_air_eda')}
+        {remaining !== undefined && !bulk.running && <small>{t('ui.0_remaining', remaining)}</small>}
       </button>}
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        <Icon name="plus" size={15} /> {t('ライブラリーを追加', 'Add a library')}
+        <Icon name="plus" size={15} /> {t('ui.add_a_library')}
       </button>
     </div>
     {bulk.running && <div className="lm-download-progress" role="status">
-      <progress aria-label={t('系列の取得状況', 'Family download progress')} max={bulk.total || 1}
+      <progress aria-label={t('ui.family_download_progress')} max={bulk.total || 1}
         value={bulk.total ? bulk.completed : undefined} />
-      {bulk.total === 0 ? t('未取得の系列を確認中…', 'Checking for missing families…') : t(`シンボル・フットプリントを取得中（${bulk.completed} / ${bulk.total}系列）`,
-         `Downloading symbols and footprints (${bulk.completed} / ${bulk.total} families)`)}
+      {bulk.total === 0 ? t('ui.checking_for_missing_families') : t('ui.downloading_symbols_and_footprints_0_1_families', bulk.completed, bulk.total)}
     </div>}
-    {bulk.error && <p role="alert">{t('一括ダウンロードを中断しました。もう一度押すと未取得の系列から再開します。', 'Download interrupted. Click again to resume the remaining families.')} {bulk.error}</p>}
+    {bulk.error && <p role="alert">{t('ui.download_interrupted_click_again_to_resume_the')} {bulk.error}</p>}
     {error && <p role="alert">{describeError(error)}</p>}
     {expanded && <section className="local-libraries" aria-labelledby="local-libraries-heading">
     <h2 id="local-libraries-heading">air-eda-libraries {version}</h2>
-    {families && <p>{t('基本部品とDevice系列は取り込み済みです。追加する系列を選んでください。', 'Starter parts and the Device family are installed by default. Choose a family to add.')}</p>}
+    {families && <p>{t('ui.starter_parts_and_the_device_family_are')}</p>}
     {families && <div className="local-library-download">
-      <label htmlFor="kicad-family">{t('ライブラリー系列', 'Library family')}</label>
+      <label htmlFor="kicad-family">{t('ui.library_family')}</label>
       <select id="kicad-family" value={selected} disabled={disabled} onChange={e => setSelected(e.target.value)}>
-        {[false, true].map(isFootprint => <optgroup key={String(isFootprint)} label={isFootprint ? t('フットプリント', 'Footprints') : t('シンボル', 'Symbols')}>
+        {[false, true].map(isFootprint => <optgroup key={String(isFootprint)} label={isFootprint ? t('ui.footprints') : t('ui.symbols')}>
           {Object.keys(families).filter(key => key !== 'starter' && key.startsWith('footprints-') === isFootprint).map(key =>
-            <option key={key} value={key}>{key.replace(/^footprints-/, '')}{families[key] ? t('（追加済み）', ' (installed)') : ''}</option>
+            <option key={key} value={key}>{key.replace(/^footprints-/, '')}{families[key] ? t('ui.installed') : ''}</option>
           )}
         </optgroup>)}
       </select>
       <button type="button" disabled={!selected || families[selected] || disabled} onClick={() => install(selected)}>
-        {families[selected] ? t('追加済み', 'Installed') : busy ? t('ダウンロード中…', 'Downloading…') : t('ダウンロードして追加', 'Download and add')}
+        {families[selected] ? t('ui.installed_2') : busy ? t('ui.downloading') : t('ui.download_and_add')}
       </button>
     </div>}
-    <button type="button" disabled={disabled} onClick={refresh}>{t('配布カタログを更新', 'Refresh catalog')}</button>
-    <a href="/api/v1/local-library/license" download="KiCad-library-license.txt">{t('出典とライセンス', 'Attribution and licenses')}</a>
+    <button type="button" disabled={disabled} onClick={refresh}>{t('ui.refresh_catalog')}</button>
+    <a href="/api/v1/local-library/license" download="KiCad-library-license.txt">{t('ui.attribution_and_licenses')}</a>
   </section>}
   {models3d && expanded && <section className="local-libraries" aria-labelledby="local-models3d-heading">
     <h2 id="local-models3d-heading">air-eda-3d-models {models3d.version}</h2>
-    <p>{t(
-      `3D STEPモデルパック（キャッシュ済み ${models3d.cached_models} / ${models3d.total_models} 件）。3D表示時に必要なモデルは自動取得されます。`,
-      `3D STEP model packs (${models3d.cached_models} / ${models3d.total_models} cached). Needed models are also fetched automatically when viewing 3D.`,
-    )}</p>
+    <p>{t('ui.3d_step_model_packs_0_1_cached', models3d.cached_models, models3d.total_models)}</p>
     {models3dError && <p role="alert">{models3dError}</p>}
     <div className="local-library-download">
       {models3d.packs.map(pack => (
         <div key={pack.name}>
-          <span>{pack.title} ({pack.model_count} {t('モデル', 'models')} · {(pack.bytes / 1024).toFixed(0)} KiB)</span>{' '}
+          <span>{pack.title} ({pack.model_count} {t('ui.models')} · {(pack.bytes / 1024).toFixed(0)} KiB)</span>{' '}
           <button
             type="button"
             disabled={pack.installed || Boolean(models3dBusy)}
             onClick={() => void installModels3dPack(pack.name)}
           >
             {pack.installed
-              ? t('導入済み', 'Installed')
+              ? t('ui.installed_3')
               : models3dBusy === pack.name
-                ? t('取得中…', 'Downloading…')
-                : t('3Dパックを導入', 'Install 3D pack')}
+                ? t('ui.downloading_2')
+                : t('ui.install_3d_pack')}
           </button>
         </div>
       ))}
     </div>
     <button type="button" disabled={Boolean(models3dBusy)} onClick={() => void refreshModels3d()}>
-      {t('3Dカタログを更新', 'Refresh 3D catalog')}
+      {t('ui.refresh_3d_catalog')}
     </button>
   </section>}</>;
 }

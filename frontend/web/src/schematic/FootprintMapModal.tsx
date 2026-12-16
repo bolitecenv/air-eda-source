@@ -208,11 +208,11 @@ export function FootprintMapModal(props: Props) {
   );
 
   const symbolColumns = useMemo<BrowserColumn<SymbolCatalogEntry>[]>(() => [
-    { key: 'reference', label: uiText('記号', 'Ref'), width: 72, minWidth: 56, cell: (row) => row.reference, className: 'library-browser-cell-strong' },
-    { key: 'key', label: uiText('キー', 'Key'), width: 240, minWidth: 130, cell: (row) => row.key, className: 'library-browser-cell-data' },
-    { key: 'name', label: uiText('名前', 'Name'), width: 220, minWidth: 140, cell: (row) => row.name },
-    { key: 'library', label: uiText('分類', 'Category'), width: 160, minWidth: 100, cell: (row) => row.library, className: 'library-browser-cell-muted' },
-    { key: 'footprint', label: uiText('推奨フットプリント', 'Default footprint'), width: 240, minWidth: 140, cell: (row) => row.footprint || '—', className: 'library-browser-cell-muted' },
+    { key: 'reference', label: uiText('ui.ref'), width: 72, minWidth: 56, cell: (row) => row.reference, className: 'library-browser-cell-strong' },
+    { key: 'key', label: uiText('ui.key'), width: 240, minWidth: 130, cell: (row) => row.key, className: 'library-browser-cell-data' },
+    { key: 'name', label: uiText('ui.name'), width: 220, minWidth: 140, cell: (row) => row.name },
+    { key: 'library', label: uiText('ui.category'), width: 160, minWidth: 100, cell: (row) => row.library, className: 'library-browser-cell-muted' },
+    { key: 'footprint', label: uiText('ui.default_footprint'), width: 240, minWidth: 140, cell: (row) => row.footprint || '—', className: 'library-browser-cell-muted' },
   ], [uiText]);
 
   const symbolCategories = useMemo(() => {
@@ -233,7 +233,7 @@ export function FootprintMapModal(props: Props) {
         label,
         rows: rows.sort((a, b) => a.name.localeCompare(b.name)),
       }));
-    return [{ id: 'all', label: uiText('全ライブラリ', 'All libraries'), count: props.symbolIndex?.length ?? 0, groups }, ...byCategory];
+    return [{ id: 'all', label: uiText('ui.all_libraries'), count: props.symbolIndex?.length ?? 0, groups }, ...byCategory];
   }, [props.symbolIndex, uiText]);
 
   const searchSymbolsFn = useMemo(
@@ -322,7 +322,7 @@ export function FootprintMapModal(props: Props) {
   return (
     <>
       <Modal
-        title={uiText('シンボル / フットプリント割当', 'Symbol / Footprint Assignment')}
+        title={uiText('ui.symbol_footprint_assignment')}
         onClose={() => {
           if (symbolPickerTargetId !== null) return;
           props.onClose();
@@ -331,27 +331,27 @@ export function FootprintMapModal(props: Props) {
       >
         {totalCount === 0 ? (
           <div className="overlay-content">
-            <p className="empty-state">{uiText('コンポーネントがありません', 'No components on this sheet')}</p>
+            <p className="empty-state">{uiText('ui.no_components_on_this_sheet')}</p>
           </div>
         ) : (
           <>
             <div className="schematic-fp-summary">
               <div className="schematic-fp-summary-left">
                 <span className="schematic-fp-summary-main">
-                  {uiText(`割当済み ${assignedCount} / ${totalCount} 部品`, `${assignedCount} / ${totalCount} parts assigned`)}
+                  {uiText('ui.0_1_parts_assigned', assignedCount, totalCount)}
                 </span>
                 {remainingUnassignedCount > 0 ? (
                   <span className="schematic-fp-pill is-warning">
-                    {uiText(`未割当 ${remainingUnassignedCount}件`, `${remainingUnassignedCount} unassigned`)}
+                    {uiText('ui.0_unassigned', remainingUnassignedCount)}
                   </span>
                 ) : (
                   <span className="schematic-fp-pill is-ok">
-                    {uiText('すべて割当済み', 'All assigned')}
+                    {uiText('ui.all_assigned')}
                   </span>
                 )}
                 {changedCount > 0 ? (
                   <span className="schematic-fp-pill is-changed">
-                    {uiText(`変更 ${changedCount}件`, `${changedCount} changed`)}
+                    {uiText('ui.0_changed', changedCount)}
                   </span>
                 ) : null}
               </div>
@@ -361,17 +361,17 @@ export function FootprintMapModal(props: Props) {
                   <>
                     <span className="schematic-fp-selection-hint">
                       {activeSelectedItems.length === 1
-                        ? uiText(`選択中: ${primaryItem.row.refdes}`, `Selected: ${primaryItem.row.refdes}`)
-                        : uiText(`${activeSelectedItems.length} 部品選択中`, `${activeSelectedItems.length} parts selected`)}
+                        ? uiText('ui.selected_0', primaryItem.row.refdes)
+                        : uiText('ui.0_parts_selected', activeSelectedItems.length)}
                     </span>
                     {sameSymbolCount > 1 ? (
                       <button
                         type="button"
                         className="schematic-fp-btn schematic-fp-btn-secondary"
                         onClick={handleSelectSameSymbol}
-                        title={uiText('同じシンボルを持つ部品をすべて選択', 'Select all parts using this symbol')}
+                        title={uiText('ui.select_all_parts_using_this_symbol')}
                       >
-                        {uiText(`同シンボル全選択 (${sameSymbolCount})`, `Select same symbol (${sameSymbolCount})`)}
+                        {uiText('ui.select_same_symbol_0', sameSymbolCount)}
                       </button>
                     ) : null}
                   </>
@@ -381,9 +381,9 @@ export function FootprintMapModal(props: Props) {
 
             <div className="schematic-fp-split">
               {/* Left Pane: Footprint Libraries */}
-              <section className="schematic-fp-pane" aria-label={uiText('ライブラリ一覧', 'Footprint libraries')}>
+              <section className="schematic-fp-pane" aria-label={uiText('ui.footprint_libraries')}>
                 <div className="schematic-fp-pane-head">
-                  <span className="schematic-fp-pane-title">{uiText('ライブラリ', 'Libraries')}</span>
+                  <span className="schematic-fp-pane-title">{uiText('ui.libraries')}</span>
                   <span className="schematic-fp-pane-count">{footprintLibraries.length}</span>
                 </div>
                 <input
@@ -391,10 +391,10 @@ export function FootprintMapModal(props: Props) {
                   className="schematic-fp-pane-search"
                   value={libraryFilter}
                   onChange={(event) => setLibraryFilter(event.target.value)}
-                  placeholder={uiText('ライブラリ絞り込み', 'Filter libraries')}
-                  aria-label={uiText('ライブラリ絞り込み', 'Filter libraries')}
+                  placeholder={uiText('ui.filter_libraries')}
+                  aria-label={uiText('ui.filter_libraries')}
                 />
-                <div className="schematic-fp-pane-list" role="listbox" aria-label={uiText('ライブラリ', 'Libraries')}>
+                <div className="schematic-fp-pane-list" role="listbox" aria-label={uiText('ui.libraries')}>
                   <button
                     type="button"
                     role="option"
@@ -405,11 +405,11 @@ export function FootprintMapModal(props: Props) {
                       setFootprintQuery('');
                     }}
                   >
-                    <span className="schematic-fp-lib-name">{uiText('すべて', 'All libraries')}</span>
+                    <span className="schematic-fp-lib-name">{uiText('ui.all_libraries_2')}</span>
                     <span className="schematic-fp-lib-count">{footprintIndex.length}</span>
                   </button>
                   {indexLoading ? (
-                    <p className="schematic-fp-pane-empty">{uiText('読込中…', 'Loading…')}</p>
+                    <p className="schematic-fp-pane-empty">{uiText('ui.loading_2')}</p>
                   ) : indexError ? (
                     <p className="schematic-fp-pane-empty">{indexError}</p>
                   ) : (
@@ -438,16 +438,16 @@ export function FootprintMapModal(props: Props) {
               </section>
 
               {/* Center Pane: Schematic Components */}
-              <section className="schematic-fp-pane schematic-fp-pane-center" aria-label={uiText('コンポーネント一覧', 'Components')}>
+              <section className="schematic-fp-pane schematic-fp-pane-center" aria-label={uiText('ui.components')}>
                 <div className="schematic-fp-pane-head">
-                  <span className="schematic-fp-pane-title">{uiText('コンポーネント', 'Components')}</span>
+                  <span className="schematic-fp-pane-title">{uiText('ui.components_2')}</span>
                   <label className="schematic-fp-check">
                     <input
                       type="checkbox"
                       checked={props.showOnlyUnassigned}
                       onChange={(event) => props.onSetShowOnlyUnassigned(event.target.checked)}
                     />
-                    <span>{uiText(`未割当のみ (${props.unassignedCount})`, `Unassigned (${props.unassignedCount})`)}</span>
+                    <span>{uiText('ui.unassigned_0', props.unassignedCount)}</span>
                   </label>
                 </div>
                 <input
@@ -455,15 +455,15 @@ export function FootprintMapModal(props: Props) {
                   className="schematic-fp-pane-search"
                   value={componentQuery}
                   onChange={(event) => setComponentQuery(event.target.value)}
-                  placeholder={uiText('RefDes・Symbol・Footprint を検索', 'Search RefDes, symbol, or footprint')}
-                  aria-label={uiText('部品を検索', 'Search components')}
+                  placeholder={uiText('ui.search_refdes_symbol_or_footprint')}
+                  aria-label={uiText('ui.search_components')}
                 />
-                <div className="schematic-fp-pane-list" role="listbox" aria-label={uiText('コンポーネント', 'Components')}>
+                <div className="schematic-fp-pane-list" role="listbox" aria-label={uiText('ui.components_2')}>
                   {visibleComponentItems.length === 0 ? (
                     <p className="schematic-fp-pane-empty">
                       {props.visibleSymbolFootprintRows.length === 0
-                        ? uiText('未割当の部品はありません', 'No unassigned components')
-                        : uiText('一致する部品がありません', 'No matching components')}
+                        ? uiText('ui.no_unassigned_components')
+                        : uiText('ui.no_matching_components')}
                     </p>
                   ) : (
                     visibleComponentItems.map(({ row, currentSym, currentFp, isMissing, isChanged }) => {
@@ -480,14 +480,14 @@ export function FootprintMapModal(props: Props) {
                           <span className="schematic-fp-refdes">{row.refdes}</span>
                           <span className="schematic-fp-comp-meta">
                             <span className="schematic-fp-comp-fp" title={currentFp || UNASSIGNED}>
-                              {currentFp || uiText('（未割当）', '(unassigned)')}
+                              {currentFp || uiText('ui.unassigned')}
                             </span>
                             <span className="schematic-fp-comp-sym" title={currentSym}>
                               {currentSym || '—'}
                             </span>
                           </span>
                           <span className={`schematic-fp-status ${isChanged ? 'is-changed' : isMissing ? 'is-warning' : 'is-ok'}`}>
-                            {isChanged ? uiText('変更', 'Edit') : isMissing ? uiText('未', 'None') : 'OK'}
+                            {isChanged ? uiText('ui.edit_2') : isMissing ? uiText('ui.none_3') : 'OK'}
                           </span>
                         </button>
                       );
@@ -505,8 +505,8 @@ export function FootprintMapModal(props: Props) {
                         value={activeSelectedItems.length === 1 ? primaryItem.currentFp : ''}
                         placeholder={
                           activeSelectedItems.length === 1
-                            ? uiText('右の一覧から選択、または入力', 'Pick from right pane or type')
-                            : uiText(`${activeSelectedItems.length} 部品に一括入力 / 右欄から選択`, `Apply to ${activeSelectedItems.length} selected parts`)
+                            ? uiText('ui.pick_from_right_pane_or_type')
+                            : uiText('ui.apply_to_0_selected_parts', activeSelectedItems.length)
                         }
                         disabled={props.busy}
                         aria-label={`Footprint for ${primaryItem.row.refdes}`}
@@ -538,7 +538,7 @@ export function FootprintMapModal(props: Props) {
                               disabled={props.busy}
                               onClick={() => setSymbolPickerTargetId(primaryItem.row.componentId)}
                             >
-                              {uiText('選択…', 'Browse…')}
+                              {uiText('ui.browse')}
                             </button>
                           ) : null}
                         </div>
@@ -549,12 +549,12 @@ export function FootprintMapModal(props: Props) {
               </section>
 
               {/* Right Pane: Filtered Footprints */}
-              <section className="schematic-fp-pane" aria-label={uiText('フットプリント一覧', 'Footprints')}>
+              <section className="schematic-fp-pane" aria-label={uiText('ui.footprints_2')}>
                 <div className="schematic-fp-pane-head">
                   <span className="schematic-fp-pane-title">
                     {isGlobalFootprintSearch
-                      ? uiText('検索結果（全ライブラリ）', 'Search results')
-                      : selectedLibrary ?? uiText('全フットプリント', 'All footprints')}
+                      ? uiText('ui.search_results')
+                      : selectedLibrary ?? uiText('ui.all_footprints')}
                   </span>
                   <span className="schematic-fp-pane-count">{filteredFootprints.length}</span>
                 </div>
@@ -563,24 +563,21 @@ export function FootprintMapModal(props: Props) {
                   className="schematic-fp-pane-search"
                   value={footprintQuery}
                   onChange={(event) => setFootprintQuery(event.target.value)}
-                  placeholder={uiText('全ライブラリから検索（例: 0603, LQFP）', 'Search all footprints (e.g. 0603, LQFP)')}
-                  aria-label={uiText('フットプリントを検索', 'Search footprints')}
+                  placeholder={uiText('ui.search_all_footprints_e_g_0603_lqfp')}
+                  aria-label={uiText('ui.search_footprints')}
                 />
                 <div className="schematic-fp-pane-sub">
                   {activeSelectedItems.length > 0
-                    ? uiText(
-                        `クリックで ${activeSelectedItems.length === 1 ? primaryItem!.row.refdes : `${activeSelectedItems.length} 部品`} に割当（Ctrl/Shift 複数選択可）`,
-                        `Click to assign to ${activeSelectedItems.length === 1 ? primaryItem!.row.refdes : `${activeSelectedItems.length} parts`} (Ctrl/Shift multi-select)`,
-                      )
-                    : uiText('左の中央欄から部品を選択してください', 'Select a component from the center pane')}
+                    ? uiText('ui.click_to_assign_to_1_ctrl_shift', activeSelectedItems.length === 1 ? primaryItem!.row.refdes : uiText('ui.partCount', activeSelectedItems.length))
+                    : uiText('ui.select_a_component_from_the_center_pane')}
                 </div>
-                <div className="schematic-fp-pane-list" role="listbox" aria-label={uiText('フットプリント', 'Footprints')}>
+                <div className="schematic-fp-pane-list" role="listbox" aria-label={uiText('ui.footprints')}>
                   {indexLoading ? (
-                    <p className="schematic-fp-pane-empty">{uiText('フットプリントを読み込み中…', 'Loading footprints…')}</p>
+                    <p className="schematic-fp-pane-empty">{uiText('ui.loading_footprints')}</p>
                   ) : indexError ? (
                     <p className="schematic-fp-pane-empty">{indexError}</p>
                   ) : visibleFootprints.length === 0 ? (
-                    <p className="schematic-fp-pane-empty">{uiText('一致するフットプリントがありません', 'No matching footprints')}</p>
+                    <p className="schematic-fp-pane-empty">{uiText('ui.no_matching_footprints')}</p>
                   ) : (
                     <>
                       {visibleFootprints.map((entry) => {
@@ -605,10 +602,7 @@ export function FootprintMapModal(props: Props) {
                       })}
                       {filteredFootprints.length > visibleFootprints.length ? (
                         <p className="schematic-fp-pane-truncated">
-                          {uiText(
-                            `先頭 ${MAX_VISIBLE_FOOTPRINTS} 件を表示中（全 ${filteredFootprints.length} 件）。検索語やライブラリで絞り込んでください。`,
-                            `Showing first ${MAX_VISIBLE_FOOTPRINTS} of ${filteredFootprints.length}. Refine search or pick a library.`,
-                          )}
+                          {uiText('ui.showing_first_0_of_1_refine_search', MAX_VISIBLE_FOOTPRINTS, filteredFootprints.length)}
                         </p>
                       ) : null}
                     </>
@@ -631,15 +625,15 @@ export function FootprintMapModal(props: Props) {
             <div className="schematic-fp-footer">
               <span className="schematic-fp-footer-note">
                 {changedCount > 0
-                  ? uiText(`${changedCount} 件の未適用変更があります`, `${changedCount} unapplied changes`)
-                  : uiText('変更は「適用」で確定します', 'Click Apply to commit changes')}
+                  ? uiText('ui.0_unapplied_changes', changedCount)
+                  : uiText('ui.click_apply_to_commit_changes')}
               </span>
               <div className="schematic-fp-footer-actions">
                 <button type="button" className="schematic-fp-btn schematic-fp-btn-secondary" onClick={props.onClose}>
-                  {uiText('キャンセル', 'Cancel')}
+                  {uiText('ui.cancel')}
                 </button>
                 <button type="button" className="schematic-fp-btn" disabled={props.busy} onClick={props.onApply}>
-                  {uiText('適用', 'Apply')}
+                  {uiText('ui.apply')}
                 </button>
               </div>
             </div>
@@ -650,17 +644,17 @@ export function FootprintMapModal(props: Props) {
       <LibraryBrowserModal
         open={symbolPickerTargetId !== null}
         title={activeSymbolTarget
-          ? uiText(`${activeSymbolTarget.row.refdes} のシンボルを選択`, `Pick symbol for ${activeSymbolTarget.row.refdes}`)
-          : uiText('シンボルを選択', 'Pick symbol')}
-        noun={uiText('シンボル', 'Symbols')}
+          ? uiText('ui.pick_symbol_for_0', activeSymbolTarget.row.refdes)
+          : uiText('ui.pick_symbol')}
+        noun={uiText('ui.symbols')}
         categories={symbolCategories}
         loading={props.symbolIndexState === 'loading' && (props.symbolIndex?.length ?? 0) === 0}
-        loadError={props.symbolIndexState === 'error' ? uiText('シンボルライブラリを読み込めませんでした', 'Could not load symbol library') : null}
+        loadError={props.symbolIndexState === 'error' ? uiText('ui.could_not_load_symbol_library') : null}
         columns={symbolColumns}
         rowKey={(row) => row.key}
         rowText={(row) => `${row.key} ${row.name} ${row.reference} ${row.library}`}
         search={searchSymbolsFn}
-        searchPlaceholder={uiText('シンボルを検索（例: STM32, LDO, C_Small）', 'Search symbols (e.g. STM32, LDO, C_Small)')}
+        searchPlaceholder={uiText('ui.search_symbols_e_g_stm32_ldo_c')}
         currentKey={activeSymbolTarget?.currentSym ?? null}
         onPick={(row) => {
           if (symbolPickerTargetId) {

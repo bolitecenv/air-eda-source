@@ -392,7 +392,7 @@ function SharedDetail({
                       invalidateComponentIndex();
                       invalidateFootprintIndex();
                       setInstall(undefined);
-                      setNotice(t(`このPCに v${row.version} を取り込みました。`, `Imported v${row.version} to this computer.`));
+                      setNotice(t('ui.imported_v_0_to_this_computer', row.version));
                     })
                   }
                 >
@@ -453,7 +453,7 @@ function SharedDetail({
                       jsonRequest('POST', { entry: row.entry, version: row.version, expected: current }),
                     );
                     setCurrent(row.version);
-                    setNotice(t(`プロジェクトに v${row.version} を採用しました。`, `This project now uses v${row.version}.`));
+                    setNotice(t('ui.this_project_now_uses_v_0', row.version));
                   })
                 }
               >

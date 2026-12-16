@@ -107,7 +107,7 @@ function InterfaceMap({
             checked={rails}
             onChange={(e) => showRails(e.target.checked)}
           />{" "}
-          {t("電源・GND を含む", "Include power and ground")}
+          {t('ui.include_power_and_ground')}
         </label>
       </header>
       {edges.length ? (
@@ -221,7 +221,7 @@ function InterfaceMap({
                     {e.groups.length === 1
                       ? family.slice(0, 19)
                       : e.groups[0][1] === 1
-                        ? t("複数信号", "Mixed signals")
+                        ? t('ui.mixed_signals')
                         : e.groups.length === 2 && e.groups[1][1] > 1
                           ? (family + " · " + e.groups[1][0]).slice(0, 19)
                           : family.slice(0, 13) + " + " + (e.groups.length - 1)}
@@ -247,7 +247,7 @@ function InterfaceMap({
             </summary>
             <div>
               <button onClick={() => choose(chosen.b.id)}>
-                {t("このモジュールを中心に表示", "Center this module")}
+                {t('ui.center_this_module')}
               </button>
             </div>
             {[...chosen.nets].map(([net, family]) => (
@@ -258,7 +258,7 @@ function InterfaceMap({
           </details>
         </>
       ) : (
-        <p>{t("対象の接続なし", "No matching connections")}</p>
+        <p>{t('ui.no_matching_connections')}</p>
       )}
     </div>
   );
@@ -386,10 +386,7 @@ export function SmartLayout(props: Props) {
       const res = await fetch(path);
       if (!res.ok)
         throw Error(
-          t(
-            "保存済み。再読み込みしてください。",
-            "Saved. Reload to see changes.",
-          ),
+          t('ui.saved_reload_to_see_changes'),
         );
       await props.onSymbolUnitsApplied(await res.json());
       props.close();
@@ -407,7 +404,7 @@ export function SmartLayout(props: Props) {
     <dialog
       ref={ref}
       className="smart-layout"
-      aria-label={t("回路図を整理", "Organize schematic")}
+      aria-label={t('ui.organize_schematic')}
       onCancel={(e) => {
         e.preventDefault();
         if (!pending) props.close();
@@ -415,10 +412,10 @@ export function SmartLayout(props: Props) {
       onKeyDown={(e) => e.stopPropagation()}
     >
       <header>
-        <strong>{t("回路図を整理", "Organize schematic")}</strong>
+        <strong>{t('ui.organize_schematic')}</strong>
         {report && (
           <select
-            aria-label={t("シート", "Sheet")}
+            aria-label={t('ui.sheet_2')}
             value={sheet?.id}
             onChange={(e) => {
               setSelected("");
@@ -443,7 +440,7 @@ export function SmartLayout(props: Props) {
         <button
           disabled={pending}
           onClick={props.close}
-          aria-label={t("閉じる", "Close")}
+          aria-label={t('ui.close')}
         >
           ×
         </button>
@@ -451,17 +448,17 @@ export function SmartLayout(props: Props) {
       {error ? (
         <p role="alert">{describeError(error)}</p>
       ) : !sheet ? (
-        <p>{t("配置と接続を検査中…", "Checking layout and connectivity…")}</p>
+        <p>{t('ui.checking_layout_and_connectivity')}</p>
       ) : (
         <main>
           <div className="smart-plan">
             {block && (
               <div className="smart-tabs">
                 <button aria-pressed={!map} onClick={() => setMap(false)}>
-                  {t("配置比較", "Compare")}
+                  {t('ui.compare')}
                 </button>
                 <button aria-pressed={map} onClick={() => setMap(true)}>
-                  {t("接続図", "Interfaces")}
+                  {t('ui.interfaces')}
                 </button>
               </div>
             )}
@@ -476,7 +473,7 @@ export function SmartLayout(props: Props) {
               <>
                 {sheet.skipped ? (
                   <p>
-                    {t("配置を維持", "Preserving layout")} · {sheet.skipped==="no safe wire improvement"?t('安全に短縮できる配線なし','No safe wire improvement'):sheet.skipped}
+                    {t('ui.preserving_layout')} · {sheet.skipped==="no safe wire improvement"?t('ui.no_safe_wire_improvement'):sheet.skipped}
                   </p>
                 ) : null}
                 <div className="smart-compare">
@@ -485,7 +482,7 @@ export function SmartLayout(props: Props) {
                       d && (
                         <section key={i}>
                           <h3>
-                            {i ? t("整理後", "Proposed") : t("現在", "Current")}{" "}
+                            {i ? t('ui.proposed') : t('ui.current')}{" "}
                             <span>{d.page?.name}</span>
                           </h3>
                           <DiagramView
@@ -495,8 +492,8 @@ export function SmartLayout(props: Props) {
                             choose={setSelected}
                           />
                           <small>
-                            {t("重なり", "Overlaps")} {d.overlaps}　
-                            {t("用紙外", "Outside")} {d.outside}
+                            {t('ui.overlaps')} {d.overlaps}　
+                            {t('ui.outside')} {d.outside}
                           </small>
                         </section>
                       ),
@@ -504,14 +501,14 @@ export function SmartLayout(props: Props) {
                 </div>
                 {sheet.routing_before && sheet.routing_after && (
                   <p>
-                    {t('配線長（図面単位）','Wire length (sheet units)')} {sheet.routing_before.length} → {sheet.routing_after.length}　
-                    {t('頂点','Vertices')} {sheet.routing_before.vertices} → {sheet.routing_after.vertices}　
-                    {t('交差','Crossings')} {sheet.routing_before.crossings} → {sheet.routing_after.crossings}
+                    {t('ui.wire_length_sheet_units')} {sheet.routing_before.length} → {sheet.routing_after.length}　
+                    {t('ui.vertices')} {sheet.routing_before.vertices} → {sheet.routing_after.vertices}　
+                    {t('ui.crossings')} {sheet.routing_before.crossings} → {sheet.routing_after.crossings}
                   </p>
                 )}
                 {sheet.after && sheet.before.area > 0 && (
                   <p>
-                    {t("部品とモジュールの面積", "Component and module area")}　
+                    {t('ui.component_and_module_area')}　
                     <b>
                       {Math.round(
                         100 * (sheet.after.area / sheet.before.area - 1),
@@ -580,14 +577,11 @@ export function SmartLayout(props: Props) {
         <span>
           {report &&
             (report.safe
-              ? t("接続・PCB 一致", "Connectivity and PCB match")
-              : t(
-                  "検査不合格または対象なし",
-                  "Check failed or no eligible sheets",
-                ))}
+              ? t('ui.connectivity_and_pcb_match')
+              : t('ui.check_failed_or_no_eligible_sheets'))}
         </span>
         <button disabled={pending} onClick={props.close}>
-          {t("閉じる", "Close")}
+          {t('ui.close')}
         </button>
         <button
           className="smart-apply"
@@ -595,11 +589,8 @@ export function SmartLayout(props: Props) {
           onClick={apply}
         >
           {pending
-            ? t("適用中…", "Saving…")
-            : t(
-                `${report?.count ?? 0} シートに適用`,
-                `Apply to ${report?.count ?? 0} sheets`,
-              )}
+            ? t('ui.saving_2')
+            : t('ui.apply_to_0_sheets', report?.count ?? 0)}
         </button>
       </footer>
     </dialog>

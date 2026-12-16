@@ -1,3 +1,4 @@
+import { localized, localText } from './common/catalog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type Language, useLanguage, useText } from './common/language';
 import { Modal } from './common/Modal';
@@ -20,26 +21,26 @@ type TimelineItem = {
   order: number;
 };
 
-const statuses: Record<string, { ja: string; en: string }> = {
-  running: { ja: '作業中', en: 'Running' },
-  completed: { ja: '完了', en: 'Completed' },
-  stopped: { ja: '停止', en: 'Stopped' },
-  failed: { ja: '失敗', en: 'Failed' },
-  interrupted: { ja: '中断', en: 'Interrupted' },
+const statuses: Record<string, Record<Language, string>> = {
+  running: localized('ui.running'),
+  completed: localized('ui.completed'),
+  stopped: localized('ui.stopped'),
+  failed: localized('ui.failed'),
+  interrupted: localized('ui.interrupted'),
 };
-const kinds: Record<string, { ja: string; en: string }> = {
-  part: { ja: '基板部品', en: 'Board parts' },
-  component: { ja: '回路部品', en: 'Schematic parts' },
-  trace: { ja: '配線', en: 'Traces' },
-  via: { ja: 'ビア', en: 'Vias' },
-  zone: { ja: '銅箔面', en: 'Copper zones' },
-  outline: { ja: '基板外形', en: 'Board outline' },
+const kinds: Record<string, Record<Language, string>> = {
+  part: localized('ui.board_parts'),
+  component: localized('ui.schematic_parts'),
+  trace: localized('ui.traces'),
+  via: localized('ui.vias'),
+  zone: localized('ui.copper_zones'),
+  outline: localized('ui.board_outline'),
 };
 
 function describe(summary: Summary, language: Language) {
   const counts = Object.entries(summary.counts).map(([kind, count]) => `${kinds[kind]?.[language] ?? kind} ${count}`);
-  if (counts.length) return counts.join(language === 'en' ? ', ' : '、');
-  return language === 'en' ? 'Updated connections, layout, or settings' : '接続・配置・設定を変更';
+  if (counts.length) return counts.join(localText(language, 'ui.value_3'));
+  return localText(language, 'ui.updated_connections_layout_or_settings');
 }
 
 const RUN_GAP_SECONDS = 120;
@@ -278,11 +279,11 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         status: 'stopped',
-        detail: uiText('停止しました。反映済みの変更は保存されています。', 'Stopped. Applied changes have been saved.'),
+        detail: uiText('ui.stopped_applied_changes_have_been_saved'),
       }),
     }));
     await load();
-    setNotice(uiText('停止しました。反映済みの変更は残しています。', 'Stopped. Applied changes were kept.'));
+    setNotice(uiText('ui.stopped_applied_changes_were_kept'));
   }
   async function review(target: RecoveryTarget) {
     setPreview(null);
@@ -306,7 +307,7 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
     setSelectedKey(null);
     await onProjectChanged();
     await load();
-    setNotice(uiText('復元しました。復元前の状態も履歴に残しています。', 'Restored. The previous state was also kept in history.'));
+    setNotice(uiText('ui.restored_the_previous_state_was_also_kept'));
   }
   async function older() {
     if (!ledger?.next_before) return;
@@ -352,9 +353,9 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
   const sourceLabel = (source: string) => source === 'ai'
     ? 'AI'
     : source === 'user'
-      ? uiText('手動', 'Manual')
+      ? uiText('ui.manual')
       : source === 'system'
-        ? uiText('自動', 'Auto')
+        ? uiText('ui.auto')
         : 'API';
   const clock = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -362,12 +363,12 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
   const selectedSummary = selectedItem ? runSummary(selectedItem.entries) : null;
 
   const syncStatusLabel = running.length
-    ? uiText('AI作業中', 'AI working')
+    ? uiText('ui.ai_working')
     : connected
-      ? uiText('同期中', 'Synced')
+      ? uiText('ui.synced')
       : polling
-        ? uiText('同期中（定期確認）', 'Synced (polling)')
-        : uiText('再接続中', 'Reconnecting');
+        ? uiText('ui.synced_polling')
+        : uiText('ui.reconnecting');
 
   return (
     <>
@@ -376,7 +377,7 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
       id="project-activity-panel"
       hidden={!expanded}
       className={`project-activity project-activity-timeline ${expanded ? '' : 'project-activity-collapsed'}`}
-      aria-label={uiText('作業履歴', 'Activity history')}
+      aria-label={uiText('ui.activity_history')}
     >
       {expanded ? (
         <>
@@ -387,15 +388,15 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
               role="status"
               aria-label={syncStatusLabel}
             />
-            <span className="activity-bar-title">{uiText('履歴', 'History')}</span>
+            <span className="activity-bar-title">{uiText('ui.history')}</span>
             <span className="activity-bar-count">{timelineItems.length}</span>
             {ledger?.next_before ? (
               <button
                 type="button"
                 className="activity-older-btn"
                 disabled={busy}
-                title={uiText('以前の変更を読み込む', 'Load earlier changes')}
-                aria-label={uiText('以前の変更を読み込む', 'Load earlier changes')}
+                title={uiText('ui.load_earlier_changes')}
+                aria-label={uiText('ui.load_earlier_changes')}
                 onClick={() => void run(older)}
               >
                 «
@@ -407,12 +408,12 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
             ref={trackRef}
             className="activity-timeline-track"
             role="list"
-            aria-label={uiText('作業履歴タイムライン', 'Activity timeline')}
+            aria-label={uiText('ui.activity_timeline')}
           >
             {!ledger ? (
-              <span className="activity-track-empty">{uiText('履歴を読み込み中…', 'Loading history…')}</span>
+              <span className="activity-track-empty">{uiText('ui.loading_history')}</span>
             ) : timelineItems.length === 0 ? (
-              <span className="activity-track-empty">{uiText('編集するとここにアイコンで履歴が並びます', 'Edits will appear here as timeline icons')}</span>
+              <span className="activity-track-empty">{uiText('ui.edits_will_appear_here_as_timeline_icons')}</span>
             ) : (
               <>
                 <span className="activity-rail-line" aria-hidden="true" />
@@ -420,7 +421,7 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
                   const summary = runSummary(item.entries);
                   const kind = primaryKind(item, summary);
                   const newest = item.entries[0];
-                  const title = item.group ? item.group.title : newest?.title ?? uiText('編集', 'Edit');
+                  const title = item.group ? item.group.title : newest?.title ?? uiText('ui.edit');
                   const time = item.group ? clock(item.group.updated_at) : newest ? clock(newest.created_at) : '';
                   const isSelected = selectedKey === item.key;
                   const countBadge = item.entries.length > 1 ? item.entries.length : null;
@@ -449,7 +450,7 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
                     </button>
                   );
                 })}
-                <span className="activity-end-marker" title={uiText('現在の最新状態', 'Current latest state')} aria-hidden="true" />
+                <span className="activity-end-marker" title={uiText('ui.current_latest_state')} aria-hidden="true" />
               </>
             )}
           </div>
@@ -461,20 +462,20 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
               type="button"
               className={`activity-icon-btn ${follow ? 'is-active' : ''}`}
               aria-pressed={follow}
-              title={follow ? uiText('AIの変更箇所を追従中（クリックで解除）', 'Following AI changes (click to stop)') : uiText('AIの変更箇所を追従', 'Follow AI changes')}
+              title={follow ? uiText('ui.following_ai_changes_click_to_stop') : uiText('ui.follow_ai_changes')}
               onClick={() => setFollow((v) => !v)}
             >
               <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
                 <circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" strokeWidth="1.5" />
                 <circle cx="8" cy="8" r="1.8" fill="currentColor" />
               </svg>
-              <span>{uiText('追従', 'Follow')}</span>
+              <span>{uiText('ui.follow')}</span>
             </button>
             <button
               type="button"
               className="activity-icon-btn activity-close-btn"
-              aria-label={uiText('作業履歴を閉じる', 'Close activity history')}
-              title={uiText('作業履歴を閉じる', 'Close activity history')}
+              aria-label={uiText('ui.close_activity_history')}
+              title={uiText('ui.close_activity_history')}
               onClick={() => { setSelectedKey(null); onExpandedChange(false); }}
             >
               ✕
@@ -482,7 +483,7 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
           </div>
 
           {selectedItem && selectedSummary ? (
-            <div className="activity-popover" role="dialog" aria-label={uiText('作業履歴の詳細', 'Activity details')}>
+            <div className="activity-popover" role="dialog" aria-label={uiText('ui.activity_details')}>
               <div className="activity-popover-head">
                 <span className={`activity-popover-icon activity-kind-${primaryKind(selectedItem, selectedSummary)}`}>
                   <TimelineIcon kind={primaryKind(selectedItem, selectedSummary)} />
@@ -510,7 +511,7 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
                     ) : null}
                   </div>
                 </div>
-                <button type="button" className="activity-popover-close" aria-label={uiText('詳細を閉じる', 'Close details')} onClick={() => setSelectedKey(null)}>✕</button>
+                <button type="button" className="activity-popover-close" aria-label={uiText('ui.close_details')} onClick={() => setSelectedKey(null)}>✕</button>
               </div>
 
               {selectedItem.group?.detail ? <p className="activity-detail">{selectedItem.group.detail}</p> : null}
@@ -519,18 +520,18 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
               <div className="activity-popover-actions">
                 {selectedSummary.targets.some((t) => !t.removed && ['part', 'component', 'trace', 'via'].includes(t.kind)) ? (
                   <button type="button" onClick={() => onFocus(selectedSummary.targets.filter((t) => !t.removed))}>
-                    {uiText('変更箇所を見る', 'Focus changes')}
+                    {uiText('ui.focus_changes')}
                   </button>
                 ) : null}
                 {selectedItem.group ? (
                   <>
                     {selectedItem.group.status === 'running' ? (
                       <button type="button" disabled={readOnly || busy} onClick={() => void run(() => stop(selectedItem.group!))}>
-                        {uiText('停止', 'Stop')}
+                        {uiText('ui.stop')}
                       </button>
                     ) : null}
                     <button type="button" disabled={readOnly || busy} onClick={() => void run(() => review({ activity_id: selectedItem.group!.id, position: 'before' }))}>
-                      {uiText('作業開始前へ戻す', 'Restore before start')}
+                      {uiText('ui.restore_before_start')}
                     </button>
                   </>
                 ) : selectedItem.entries.length > 0 ? (
@@ -540,20 +541,20 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
                       disabled={readOnly || busy}
                       onClick={() => void run(() => review({ entry_id: selectedItem.entries[selectedItem.entries.length - 1].seq, position: 'before' }))}
                     >
-                      {uiText('この変更の前へ', 'Before this change')}
+                      {uiText('ui.before_this_change')}
                     </button>
                     <button
                       type="button"
                       disabled={readOnly || busy}
                       onClick={() => void run(() => review({ entry_id: selectedItem.entries[0].seq, position: 'after' }))}
                     >
-                      {uiText('反映後へ', 'After applied')}
+                      {uiText('ui.after_applied')}
                     </button>
                   </>
                 ) : null}
                 {selectedItem.entries.length > 1 ? (
                   <button type="button" aria-expanded={showSubEntries} onClick={() => setShowSubEntries((v) => !v)}>
-                    {showSubEntries ? uiText('内訳を閉じる', 'Hide breakdown') : uiText(`内訳 (${selectedItem.entries.length})`, `Details (${selectedItem.entries.length})`)}
+                    {showSubEntries ? uiText('ui.hide_breakdown') : uiText('ui.details_0', selectedItem.entries.length)}
                   </button>
                 ) : null}
               </div>
@@ -569,10 +570,10 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
                       <p className="activity-counts">{describe(entry.summary, language)}</p>
                       <div className="activity-entry-actions">
                         {entry.summary.targets.some((t) => !t.removed && ['part', 'component', 'trace', 'via'].includes(t.kind)) ? (
-                          <button type="button" onClick={() => onFocus(entry.summary.targets.filter((t) => !t.removed))}>{uiText('変更箇所', 'Focus')}</button>
+                          <button type="button" onClick={() => onFocus(entry.summary.targets.filter((t) => !t.removed))}>{uiText('ui.focus')}</button>
                         ) : null}
-                        <button type="button" disabled={readOnly || busy} onClick={() => void run(() => review({ entry_id: entry.seq, position: 'before' }))}>{uiText('前へ', 'Before')}</button>
-                        <button type="button" disabled={readOnly || busy} onClick={() => void run(() => review({ entry_id: entry.seq, position: 'after' }))}>{uiText('後へ', 'After')}</button>
+                        <button type="button" disabled={readOnly || busy} onClick={() => void run(() => review({ entry_id: entry.seq, position: 'before' }))}>{uiText('ui.before')}</button>
+                        <button type="button" disabled={readOnly || busy} onClick={() => void run(() => review({ entry_id: entry.seq, position: 'after' }))}>{uiText('ui.after')}</button>
                       </div>
                     </li>
                   ))}
@@ -584,33 +585,24 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
       ) : null}
 
       {preview ? (
-        <Modal title={uiText('戻す範囲を確認', 'Confirm restore scope')} onClose={() => { if (!busy) setPreview(null); }} className="activity-restore-dialog">
+        <Modal title={uiText('ui.confirm_restore_scope')} onClose={() => { if (!busy) setPreview(null); }} className="activity-restore-dialog">
           <div className="activity-restore-content">
             <h4>
-              {uiText(
-                `${preview.title}の${preview.target.position === 'before' ? '開始前' : '反映後'}へ戻します`,
-                `Restore to ${preview.target.position === 'before' ? 'before' : 'after'} "${preview.title}"`,
-              )}
+              {uiText('ui.restore_to_2_0', preview.title, uiText(preview.target.position === 'before' ? 'ui.beforeChange' : 'ui.afterChange'))}
             </h4>
             <p>{describe(preview.summary, language)}</p>
             <p>
-              {uiText(
-                `この時点から後の変更 ${preview.later_change_count} 件をまとめて戻します。`,
-                `This will revert ${preview.later_change_count} subsequent change(s) from this point.`,
-              )}
+              {uiText('ui.this_will_revert_0_subsequent_change_s', preview.later_change_count)}
             </p>
             {preview.manual_change_count > 0 ? (
               <p className="activity-manual-warning">
-                {uiText(
-                  `手動・APIによる変更 ${preview.manual_change_count} 件も戻す範囲に含まれます。`,
-                  `${preview.manual_change_count} manual/API change(s) are also included in this restore.`,
-                )}
+                {uiText('ui.0_manual_api_change_s_are_also', preview.manual_change_count)}
               </p>
             ) : null}
-            <p>{uiText('実行中のAI作業は停止します。現在の状態も履歴に残るため、復元をやり直せます。', 'Running AI tasks will be stopped. The current state remains in history so you can undo the restore.')}</p>
+            <p>{uiText('ui.running_ai_tasks_will_be_stopped_the')}</p>
             <div className="actions">
-              <button type="button" disabled={readOnly || busy} onClick={() => void run(restore)}>{uiText('この状態へ戻す', 'Restore this state')}</button>
-              <button type="button" disabled={busy} onClick={() => setPreview(null)}>{uiText('キャンセル', 'Cancel')}</button>
+              <button type="button" disabled={readOnly || busy} onClick={() => void run(restore)}>{uiText('ui.restore_this_state')}</button>
+              <button type="button" disabled={busy} onClick={() => setPreview(null)}>{uiText('ui.cancel')}</button>
             </div>
           </div>
         </Modal>
@@ -622,11 +614,11 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
         className="activity-reopen-pill"
         aria-controls="project-activity-panel"
         aria-expanded={false}
-        title={uiText('作業履歴タイムラインを表示', 'Show activity timeline')}
+        title={uiText('ui.show_activity_timeline')}
         onClick={() => onExpandedChange(true)}
       >
         <WorkspaceIcon name="history" size={14} />
-        <span>{uiText('履歴', 'History')}</span>
+        <span>{uiText('ui.history')}</span>
       </button>
     ) : null}
     </>

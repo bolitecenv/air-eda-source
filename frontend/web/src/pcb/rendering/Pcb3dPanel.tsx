@@ -24,15 +24,13 @@ export function Pcb3dPanel(props: Omit<ComponentProps<typeof Viewer>, 'onFirstFr
   }, []);
 
   return <ViewerBoundary fallback={<div className="pcb-3d-loading" role="alert">
-    {text('3D表示を開始できませんでした。2Dに戻って再度お試しください。',
-      'Could not start the 3D viewer. Switch to 2D and try again.')}
+    {text('ui.could_not_start_the_3d_viewer_switch')}
   </div>}>
     <div className="pcb-3d-panel">
       {!ready && <div className="pcb-3d-loading" role="status">
         <span className="pcb-3d-spinner" aria-hidden="true" />
-        {text('3D表示を準備中…', 'Preparing 3D view…')}
-        <small>{text(`部品 ${props.parts.length} 個・ビア ${props.vias.length.toLocaleString('ja-JP')} 段`,
-          `${props.parts.length} parts · ${props.vias.length.toLocaleString('en-US')} vias`)}</small>
+        {text('ui.preparing_3d_view')}
+        <small>{text('ui.0_parts_2_vias', props.parts.length, props.vias.length.toLocaleString('ja-JP'), props.vias.length.toLocaleString('en-US'))}</small>
       </div>}
       {start && <Suspense fallback={null}>
         <Viewer {...props} onFirstFrame={setReady} />

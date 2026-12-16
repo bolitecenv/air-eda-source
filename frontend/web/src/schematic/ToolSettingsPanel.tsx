@@ -41,28 +41,28 @@ export function ToolSettingsPanel(props: Props) {
   const labelText = useLabel();
   const uiText = useText();
   const TOOL_TITLES: Record<ToolMode, string> = {
-    select: uiText('選択', 'Select'),
-    move: uiText('移動', 'Move'),
-    wire: uiText('配線', 'Wire'),
-    label: uiText('ネットラベル', 'Net Label'),
-    hierlabel: uiText('階層ラベル', 'Hierarchical Label'),
-    noconnect: uiText('未接続', 'No Connect'),
-    rect: uiText('矩形', 'Rectangle'),
-    text: uiText('文字', 'Text'),
-    module: uiText('モジュール配置', 'Module Sheet'),
-    delete: uiText('削除', 'Delete'),
+    select: uiText('ui.select'),
+    move: uiText('ui.move'),
+    wire: uiText('ui.wire'),
+    label: uiText('ui.net_label_2'),
+    hierlabel: uiText('ui.hierarchical_label_2'),
+    noconnect: uiText('ui.no_connect'),
+    rect: uiText('ui.rectangle'),
+    text: uiText('ui.text_2'),
+    module: uiText('ui.module_sheet'),
+    delete: uiText('ui.delete'),
   };
   const TOOL_HINTS: Record<ToolMode, string> = {
-    select: uiText('ドラッグで範囲選択。オブジェクトを選ぶとここに設定が出ます。', 'Drag to select an area. Select an object to see its settings here.'),
-    move: uiText('シンボルや選択グループをドラッグ、または選択中に M キーでまとめて移動します（クリックで確定、Esc で取消）。', 'Drag a symbol or selection, or press M with a selection to move it together (click to place, Esc to cancel).'),
-    wire: uiText('ピンからピンへクリックで結線。階層ラベルをクリックするとそれとピンをつなげます。ダブルクリックで終了、Esc で取消。', 'Click pins to wire them, or click a hierarchical label to connect it to a pin. Double-click to finish or press Esc to cancel.'),
-    label: uiText('ピンの近くをクリックしてネット名を付けます。', 'Click near a pin to name its net.'),
-    hierlabel: uiText('シートをクリックした位置に置きます。丸く光ったピンにつながります。Esc で取消。', 'Click the sheet to place the port. It connects to the highlighted pin. Press Esc to cancel.'),
-    noconnect: uiText('未使用のピンをクリックして × を付けます。もう一度クリックで外します。× のピンはデザインチェックで未接続として警告されません。', 'Click an unused pin to toggle its no-connect mark. Marked pins are excluded from unconnected-pin warnings.'),
-    rect: uiText('ドラッグで枠を描きます。回路には影響しません。', 'Drag to draw an annotation box.'),
-    text: uiText('クリックした位置に注記を書きます。回路には影響しません。', 'Click to place a text annotation.'),
-    module: uiText('シート上をドラッグして緑枠を描くと、モジュール名を入力して作成・移動できます。', 'Drag a green box on the sheet to create a module and open its schematic.'),
-    delete: uiText('クリックしたシンボル・配線を削除します。', 'Click a symbol or wire to delete it.'),
+    select: uiText('ui.drag_to_select_an_area_select_an'),
+    move: uiText('ui.drag_a_symbol_or_selection_or_press'),
+    wire: uiText('ui.click_pins_to_wire_them_or_click'),
+    label: uiText('ui.click_near_a_pin_to_name_its'),
+    hierlabel: uiText('ui.click_the_sheet_to_place_the_port'),
+    noconnect: uiText('ui.click_an_unused_pin_to_toggle_its'),
+    rect: uiText('ui.drag_to_draw_an_annotation_box'),
+    text: uiText('ui.click_to_place_a_text_annotation'),
+    module: uiText('ui.drag_a_green_box_on_the_sheet'),
+    delete: uiText('ui.click_a_symbol_or_wire_to_delete'),
   };
   const selected = props.selectedAnnotation;
   // A selected object wins over the tool: the values shown are its own, so
@@ -85,25 +85,25 @@ export function ToolSettingsPanel(props: Props) {
   }
 
   return (
-    <aside className="schematic-tool-panel" aria-label={uiText('ツール設定', 'Tool settings')}>
+    <aside className="schematic-tool-panel" aria-label={uiText('ui.tool_settings')}>
       <h4>
         {editingSelection
-          ? section === 'rect' ? uiText('矩形', 'Rectangle') : section === 'netlabel' ? uiText('ネットラベル', 'Net Label') : uiText('文字', 'Text')
+          ? section === 'rect' ? uiText('ui.rectangle') : section === 'netlabel' ? uiText('ui.net_label_2') : uiText('ui.text_2')
           : TOOL_TITLES[props.toolMode]}
       </h4>
       <p className="schematic-tool-panel-scope">
-        {editingSelection ? uiText('選択中のオブジェクトを編集', 'Edit selection') : uiText('次に描くものの既定値', 'Defaults for new objects')}
+        {editingSelection ? uiText('ui.edit_selection') : uiText('ui.defaults_for_new_objects')}
       </p>
 
       {section === 'rect' ? (
         <div className="schematic-tool-panel-body">
           <div className="schematic-tool-field">
-            <span className="schematic-tool-field-label">{uiText('線種', 'Line style')}</span>
+            <span className="schematic-tool-field-label">{uiText('ui.line_style')}</span>
             <div className="schematic-tool-choice">
               {(
                 [
-                  { value: 'solid', label: uiText('実線', 'Solid'), dash: 'none' },
-                  { value: 'dashed', label: uiText('点線', 'Dashed'), dash: '5 4' },
+                  { value: 'solid', label: uiText('ui.solid'), dash: 'none' },
+                  { value: 'dashed', label: uiText('ui.dashed'), dash: '5 4' },
                 ] as const
               ).map((option) => (
                 <button
@@ -133,7 +133,7 @@ export function ToolSettingsPanel(props: Props) {
 
           <div className="schematic-tool-field">
             <label className="schematic-tool-field-label" htmlFor="schematic-rect-width">
-              {uiText('線幅', 'Line width')}
+              {uiText('ui.line_width')}
             </label>
             <div className="schematic-tool-inline">
               <input
@@ -165,7 +165,7 @@ export function ToolSettingsPanel(props: Props) {
             </div>
           </div>
 
-          <svg viewBox="0 0 160 64" className="schematic-tool-preview" role="img" aria-label={uiText('プレビュー', 'Preview')}>
+          <svg viewBox="0 0 160 64" className="schematic-tool-preview" role="img" aria-label={uiText('ui.preview')}>
             <rect
               x="12"
               y="10"
@@ -184,7 +184,7 @@ export function ToolSettingsPanel(props: Props) {
         <div className="schematic-tool-panel-body">
           <div className="schematic-tool-field">
             <label className="schematic-tool-field-label" htmlFor="schematic-text-size">
-              {uiText('文字サイズ', 'Text size')}
+              {uiText('ui.text_size')}
             </label>
             <div className="schematic-tool-inline">
               <input
@@ -214,7 +214,7 @@ export function ToolSettingsPanel(props: Props) {
             </div>
           </div>
 
-          <svg viewBox="0 0 160 64" className="schematic-tool-preview" role="img" aria-label={uiText('プレビュー', 'Preview')}>
+          <svg viewBox="0 0 160 64" className="schematic-tool-preview" role="img" aria-label={uiText('ui.preview')}>
             <text x="12" y="40" fontSize={textStyle.fontSize} fill="#475569">
               {labelText('note')}
             </text>
@@ -225,11 +225,11 @@ export function ToolSettingsPanel(props: Props) {
       {section === 'netlabel' && label ? (
         <div className="schematic-tool-panel-body">
           <div className="schematic-tool-field">
-            <span className="schematic-tool-field-label">{uiText('向き', 'Orientation')}</span>
+            <span className="schematic-tool-field-label">{uiText('ui.orientation')}</span>
             <div className="schematic-tool-choice">
               {([
-                { mirrored: false, text: uiText('右向き', 'Right'), arrow: 'M4 6 H28 M22 2 L28 6 L22 10' },
-                { mirrored: true, text: uiText('左向き', 'Left'), arrow: 'M36 6 H12 M18 2 L12 6 L18 10' },
+                { mirrored: false, text: uiText('ui.right'), arrow: 'M4 6 H28 M22 2 L28 6 L22 10' },
+                { mirrored: true, text: uiText('ui.left'), arrow: 'M36 6 H12 M18 2 L12 6 L18 10' },
               ] as const).map((option) => (
                 <button
                   key={option.text}
@@ -249,7 +249,7 @@ export function ToolSettingsPanel(props: Props) {
               ))}
             </div>
           </div>
-          <p className="schematic-tool-panel-hint">{uiText('X キーでも左右反転できます。接続点は動きません。', 'Press X to mirror the label while keeping its connection point in place.')}</p>
+          <p className="schematic-tool-panel-hint">{uiText('ui.press_x_to_mirror_the_label_while')}</p>
         </div>
       ) : null}
 

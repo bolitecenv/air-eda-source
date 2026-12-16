@@ -786,12 +786,12 @@ export function SchematicWorkspace(props: Props) {
   });
 
   const selectionFilterRows: Array<{ key: keyof SchematicSelectionFilter; label: string }> = [
-    { key: 'components', label: uiText('部品', 'Components') },
-    { key: 'instances', label: uiText('モジュール', 'Module instances') },
-    { key: 'labels', label: uiText('ラベル', 'Labels') },
-    { key: 'annotations', label: uiText('注記', 'Annotations') },
-    { key: 'wires', label: uiText('配線', 'Wires') },
-    { key: 'pins', label: uiText('ピン', 'Pins') },
+    { key: 'components', label: uiText('ui.components_3') },
+    { key: 'instances', label: uiText('ui.module_instances') },
+    { key: 'labels', label: uiText('ui.labels') },
+    { key: 'annotations', label: uiText('ui.annotations') },
+    { key: 'wires', label: uiText('ui.wires') },
+    { key: 'pins', label: uiText('ui.pins') },
   ];
   const selectionFilterValues = Object.values(selectionFilter);
   const allSelectable = selectionFilterValues.every(Boolean);
@@ -855,7 +855,7 @@ export function SchematicWorkspace(props: Props) {
         staleValueFixes={props.staleValueFixes}
       />
       <div className="schematic-layout">
-        <EditorToolbar label={uiText('回路図コマンド', 'Schematic toolbar')}>
+        <EditorToolbar label={uiText('ui.schematic_toolbar')}>
           <ToolbarGroup>
             <ModuleSwitcher
               key={props.projectId}
@@ -873,35 +873,35 @@ export function SchematicWorkspace(props: Props) {
             />
           </ToolbarGroup>
           <ToolbarGroup compact>
-            <ToolbarButton label={uiText('回路図を整理','Organize schematic')} icon={toolbarIcons.module}
-              title={uiText('配置の比較と信号グループの確認','Compare layouts and inspect interfaces')}
+            <ToolbarButton label={uiText('ui.organize_schematic')} icon={toolbarIcons.module}
+              title={uiText('ui.compare_layouts_and_inspect_interfaces')}
               disabled={props.busy || !props.project} onClick={()=>setSmartOpen(true)} />
-            <ToolbarButton label={uiText('ユニット分割', 'Split units')} title={uiText('選択した部品のライブラリーユニットを定義・配置', 'Define and place units of the selected part')}
+            <ToolbarButton label={uiText('ui.split_units')} title={uiText('ui.define_and_place_units_of_the_selected')}
               icon={toolbarIcons.module}
               disabled={props.busy || !props.canEditCircuit || !props.selectedComponentId || !props.project?.schematic.components.some(c=>c.id===physicalComponentId(props.selectedComponentId!))}
               onClick={()=>{if(props.selectedComponentId)setUnitTarget(physicalComponentId(props.selectedComponentId));}} />
           </ToolbarGroup>
-          <ToolbarGroup label={uiText('編集履歴', 'History')}>
-            <ToolbarButton iconOnly label={uiText('元に戻す', 'Undo')} title={uiText('元に戻す（Ctrl/Cmd+Z）', 'Undo (Ctrl/Cmd+Z)')} icon={toolbarIcons.undo} onClick={props.onUndo} />
-            <ToolbarButton iconOnly label={uiText('やり直す', 'Redo')} title={uiText('やり直す（Ctrl+Y / Ctrl/Cmd+Shift+Z）', 'Redo (Ctrl+Y / Ctrl/Cmd+Shift+Z)')} icon={toolbarIcons.redo} onClick={props.onRedo} />
+          <ToolbarGroup label={uiText('ui.history_2')}>
+            <ToolbarButton iconOnly label={uiText('ui.undo_2')} title={uiText('ui.undo_ctrl_cmd_z')} icon={toolbarIcons.undo} onClick={props.onUndo} />
+            <ToolbarButton iconOnly label={uiText('ui.redo_2')} title={uiText('ui.redo_ctrl_y_ctrl_cmd_shift_z')} icon={toolbarIcons.redo} onClick={props.onRedo} />
           </ToolbarGroup>
           <ToolbarGroup compact>
             <ToolbarButton
-              label={uiText('シート設定', 'Sheet')}
-              title={uiText('表示言語・用紙サイズ・グリッド・色合い', 'Display language, page size, grid and colors')}
+              label={uiText('ui.sheet')}
+              title={uiText('ui.display_language_page_size_grid_and_colors')}
               icon={toolbarIcons.sheet}
               active={showSheetSettings}
               onClick={() => setShowSheetSettings((previous) => !previous)}
             >
               <span className="editor-toolbar-note">
-                {page ? page.name : uiText('無限', 'Infinite')} · {Math.round(gridStepMil)} mil
+                {page ? page.name : uiText('ui.infinite')} · {Math.round(gridStepMil)} mil
               </span>
             </ToolbarButton>
           </ToolbarGroup>
           <ToolbarGroup>
             <ToolbarButton
-              label={uiText('設計チェック', 'Check')}
-              title={uiText('デザインチェック（ERC）', 'Electrical rules check (ERC)')}
+              label={uiText('ui.check')}
+              title={uiText('ui.electrical_rules_check_erc')}
               icon={toolbarIcons.check}
               active={showDesignCheck}
               onClick={() => {
@@ -930,8 +930,8 @@ export function SchematicWorkspace(props: Props) {
           </ToolbarGroup>
           <ToolbarGroup>
             <ToolbarButton
-              label={uiText('シミュレーション', 'Simulate')}
-              title={uiText('回路シミュレーション(SPICE)', 'Circuit simulation (SPICE)')}
+              label={uiText('ui.simulate')}
+              title={uiText('ui.circuit_simulation_spice')}
               icon={toolbarIcons.waveform}
               active={showSimulation}
               onClick={() => {
@@ -939,11 +939,11 @@ export function SchematicWorkspace(props: Props) {
                 setShowDesignCheck(false);
               }}
             />
-            <ToolbarButton label={uiText('フットプリント', 'Footprints')} title={uiText('フットプリントの割り当て', 'Assign footprints')} icon={toolbarIcons.footprint} onClick={footprintMap.openOverlay} />
+            <ToolbarButton label={uiText('ui.footprints')} title={uiText('ui.assign_footprints')} icon={toolbarIcons.footprint} onClick={footprintMap.openOverlay} />
             {props.canEditCircuit && props.staleValueFixes.length > 0 ? (
               <ToolbarButton
-                label={uiText('部品値', 'Values')}
-                title={uiText('ライブラリIDのままの Value を整理', 'Review values that still use a library ID')}
+                label={uiText('ui.values')}
+                title={uiText('ui.review_values_that_still_use_a_library')}
                 icon={toolbarIcons.tag}
                 onClick={() => setShowStaleValues(true)}
               >
@@ -1282,7 +1282,7 @@ export function SchematicWorkspace(props: Props) {
 
             {showSelectionFilter ? (
               <div className="schematic-select-filter" role="group" aria-label={labelText('schematicSelectionFilter')}>
-                <span className="pcb-select-filter-title">{uiText('選択フィルター', 'Selection Filter')}</span>
+                <span className="pcb-select-filter-title">{uiText('ui.selection_filter_2')}</span>
                 <label className="pcb-select-filter-row pcb-select-filter-all">
                   <input
                     type="checkbox"
@@ -1295,7 +1295,7 @@ export function SchematicWorkspace(props: Props) {
                       setSelectionFilter({ components: value, instances: value, labels: value, annotations: value, wires: value, pins: value });
                     }}
                   />
-                  <span>{uiText('すべて', 'All')}</span>
+                  <span>{uiText('ui.all')}</span>
                 </label>
                 {selectionFilterRows.map((row) => (
                   <label key={row.key} className="pcb-select-filter-row">

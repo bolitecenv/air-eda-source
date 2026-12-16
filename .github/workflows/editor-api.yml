@@ -20,4 +20,6 @@ jobs:
           cache-dependency-path: frontend/web/package-lock.json
       - working-directory: frontend/web
         run: npm ci && npx playwright install --with-deps chromium
+      - working-directory: frontend/web
+        run: npm run check:i18n && npx vitest run src/common/messages.test.ts src/common/diagnostics.test.ts
       - run: bash scripts/test-projects.sh

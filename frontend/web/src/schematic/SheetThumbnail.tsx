@@ -77,11 +77,11 @@ function Drawing({ data }: { data: Preview }) {
     for (const [x, y] of w.points) include(x, y);
     return <polyline key={w.key} points={w.points.join(' ')} />;
   });
-  if (!Number.isFinite(x0)) return <small>{t('配置なし', 'No placed symbols')}</small>;
+  if (!Number.isFinite(x0)) return <small>{t('ui.no_placed_symbols')}</small>;
   return (
     <svg
       className="sheet-mini"
-      aria-label={t('シートのプレビュー', 'Sheet preview')}
+      aria-label={t('ui.sheet_preview')}
       viewBox={`${x0 - 30} ${y0 - 30} ${x1 - x0 + 60} ${y1 - y0 + 60}`}
       fill="none"
     >
@@ -119,8 +119,8 @@ export function SheetThumbnail({ url }: { url: string }) {
   ) : (
     <small>
       {preview === null
-        ? t('プレビューを取得できません', 'Preview unavailable')
-        : t('読み込み中…', 'Loading…')}
+        ? t('ui.preview_unavailable')
+        : t('ui.loading')}
     </small>
   );
 }

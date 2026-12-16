@@ -112,7 +112,7 @@ export function usePcbOutlineTool(params: Params) {
       })
         .then(async response => {
           const data = await response.json();
-          if (!response.ok) throw new Error(data.error ?? uiText('外形を生成できませんでした', 'Could not build outline geometry'));
+          if (!response.ok) throw new Error(data.error ?? uiText('ui.could_not_build_outline_geometry'));
           return data;
         })
         .then(data => {
@@ -226,7 +226,7 @@ export function usePcbOutlineTool(params: Params) {
       });
       const applyData = await applyRes.json();
       if (!applyRes.ok) {
-        throw new Error(applyData.error ?? uiText('外形を更新できませんでした', 'Could not update outline'));
+        throw new Error(applyData.error ?? uiText('ui.could_not_update_outline'));
       }
       params.onApplied(applyData.project);
       setGeometry(applyData.geometry);
@@ -259,7 +259,7 @@ export function usePcbOutlineTool(params: Params) {
         body: JSON.stringify({ outline: draft }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? uiText('外形を更新できませんでした', 'Could not update outline'));
+      if (!response.ok) throw new Error(data.error ?? uiText('ui.could_not_update_outline'));
       if (apply) {
         params.onApplied(data.project);
         setGeometry(data.geometry);

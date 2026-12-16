@@ -1,3 +1,4 @@
+import { type TextLookup } from '../common/catalog';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as Pointer } from 'react';
 import type { usePcbController } from './usePcbController';
 import { type RenderPour, type PcbLayerId, copperRegionPath } from './types';
@@ -82,7 +83,7 @@ function Dimension({ value, step, change }: { value: number; step: number; chang
     />
   );
 }
-export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en: string) => string) {
+export function useArtwork(c: Controller, readOnly: boolean, t: TextLookup) {
   const [open, setOpen] = useState(false),
     [pending, set] = useState<Artwork | null>(null);
   const [selected, select] = useState<string>();
@@ -243,7 +244,7 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
         expected_revision: rev,
         artwork: settings(draft),
       });
-      c.applyServerBoard(result.board, t('シルク画像を更新しました', 'Artwork updated'));
+      c.applyServerBoard(result.board, t('ui.artwork_updated'));
       if (!c.visibleLayers.has(layer(draft)) && action !== 'remove') c.toggleLayer(layer(draft));
       close();
     } catch (e) {
@@ -268,7 +269,7 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
       const current = snapshot.items.find((item: Artwork) => item.id === next.id);
       const base = saved ?? original;
       if (!current || current.locked || current.side !== base.side || !samePose(current, base))
-        throw Error(t('画像が変更されました。再選択してください', 'Artwork changed. Select it again.'));
+        throw Error(t('ui.artwork_changed_select_it_again'));
       const result = await api({
         action: 'update',
         id: next.id,
@@ -281,7 +282,7 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
     } catch (e) {
       if (token !== seq.current) return;
       set(open ? original : null);
-      fail(t('変更を保存できませんでした。', 'Could not save artwork. ') + String(e));
+      fail(t('ui.could_not_save_artwork') + String(e));
     } finally {
       save(false);
       wait(false);
@@ -506,7 +507,7 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
           }}
         >
           <header>
-            <strong>{draft?.id ? t('シルク画像のプロパティ', 'Silk artwork properties') : t('シルク画像', 'Silk artwork')}</strong>
+            <strong>{draft?.id ? t('ui.silk_artwork_properties') : t('ui.silk_artwork')}</strong>
             <button disabled={busy} onClick={close}>
               ×
             </button>
@@ -523,7 +524,7 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
             }}
           />
           <button className="art-file" disabled={busy} onClick={() => file.current?.click()}>
-            ＋ {t('画像を追加', 'Add image')} · SVG PNG JPG WebP
+            ＋ {t('ui.add_image')} · SVG PNG JPG WebP
           </button>
           {c.artworks?.map((a) => (
             <button disabled={busy} key={a.id} onClick={() => begin(a)}>
@@ -549,31 +550,31 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
               </div>
               <div className="art-pair">
                 <button aria-pressed={!before} onClick={() => compare(false)}>
-                  {t('印刷面', 'Print')}
+                  {t('ui.print')}
                 </button>
                 <button aria-pressed={before} onClick={() => compare(true)}>
-                  {t('補正前', 'Original')}
+                  {t('ui.original')}
                 </button>
               </div>
               <fieldset disabled={busy || draft.locked || c.artworks?.find((a) => a.id === draft.id)?.locked}>
                 <div className="art-pair">
                   {(['front', 'back'] as const).map((s) => (
                     <button key={s} aria-pressed={draft.side === s} onClick={() => patch({ side: s })}>
-                      {s === 'front' ? t('表面', 'Front') : t('裏面', 'Back')}
+                      {s === 'front' ? t('ui.front') : t('ui.back')}
                     </button>
                   ))}
                 </div>
                 <div className="art-pair">
-                  {number('width', t('幅 mm', 'Width mm'))}
-                  {number('height', t('高さ mm', 'Height mm'))}
+                  {number('width', t('ui.width_mm_2'))}
+                  {number('height', t('ui.height_mm_2'))}
                   {number('x', 'X mm')}
                   {number('y', 'Y mm')}
-                  {number('rotation', t('回転 °', 'Rotate °'))}
-                  <button onClick={() => void run('find')}>{t('空き領域へ', 'Find space')}</button>
+                  {number('rotation', t('ui.rotate'))}
+                  <button onClick={() => void run('find')}>{t('ui.find_space')}</button>
                 </div>
                 <label>
                   <input type="checkbox" checked={ratio} onChange={() => link(!ratio)} />
-                  {t('縦横比固定', 'Lock ratio')}
+                  {t('ui.lock_ratio')}
                 </label>
                 <label>
                   <input
@@ -581,10 +582,10 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
                     checked={draft.invert}
                     onChange={() => patch({ invert: !draft.invert })}
                   />
-                  {t('白黒反転', 'Invert')}
+                  {t('ui.invert')}
                 </label>
                 <label>
-                  {t('二値化', 'Threshold')}{' '}
+                  {t('ui.threshold')}{' '}
                   <input
                     type="range"
                     min="0"
@@ -595,7 +596,7 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
                   {draft.threshold}
                 </label>
                 <label>
-                  {t('平滑化', 'Smooth')}{' '}
+                  {t('ui.smooth')}{' '}
                   <input
                     type="range"
                     min="0"
@@ -611,7 +612,7 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
                     checked={draft.correct}
                     onChange={() => patch({ correct: !draft.correct })}
                   />
-                  {t('製造条件で自動補正', 'Correct for manufacturing')}
+                  {t('ui.correct_for_manufacturing')}
                 </label>
               </fieldset>
               <label>
@@ -621,13 +622,13 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
                   checked={draft.locked}
                   onChange={() => patch({ locked: !draft.locked })}
                 />
-                {t('ロック', 'Locked')}
+                {t('ui.locked')}
               </label>
               {data && (
                 <small>
                   {data.min_width_mm} mm min · {data.before_mm2.toFixed(2)} → {data.after_mm2.toFixed(2)} mm²
                   {!!data.possible_overlaps && (
-                    <p>{t('他のシルクとの重なりを確認してください', 'Check for overlapping legends')}</p>
+                    <p>{t('ui.check_for_overlapping_legends')}</p>
                   )}
                   {data.errors.map((x) => (
                     <p key={x}>{x}</p>
@@ -641,13 +642,13 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
                       disabled={busy || draft.locked || c.artworks?.find((item) => item.id === draft.id)?.locked}
                       onClick={() => void run('remove')}
                     >
-                      {t('削除', 'Delete')}
+                      {t('ui.delete')}
                     </button>
                     <button
                       disabled={busy}
                       onClick={() => patch({ id: '', locked: false, x: draft.x + 10, y: draft.y + 10 })}
                     >
-                      {t('複製', 'Copy')}
+                      {t('ui.copy')}
                     </button>
                   </>
                 )}
@@ -662,7 +663,7 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
                   }
                   onClick={() => void run(draft.id ? 'update' : 'import')}
                 >
-                  {draft.id ? t('設定を適用', 'Apply settings') : t('配置', 'Place')}
+                  {draft.id ? t('ui.apply_settings') : t('ui.place')}
                 </button>
               </footer>
             </>
@@ -686,7 +687,7 @@ export function useArtwork(c: Controller, readOnly: boolean, t: (ja: string, en:
     properties:
       saved && !open ? (
         <button disabled={busy} onClick={() => begin(saved)}>
-          {t('シルク画像のプロパティ', 'Silk artwork properties')}
+          {t('ui.silk_artwork_properties')}
         </button>
       ) : null,
   };

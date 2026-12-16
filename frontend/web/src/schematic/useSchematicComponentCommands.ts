@@ -1,3 +1,4 @@
+import { localized } from '../common/catalog';
 import { describeFailure } from '../common/messages';
 import { useMemo, useState } from 'react';
 import type { ChangeSetDraft } from './types';
@@ -34,7 +35,7 @@ export function useSchematicComponentCommands({
           ? [selectedComponentId]
           : [];
     if (targets.length === 0) {
-      setStatus({ ja: '削除する部品を選択してください', en: 'Select a component to delete.' });
+      setStatus(localized('ui.select_a_component_to_delete'));
       return;
     }
 
@@ -60,7 +61,7 @@ export function useSchematicComponentCommands({
     }
 
     if (targets.some((target) => target.startsWith('symbol-unit:'))) {
-      setStatus({ ja: '部品全体を削除するには「ユニット分割」で表示を1つにまとめてから削除してください。', en: 'Merge the units into one symbol before deleting the entire component.' });
+      setStatus(localized('ui.merge_the_units_into_one_symbol_before'));
       return;
     }
 
@@ -104,14 +105,14 @@ export function useSchematicComponentCommands({
     }
 
     if (operations.length === 0) {
-      setStatus({ ja: '選択部品が見つかりません', en: 'The selected component was not found.' });
+      setStatus(localized('ui.the_selected_component_was_not_found'));
       return;
     }
 
     const deleteChangeSet = changeSets.draft(`delete selected components (${operations.length})`, operations);
 
     setBusy(true);
-    setStatus({ ja: `部品削除中: ${operations.length}件`, en: `Deleting components: ${operations.length}` });
+    setStatus(localized('ui.deleting_components_0', operations.length));
 
 
     try {
@@ -119,9 +120,9 @@ export function useSchematicComponentCommands({
       setSelectedComponentId(null);
       setSelectedComponentIds([]);
       setSelectedPins([]);
-      setStatus({ ja: `削除完了: ${operations.length}件 (${data.applied_changeset_id})`, en: `Components deleted: ${operations.length} (${data.applied_changeset_id})` });
+      setStatus(localized('ui.components_deleted_0_1', operations.length, data.applied_changeset_id));
     } catch (error) {
-      setStatus({ ja: `エラー: ${describeFailure('ja', error)}`, en: `Error: ${describeFailure('en', error)}` });
+      setStatus(localized('ui.error_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     } finally {
       setBusy(false);
     }
@@ -153,25 +154,25 @@ export function useSchematicComponentCommands({
     ]);
 
     setDraftChangeSet(draft);
-    setStatus({ ja: `下書き作成: ${draft.id}`, en: `Draft created: ${draft.id}` });
+    setStatus(localized('ui.draft_created_0', draft.id));
   }
 
   async function applyDraftChangeSet() {
     if (!draftChangeSet) {
-      setStatus({ ja: '先にChangeSet下書きを作成してください', en: 'Create a change set draft first.' });
+      setStatus(localized('ui.create_a_change_set_draft_first'));
       return;
     }
 
     setBusy(true);
-    setStatus({ ja: 'レビュー済みChangeSetを適用中...', en: 'Applying the reviewed change set…' });
+    setStatus(localized('ui.applying_the_reviewed_change_set'));
 
 
     try {
       const data = await changeSets.send(draftChangeSet);
       setDraftChangeSet(null);
-      setStatus({ ja: `適用完了: ${data.applied_changeset_id}`, en: `Applied: ${data.applied_changeset_id}` });
+      setStatus(localized('ui.applied_0', data.applied_changeset_id));
     } catch (error) {
-      setStatus({ ja: `エラー: ${describeFailure('ja', error)}`, en: `Error: ${describeFailure('en', error)}` });
+      setStatus(localized('ui.error_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     } finally {
       setBusy(false);
     }
@@ -180,13 +181,13 @@ export function useSchematicComponentCommands({
   async function assignFootprintToComponents(componentIds: string[], footprintRef: string) {
     const ids = Array.from(new Set(componentIds.map((id) => id.trim()).filter(Boolean)));
     if (ids.length === 0) {
-      setStatus({ ja: '対象コンポーネントが不明です', en: 'No target component was found.' });
+      setStatus(localized('ui.no_target_component_was_found'));
       return;
     }
 
     const normalizedFootprint = footprintRef.trim();
     if (!normalizedFootprint) {
-      setStatus({ ja: 'footprint_ref を入力してください', en: 'Enter a footprint_ref.' });
+      setStatus(localized('ui.enter_a_footprint_ref'));
       return;
     }
 
@@ -206,8 +207,8 @@ export function useSchematicComponentCommands({
     setBusy(true);
     setStatus(
       ids.length === 1
-        ? { ja: `Footprint割当中: ${ids[0]} → ${normalizedFootprint}`, en: `Assigning footprint: ${ids[0]} → ${normalizedFootprint}` }
-        : { ja: `Footprint一括割当中: ${ids.length}件 → ${normalizedFootprint}`, en: `Assigning footprints: ${ids.length} → ${normalizedFootprint}` },
+        ? localized('ui.assigning_footprint_0_1', ids[0], normalizedFootprint)
+        : localized('ui.assigning_footprints_0_1', ids.length, normalizedFootprint),
     );
 
 
@@ -215,11 +216,11 @@ export function useSchematicComponentCommands({
       await changeSets.send(assignChangeSet);
       setStatus(
         ids.length === 1
-          ? { ja: `Footprint割当完了: ${ids[0]} → ${normalizedFootprint}`, en: `Footprint assigned: ${ids[0]} → ${normalizedFootprint}` }
-          : { ja: `Footprint一括割当完了: ${ids.length}件 → ${normalizedFootprint}`, en: `Footprints assigned: ${ids.length} → ${normalizedFootprint}` },
+          ? localized('ui.footprint_assigned_0_1', ids[0], normalizedFootprint)
+          : localized('ui.footprints_assigned_0_1', ids.length, normalizedFootprint),
       );
     } catch (error) {
-      setStatus({ ja: `エラー: ${describeFailure('ja', error)}`, en: `Error: ${describeFailure('en', error)}` });
+      setStatus(localized('ui.error_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     } finally {
       setBusy(false);
     }
@@ -252,13 +253,13 @@ export function useSchematicComponentCommands({
       { op: 'replace_part', target_component_id: componentId, replacement },
     ]);
     setBusy(true);
-    setStatus({ ja: `プロパティ更新中: ${componentId}`, en: `Updating properties: ${componentId}` });
+    setStatus(localized('ui.updating_properties_0', componentId));
     try {
       await changeSets.send(draft);
-      setStatus({ ja: `プロパティを更新しました: ${componentId}`, en: `Properties updated: ${componentId}` });
+      setStatus(localized('ui.properties_updated_0', componentId));
       return true;
     } catch (error) {
-      setStatus({ ja: `エラー: ${describeFailure('ja', error)}`, en: `Error: ${describeFailure('en', error)}` });
+      setStatus(localized('ui.error_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
       return false;
     } finally {
       setBusy(false);
@@ -299,13 +300,13 @@ export function useSchematicComponentCommands({
       })),
     );
     setBusy(true);
-    setStatus({ ja: `Value 整理中: ${fixes.length}件`, en: `Cleaning up values: ${fixes.length}` });
+    setStatus(localized('ui.cleaning_up_values_0', fixes.length));
     try {
       await changeSets.send(draft);
-      setStatus({ ja: `Value を整理しました: ${fixes.length}件`, en: `Values updated: ${fixes.length}` });
+      setStatus(localized('ui.values_updated_0', fixes.length));
       return true;
     } catch (error) {
-      setStatus({ ja: `エラー: ${describeFailure('ja', error)}`, en: `Error: ${describeFailure('en', error)}` });
+      setStatus(localized('ui.error_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
       return false;
     } finally {
       setBusy(false);
@@ -315,13 +316,13 @@ export function useSchematicComponentCommands({
   async function assignSymbolToComponent(componentId: string, symbolRef: string) {
     const trimmedId = componentId.trim();
     if (!trimmedId) {
-      setStatus({ ja: '対象コンポーネントが不明です', en: 'No target component was found.' });
+      setStatus(localized('ui.no_target_component_was_found'));
       return;
     }
 
     const normalizedSymbol = symbolRef.trim();
     if (!normalizedSymbol) {
-      setStatus({ ja: 'symbol_ref を入力してください', en: 'Enter a symbol_ref.' });
+      setStatus(localized('ui.enter_a_symbol_ref'));
       return;
     }
 
@@ -336,14 +337,14 @@ export function useSchematicComponentCommands({
     ]);
 
     setBusy(true);
-    setStatus({ ja: `Symbol割当中: ${trimmedId} → ${normalizedSymbol}`, en: `Assigning symbol: ${trimmedId} → ${normalizedSymbol}` });
+    setStatus(localized('ui.assigning_symbol_0_1', trimmedId, normalizedSymbol));
 
 
     try {
       await changeSets.send(assignChangeSet);
-      setStatus({ ja: `Symbol割当完了: ${trimmedId} → ${normalizedSymbol}`, en: `Symbol assigned: ${trimmedId} → ${normalizedSymbol}` });
+      setStatus(localized('ui.symbol_assigned_0_1', trimmedId, normalizedSymbol));
     } catch (error) {
-      setStatus({ ja: `エラー: ${describeFailure('ja', error)}`, en: `Error: ${describeFailure('en', error)}` });
+      setStatus(localized('ui.error_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     } finally {
       setBusy(false);
     }

@@ -1,3 +1,4 @@
+import { useText } from '../common/language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SERVER_MESSAGE, type LibraryKind } from './libraryEditorConfig';
 
@@ -85,6 +86,7 @@ export async function readError(response: Response): Promise<string> {
 /// apart from the draft and are disposable. Commits are queued and applied in
 /// order; cancelling one would lose an edit.
 export function useLibraryDraft(base: string, say: Say, view: () => View | null) {
+  const uiText = useText();
   const [state, setState] = useState<DraftState>(() => drafts.get(base) ?? EMPTY);
   const [preview, setPreview] = useState<LibraryDocument | null>(null);
   const [selection, setSelectionState] = useState<string[]>([]);
@@ -173,7 +175,7 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
         const response = await post(ids);
         if (!response.ok) {
           setPreview(null);
-          say(response.status === 404 ? 'その位置には項目がありません' : await readError(response), response.status === 404 ? 'info' : 'error');
+          say(response.status === 404 ? uiText('ui.noItemHere') : await readError(response), response.status === 404 ? 'info' : 'error');
           return null;
         }
         const answer = await response.json() as Answer;
@@ -193,7 +195,7 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
         }
         return answer;
       } catch (error) {
-        say(`通信できませんでした: ${(error as Error).message}`, 'error');
+        say(uiText('ui.libraryCommunication', (error as Error).message), 'error');
         return null;
       } finally {
         pending.current -= 1;
@@ -202,7 +204,7 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
     const result = chain.current.then(task);
     chain.current = result;
     return result;
-  }, [base, say, setSelection, update, view]);
+  }, [base, say, uiText, setSelection, update, view]);
 
   const clearPreview = useCallback(() => {
     previewAbort.current?.abort();
@@ -223,15 +225,15 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
       if (!response.ok) throw new Error(await readError(response));
       const doc = await response.json() as LibraryDocument;
       load(doc);
-      say(`${doc.name} を開きました`);
+      say(uiText('ui.opened', doc.name));
       return doc;
     } catch (error) {
-      say(`開けませんでした: ${(error as Error).message}`, 'error');
+      say(uiText('ui.libraryOpenError', (error as Error).message), 'error');
       return null;
     } finally {
       setBusy(false);
     }
-  }, [base, load, say]);
+  }, [base, load, say, uiText]);
 
   const create = useCallback(async (id: string, name: string): Promise<LibraryDocument | null> => {
     setBusy(true);
@@ -246,15 +248,15 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
       // first in a list, which is how edits once landed on another part.
       const doc = await response.json() as LibraryDocument;
       load(doc);
-      say(`${doc.name} を作成しました`, 'ok');
+      say(uiText('ui.libraryCreated', doc.name), 'ok');
       return doc;
     } catch (error) {
-      say(`作成できませんでした: ${(error as Error).message}`, 'error');
+      say(uiText('ui.libraryCreateError', (error as Error).message), 'error');
       return null;
     } finally {
       setBusy(false);
     }
-  }, [base, load, say]);
+  }, [base, load, say, uiText]);
 
   const save = useCallback(async (): Promise<boolean> => {
     await chain.current;
@@ -270,23 +272,23 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
       if (!response.ok) {
         const message = await readError(response);
         say(response.status === 409
-          ? `保存できません: ライブラリ側が先に変更されています。再読込して編集し直してください。（${message}）`
-          : `保存できませんでした: ${message}`, 'error');
+          ? uiText('ui.libraryConflict', message)
+          : uiText('ui.librarySaveError', message), 'error');
         return false;
       }
       const stored = await response.json() as LibraryDocument;
       setSelection([]);
       // Keep the history: undo after saving gives back the earlier drafts.
       update({ saved: stored, draft: stored, past: [...past, draft].slice(-HISTORY_LIMIT), future });
-      say(`保存しました（r${stored.revision}）`, 'ok');
+      say(uiText('ui.librarySaved', stored.revision), 'ok');
       return true;
     } catch (error) {
-      say(`保存できませんでした: ${(error as Error).message}`, 'error');
+      say(uiText('ui.librarySaveError', (error as Error).message), 'error');
       return false;
     } finally {
       setBusy(false);
     }
-  }, [base, say, setSelection, update]);
+  }, [base, say, uiText, setSelection, update]);
 
   /// Undo, redo and revert take their turn in the edit queue. Applied at once,
   /// an edit still in flight (the last click of a polygon) would land after
@@ -303,16 +305,16 @@ export function useLibraryDraft(base: string, say: Say, view: () => View | null)
     if (!draft || past.length === 0) return;
     setSelection([]);
     update({ saved, draft: past[past.length - 1], past: past.slice(0, -1), future: [draft, ...future] });
-    say('1 つ前に戻しました');
-  }), [queue, say, setSelection, update]);
+    say(uiText('ui.libraryUndo'));
+  }), [queue, say, uiText, setSelection, update]);
 
   const redo = useCallback(() => queue(() => {
     const { saved, draft, past, future } = stateRef.current;
     if (!draft || future.length === 0) return;
     setSelection([]);
     update({ saved, draft: future[0], past: [...past, draft], future: future.slice(1) });
-    say('やり直しました');
-  }), [queue, say, setSelection, update]);
+    say(uiText('ui.libraryRedo'));
+  }), [queue, say, uiText, setSelection, update]);
 
   /// Throw away the draft and go back to what the library holds.
   const revert = useCallback(() => queue(() => {

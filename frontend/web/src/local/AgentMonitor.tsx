@@ -31,11 +31,11 @@ export function AgentMonitor({ projects, onOpen }: {
   }, []);
   if (!data?.sessions?.length) return null;
   const { sessions, compute } = data;
-  return <section className="agent-monitor" aria-label={t('AIエージェント', 'AI agents')}>
-    <header><strong>{t('AIエージェント', 'AI agents')} · {sessions.length}</strong>
-      <span>{offline ? t('更新停止中', 'Updates paused') : compute.limit
-        ? t('探索の空き枠', 'Free search slots') + ' ' + compute.free + ' / ' + compute.limit
-        : t('探索数の制限なし', 'No search limit')}</span>
+  return <section className="agent-monitor" aria-label={t('ui.ai_agents')}>
+    <header><strong>{t('ui.ai_agents')} · {sessions.length}</strong>
+      <span>{offline ? t('ui.updates_paused') : compute.limit
+        ? t('ui.free_search_slots') + ' ' + compute.free + ' / ' + compute.limit
+        : t('ui.no_search_limit')}</span>
     </header>
     {[...sessions].sort((a,b) => a.session.localeCompare(b.session)).map(s => {
       const p = projects.find(v => v.id === s.project_id);
@@ -46,9 +46,9 @@ export function AgentMonitor({ projects, onOpen }: {
         <button type="button" title={s.project_id} disabled={!p} onClick={() => onOpen(s.project_id)}>
           {p?.name || s.project_id}
         </button>
-        <span title={scope}>{scope || t('基板全体', 'Whole board')}</span>
+        <span title={scope}>{scope || t('ui.whole_board')}</span>
         <span data-busy={s.busy && !offline} title={s.last}>
-          {offline ? '—' : s.busy ? t('実行中', 'Running') : t('待機中', 'Idle')}
+          {offline ? '—' : s.busy ? t('ui.running_3') : t('ui.idle')}
           {s.last && ' · ' + s.last}
         </span>
       </div>;

@@ -1,3 +1,4 @@
+import { localText } from '../common/catalog';
 import { useLabel } from '../common/labels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage, useText, type Language } from '../common/language';
@@ -121,7 +122,7 @@ function layerShortName(layer: string): string {
 }
 
 function formatMmMil(mm: number | null, language: Language): { mm: string; mil: string | null } {
-  if (mm === null) return { mm: language === 'en' ? 'Inspect shape' : '形状確認', mil: null };
+  if (mm === null) return { mm: localText(language, 'ui.inspect_shape'), mil: null };
   const mil = mm / 0.0254;
   return { mm: `${mm.toFixed(3)} mm`, mil: `${mil.toFixed(2)} mil` };
 }
@@ -265,14 +266,14 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
 
   return (
     <div className="pcb-jlc-comparison pcb-dfm-check">
-      {error ? <p className="pcb-dfm-error" role="alert">{uiText(`DFM 検査を取得できませんでした: ${error}`, `Failed to load DFM comparison: ${error}`)}</p> : null}
-      {loading && !report ? <p className="pcb-dfm-loading">{uiText('基板データを JLCDFM ルールで解析しています…', 'Analyzing board geometry against JLCDFM rules…')}</p> : null}
+      {error ? <p className="pcb-dfm-error" role="alert">{uiText('ui.failed_to_load_dfm_comparison_0', error)}</p> : null}
+      {loading && !report ? <p className="pcb-dfm-loading">{uiText('ui.analyzing_board_geometry_against_jlcdfm_rules')}</p> : null}
 
       {report ? (
         <>
           <div className="pcb-dfm-top-fixed">
           {/* JLCDFM-style 3-band summary KPI strip */}
-          <div className="pcb-dfm-kpi-strip" role="group" aria-label={uiText('DFM 結果サマリー', 'DFM result summary')}>
+          <div className="pcb-dfm-kpi-strip" role="group" aria-label={uiText('ui.dfm_result_summary')}>
             <button
               type="button"
               className={`pcb-dfm-kpi pcb-dfm-kpi-danger ${bandFilter === 'danger' ? 'is-active' : ''}`}
@@ -280,7 +281,7 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
             >
               <span className="pcb-dfm-kpi-count">{summary.totals.danger}</span>
               <span className="pcb-dfm-kpi-label">{labelText('danger')}</span>
-              <span className="pcb-dfm-kpi-sub">{uiText(`${summary.dangerCats} 項目`, `${summary.dangerCats} items`)}</span>
+              <span className="pcb-dfm-kpi-sub">{uiText('ui.0_items', summary.dangerCats)}</span>
             </button>
             <button
               type="button"
@@ -289,7 +290,7 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
             >
               <span className="pcb-dfm-kpi-count">{summary.totals.warning}</span>
               <span className="pcb-dfm-kpi-label">{labelText('warning')}</span>
-              <span className="pcb-dfm-kpi-sub">{uiText(`${summary.warningCats} 項目`, `${summary.warningCats} items`)}</span>
+              <span className="pcb-dfm-kpi-sub">{uiText('ui.0_items', summary.warningCats)}</span>
             </button>
             <button
               type="button"
@@ -298,31 +299,31 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
             >
               <span className="pcb-dfm-kpi-count">{summary.totals.good}</span>
               <span className="pcb-dfm-kpi-label">{labelText('good')}</span>
-              <span className="pcb-dfm-kpi-sub">{uiText(`${summary.goodCats} 項目`, `${summary.goodCats} items`)}</span>
+              <span className="pcb-dfm-kpi-sub">{uiText('ui.0_items', summary.goodCats)}</span>
             </button>
           </div>
 
           {/* Filter bar */}
           <div className="pcb-dfm-filterbar">
             <div className="pcb-dfm-filter-chips">
-              <button type="button" className={bandFilter === 'all' ? 'is-active' : ''} onClick={() => setBandFilter('all')}>{uiText('すべて', 'All')}</button>
-              <button type="button" className={bandFilter === 'issues' ? 'is-active' : ''} onClick={() => setBandFilter('issues')}>{uiText('異常のみ', 'Issues only')} ({summary.totals.danger + summary.totals.warning})</button>
+              <button type="button" className={bandFilter === 'all' ? 'is-active' : ''} onClick={() => setBandFilter('all')}>{uiText('ui.all')}</button>
+              <button type="button" className={bandFilter === 'issues' ? 'is-active' : ''} onClick={() => setBandFilter('issues')}>{uiText('ui.issues_only')} ({summary.totals.danger + summary.totals.warning})</button>
             </div>
             {summary.unavailableCats > 0 ? (
               <label className="pcb-dfm-toggle">
                 <input type="checkbox" checked={!hideUnavailable} onChange={(e) => setHideUnavailable(!e.target.checked)} />
-                {uiText('未対応', 'Unavailable')} ({summary.unavailableCats})
+                {uiText('ui.unavailable')} ({summary.unavailableCats})
               </label>
             ) : null}
             <button type="button" className="pcb-dfm-run-btn" disabled={loading} onClick={() => setRun((n) => n + 1)}>
-              {loading ? uiText('検査中…', 'Checking…') : uiText('再チェック', 'Recheck')}
+              {loading ? uiText('ui.checking') : uiText('ui.recheck')}
             </button>
           </div>
           </div>
 
           <div className="pcb-dfm-scroll-body">
           {/* JLCDFM-style categorized inspection checklist */}
-          <div className="pcb-dfm-tree" role="region" aria-label={uiText('DFM 検査項目一覧', 'DFM checklist')}>
+          <div className="pcb-dfm-tree" role="region" aria-label={uiText('ui.dfm_checklist')}>
             {groupOrder.map(({ id: groupId, label, sub }) => {
               const cats = filteredCategories.filter((c) => c.group === groupId);
               if (cats.length === 0) return null;
@@ -370,12 +371,12 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
                                   <span className="pcb-dfm-cat-label">{c.label}</span>
                                   <span className="pcb-dfm-cat-meta">
                                     {c.coverage === 'unavailable'
-                                      ? uiText('未対応', 'Unavailable')
+                                      ? uiText('ui.unavailable')
                                       : milSpec
                                         ? milSpec
                                         : c.coverage === 'model_invariant'
-                                          ? uiText('生成規則', 'Rule-based')
-                                          : uiText('一部対象', 'Partial')}
+                                          ? uiText('ui.rule_based')
+                                          : uiText('ui.partial')}
                                   </span>
                                 </span>
                                 <span className="pcb-dfm-cat-pills">
@@ -390,7 +391,7 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
                                   )}
                                 </span>
                               </button>
-                              <HelpTip text={c.note} label={uiText(`${c.label}の説明`, `About ${c.label}`)} />
+                              <HelpTip text={c.note} label={uiText('ui.about_0', c.label)} />
                             </div>
                           </li>
                         );
@@ -401,28 +402,25 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
               );
             })}
             {filteredCategories.length === 0 ? (
-              <p className="pcb-dfm-empty-filter">{uiText('この条件に一致する項目はありません。', 'No items match the current filter.')}</p>
+              <p className="pcb-dfm-empty-filter">{uiText('ui.no_items_match_the_current_filter')}</p>
             ) : null}
           </div>
 
           {/* Selected category JLCDFM detail & visual rule scale */}
           {selected ? (
-            <section ref={detailRef} className="pcb-dfm-detail" aria-label={uiText(`${selected.label}の詳細`, `${selected.label} details`)}>
+            <section ref={detailRef} className="pcb-dfm-detail" aria-label={uiText('ui.0_details', selected.label)}>
               <div className="pcb-dfm-detail-head">
                 <div className="pcb-dfm-detail-title">
                   <h4>{selected.label}</h4>
-                  <HelpTip text={selected.note} label={uiText(`${selected.label}の説明`, `About ${selected.label}`)} />
+                  <HelpTip text={selected.note} label={uiText('ui.about_0', selected.label)} />
                 </div>
                 <span className="pcb-dfm-detail-total">
-                  {uiText(
-                    `計測 ${selected.total ? count(selected.total) : 0} 件`,
-                    `${selected.total ? count(selected.total) : 0} measured`,
-                  )}
+                  {uiText('ui.0_measured', selected.total ? count(selected.total) : 0)}
                 </span>
               </div>
 
               {selected.ranges ? (
-                <div className="pcb-dfm-scale" aria-label={uiText('判定基準レンジ', 'Threshold ranges')}>
+                <div className="pcb-dfm-scale" aria-label={uiText('ui.threshold_ranges')}>
                   <div className="pcb-dfm-scale-seg pcb-dfm-scale-danger">
                     <span>{labelText('danger')}</span>
                     <strong>{selected.ranges.thresholds_inclusive ? '≤' : '<'} {selected.ranges.danger_below_mm.toFixed(3)}mm</strong>
@@ -442,14 +440,14 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
               ) : null}
 
               {selected.layers.length > 1 ? (
-                <div className="pcb-dfm-layer-tabs" role="tablist" aria-label={uiText('対象層', 'Layers')}>
+                <div className="pcb-dfm-layer-tabs" role="tablist" aria-label={uiText('ui.layers')}>
                   <button
                     type="button"
                     role="tab"
                     aria-selected={activeLayerTab === 'all'}
                     onClick={() => setActiveLayerTab('all')}
                   >
-                    {uiText('全層', 'All layers')} ({selected.layers.reduce((a, l) => a + l.samples.length, 0)})
+                    {uiText('ui.all_layers')} ({selected.layers.reduce((a, l) => a + l.samples.length, 0)})
                   </button>
                   {selected.layers.map((layer) => (
                     <button
@@ -491,14 +489,8 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
               ) : (
                 <p className="pcb-dfm-empty-detail">
                   {selected.coverage === 'unavailable'
-                    ? uiText(
-                        'この項目の自動形状認識は未対応です（合格 0 件とは異なります）。',
-                        'Automatic geometry recognition is not supported for this item (this is not a 0-issue pass).',
-                      )
-                    : uiText(
-                        'この計測範囲・フィルタ条件に一致する項目はありません。',
-                        'No items match this measurement window or filter.',
-                      )}
+                    ? uiText('ui.automatic_geometry_recognition_is_not_supported_for')
+                    : uiText('ui.no_items_match_this_measurement_window_or')}
                 </p>
               )}
 
@@ -506,16 +498,10 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
                 layer.display_cutoff_tie ? (
                   <details key={`tie-${layer.layer}`} className="pcb-jlc-notes">
                     <summary>
-                      {uiText(
-                        `${layerShortName(layer.layer)} 同値候補：${layer.display_cutoff_tie.eligible_count}件中 ${layer.display_cutoff_tie.shown_count}件表示`,
-                        `${layerShortName(layer.layer)} tie candidates: showing ${layer.display_cutoff_tie.shown_count} of ${layer.display_cutoff_tie.eligible_count}`,
-                      )}
+                      {uiText('ui.0_tie_candidates_showing_2_of_1', layerShortName(layer.layer), layer.display_cutoff_tie.eligible_count, layer.display_cutoff_tie.shown_count)}
                     </summary>
                     <p>
-                      {uiText(
-                        `上限位置 ${bandLabels[layer.display_cutoff_tie.band]} ${layer.display_cutoff_tie.value_mm.toFixed(6)} mm に未表示 ${layer.display_cutoff_tie.omitted_count} 件があります。`,
-                        `${layer.display_cutoff_tie.omitted_count} additional items tie at ${bandLabels[layer.display_cutoff_tie.band]} ${layer.display_cutoff_tie.value_mm.toFixed(6)} mm.`,
-                      )}
+                      {uiText('ui.2_additional_items_tie_at_0_1', bandLabels[layer.display_cutoff_tie.band], layer.display_cutoff_tie.value_mm.toFixed(6), layer.display_cutoff_tie.omitted_count)}
                     </p>
                     {layer.display_cutoff_tie.candidates.map((m, i) => (
                       <button
@@ -541,14 +527,11 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
             return (
               <details key={check.id} className="pcb-jlc-reference">
                 <summary className="pcb-dfm-ref-summary">
-                  <span>{uiText(`${check.label}：${check.total_candidates}組（参考）`, `${check.label}: ${check.total_candidates} pairs (reference)`)}</span>
-                  <HelpTip text={check.note} label={uiText(`${check.label}の説明`, `About ${check.label}`)} />
+                  <span>{uiText('ui.0_1_pairs_reference', check.label, check.total_candidates)}</span>
+                  <HelpTip text={check.note} label={uiText('ui.about_0', check.label)} />
                 </summary>
                 <p>
-                  {uiText(
-                    `基準 ${check.criterion_mm.toFixed(4)} mm 未満の候補。${check.minimum_gap_mm === null ? '候補なし。' : `最小 ${check.minimum_gap_mm.toFixed(5)} mm。`}`,
-                    `Candidates below ${check.criterion_mm.toFixed(4)} mm. ${check.minimum_gap_mm === null ? 'No candidates.' : `Minimum ${check.minimum_gap_mm.toFixed(5)} mm.`}`,
-                  )}
+                  {uiText('ui.candidates_below_0_mm_2', check.criterion_mm.toFixed(4), check.minimum_gap_mm === null ? uiText('ui.noCandidates') : uiText('ui.minimumGap', check.minimum_gap_mm.toFixed(5)))}
                 </p>
                 {check.layers.map((layer) => (
                   <div key={layer.layer}>
@@ -571,27 +554,18 @@ export function PcbJlcDfmComparison({ projectId, onSelectIssue }: { projectId: s
           })}
 
           <details className="pcb-jlc-notes">
-            <summary>{uiText('検査プロファイル・範囲と制限', 'Profile, scope, and limitations')}</summary>
+            <summary>{uiText('ui.profile_scope_and_limitations')}</summary>
             <p>
-              {uiText(
-                `製造可否と POFV 工程確認は「製造判定 (DRC)」タブで確認してください。項目・層ごとに低い値から最大 ${report.sample_limit_per_layer} 件を表示します。`,
-                `Use the Design Rules (DRC) tab for fabrication sign-off and POFV confirmation. Shows up to ${report.sample_limit_per_layer} smallest values per item and layer.`,
-              )}
+              {uiText('ui.use_the_design_rules_drc_tab_for', report.sample_limit_per_layer)}
             </p>
             {report.mask_comparison_scope ? (
               <p>
-                {uiText(
-                  `単体開口 ${report.mask_comparison_scope.single_aperture_windows} 個／合成図形 ${report.mask_comparison_scope.region_windows} 個／比較対象 ${report.mask_comparison_scope.compared_aperture_windows} 個`,
-                  `${report.mask_comparison_scope.single_aperture_windows} single openings / ${report.mask_comparison_scope.region_windows} composite regions / ${report.mask_comparison_scope.compared_aperture_windows} compared`,
-                )}
+                {uiText('ui.0_single_openings_1_composite_regions_2', report.mask_comparison_scope.single_aperture_windows, report.mask_comparison_scope.region_windows, report.mask_comparison_scope.compared_aperture_windows)}
               </p>
             ) : null}
             <ul>{report.notes.map((n) => <li key={n}>{localizeDfmReportNote(n, language)}</li>)}</ul>
             <p>
-              {uiText(
-                `専用マスク図形: ${report.dedicated_mask_graphics}個 · 入力ハッシュ: ${report.input_sha256.slice(0, 16)}`,
-                `Dedicated mask graphics: ${report.dedicated_mask_graphics} · Input SHA-256: ${report.input_sha256.slice(0, 16)}`,
-              )}
+              {uiText('ui.dedicated_mask_graphics_0_input_sha_256', report.dedicated_mask_graphics, report.input_sha256.slice(0, 16))}
             </p>
           </details>
           </div>

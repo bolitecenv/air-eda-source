@@ -85,7 +85,7 @@ export function CopperPourModal(props: Props) {
   }
 
   return (
-    <Modal title={uiText('ベタ（ゾーン）', 'Copper Pour (Zone)')} onClose={props.onClose} className="pcb-pour-dialog project-light">
+    <Modal title={uiText('ui.copper_pour_zone')} onClose={props.onClose} className="pcb-pour-dialog project-light">
       <form
         className="overlay-content pcb-pour-form"
         onSubmit={(event) => {
@@ -93,11 +93,11 @@ export function CopperPourModal(props: Props) {
           void apply();
         }}
       >
-        <div className="pcb-pour-mode" role="radiogroup" aria-label={uiText('ベタの範囲', 'Pour region')}>
+        <div className="pcb-pour-mode" role="radiogroup" aria-label={uiText('ui.pour_region')}>
           {([
-            ['rectangle', uiText('矩形を描く', 'Draw rectangle')],
-            ['polygon', uiText('多角形を描く', 'Draw polygon')],
-            ['board', uiText('基板全体', 'Entire board')],
+            ['rectangle', uiText('ui.draw_rectangle')],
+            ['polygon', uiText('ui.draw_polygon')],
+            ['board', uiText('ui.entire_board')],
           ] as const).map(([id, label]) => (
             <label key={id} className="pcb-pour-check">
               <input type="radio" name="pour-outline" checked={mode === id} onChange={() => setMode(id)} />
@@ -107,7 +107,7 @@ export function CopperPourModal(props: Props) {
         </div>
         <div className="pcb-pour-grid">
           <label className="pcb-pour-field">
-            <span>{uiText('ネット', 'Net')}</span>
+            <span>{uiText('ui.net')}</span>
             <select value={net} onChange={(event) => set({ net: event.target.value })} disabled={props.netNames.length === 0}>
               {props.netNames.length === 0 ? <option value="">{labelText('noNets')}</option> : null}
               {props.netNames.map((name) => (
@@ -116,26 +116,26 @@ export function CopperPourModal(props: Props) {
             </select>
           </label>
           <fieldset className="pcb-pour-layers">
-            <legend>{uiText('レイヤー', 'Layer')}</legend>
+            <legend>{uiText('ui.layer_2')}</legend>
             <div className="pcb-inspector-layer-list">
               {copperStackup(props.layerCount).map(id => (
                 <label key={id} className={`pcb-inspector-layer-row pcb-inspector-layer-select${id === settings.layer ? ' is-active' : ''}`} title={layerLongLabel(id)}>
                   <input type="radio" name="pour-layer" ref={id === settings.layer ? selectedLayer : undefined} value={id} checked={id === settings.layer} onChange={() => set({ layer: id })} />
                   <i aria-hidden="true" style={{ background: layerColor(id) }} />
                   {layerLabel(id)}
-                  <small>{layerLongLabel(id) === layerLabel(id) ? uiText('内層', 'Inner copper') : layerLongLabel(id)}</small>
+                  <small>{layerLongLabel(id) === layerLabel(id) ? uiText('ui.inner_copper') : layerLongLabel(id)}</small>
                 </label>
               ))}
             </div>
           </fieldset>
           <label className="pcb-pour-field">
-            <span>{uiText('クリアランス', 'Clearance')}</span>
+            <span>{uiText('ui.clearance')}</span>
             <span className="pcb-pour-unit">
               <input
                 type="number"
                 step="0.05"
                 min="0.05"
-                aria-label={uiText('クリアランス (mm)', 'Clearance (mm)')}
+                aria-label={uiText('ui.clearance_mm')}
                 value={settings.clearance / 10}
                 onChange={(event) => {
                   const mm = Number(event.target.value);
@@ -146,13 +146,13 @@ export function CopperPourModal(props: Props) {
             </span>
           </label>
           <label className="pcb-pour-field">
-            <span>{uiText('基板端からの距離', 'Board edge clearance')}</span>
+            <span>{uiText('ui.board_edge_clearance')}</span>
             <span className="pcb-pour-unit">
               <input
                 type="number"
                 step="0.05"
                 min="0"
-                aria-label={uiText('基板端クリアランス (mm)', 'Board edge clearance (mm)')}
+                aria-label={uiText('ui.board_edge_clearance_mm')}
                 value={settings.edgeClearance / 10}
                 onChange={(event) => {
                   const mm = Number(event.target.value);
@@ -165,33 +165,33 @@ export function CopperPourModal(props: Props) {
         </div>
         <label className="pcb-pour-check">
           <input type="checkbox" checked={settings.thermalRelief} onChange={(event) => set({ thermalRelief: event.target.checked })} />
-          {uiText('サーマルリリーフ', 'Thermal relief')}
+          {uiText('ui.thermal_relief')}
         </label>
         {mode !== 'board' ? (
-          <label className="pcb-pour-check" title={uiText('外形だけ置いて、配線が終わってからベタを入れる', 'Place the outline only and fill it after routing is done')}>
+          <label className="pcb-pour-check" title={uiText('ui.place_the_outline_only_and_fill_it')}>
             <input type="checkbox" checked={settings.outlineOnly ?? false} onChange={(event) => set({ outlineOnly: event.target.checked })} />
-            {uiText('外形だけ置く（ベタはあとで入れる）', 'Outline only (fill later)')}
+            {uiText('ui.outline_only_fill_later')}
           </label>
         ) : null}
 
         {!props.hasBoardOutline ? (
           <p className="pcb-pour-error" role="alert">
-            {uiText('基板外形がまだありません。ベタは基板外形で切り抜くため、先に外形を作成してください。', 'No board outline yet. Create a board outline first because copper pours are clipped to it.')}{' '}
-            <button type="button" className="pcb-pour-button" onClick={props.onOpenOutlineTool}>{uiText('基板外形ツールを開く', 'Open Board Outline tool')}</button>
+            {uiText('ui.no_board_outline_yet_create_a_board')}{' '}
+            <button type="button" className="pcb-pour-button" onClick={props.onOpenOutlineTool}>{uiText('ui.open_board_outline_tool')}</button>
           </p>
         ) : null}
         {failed ? <p className="pcb-pour-error" role="alert">{props.status}</p> : null}
 
         <div className="pcb-pour-actions">
-          <button type="button" className="pcb-pour-button" onClick={props.onClose}>{uiText('キャンセル', 'Cancel')}</button>
+          <button type="button" className="pcb-pour-button" onClick={props.onClose}>{uiText('ui.cancel')}</button>
           <button type="submit" className="pcb-pour-button pcb-pour-button-primary" disabled={applying || !net}>
             {applying
-              ? uiText('充填中…', 'Filling…')
+              ? uiText('ui.filling')
               : mode === 'board'
-                ? uiText('基板全体にベタ', 'Fill entire board')
+                ? uiText('ui.fill_entire_board')
                 : mode === 'rectangle'
-                  ? uiText('矩形を描く', 'Draw rectangle')
-                  : uiText('多角形を描く', 'Draw polygon')}
+                  ? uiText('ui.draw_rectangle')
+                  : uiText('ui.draw_polygon')}
           </button>
         </div>
       </form>

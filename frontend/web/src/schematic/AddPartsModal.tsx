@@ -24,11 +24,11 @@ const rowText = (row: SymbolCatalogEntry) => `${row.key} ${row.name} ${row.refer
 export function AddPartsModal(props: Props) {
   const uiText = useText();
   const columns = useMemo<BrowserColumn<SymbolCatalogEntry>[]>(() => [
-    { key: 'reference', label: uiText('記号', 'Reference'), width: 72, minWidth: 56, cell: (row) => row.reference, className: 'library-browser-cell-strong' },
-    { key: 'key', label: uiText('キー', 'Key'), width: 240, minWidth: 130, cell: (row) => row.key, className: 'library-browser-cell-data' },
-    { key: 'name', label: uiText('名前', 'Name'), width: 220, minWidth: 140, cell: (row) => row.name },
-    { key: 'library', label: uiText('分類', 'Category'), width: 160, minWidth: 100, cell: (row) => row.library, className: 'library-browser-cell-muted' },
-    { key: 'footprint', label: uiText('フットプリント', 'Footprint'), width: 260, minWidth: 140, cell: (row) => row.footprint || uiText(`ピン ${row.pinCount}`, `${row.pinCount} pins`), className: 'library-browser-cell-muted' },
+    { key: 'reference', label: uiText('ui.reference'), width: 72, minWidth: 56, cell: (row) => row.reference, className: 'library-browser-cell-strong' },
+    { key: 'key', label: uiText('ui.key'), width: 240, minWidth: 130, cell: (row) => row.key, className: 'library-browser-cell-data' },
+    { key: 'name', label: uiText('ui.name'), width: 220, minWidth: 140, cell: (row) => row.name },
+    { key: 'library', label: uiText('ui.category'), width: 160, minWidth: 100, cell: (row) => row.library, className: 'library-browser-cell-muted' },
+    { key: 'footprint', label: uiText('ui.footprint_3'), width: 260, minWidth: 140, cell: (row) => row.footprint || uiText('ui.0_pins', row.pinCount), className: 'library-browser-cell-muted' },
   ], [uiText]);
   const categories = useMemo(() => {
     const byCategory = symbolBrowserCategories(props.symbolIndex);
@@ -45,7 +45,7 @@ export function AddPartsModal(props: Props) {
     const groups = [...families].sort(([a], [b]) => a.localeCompare(b)).map(([label, rows]) => ({
       id: `lib:${label}`, label, rows: rows.sort((a, b) => a.name.localeCompare(b.name)),
     }));
-    return [{ id: 'all', label: uiText('全ライブラリ', 'All libraries'), count: props.symbolIndex.length, groups }, ...byCategory];
+    return [{ id: 'all', label: uiText('ui.all_libraries'), count: props.symbolIndex.length, groups }, ...byCategory];
   }, [props.symbolIndex, uiText]);
   const { onSearchSymbols } = props;
   const search = useMemo(
@@ -55,16 +55,16 @@ export function AddPartsModal(props: Props) {
   return (
     <LibraryBrowserModal
       open={props.open}
-      title={uiText('部品を追加', 'Add parts')}
-      noun={uiText('シンボル', 'Symbols')}
+      title={uiText('ui.add_parts')}
+      noun={uiText('ui.symbols')}
       categories={categories}
       loading={props.indexState === 'loading' && props.symbolIndex.length === 0}
-      loadError={props.indexState === 'error' ? uiText('「部品を追加」を開き直してください', 'Reopen Add parts to try again') : null}
+      loadError={props.indexState === 'error' ? uiText('ui.reopen_add_parts_to_try_again') : null}
       columns={columns}
       rowKey={(row) => row.key}
       rowText={rowText}
       search={search}
-      searchPlaceholder={uiText('全ライブラリを検索（例: STM32 LQFP / 74HC / opamp）', 'Search all libraries (e.g. STM32 LQFP, 74HC, opamp)')}
+      searchPlaceholder={uiText('ui.search_all_libraries_e_g_stm32_lqfp')}
       onPick={(row) => props.onPlaceSymbolGraphic(row.key)}
       onClose={props.onClose}
     />

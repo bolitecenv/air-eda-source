@@ -187,7 +187,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
         } catch {
           if (body) message = body;
         }
-        setStatus(uiText(`ソルダーマスク拡張の更新に失敗しました: ${message}`, `Failed to update solder mask expansion: ${message}`));
+        setStatus(uiText('ui.failed_to_update_solder_mask_expansion_0', message));
         return;
       }
       const data = (await response.json()) as { project?: PcbProjectInput };
@@ -195,18 +195,12 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
         setProject?.(data.project);
         applyServerBoard(
           data.project.board ?? {},
-          uiText(
-            `ソルダーマスク拡張を ${(expansion / 10).toFixed(2)} mm に更新しました`,
-            `Updated solder mask expansion to ${(expansion / 10).toFixed(2)} mm`,
-          ),
+          uiText('ui.updated_solder_mask_expansion_to_0_mm', (expansion / 10).toFixed(2)),
           false,
         );
       }
     } catch (error) {
-      setStatus(uiText(
-        `ソルダーマスク拡張の更新に失敗しました: ${error instanceof Error ? error.message : String(error)}`,
-        `Failed to update solder mask expansion: ${error instanceof Error ? error.message : String(error)}`,
-      ));
+      setStatus(uiText('ui.failed_to_update_solder_mask_expansion_0', error instanceof Error ? error.message : String(error)));
     }
   };
   const outlineTool = usePcbOutlineTool({
@@ -216,7 +210,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     flush: flushPendingWrite,
     onApplied: (next) => {
       setProject?.(next);
-      applyServerBoard(next.board ?? {}, uiText('基板外形を更新しました', 'Updated board outline'), false);
+      applyServerBoard(next.board ?? {}, uiText('ui.updated_board_outline'), false);
     },
     setStatus,
   });
@@ -376,10 +370,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     moveSegmentEndpoint,
     onLockedPartDrag: (lockedParts) => {
       const names = lockedParts.map((part) => part.refdes).join(', ');
-      setStatus(uiText(
-        `${names} はロック中のため移動できません（右パネルでロック解除できます）`,
-        `${names} is locked and cannot be moved (unlock in the right panel)`,
-      ));
+      setStatus(uiText('ui.0_is_locked_and_cannot_be_moved', names));
     },
   });
   const textTool = usePcbTextTool({
@@ -580,7 +571,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     edgeClearance = 2.5,
   ): Promise<boolean> {
     if (!netName) {
-      setStatus(uiText('ベタを入れるネットを選んでください', 'Select a net to pour copper'));
+      setStatus(uiText('ui.select_a_net_to_pour_copper'));
       return false;
     }
     try {
@@ -605,7 +596,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       applyServerBoard(board, `Poured ${netName} on ${layerLongLabel(layer)}`);
       return true;
     } catch (error) {
-      setStatus(uiText(`ベタを作成できませんでした: ${describeFailure('ja', error)}`, `Failed to create copper pour: ${describeFailure('en', error)}`));
+      setStatus(uiText('ui.failed_to_create_copper_pour_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
       return false;
     }
   }
@@ -627,7 +618,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       if (!board) throw new Error('server returned no board');
       applyServerBoard(board, 'Removed copper pour');
     } catch (error) {
-      setStatus(uiText(`ベタを削除できませんでした: ${describeFailure('ja', error)}`, `Failed to remove copper pour: ${describeFailure('en', error)}`));
+      setStatus(uiText('ui.failed_to_remove_copper_pour_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     }
   }
 
@@ -681,10 +672,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     ) {
       clearSelection();
     }
-    setStatus(uiText(
-      `未接続の配線 ${removedTraces.size} 本・ビア ${removedVias.size} 個を消去しました`,
-      `Removed ${removedTraces.size} unconnected trace(s) and ${removedVias.size} via(s)`,
-    ));
+    setStatus(uiText('ui.removed_0_unconnected_trace_s_and_1', removedTraces.size, removedVias.size));
   }
 
   function setNetSetting(netName: string, patch: Partial<PcbNetSetting>) {
@@ -803,7 +791,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       const line = hit?.kind === 'trace' ? traces.find(t => t.id === hit.id)
         : hit?.kind === 'drawing' ? drawings.find(t => t.id === hit.id) : undefined;
       if (!line || line.layer === 'board_outline') {
-        setStatus(uiText('銅層またはシルク層の線を選択してください', 'Pick a copper or silkscreen line'));
+        setStatus(uiText('ui.pick_a_copper_or_silkscreen_line'));
         return;
       }
       beginLengthTune(line, x, y);
@@ -900,10 +888,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
 
     if (activeTool === 'via_place') {
       if (!isCopperLayer(activeLayer)) {
-        setStatus(uiText(
-          `ビアは銅層で配置します（現在の層: ${layerLongLabel(activeLayer)}）`,
-          `Place vias on a copper layer (current: ${layerLongLabel(activeLayer)})`,
-        ));
+        setStatus(uiText('ui.place_vias_on_a_copper_layer_current', layerLongLabel(activeLayer)));
         return;
       }
       void (async () => {
@@ -914,13 +899,13 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
           });
           if (!response.ok) throw new Error(`${response.status}`);
           const result = await response.json() as { board: BoardDto };
-          applyServerBoard(result.board, uiText('ビアを配置しました', 'Via placed'), false);
+          applyServerBoard(result.board, uiText('ui.via_placed'), false);
           clearPrimarySelection();
           routeInteraction.cancelRoute();
           setPendingDrawStart(null);
           setDrawChainStart(null);
         } catch (error) {
-          setStatus(uiText(`ビアを配置できませんでした: ${describeFailure('ja', error)}`, `Failed to place via: ${describeFailure('en', error)}`));
+          setStatus(uiText('ui.failed_to_place_via_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
         }
       })();
       return;
@@ -928,12 +913,12 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
 
     if (activeTool === 'autoroute') {
       // Auto-Route is configured and launched from its panel, not by canvas gestures.
-      setStatus(uiText('右のパネルで自動配線の設定を選び、Run Auto-Route を押してください', 'Configure autoroute settings in the right panel and click Run Auto-Route'));
+      setStatus(uiText('ui.configure_autoroute_settings_in_the_right_panel'));
       return;
     }
 
     if (activeLayer === 'board_outline' && project?.board?.outline) {
-      setStatus(uiText('基板外形ツールで外形を編集してください', 'Use the Board Outline tool to edit the board outline'));setActiveTool('outline');return;
+      setStatus(uiText('ui.use_the_board_outline_tool_to_edit'));setActiveTool('outline');return;
     }
     const effectiveMode = pendingDrawStart ? resolveEffectiveRouteMode(pendingDrawStart, point, routeMode) : routeMode;
     const clickResult = resolvePolylineRoutingClick({
@@ -958,7 +943,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     if (clickResult.closed) {
       setPendingDrawStart(clickResult.pendingStart);
       setDrawChainStart(clickResult.drawChainStart);
-      setStatus(uiText('線を閉じました', 'Closed polyline'));
+      setStatus(uiText('ui.closed_polyline'));
       return;
     }
 
@@ -1093,7 +1078,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     if (!projectId) {
       return;
     }
-    setStatus(uiText('DRC実行中...', 'Running DRC...'));
+    setStatus(uiText('ui.running_drc_2'));
     try {
       const response = await fetch(`/api/v1/projects/${projectId}/board/design-check`);
       if (!response.ok) {
@@ -1105,12 +1090,12 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
       setStatus(
         data.report.issues.length === 0
           ? 'DRC passed: no issues'
-          : uiText(`DRCで${data.report.issues.length}箇所を検出（工程別に集約）`, `DRC found ${data.report.issues.length} findings before process grouping`),
+          : uiText('ui.drc_found_0_findings_before_process_grouping', data.report.issues.length),
       );
     } catch (error) {
       setDrcIssues([]);
       setDrcHasRun(false);
-      setStatus(uiText(`DRCを実行できませんでした: ${describeFailure('ja', error)}`, `Failed to run DRC: ${describeFailure('en', error)}`));
+      setStatus(uiText('ui.failed_to_run_drc_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     }
   }
 

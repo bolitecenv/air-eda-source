@@ -64,25 +64,25 @@ export function KeyBindingsEditor({ onClose, onCapturingChange }: EditorProps) {
       <table className="key-bindings-table">
         <thead>
           <tr>
-            <th>{uiText('画面', 'Editor')}</th>
-            <th>{uiText('操作', 'Action')}</th>
-            <th>{uiText('キー', 'Key')}</th>
+            <th>{uiText('ui.editor')}</th>
+            <th>{uiText('ui.action')}</th>
+            <th>{uiText('ui.key')}</th>
             <th />
           </tr>
         </thead>
         <tbody>
           {KEY_BINDING_ACTIONS.map((action) => (
             <tr key={action.id} className={conflicts.has(action.id) ? 'key-bindings-conflict' : undefined}>
-              <td>{action.scope === 'Schematic' ? uiText('回路図', 'Schematic') : 'PCB'}</td>
+              <td>{action.scope === 'Schematic' ? uiText('ui.schematic') : 'PCB'}</td>
               <td>{uiText(action.label, action.englishLabel)}</td>
               <td>
                 <button
                   type="button"
                   className={`key-bindings-key ${capturing === action.id ? 'key-bindings-key-capturing' : ''}`}
                   onClick={() => setCapturing(action.id)}
-                  aria-label={uiText(`${action.label} のキーを変更`, `Change shortcut: ${action.englishLabel}`)}
+                  aria-label={uiText('ui.change_shortcut_1', uiText(action.label, action.englishLabel))}
                 >
-                  {capturing === action.id ? uiText('キーを押す…', 'Press a key…') : <kbd>{draft[action.id].toUpperCase()}</kbd>}
+                  {capturing === action.id ? uiText('ui.press_a_key') : <kbd>{draft[action.id].toUpperCase()}</kbd>}
                 </button>
               </td>
               <td>
@@ -92,7 +92,7 @@ export function KeyBindingsEditor({ onClose, onCapturingChange }: EditorProps) {
                     className="key-bindings-reset"
                     onClick={() => setDraft((previous) => ({ ...previous, [action.id]: action.defaultKey }))}
                   >
-                    {uiText('既定', 'Default')} ({action.defaultKey.toUpperCase()})
+                    {uiText('ui.default')} ({action.defaultKey.toUpperCase()})
                   </button>
                 ) : null}
               </td>
@@ -101,16 +101,16 @@ export function KeyBindingsEditor({ onClose, onCapturingChange }: EditorProps) {
         </tbody>
       </table>
       <p className="hint">
-        {uiText('Esc・Delete・Ctrl/Cmd+Z などの共通操作は変更できません。', 'Shortcuts shared across editors, including Esc, Delete and Ctrl/Cmd+Z, are fixed.')}
-        {conflicts.size > 0 ? uiText(' 同じ画面で同じキーが重複しています。', ' This key is already assigned in this editor.') : ''}
+        {uiText('ui.shortcuts_shared_across_editors_including_esc_delete')}
+        {conflicts.size > 0 ? uiText('ui.this_key_is_already_assigned_in_this') : ''}
       </p>
       <div className="actions key-bindings-actions">
         <button type="button" className="ws-secondary" onClick={() => setDraft(DEFAULT_KEY_BINDINGS)}>
-          {uiText('すべて既定に戻す', 'Reset all to defaults')}
+          {uiText('ui.reset_all_to_defaults')}
         </button>
         <div className="key-bindings-actions-end">
           <button type="button" className="ws-secondary" onClick={onClose}>
-            {uiText('取消', 'Cancel')}
+            {uiText('ui.cancel_2')}
           </button>
           <button
             type="button"
@@ -121,7 +121,7 @@ export function KeyBindingsEditor({ onClose, onCapturingChange }: EditorProps) {
               onClose();
             }}
           >
-            {uiText('保存', 'Save')}
+            {uiText('ui.save')}
           </button>
         </div>
       </div>
@@ -136,7 +136,7 @@ type Props = {
 export function KeyBindingsModal({ onClose }: Props) {
   const uiText = useText();
   return (
-    <Modal title={uiText('キーボードショートカット', 'Key Bindings')} onClose={onClose} className="key-bindings-panel">
+    <Modal title={uiText('ui.key_bindings')} onClose={onClose} className="key-bindings-panel">
       <div className="overlay-content">
         <KeyBindingsEditor onClose={onClose} />
       </div>

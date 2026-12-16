@@ -10,8 +10,8 @@ export function PcbAnalysisResults({ projectId, open, onClose, onNew, selectedId
   projectId: string; open: boolean; onClose: () => void; onNew: () => void; selectedId?: string; busy: boolean; selectionError: string; onSelect: (job: ResultSummary) => Promise<boolean>;
 }) {
   const uiText = useText();
-  const statusNames: Record<string, string> = { queued: uiText('待機中', 'Queued'), running: uiText('計算中', 'Running'), succeeded: uiText('計算完了', 'Completed'), failed: uiText('失敗', 'Failed'), cancelled: uiText('中止', 'Cancelled') };
-  const date = (job: ResultSummary) => new Date(job.created * 1000).toLocaleString(uiText('ja-JP', 'en-US'));
+  const statusNames: Record<string, string> = { queued: uiText('ui.queued_2'), running: uiText('ui.running_2'), succeeded: uiText('ui.completed_3'), failed: uiText('ui.failed'), cancelled: uiText('ui.cancelled_2') };
+  const date = (job: ResultSummary) => new Date(job.created * 1000).toLocaleString(uiText('ui.en_us'));
   const dialog = useRef<HTMLDialogElement>(null);
   const [jobs, setJobs] = useState<ResultSummary[]>([]);
   const [selected, setSelected] = useState('');
@@ -53,34 +53,34 @@ export function PcbAnalysisResults({ projectId, open, onClose, onNew, selectedId
   }, [open, selected, projectId]);
   const result = preview?.result;
   const usable = preview?.status === 'succeeded' && !!result && !preview.stale && !!resultAdapter(preview.extension);
-  return <dialog ref={dialog} className="pcb-analysis-panel pcb-analysis-results project-light" aria-label={uiText('解析結果', 'Analysis results')}
+  return <dialog ref={dialog} className="pcb-analysis-panel pcb-analysis-results project-light" aria-label={uiText('ui.analysis_results')}
     onCancel={e => { e.preventDefault(); onClose(); }} onClose={onClose} onKeyDown={e => e.stopPropagation()}>
-    <header><div><h3>{uiText('解析結果', 'Analysis results')}</h3></div><button autoFocus aria-label={uiText('解析結果を閉じる', 'Close analysis results')} onClick={onClose}>×</button></header>
+    <header><div><h3>{uiText('ui.analysis_results')}</h3></div><button autoFocus aria-label={uiText('ui.close_analysis_results')} onClick={onClose}>×</button></header>
     <div className="pcb-analysis-result-browser">
-      <div className="pcb-analysis-result-list" role="group" aria-label={uiText('保存した解析', 'Saved analyses')}>
+      <div className="pcb-analysis-result-list" role="group" aria-label={uiText('ui.saved_analyses')}>
         {jobs.map(job => <button key={job.id} title={job.id} aria-pressed={selected === job.id} onClick={() => setSelected(job.id)}>
           <strong>{localizedResultAdapter(job.extension, uiText)?.name ?? job.extension}</strong><span>{date(job)}</span><small>{statusNames[job.status] ?? job.status}</small>
         </button>)}
-        {!jobs.length && !loading && !error && <p>{uiText('保存済みの結果はありません。', 'No saved results yet.')}</p>}
+        {!jobs.length && !loading && !error && <p>{uiText('ui.no_saved_results_yet')}</p>}
       </div>
-      <section className="pcb-analysis-result-detail" aria-label={uiText('選択した解析結果', 'Selected analysis result')} aria-busy={loading}>
-        {loading && <p role="status">{uiText('結果を読み込んでいます…', 'Loading result…')}</p>}
+      <section className="pcb-analysis-result-detail" aria-label={uiText('ui.selected_analysis_result')} aria-busy={loading}>
+        {loading && <p role="status">{uiText('ui.loading_result')}</p>}
         {error && <p role="alert">{error}</p>}
         {!loading && preview && <>
           <h4>{date(preview)}</h4>
-          <p className={result && result.status !== 'estimated' ? 'pcb-analysis-warning' : undefined}>{result ? result.status === 'estimated' ? uiText('推定結果', 'Estimated result') : uiText('未検証の参考結果', 'Unverified reference result') : statusNames[preview.status] ?? preview.status}</p>
-          {result?.model === 'bare-pcb-two-port-fdtd-v1' ? <dl><dt>{uiText('2ポート周波数', 'Two-port frequencies')}</dt><dd>{preview.parameters?.frequencies_mhz?.join(', ')} MHz</dd></dl> : preview.extension === 'emc-radiation-openems' ? <dl><dt>{uiText('周波数', 'Frequency')}</dt><dd>{preview.parameters?.frequencies_mhz?.join(', ')} MHz</dd><dt>{uiText('観測距離', 'Observation distance')}</dt><dd>{number(result?.distance_m, 'm')}</dd><dt>{uiText('最大電界', 'Peak electric field')}</dt><dd>{number(result?.samples?.length ? Math.max(...result.samples.map(s => s.peak_e_dbuv_m)) : undefined, 'dBµV/m')}</dd></dl> : preview.extension === 'dc-current-voltage' ? null : preview.extension === 'dc-loss' ? <dl><dt>{uiText('総DC損失', 'Total DC loss')}</dt><dd>{number(result?.dc_reports?.reduce((sum, r) => sum + r.result.copper_loss_w, 0), 'W')}</dd></dl> : <dl><dt>{uiText('周囲温度', 'Ambient temperature')}</dt><dd>{number(preview.parameters?.ambient_c, '°C')}</dd><dt>{uiText('最高基板温度', 'Peak board temperature')}</dt><dd>{number(result?.max_temperature_c, '°C')}</dd><dt>{uiText('基板への総発熱', 'Total heat transferred to board')}</dt><dd>{number(result?.generated_w, 'W')}</dd></dl>}
-          {preview.stale && <p className="pcb-analysis-warning">{uiText('現在の基板と設計が異なります。再解析してください。', 'The design differs from the current board. Run the analysis again.')}</p>}
+          <p className={result && result.status !== 'estimated' ? 'pcb-analysis-warning' : undefined}>{result ? result.status === 'estimated' ? uiText('ui.estimated_result') : uiText('ui.unverified_reference_result') : statusNames[preview.status] ?? preview.status}</p>
+          {result?.model === 'bare-pcb-two-port-fdtd-v1' ? <dl><dt>{uiText('ui.two_port_frequencies')}</dt><dd>{preview.parameters?.frequencies_mhz?.join(', ')} MHz</dd></dl> : preview.extension === 'emc-radiation-openems' ? <dl><dt>{uiText('ui.frequency')}</dt><dd>{preview.parameters?.frequencies_mhz?.join(', ')} MHz</dd><dt>{uiText('ui.observation_distance')}</dt><dd>{number(result?.distance_m, 'm')}</dd><dt>{uiText('ui.peak_electric_field')}</dt><dd>{number(result?.samples?.length ? Math.max(...result.samples.map(s => s.peak_e_dbuv_m)) : undefined, 'dBµV/m')}</dd></dl> : preview.extension === 'dc-current-voltage' ? null : preview.extension === 'dc-loss' ? <dl><dt>{uiText('ui.total_dc_loss')}</dt><dd>{number(result?.dc_reports?.reduce((sum, r) => sum + r.result.copper_loss_w, 0), 'W')}</dd></dl> : <dl><dt>{uiText('ui.ambient_temperature')}</dt><dd>{number(preview.parameters?.ambient_c, '°C')}</dd><dt>{uiText('ui.peak_board_temperature')}</dt><dd>{number(result?.max_temperature_c, '°C')}</dd><dt>{uiText('ui.total_heat_transferred_to_board')}</dt><dd>{number(result?.generated_w, 'W')}</dd></dl>}
+          {preview.stale && <p className="pcb-analysis-warning">{uiText('ui.the_design_differs_from_the_current_board')}</p>}
 
           {preview.error && <p role="alert">{preview.error}</p>}
           {(result?.warnings ?? []).map((warning, i) => <p className="pcb-analysis-warning" key={i}>{warning}</p>)}
-          <p>{preview.parameters?.output_xy_mm ? uiText('S21・S11 と基板内の垂直電界を表示します。', 'Displays S21, S11 and the vertical electric field inside the board.') : localizedResultAdapter(preview.extension, uiText)?.note ?? uiText('この拡張機能の表示アダプターは登録されていません。', 'No display adapter is registered for this extension.')}</p>
+          <p>{preview.parameters?.output_xy_mm ? uiText('ui.displays_s21_s11_and_the_vertical_electric') : localizedResultAdapter(preview.extension, uiText)?.note ?? uiText('ui.no_display_adapter_is_registered_for_this')}</p>
         </>}
       </section>
     </div>
     <footer className="pcb-analysis-modal-actions">
       {selectionError && <p role="alert">{selectionError}</p>}
-      <button onClick={onNew}>{uiText('新しい解析', 'New analysis')}</button><button className="pcb-analysis-run" disabled={!usable || loading || busy} onClick={async () => { if (preview && await onSelect(preview)) onClose(); }}>{busy ? uiText('読み込み中…', 'Loading…') : uiText('基板に表示', 'Show on board')}</button>
+      <button onClick={onNew}>{uiText('ui.new_analysis')}</button><button className="pcb-analysis-run" disabled={!usable || loading || busy} onClick={async () => { if (preview && await onSelect(preview)) onClose(); }}>{busy ? uiText('ui.loading') : uiText('ui.show_on_board')}</button>
     </footer>
   </dialog>;
 }

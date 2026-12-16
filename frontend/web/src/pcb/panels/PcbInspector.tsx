@@ -20,8 +20,8 @@ type Props = {
 export function PcbInspector(props: Props) {
   const uiText = useText();
   const sections: Array<{ id: Section; label: string }> = [
-    { id: 'layers', label: uiText('レイヤ', 'Layers') },
-    { id: 'edit', label: uiText('編集', 'Edit') },
+    { id: 'layers', label: uiText('ui.layers_2') },
+    { id: 'edit', label: uiText('ui.edit') },
   ];
   const [open, setOpen] = useState(() => !window.matchMedia('(max-width: 720px)').matches);
   const [section, setSection] = useState<Section>('layers');
@@ -44,11 +44,11 @@ export function PcbInspector(props: Props) {
 
   return <>
     <button ref={toggleRef} type="button" className="pcb-inspector-reopen project-light" hidden={open}
-      aria-label={uiText('PCBパネルを開く', 'Open PCB panel')} aria-expanded={open} aria-controls="pcb-inspector"
-      onClick={() => setOpen(true)}><WorkspaceIcon name="list" size={16} /><span>{uiText('パネル', 'Panel')}</span></button>
-    <aside id="pcb-inspector" className="pcb-right-nav pcb-inspector project-light" aria-label={uiText('PCBパネル', 'PCB panel')} hidden={!open}>
-      <header className="pcb-inspector-heading"><h3>{uiText('基板パネル', 'Board panel')}</h3><button type="button" aria-label={uiText('PCBパネルを閉じる', 'Close PCB panel')} title={uiText('PCBパネルを閉じる', 'Close PCB panel')} onClick={() => setOpen(false)}>×</button></header>
-      <div className="pcb-inspector-tabs" role="tablist" aria-label={uiText('PCBパネルの項目', 'PCB panel tabs')}>
+      aria-label={uiText('ui.open_pcb_panel')} aria-expanded={open} aria-controls="pcb-inspector"
+      onClick={() => setOpen(true)}><WorkspaceIcon name="list" size={16} /><span>{uiText('ui.panel')}</span></button>
+    <aside id="pcb-inspector" className="pcb-right-nav pcb-inspector project-light" aria-label={uiText('ui.pcb_panel')} hidden={!open}>
+      <header className="pcb-inspector-heading"><h3>{uiText('ui.board_panel')}</h3><button type="button" aria-label={uiText('ui.close_pcb_panel')} title={uiText('ui.close_pcb_panel')} onClick={() => setOpen(false)}>×</button></header>
+      <div className="pcb-inspector-tabs" role="tablist" aria-label={uiText('ui.pcb_panel_tabs')}>
         {sections.map(({ id, label }, index) => <button key={id} type="button" role="tab" className="pcb-inspector-tab"
           id={`pcb-inspector-tab-${id}`} aria-selected={section === id} aria-controls={`pcb-inspector-${id}`}
           tabIndex={section === id ? 0 : -1} onClick={() => setSection(id)}
@@ -62,8 +62,8 @@ export function PcbInspector(props: Props) {
             document.getElementById(`pcb-inspector-tab-${sections[next].id}`)?.focus();
           }}>{label}</button>)}
       </div>
-      <label className="pcb-inspector-active-layer"><span>{uiText('作業レイヤー', 'Active layer')}</span><i aria-hidden="true" style={{ background: layerColor(props.activeLayer) }} />
-        <select aria-label={uiText('作業レイヤー', 'Active layer')} value={props.activeLayer} onChange={event => props.onSelectLayer(event.target.value as PcbLayerId)}>
+      <label className="pcb-inspector-active-layer"><span>{uiText('ui.active_layer')}</span><i aria-hidden="true" style={{ background: layerColor(props.activeLayer) }} />
+        <select aria-label={uiText('ui.active_layer')} value={props.activeLayer} onChange={event => props.onSelectLayer(event.target.value as PcbLayerId)}>
           {props.layerIds.map(id => <option key={id} value={id}>{layerLabel(id)}</option>)}
         </select>
       </label>

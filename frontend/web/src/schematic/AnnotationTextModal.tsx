@@ -41,12 +41,12 @@ export function AnnotationTextModal(props: Props) {
         className="overlay-panel net-label-panel"
         role="dialog"
         aria-modal="true"
-        aria-label={uiText('テキスト', 'Text')}
+        aria-label={uiText('ui.text')}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="overlay-header">
-          <h3>{props.editing ? uiText('テキストを編集', 'Edit text') : uiText('テキストを配置', 'Place text')}</h3>
-          <button type="button" className="overlay-close" onClick={props.onCancel} aria-label={uiText('閉じる', 'Close')}>
+          <h3>{props.editing ? uiText('ui.edit_text_2') : uiText('ui.place_text')}</h3>
+          <button type="button" className="overlay-close" onClick={props.onCancel} aria-label={uiText('ui.close')}>
             ✕
           </button>
         </div>
@@ -58,7 +58,7 @@ export function AnnotationTextModal(props: Props) {
           }}
         >
           <label className="net-label-field" htmlFor="schematic-annotation-text">
-            <span>{uiText('本文', 'Text')}</span>
+            <span>{uiText('ui.text_3')}</span>
             <textarea
               id="schematic-annotation-text"
               ref={inputRef}
@@ -77,26 +77,26 @@ export function AnnotationTextModal(props: Props) {
                   props.onApply();
                 }
               }}
-              placeholder={uiText('例: R7 は 5V 版のみ実装', 'e.g. Fit R7 on the 5 V variant only')}
+              placeholder={uiText('ui.e_g_fit_r7_on_the_5')}
               spellCheck={false}
             />
           </label>
 
           {props.at ? (
             <p className="net-label-target">
-              {uiText('配置', 'Placement')} <code>{Math.round(props.at.x)}, {Math.round(props.at.y)}</code>
+              {uiText('ui.placement')} <code>{Math.round(props.at.x)}, {Math.round(props.at.y)}</code>
             </p>
           ) : null}
           <p className="net-label-hint">
-            {uiText('回路には影響しません（ネットリストにも設計チェックにも現れません）。改行はそのまま描画されます。', 'This is a drawing annotation. Line breaks are preserved.')}
+            {uiText('ui.this_is_a_drawing_annotation_line_breaks')}
           </p>
 
           <div className="net-label-actions">
             <button type="button" onClick={props.onCancel}>
-              {uiText('取消', 'Cancel')}
+              {uiText('ui.cancel_2')}
             </button>
             <button type="submit" className="net-label-apply" disabled={props.value.trim() === ''}>
-              {props.editing ? uiText('更新', 'Update') : uiText('配置', 'Placement')}
+              {props.editing ? uiText('ui.update') : uiText('ui.placement')}
             </button>
           </div>
         </form>

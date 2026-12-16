@@ -1,3 +1,4 @@
+import { localized } from '../common/catalog';
 import type { LocalizedMessage } from '../common/language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadComponentIndex, onComponentIndexInvalidated, searchComponents, normalizeSymbolCategory, type SymbolIndexEntry } from '../common/libraryCatalog';
@@ -253,7 +254,7 @@ export function useSchematicLibrary({ projectId, project, setStatus, browsing, s
 
   async function loadLibraryParts() {
     setLoadingLibrary(true);
-    setStatus({ ja: 'プロジェクトのコンポーネントを読み込み中...', en: 'Loading project components…' });
+    setStatus(localized('ui.loading_project_components'));
     try {
       // Only load components referenced by the current project — not all 15K components.
       const symbolRefs = new Set(
@@ -263,7 +264,7 @@ export function useSchematicLibrary({ projectId, project, setStatus, browsing, s
       );
       if (symbolRefs.size === 0) {
         setLibraryParts([]);
-        setStatus({ ja: 'プロジェクトにコンポーネントがありません', en: 'The project has no components.' });
+        setStatus(localized('ui.the_project_has_no_components'));
         setLoadingLibrary(false);
         return;
       }
@@ -289,9 +290,9 @@ export function useSchematicLibrary({ projectId, project, setStatus, browsing, s
         } catch { /* skip */ }
       }
       setLibraryParts(parts);
-      setStatus({ ja: `${parts.length} 個のコンポーネントを読み込みました`, en: `Components loaded: ${parts.length}` });
+      setStatus(localized('ui.components_loaded_0', parts.length));
     } catch {
-      setStatus({ ja: 'コンポーネント読み込み失敗', en: 'Could not load components.' });
+      setStatus(localized('ui.could_not_load_components'));
     } finally {
       setLoadingLibrary(false);
     }

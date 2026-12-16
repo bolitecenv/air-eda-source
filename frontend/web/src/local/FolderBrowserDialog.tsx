@@ -103,13 +103,13 @@ export function FolderBrowserDialog({
             type="button"
             className="folder-browser-up"
             disabled={loading || !data?.parent}
-            title={uiText('上のフォルダへ', 'Go up')}
-            aria-label={uiText('上のフォルダへ', 'Go up')}
+            title={uiText('ui.go_up')}
+            aria-label={uiText('ui.go_up')}
             onClick={() => { if (data?.parent) void load(data.parent); }}
           >
             <WorkspaceIcon name="back" size={15} />
           </button>
-          <nav className="folder-browser-crumbs" aria-label={uiText('現在の場所', 'Current path')}>
+          <nav className="folder-browser-crumbs" aria-label={uiText('ui.current_path')}>
             {crumbs.map((crumb, index) => (
               <span key={crumb.path} className="folder-browser-crumb-item">
                 {index > 0 ? <span className="folder-browser-sep" aria-hidden="true">/</span> : null}
@@ -132,7 +132,7 @@ export function FolderBrowserDialog({
               onClick={() => { setCreatingFolder((v) => !v); setNewFolderName(''); setError(''); }}
             >
               <WorkspaceIcon name="plus" size={14} />
-              <span>{uiText('新規フォルダ', 'New folder')}</span>
+              <span>{uiText('ui.new_folder')}</span>
             </button>
           ) : null}
         </div>
@@ -150,14 +150,14 @@ export function FolderBrowserDialog({
               type="text"
               value={newFolderName}
               onChange={(event) => setNewFolderName(event.target.value)}
-              placeholder={uiText('新しいフォルダ名（例: pcb）', 'New folder name (e.g. pcb)')}
+              placeholder={uiText('ui.new_folder_name_e_g_pcb')}
               disabled={creatingBusy}
             />
             <button type="submit" className="ws-primary" disabled={creatingBusy || !newFolderName.trim()}>
-              {uiText('作成', 'Create')}
+              {uiText('ui.create')}
             </button>
             <button type="button" className="ws-secondary" disabled={creatingBusy} onClick={() => setCreatingFolder(false)}>
-              {uiText('取消', 'Cancel')}
+              {uiText('ui.cancel_2')}
             </button>
           </form>
         ) : null}
@@ -166,8 +166,8 @@ export function FolderBrowserDialog({
 
         <div className="folder-browser-body">
           {data?.shortcuts.length ? (
-            <aside className="folder-browser-sidebar" aria-label={uiText('よく使う場所', 'Favorites')}>
-              <span className="folder-browser-sidebar-label">{uiText('よく使う場所', 'Favorites')}</span>
+            <aside className="folder-browser-sidebar" aria-label={uiText('ui.favorites')}>
+              <span className="folder-browser-sidebar-label">{uiText('ui.favorites')}</span>
               {data.shortcuts.map((shortcut) => (
                 <button
                   key={shortcut.path}
@@ -184,15 +184,15 @@ export function FolderBrowserDialog({
 
           <div className="folder-browser-list-wrap">
             {loading && !data ? (
-              <p className="folder-browser-empty">{uiText('読み込み中…', 'Loading…')}</p>
+              <p className="folder-browser-empty">{uiText('ui.loading')}</p>
             ) : data && data.entries.length === 0 ? (
               <p className="folder-browser-empty">
                 {data.has_project
-                  ? uiText('このフォルダに AIR-eda プロジェクト（manifest.json）があります。', 'This folder contains an AIR-eda project (manifest.json).')
-                  : uiText('サブフォルダはありません。', 'No subfolders here.')}
+                  ? uiText('ui.this_folder_contains_an_air_eda_project')
+                  : uiText('ui.no_subfolders_here')}
               </p>
             ) : (
-              <ul className="folder-browser-list" role="listbox" aria-label={uiText('フォルダ一覧', 'Folders')}>
+              <ul className="folder-browser-list" role="listbox" aria-label={uiText('ui.folders')}>
                 {data?.entries.map((entry) => {
                   const isSelected = selected?.path === entry.path;
                   return (
@@ -215,7 +215,7 @@ export function FolderBrowserDialog({
                           className="folder-browser-enter"
                           role="button"
                           tabIndex={-1}
-                          title={uiText('このフォルダの中を見る', 'Open subfolder')}
+                          title={uiText('ui.open_subfolder')}
                           onClick={(event) => {
                             event.stopPropagation();
                             void load(entry.path);
@@ -236,7 +236,7 @@ export function FolderBrowserDialog({
           <div className="folder-browser-selection">
             {mode === 'open' && !targetHasProject ? (
               <span className="folder-browser-hint">
-                {uiText('AIR-eda バッジが付いたフォルダ（manifest.json を含む）を選択してください。ダブルクリックで中に入れます。', 'Select a folder marked AIR-eda (containing manifest.json). Double-click to open subfolders.')}
+                {uiText('ui.select_a_folder_marked_air_eda_containing')}
               </span>
             ) : (
               <code title={targetPath}>{targetPath}</code>
@@ -244,7 +244,7 @@ export function FolderBrowserDialog({
           </div>
           <div className="folder-browser-actions">
             <button type="button" className="ws-secondary" onClick={onClose}>
-              {uiText('キャンセル', 'Cancel')}
+              {uiText('ui.cancel')}
             </button>
             <button
               type="button"
@@ -258,8 +258,8 @@ export function FolderBrowserDialog({
               }}
             >
               {mode === 'open'
-                ? uiText('このフォルダを開く', 'Open this folder')
-                : uiText('このフォルダを選択', 'Choose this folder')}
+                ? uiText('ui.open_this_folder')
+                : uiText('ui.choose_this_folder')}
             </button>
           </div>
         </footer>

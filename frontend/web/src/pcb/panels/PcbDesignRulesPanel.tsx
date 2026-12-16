@@ -47,24 +47,21 @@ export function PcbDesignRulesPanel({
           <input type="checkbox" checked={!!config.hdi_enig_requirements}
             disabled={loading || !!config.fabrication_profile || config.hdi_enig_requirements === undefined}
             onChange={e => updateField('hdi_enig_requirements', e.target.checked)} />
-          HDI {config.hdi_steps}+N+{config.hdi_steps} · {uiText('ENIGと積層条件を製造要求に指定', 'Specify ENIG and HDI build-up requirements')}
+          HDI {config.hdi_steps}+N+{config.hdi_steps} · {uiText('ui.specify_enig_and_hdi_build_up_requirements')}
         </label>
-        <p className="pcb-drc-clean">{uiText(
-          'レーザー層の絶縁厚は0.05〜0.125 mmかつ穴径以下、コアは0.30 mm以上。登録済みの積層表は実際の値で検査します。',
-          'Laser dielectric 0.05–0.125 mm up to drill diameter, core at least 0.30 mm. Physical stackups are checked as supplied.'
-        )}</p>
+        <p className="pcb-drc-clean">{uiText('ui.laser_dielectric_0_05_0_125_mm')}</p>
       </>}
       <ViaPlanField value={config.via_in_pad_plan??'unspecified'} laser={!config.fabrication_profile || !!config.hdi_steps}
         disabled={loading || config.via_in_pad_plan===undefined} change={v=>updateField('via_in_pad_plan',v)}/>
       {config.via_in_pad_plan && config.via_in_pad_plan !== 'unspecified' && config.hdi_enig_requirements !== undefined &&
         <label className="pcb-dr-field">
-          <span className="pcb-dr-field-label">{uiText('穴位置と半径の合計公差 (mm)', 'Radial drill budget (mm)')}</span>
+          <span className="pcb-dr-field-label">{uiText('ui.radial_drill_budget_mm')}</span>
           <PcbMmInput value={(config.via_in_pad_tolerance_mm ?? 0) * 10}
             onCommit={units => updateField('via_in_pad_tolerance_mm', units / 10)} />
         </label>}
       <p className="pcb-drc-clean">{config.via_in_pad_plan === undefined
-        ? uiText('工程設定にはAPIの更新が必要です。', 'Update the API to configure via processes.')
-        : uiText('工程指定と各ビアの形状・接続・充填条件を照合します。変更後はDRCを再実行してください。', 'Each via is checked against its specified process, geometry, net and filling. Rerun DRC after editing.')}</p>
+        ? uiText('ui.update_the_api_to_configure_via_processes')
+        : uiText('ui.each_via_is_checked_against_its_specified')}</p>
       <label className="pcb-dr-toggle" title={labelText('usesSavedManufacturingClearancesIncluding')}>
         <input type="checkbox" checked={config.jlcdfm_assembly_checks ?? false}
           onChange={(e) => updateField('jlcdfm_assembly_checks', e.target.checked)} />

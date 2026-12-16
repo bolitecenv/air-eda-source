@@ -1,3 +1,4 @@
+import { type TextLookup, localText } from '../common/catalog';
 import type { PcbControllerParams, PcbProjectInput, PcbSelected } from './types';
 import type { usePcbBoardState } from './usePcbBoardState';
 import type { usePcbSelectionInteraction } from './usePcbSelectionInteraction';
@@ -13,14 +14,14 @@ type Params = Pick<PcbControllerParams, 'projectId' | 'setProject'>
     textTool: Pick<ReturnType<typeof usePcbTextTool>, 'setSettings'>;
     pushHistory: () => void;
     setStatus: (status: string) => void;
-    uiText?: (ja: string, en: string) => string;
+    uiText?: TextLookup;
   };
 
 /** Selection edits share lock filtering, history boundaries, and board adoption. */
 export function createPcbSelectionCommands({
   projectId, setProject, parts, selected, selectedPartIds, selectedItems, setParts, setTraces,
   setDrawings, setTexts, setVias, clearSelection, zoneTool, textTool, pushHistory, flushPendingWrite,
-  applyServerBoard, setStatus, uiText = (_ja: string, en: string) => en,
+  applyServerBoard, setStatus, uiText = (key, ...args) => localText('en', key, ...args),
 }: Params) {
   function deleteSelectedItem() {
     // Delete the whole multi-selection (marquee) when present, otherwise fall
@@ -38,7 +39,7 @@ export function createPcbSelectionCommands({
         void zoneTool.remove(zoneTool.editingZoneId);
         return;
       }
-      setStatus(uiText('削除する対象を選択してください', 'Select an item to delete.'));
+      setStatus(uiText('ui.select_an_item_to_delete'));
       return;
     }
 
@@ -85,12 +86,12 @@ export function createPcbSelectionCommands({
   async function setSelectedPartLock(locked: boolean) {
     const part = selected?.kind === 'part' ? parts.find((item) => item.id === selected.id) : undefined;
     if (!part) {
-      setStatus(uiText('ロックするフットプリントを選択してください', 'Select a footprint to lock'));
+      setStatus(uiText('ui.select_a_footprint_to_lock'));
       return;
     }
     const label = locked
-      ? uiText(`${part.refdes} をロックしました`, `Locked ${part.refdes}`)
-      : uiText(`${part.refdes} のロックを解除しました`, `Released ${part.refdes}`);
+      ? uiText('ui.locked_0', part.refdes)
+      : uiText('ui.released_0', part.refdes);
     try {
       await flushPendingWrite();
       const response = await fetch(`/api/v1/projects/${projectId}/changesets`, {
@@ -116,8 +117,8 @@ export function createPcbSelectionCommands({
     } catch (error) {
       const message = (error as Error).message;
       setStatus(locked
-        ? uiText(`ロックに失敗しました: ${message}`, `Lock failed: ${message}`)
-        : uiText(`ロック解除に失敗しました: ${message}`, `Release failed: ${message}`));
+        ? uiText('ui.lock_failed_0', message)
+        : uiText('ui.release_failed_0', message));
     }
   }
 
@@ -130,7 +131,7 @@ export function createPcbSelectionCommands({
     }
     const ids = selectedPartIdsForTransform();
     if (ids.length === 0) {
-      setStatus(uiText('回転するフットプリントを選択してください', 'Select a footprint to rotate.'));
+      setStatus(uiText('ui.select_a_footprint_to_rotate'));
       return;
     }
     const idSet = new Set(ids);
@@ -142,14 +143,14 @@ export function createPcbSelectionCommands({
           : part,
       ),
     );
-    setStatus(uiText(`${delta}° 回転しました`, `Rotated ${delta}°`));
+    setStatus(uiText('ui.rotated_0', delta));
   }
 
   // KiCad-style "F": flip the selected footprint(s) to the opposite board side.
   function flipSelectedParts() {
     const ids = selectedPartIdsForTransform();
     if (ids.length === 0) {
-      setStatus(uiText('裏返すフットプリントを選択してください', 'Select a footprint to flip.'));
+      setStatus(uiText('ui.select_a_footprint_to_flip'));
       return;
     }
     const idSet = new Set(ids);
@@ -157,7 +158,7 @@ export function createPcbSelectionCommands({
     setParts((previous) =>
       previous.map((part) => (idSet.has(part.id) ? { ...part, flipped: !(part.flipped ?? false) } : part)),
     );
-    setStatus(uiText('反対面へ裏返しました', 'Flipped to the opposite side.'));
+    setStatus(uiText('ui.flipped_to_the_opposite_side'));
   }
 
   return { deleteSelectedItem, setSelectedPartLock, rotateSelectedParts, flipSelectedParts };

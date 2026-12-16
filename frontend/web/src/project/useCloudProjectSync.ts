@@ -1,3 +1,4 @@
+import { localized } from '../common/catalog';
 import type { LocalizedMessage } from '../common/language';
 import { isAuthFailure } from '../common/messages';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -80,9 +81,9 @@ export function useCloudProjectSync({ projectId, project, onRemotePulled, onStat
       if (result.action === 'pulled') {
         suppressNextProjectChangeRef.current = true;
         await onRemotePulled();
-        onStatusMessage?.({ ja: 'クラウドの最新版を同期しました', en: 'Synced the latest cloud version.' });
+        onStatusMessage?.(localized('ui.synced_the_latest_cloud_version'));
       } else if (result.action === 'pushed' && !opts?.silent) {
-        onStatusMessage?.({ ja: '変更をクラウドへ同期しました', en: 'Synced changes to the cloud.' });
+        onStatusMessage?.(localized('ui.synced_changes_to_the_cloud'));
       }
       return result;
     } catch (cause) {
@@ -207,7 +208,7 @@ export function useCloudProjectSync({ projectId, project, onRemotePulled, onStat
       await cloudCall<{ url?: string }>('push', projectId);
       inFlightRef.current = false;
       await checkState(false);
-      onStatusMessage?.({ ja: 'マイクラウドへ保存し、自動同期を有効にしました', en: 'Saved to My Cloud and enabled auto-sync.' });
+      onStatusMessage?.(localized('ui.saved_to_my_cloud_and_enabled_auto'));
     } catch (cause) {
       inFlightRef.current = false;
       const message = (cause as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, '');
@@ -232,10 +233,10 @@ export function useCloudProjectSync({ projectId, project, onRemotePulled, onStat
       }
       onStatusMessage?.(
         resolution === 'keep-local'
-          ? { ja: 'この PC の内容でクラウドを更新しました', en: 'Updated the cloud copy from this computer.' }
+          ? localized('ui.updated_the_cloud_copy_from_this_computer')
           : resolution === 'save-copy'
-            ? { ja: 'ローカル版を別プロジェクトに退避し、クラウド最新版を取り込みました', en: 'Saved a separate local copy and downloaded the latest cloud version.' }
-            : { ja: 'クラウドの最新版でこの PC を更新しました', en: 'Updated this computer from the latest cloud version.' },
+            ? localized('ui.saved_a_separate_local_copy_and_downloaded')
+            : localized('ui.updated_this_computer_from_the_latest_cloud'),
       );
     } catch (cause) {
       const message = (cause as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, '');

@@ -7,21 +7,21 @@ import { formatGerberExportError } from '../common/gerberExport';
 export async function exportBomCsv(projectId: string, t: ReturnType<typeof useText>,output=projectId): Promise<string> {
   const response = await fetch(`/api/v1/projects/${projectId}/export/bom`);
   if (!response.ok) {
-    throw new Error(t(`BOM CSV を書き出せませんでした（HTTP ${response.status}）`, `Could not export the BOM CSV (HTTP ${response.status})`));
+    throw new Error(t('ui.could_not_export_the_bom_csv_http', response.status));
   }
   const text = await response.text();
   downloadText(text, `${output}-bom.csv`, 'text/csv;charset=utf-8');
-  return t(`${output}-bom.csv を書き出しました。`, `Exported ${output}-bom.csv.`);
+  return t('ui.exported_0_bom_csv', output);
 }
 
 export async function exportNetlist(projectId: string, t: ReturnType<typeof useText>): Promise<string> {
   const response = await fetch(`/api/v1/projects/${projectId}/export/netlist`);
   if (!response.ok) {
-    throw new Error(t(`ネットリストを書き出せませんでした（HTTP ${response.status}）`, `Could not export the netlist (HTTP ${response.status})`));
+    throw new Error(t('ui.could_not_export_the_netlist_http_0', response.status));
   }
   const text = await response.text();
   downloadText(text, `${projectId}-netlist.txt`, 'text/plain;charset=utf-8');
-  return t(`${projectId}-netlist.txt を書き出しました。`, `Exported ${projectId}-netlist.txt.`);
+  return t('ui.exported_0_netlist_txt', projectId);
 }
 
 export async function exportGerbers(projectId: string, t: ReturnType<typeof useText>): Promise<string> {
@@ -38,5 +38,5 @@ export async function exportGerbers(projectId: string, t: ReturnType<typeof useT
   for (const [name, content] of entries) {
     downloadText(content, name, 'application/octet-stream');
   }
-  return t(`Gerber ${entries.length} ファイルを書き出しました。`, `Gerber files exported: ${entries.length}`);
+  return t('ui.gerber_files_exported_0', entries.length);
 }

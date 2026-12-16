@@ -140,7 +140,7 @@ export function DesktopUpdates() {
     setProjectSave((prev) => ({ ...prev, loading: true, saveError: '' }));
     try {
       const response = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/versions`);
-      if (!response.ok) throw new Error(t(`保存状態の確認に失敗しました (HTTP ${response.status})`, `Could not check save status (HTTP ${response.status})`));
+      if (!response.ok) throw new Error(t('ui.could_not_check_save_status_http_0', response.status));
       const data = await response.json() as {
         current_hash: string | null;
         has_changes: boolean;
@@ -209,7 +209,7 @@ export function DesktopUpdates() {
           throw new Error(latest.snapshot_error || labelText('uiCouldNotGetTheSaveHash'));
         }
         const label = state?.available
-          ? t(`v${state.available} へのアップデート前の保存`, `Save before updating to v${state.available}`)
+          ? t('ui.save_before_updating_to_v_0', state.available)
           : labelText('uiSaveBeforeUpdate');
         const res = await fetch(`/api/v1/projects/${encodeURIComponent(id)}/versions`, {
           method: 'POST',
@@ -218,7 +218,7 @@ export function DesktopUpdates() {
         });
         if (!res.ok) {
           const text = await res.text().catch(() => '');
-          throw new Error(text || t(`保存に失敗しました (HTTP ${res.status})`, `Save failed (HTTP ${res.status})`));
+          throw new Error(text || t('ui.save_failed_http_0', res.status));
         }
         await refreshProjectSaveStatus(id);
         setProjectSave((prev) => ({
@@ -282,10 +282,10 @@ export function DesktopUpdates() {
     statusText = busyLabel(labelText, state.busyAction);
   } else if (state?.available && state.ready) {
     statusKind = 'ready';
-    statusText = t(`v${state.available} のインストール準備完了`, `Ready to install v${state.available}`);
+    statusText = t('ui.ready_to_install_v_0', state.available);
   } else if (state?.available) {
     statusKind = 'available';
-    statusText = t(`新しいバージョン v${state.available} があります`, `v${state.available} is available`);
+    statusText = t('ui.v_0_is_available', state.available);
   } else if (state?.checked && !errorMessage) {
     statusKind = 'latest';
     statusText = labelText('uiYouAreUpToDate');
@@ -298,7 +298,7 @@ export function DesktopUpdates() {
           <span className="desktop-window-name">AIR-eda</span>
           <button
             className="desktop-version"
-            title={state?.available ? t(`v${state.available} に更新`, `Update to v${state.available}`) : labelText('uiCheckVersionAndUpdates')}
+            title={state?.available ? t('ui.update_to_v_0', state.available) : labelText('uiCheckVersionAndUpdates')}
             aria-haspopup="dialog"
             onClick={() => {
               setOpenProjectId(readOpenProjectId());
@@ -460,9 +460,9 @@ export function DesktopUpdates() {
                         >
                           {openProjectId
                             ? projectSave.hasChanges
-                              ? t(`保存して終了・v${state.available} に更新`, `Save, quit and update to v${state.available}`)
-                              : t(`ホームに戻って v${state.available} に更新`, `Return home and update to v${state.available}`)
-                            : t(`終了して v${state.available} に更新する`, `Quit and update to v${state.available}`)}
+                              ? t('ui.save_quit_and_update_to_v_0', state.available)
+                              : t('ui.return_home_and_update_to_v_0', state.available)
+                            : t('ui.quit_and_update_to_v_0', state.available)}
                         </button>
                       ) : (
                         <button
@@ -473,7 +473,7 @@ export function DesktopUpdates() {
                         >
                           {state.busy && state.busyAction === 'download'
                             ? labelText('uiDownloading')
-                            : t(`v${state.available} をダウンロード`, `Download v${state.available}`)}
+                            : t('ui.download_v_0', state.available)}
                         </button>
                       )}
                     </div>

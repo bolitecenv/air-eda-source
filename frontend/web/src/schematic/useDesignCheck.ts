@@ -16,14 +16,15 @@ export function useDesignCheck(projectId: string | null) {
   const [issues, setIssues] = useState<DesignCheckIssueDto[]>([]);
   const [running, setRunning] = useState(false);
   const [hasRun, setHasRun] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const error = failed ? uiText('ui.could_not_run_design_checks_check_the') : null;
 
   const run = useCallback(async () => {
     if (!projectId) {
       return;
     }
     setRunning(true);
-    setError(null);
+    setFailed(false);
     try {
       const response = await fetch(`/api/v1/projects/${projectId}/schematic/design-check`);
       if (!response.ok) {
@@ -34,11 +35,11 @@ export function useDesignCheck(projectId: string | null) {
       setHasRun(true);
     } catch {
       setIssues([]);
-      setError(uiText('デザインチェックを実行できませんでした（バックエンド未接続）', 'Could not run design checks. Check the server connection.'));
+      setFailed(true);
     } finally {
       setRunning(false);
     }
-  }, [projectId, uiText]);
+  }, [projectId]);
 
   const counts = useMemo(() => {
     let errors = 0;

@@ -51,12 +51,12 @@ export function NetLabelModal(props: Props) {
         className="overlay-panel net-label-panel"
         role="dialog"
         aria-modal="true"
-        aria-label={uiText('ネットラベル', 'Net label')}
+        aria-label={uiText('ui.net_label')}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="overlay-header">
-          <h3>{uiText('ネットラベル', 'Net label')}</h3>
-          <button type="button" className="overlay-close" onClick={props.onCancel} aria-label={uiText('閉じる', 'Close')}>
+          <h3>{uiText('ui.net_label')}</h3>
+          <button type="button" className="overlay-close" onClick={props.onCancel} aria-label={uiText('ui.close')}>
             ✕
           </button>
         </div>
@@ -68,7 +68,7 @@ export function NetLabelModal(props: Props) {
           }}
         >
           <label className="net-label-field" htmlFor="net-label-name">
-            <span>{uiText('ネット名', 'Net name')}</span>
+            <span>{uiText('ui.net_name')}</span>
             <input
               id="net-label-name"
               ref={inputRef}
@@ -81,7 +81,7 @@ export function NetLabelModal(props: Props) {
                 }
               }}
               list="net-label-existing"
-              placeholder={uiText('例: SWIO', 'e.g. SWIO')}
+              placeholder={uiText('ui.e_g_swio')}
               autoComplete="off"
               spellCheck={false}
             />
@@ -94,40 +94,40 @@ export function NetLabelModal(props: Props) {
 
           <p className="net-label-target">
             {props.pin ? (
-              <>{uiText('接続先ピン', 'Target pin')} <code>{props.pin}</code></>
+              <>{uiText('ui.target_pin')} <code>{props.pin}</code></>
             ) : (
-              <>{uiText('単独配置（あとからワイヤツールで接続）', 'Place on the sheet, then connect it with the wire tool.')}</>
+              <>{uiText('ui.place_on_the_sheet_then_connect_it')}</>
             )}
             {props.at ? (
               <>
-                {' '}{uiText('／ 配置', '/ Position')} <code>{Math.round(props.at.x)}, {Math.round(props.at.y)}</code>
+                {' '}{uiText('ui.position_2')} <code>{Math.round(props.at.x)}, {Math.round(props.at.y)}</code>
               </>
             ) : null}
           </p>
           <p className="net-label-hint">
             {trimmed === ''
               ? props.pin
-                ? uiText('ネット名を空のまま適用すると、このピンのラベルを解除します。', 'Leave the name blank to remove the label from this pin.')
-                : uiText('ネット名を入力してください。', 'Enter a net name.')
+                ? uiText('ui.leave_the_name_blank_to_remove_the')
+                : uiText('ui.enter_a_net_name')
               : props.pin
                 ? known
-                  ? uiText(`既存のネット "${trimmed}" に接続します。`, `Connect to the existing net “${trimmed}”.`)
-                  : uiText(`新しいネット "${trimmed}" を作成し、ラベルとして描画します。`, `Create the net “${trimmed}” and draw its label.`)
+                  ? uiText('ui.connect_to_the_existing_net_0', trimmed)
+                  : uiText('ui.create_the_net_0_and_draw_its', trimmed)
                 : known
-                  ? uiText(`既存のネット "${trimmed}" のラベルをシートに置きます。同名のラベルは同じネットです。`, `Place a label for “${trimmed}”. Labels with the same name share a net.`)
-                  : uiText(`ラベル "${trimmed}" をシートに置きます。ピンや階層ラベルからワイヤでつなぐとネットになります。`, `Place the label “${trimmed}”. Wire it to a pin or hierarchical label to create the net.`)}
+                  ? uiText('ui.place_a_label_for_0_labels_with', trimmed)
+                  : uiText('ui.place_the_label_0_wire_it_to', trimmed)}
           </p>
 
           <div className="net-label-actions">
             <button type="button" onClick={props.onCancel}>
-              {uiText('取消', 'Cancel')}
+              {uiText('ui.cancel_2')}
             </button>
             <button
               type="submit"
               className="net-label-apply"
               disabled={props.busy || (!props.pin && trimmed === '')}
             >
-              {uiText('配置', 'Placement')}
+              {uiText('ui.placement')}
             </button>
           </div>
         </form>

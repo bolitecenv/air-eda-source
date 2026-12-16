@@ -159,7 +159,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
       }
     }
     if (partIds.length === 0) {
-      setStatus(uiText('この部品はまだ PCB に配置されていません', 'This component has not been placed on the PCB yet'));
+      setStatus(uiText('ui.this_component_has_not_been_placed_on'));
       return;
     }
     setPcbFocus({ partIds, nonce: Date.now() });
@@ -316,30 +316,30 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
           className="project-cloud-sync-pill is-unlinked"
           disabled={cloudSync.syncState === 'syncing'}
           onClick={() => void cloudSync.saveToCloud()}
-          title={uiText('このプロジェクトをマイクラウドへ保存して自動同期を開始します', 'Save to My Cloud and enable automatic sync')}
+          title={uiText('ui.save_to_my_cloud_and_enable_automatic')}
         >
           <WorkspaceIcon name="upload" size={13} />
-          <span>{cloudSync.syncState === 'syncing' ? uiText('保存中…', 'Saving…') : uiText('クラウドへ同期', 'Sync to Cloud')}</span>
+          <span>{cloudSync.syncState === 'syncing' ? uiText('ui.saving') : uiText('ui.sync_to_cloud')}</span>
         </button>
       );
     }
     const label =
-      cloudSync.syncState === 'syncing' ? uiText('同期中…', 'Syncing…')
-      : cloudSync.syncState === 'checking' ? uiText('同期確認中…', 'Checking…')
-      : cloudSync.syncState === 'synced' ? uiText('クラウド同期済み', 'Cloud synced')
-      : cloudSync.syncState === 'local-ahead' ? uiText('未送信の変更あり', 'Unsynced edits')
-      : cloudSync.syncState === 'remote-ahead' ? uiText('クラウドに更新あり', 'Cloud update available')
-      : cloudSync.syncState === 'conflict' ? uiText('同期の競合を確認', 'Resolve sync conflict')
-      : cloudSync.syncState === 'remote-missing' ? uiText('クラウド側が削除済み', 'Cloud copy deleted')
-      : cloudSync.syncState === 'offline' ? uiText('オフライン', 'Offline')
-      : uiText('同期エラー（再試行）', 'Sync error (retry)');
+      cloudSync.syncState === 'syncing' ? uiText('ui.syncing')
+      : cloudSync.syncState === 'checking' ? uiText('ui.checking_3')
+      : cloudSync.syncState === 'synced' ? uiText('ui.cloud_synced_2')
+      : cloudSync.syncState === 'local-ahead' ? uiText('ui.unsynced_edits')
+      : cloudSync.syncState === 'remote-ahead' ? uiText('ui.cloud_update_available')
+      : cloudSync.syncState === 'conflict' ? uiText('ui.resolve_sync_conflict')
+      : cloudSync.syncState === 'remote-missing' ? uiText('ui.cloud_copy_deleted')
+      : cloudSync.syncState === 'offline' ? uiText('ui.offline')
+      : uiText('ui.sync_error_retry');
     const syncTime = cloudSync.lastSyncedAt
-      ? new Intl.DateTimeFormat(uiText('ja-JP', 'en-US'), { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(cloudSync.lastSyncedAt)
+      ? new Intl.DateTimeFormat(uiText('ui.en_us'), { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(cloudSync.lastSyncedAt)
       : '';
     const title = describeError(cloudSync.errorMessage)
       || (cloudSync.syncState === 'conflict'
-        ? uiText('この PC とクラウドの両方で変更があります。クリックして解決方法を選んでください。', 'Both this PC and cloud changed. Click to resolve.')
-        : `${label}${syncTime ? ` (${syncTime})` : ''} · ${uiText('クリックで今すぐ同期', 'Click to sync now')}`);
+        ? uiText('ui.both_this_pc_and_cloud_changed_click')
+        : `${label}${syncTime ? ` (${syncTime})` : ''} · ${uiText('ui.click_to_sync_now')}`);
     return (
       <div className="project-cloud-sync-row">
         <button
@@ -363,8 +363,8 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
             type="button"
             className="project-cloud-web-btn"
             onClick={() => void cloudSync.openInWeb()}
-            title={uiText('クラウド（Web）で開く', 'Open in Web')}
-            aria-label={uiText('クラウド（Web）で開く', 'Open in Web')}
+            title={uiText('ui.open_in_web_2')}
+            aria-label={uiText('ui.open_in_web_2')}
           >
             <WorkspaceIcon name="globe" size={13} />
           </button>
@@ -379,13 +379,13 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
       <ProjectSidebar onSaved={infoSaved} onInfo={()=>setInfoOpen(true)} accountAction={accountAction} compact={sidebarCompact} onToggleCompact={() => setSidebarCompact((compact) => !compact)} name={projectName} summary={summary}
         cloudSyncSlot={cloudSyncSlot}
         onExit={handleExit} onOpenSettings={() => setShowSettings(true)}>
-        <p className="project-view-mode" role="status">{summary ? readOnly ? uiText('閲覧のみ', 'Read only') : uiText('編集可能', 'Editable') : summaryError ? uiText('権限を確認できません（閲覧のみ）', 'Access could not be verified (read only)') : uiText('権限を確認中…', 'Checking access…')}</p>
-        {agentSimulations > 0 ? <p className="project-view-mode" role="status">{uiText('AIの回路シミュレーションをこの画面で計算中', 'Running AI circuit simulation here')}</p> : null}
+        <p className="project-view-mode" role="status">{summary ? readOnly ? uiText('ui.read_only') : uiText('ui.editable') : summaryError ? uiText('ui.access_could_not_be_verified_read_only') : uiText('ui.checking_access')}</p>
+        {agentSimulations > 0 ? <p className="project-view-mode" role="status">{uiText('ui.running_ai_circuit_simulation_here')}</p> : null}
         <ProjectNavigation readOnly={readOnly} activePage={activePage} onSelectPage={setActivePage} />
       </ProjectSidebar>
       <section className={`main-area ${fullHeightEditorActive ? 'main-area-schematic' : ''} ${libraryEditorActive ? 'main-area-library' : ''}`}>
         <div className={`main-content ${fullHeightEditorActive ? 'main-content-schematic' : ''} ${libraryEditorActive ? 'main-content-library' : ''}`}>
-          {readOnly && editingPage ? <p className="panel">{uiText('この画面の操作には編集権限が必要です。回路図・PCB・部品表・保存版は閲覧できます。', 'Edit access is required for this view. You can still view the schematic, PCB, BOM, and saved versions.')}</p> : null}
+          {readOnly && editingPage ? <p className="panel">{uiText('ui.edit_access_is_required_for_this_view')}</p> : null}
           {activePage === 'main' ? (
             <ProjectOverview onInfo={()=>setInfoOpen(true)} project={project} projectId={projectId} summary={summary} summaryError={summaryError} liveSync={liveSync} status={status} busy={busy} onLiveSync={setLiveSync} onReload={handleReloadAll} onSelectPage={setActivePage}>
               {project?.import_report ? <ImportReport report={project.import_report} projectId={readOnly ? undefined : projectId} onUpdated={reloadProject} artwork={{ texts: project.board.texts?.length ?? 0, maskGraphics: project.board.mask_graphics?.length ?? 0, zones: project.board.imported_zone_fills?.zones.length ?? 0, holes: project.board.imported_zone_fills?.zones.reduce((n,z)=>n+z.regions.reduce((m,r)=>m+r.holes.length,0),0) ?? 0 }} zoneSettings={project.board.imported_zone_fills?.zones.map((zone)=>{const placed=project.board.zones?.find((z)=>z.id===zone.zone_id);return {id:zone.zone_id,net:placed?.net_name??'',layer:placed?.layer??'',priority:zone.priority,connection:zone.pad_connection,gap:zone.thermal_gap,spoke:zone.spoke_width,minimum:zone.min_thickness};})} /> : null}
@@ -400,7 +400,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
               projectId={projectId}
               exports={[
                 { label: 'BOM CSV', run: () => exportBomCsv(projectId, uiText, outputName(projectId,project?.name,project?.info)), disabled: componentCount === 0 },
-                { label: uiText('ネットリスト', 'Netlist'), run: () => exportNetlist(projectId, uiText), disabled: componentCount === 0 },
+                { label: uiText('ui.netlist'), run: () => exportNetlist(projectId, uiText), disabled: componentCount === 0 },
                 { label: 'Gerber', run: () => exportGerbers(projectId, uiText), disabled: componentCount === 0 },
               ]}
             />
@@ -549,16 +549,13 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
       ) : null}
       {cloudSync.conflictOpen ? (
         <WorkspaceDialog
-          title={uiText('クラウド同期の競合', 'Cloud sync conflict')}
+          title={uiText('ui.cloud_sync_conflict')}
           busy={cloudSync.resolving}
           onClose={() => cloudSync.setConflictOpen(false)}
         >
           <div className="cloud-conflict-dialog">
             <p>
-              {uiText(
-                'この PC とクラウド（Web）の両方で設計が変更されているため、自動同期を一時停止しました。どちらの版を残すか選んでください。',
-                'Both this PC and the cloud version have changes, so automatic sync paused. Choose how to resolve this conflict.',
-              )}
+              {uiText('ui.both_this_pc_and_the_cloud_version')}
             </p>
             {cloudSync.errorMessage ? <p className="editor-settings-error" role="alert">{describeError(cloudSync.errorMessage)}</p> : null}
             <div className="cloud-conflict-actions">
@@ -568,8 +565,8 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
                 disabled={cloudSync.resolving}
                 onClick={() => void cloudSync.resolveConflict('keep-local')}
               >
-                <strong>{uiText('この PC の内容でクラウドを更新', 'Keep this PC version (overwrite cloud)')}</strong>
-                <small>{uiText('現在開いている設計をクラウドへ反映します。', 'Push your current local edits to the cloud.')}</small>
+                <strong>{uiText('ui.keep_this_pc_version_overwrite_cloud')}</strong>
+                <small>{uiText('ui.push_your_current_local_edits_to_the')}</small>
               </button>
               <button
                 type="button"
@@ -577,8 +574,8 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
                 disabled={cloudSync.resolving}
                 onClick={() => void cloudSync.resolveConflict('save-copy')}
               >
-                <strong>{uiText('ローカル版を別プロジェクトに退避してクラウド最新版を取り込む', 'Save local copy & pull cloud latest')}</strong>
-                <small>{uiText('変更を失わずに両方残したい場合におすすめです。', 'Recommended if you want to keep both versions safely.')}</small>
+                <strong>{uiText('ui.save_local_copy_pull_cloud_latest')}</strong>
+                <small>{uiText('ui.recommended_if_you_want_to_keep_both')}</small>
               </button>
               <button
                 type="button"
@@ -586,8 +583,8 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
                 disabled={cloudSync.resolving}
                 onClick={() => void cloudSync.resolveConflict('keep-remote')}
               >
-                <strong>{uiText('クラウドの最新版でこの PC を上書き', 'Use cloud version (discard local edits)')}</strong>
-                <small>{uiText('この PC の未送信変更を破棄してクラウド版に合わせます。', 'Replace local changes with the cloud version.')}</small>
+                <strong>{uiText('ui.use_cloud_version_discard_local_edits')}</strong>
+                <small>{uiText('ui.replace_local_changes_with_the_cloud_version')}</small>
               </button>
             </div>
           </div>

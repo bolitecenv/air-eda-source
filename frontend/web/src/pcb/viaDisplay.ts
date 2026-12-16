@@ -1,3 +1,4 @@
+import { localText } from '../common/catalog';
 import type { Language } from '../common/language';
 import type { PcbLayerId, PcbVia } from './types';
 
@@ -34,8 +35,8 @@ export function viaKindColor(kind: ViaDisplayKind): string {
 
 export function viaKindLabel(kind: ViaDisplayKind, language: Language = 'ja'): string {
   const entry = VIA_DISPLAY_KINDS.find((candidate) => candidate.kind === kind);
-  if (!entry) return language === 'en' ? 'Via' : 'ビア';
-  return language === 'en' ? entry.enLabel : entry.label;
+  if (!entry) return localText(language, 'ui.via');
+  return localText(language, entry.label, entry.enLabel);
 }
 
 export function loadViaDisplay(raw: string | null): ViaDisplaySettings {

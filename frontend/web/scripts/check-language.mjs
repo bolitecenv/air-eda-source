@@ -29,6 +29,13 @@ try {
   await other.goto(url.href);
   await select(other, 'ja');
   await page.getByRole('alert').filter({hasText:'固定情報'}).first().waitFor();
+  for (const [code, text] of [['zh-CN', '元件库锁定信息'], ['zh-TW', '元件庫鎖定資訊']]) {
+    await other.locator(language).selectOption(code);
+    await page.waitForSelector('html[lang="' + code + '"]');
+    await page.getByRole('alert').filter({hasText:text}).first().waitFor();
+  }
+  await page.reload();
+  await page.waitForSelector('html[lang="zh-TW"]');
   console.log('Language persistence, cross-tab changes and localized import errors passed.');
 } finally {
   await browser.close();

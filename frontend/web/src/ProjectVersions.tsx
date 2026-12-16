@@ -1,3 +1,4 @@
+import { type TextLookup } from './common/catalog';
 import { useCallback, useEffect, useState } from 'react';
 import { useText } from './common/language';
 import { apiError, downloadProject } from './common/projectTransfer';
@@ -14,16 +15,16 @@ function isLocalRuntime(): boolean {
   return hasDesktopBridge || import.meta.env.MODE === 'oss';
 }
 
-function diffKindLabel(kind: string, uiText: (ja: string, en: string) => string): string {
+function diffKindLabel(kind: string, uiText: TextLookup): string {
   switch (kind) {
     case 'added':
-      return uiText('追加', 'added');
+      return uiText('ui.added');
     case 'removed':
     case 'deleted':
-      return uiText('削除', 'removed');
+      return uiText('ui.removed');
     case 'modified':
     case 'changed':
-      return uiText('変更', 'modified');
+      return uiText('ui.modified');
     default:
       return kind;
   }
@@ -99,7 +100,7 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
     if (updated.versions.length > 0) {
       setSelectedVersion(updated.versions[0].version);
     }
-    setNotice(uiText('保存版を作成しました。', 'Saved a new version.'));
+    setNotice(uiText('ui.saved_a_new_version'));
   }
 
   async function loadDiff(fromVersion: string, toVersion: string) {
@@ -132,15 +133,15 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
     if (!result.saved) return;
     if (localApp) {
       setNotice(result.path
-        ? uiText(`ZIP を書き出しました: ${result.path}`, `Exported ZIP: ${result.path}`)
-        : uiText('ZIP を書き出しました。', 'Exported ZIP.'));
+        ? uiText('ui.exported_zip_0', result.path)
+        : uiText('ui.exported_zip'));
     }
   }
 
   const selected = versions.find((v) => v.version === selectedVersion) ?? versions[0] ?? null;
   const showWorkingNode = !readOnly || Boolean(history?.has_changes);
   const graphRows = buildVersionGraph(versions, showWorkingNode, Boolean(history?.has_changes));
-  const locale = uiText('ja-JP', 'en');
+  const locale = uiText('ui.en_2');
   const statusTone = !history
     ? 'is-empty'
     : versions.length === 0
@@ -153,24 +154,21 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
     <section className="panel project-versions" aria-labelledby="project-versions-title">
       <header className="version-header">
         <div className="version-heading-copy">
-          <h2 id="project-versions-title">{uiText('保存版', 'Versions')}</h2>
+          <h2 id="project-versions-title">{uiText('ui.versions')}</h2>
           <p className="hint">
-            {uiText(
-              '設計と使用部品の定義を節目として保存します。共有ライブラリーの変更は保存済みの版に反映されません。',
-              'Save design milestones along with their part definitions. Later library edits do not alter saved versions.',
-            )}
+            {uiText('ui.save_design_milestones_along_with_their_part')}
           </p>
         </div>
         <div className={`version-status-pill ${statusTone}`}>
           <span className="version-status-dot" aria-hidden="true" />
           <span>
             {!history
-              ? uiText('読み込み中…', 'Loading…')
+              ? uiText('ui.loading')
               : versions.length === 0
-                ? uiText('保存版なし', 'No versions')
+                ? uiText('ui.no_versions')
                 : history.has_changes
-                  ? uiText('未保存の変更あり', 'Uncommitted changes')
-                  : uiText(`最新と一致 · v${versions[0].version}`, `Up to date · v${versions[0].version}`)}
+                  ? uiText('ui.uncommitted_changes')
+                  : uiText('ui.up_to_date_v_0', versions[0].version)}
           </span>
         </div>
       </header>
@@ -178,7 +176,7 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
       {error ? <p role="alert" className="version-banner version-banner-error">{error}</p> : null}
       {history?.snapshot_error ? (
         <p role="alert" className="version-banner version-banner-error">
-          {uiText(`保存に必要な定義を確認してください: ${history.snapshot_error}`, `Check part definitions before saving: ${history.snapshot_error}`)}
+          {uiText('ui.check_part_definitions_before_saving_0', history.snapshot_error)}
         </p>
       ) : null}
       {notice ? <p role="status" className="version-banner version-banner-notice">{notice}</p> : null}
@@ -186,7 +184,7 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
       <div className="version-flow-layout">
         <div className="version-graph-pane">
           <div className="version-pane-header">
-            <span className="version-pane-title">{uiText('コミット履歴', 'Version graph')}</span>
+            <span className="version-pane-title">{uiText('ui.version_graph')}</span>
             <span className="version-count-pill">{versions.length}</span>
           </div>
 
@@ -200,16 +198,16 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
                 <div className={`version-working-card ${history?.has_changes ? 'is-dirty' : 'is-clean'}`}>
                   <div className="version-working-head">
                     <span className={`version-working-badge ${history?.has_changes ? 'is-dirty' : 'is-clean'}`}>
-                      {uiText('現在の作業', 'WIP')}
+                      {uiText('ui.wip')}
                     </span>
                     <span className="version-working-caption">
                       {!history
-                        ? uiText('作業ツリーを確認中…', 'Checking working tree…')
+                        ? uiText('ui.checking_working_tree')
                         : history.has_changes
-                          ? uiText('最新の保存版から変更があります', 'Changes since last version')
+                          ? uiText('ui.changes_since_last_version')
                           : versions.length > 0
-                            ? uiText('最新の保存版と一致しています', 'Clean working tree')
-                            : uiText('最初の節目を保存できます', 'Ready for initial version')}
+                            ? uiText('ui.clean_working_tree')
+                            : uiText('ui.ready_for_initial_version')}
                     </span>
                     {history?.current_hash ? (
                       <code className="version-hash-pill">{history.current_hash.slice(0, 8)}</code>
@@ -218,18 +216,18 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
                   {!readOnly ? (
                     <form className="version-save-inline" onSubmit={(e) => { e.preventDefault(); void run(save); }}>
                       <input
-                        aria-label={uiText('保存コメント', 'Version note')}
+                        aria-label={uiText('ui.version_note')}
                         value={message}
                         maxLength={600}
                         onChange={(e) => setMessage(e.target.value)}
-                        placeholder={uiText('例: 電源回路の配線完了', 'e.g. Completed power routing')}
+                        placeholder={uiText('ui.e_g_completed_power_routing')}
                       />
                       <button
                         type="submit"
                         className="version-btn version-btn-primary"
                         disabled={readOnly || busy || !history?.current_hash || !message.trim()}
                       >
-                        {uiText('保存版を作成', 'Save version')}
+                        {uiText('ui.save_version')}
                       </button>
                     </form>
                   ) : null}
@@ -240,10 +238,7 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
             {history && versions.length === 0 ? (
               <li className="version-empty-row">
                 <div className="version-empty-card">
-                  {uiText(
-                    'まだ保存版はありません。区切りがついたタイミングで上の欄から保存できます。',
-                    'No versions saved yet. Save a milestone whenever your design reaches a good checkpoint.',
-                  )}
+                  {uiText('ui.no_versions_saved_yet_save_a_milestone')}
                 </div>
               </li>
             ) : null}
@@ -296,7 +291,7 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
           </ol>
         </div>
 
-        <aside className="version-inspector-pane" aria-label={uiText('バージョンの詳細', 'Version inspector')}>
+        <aside className="version-inspector-pane" aria-label={uiText('ui.version_inspector')}>
           {selected ? (
             <section className="version-card version-detail-card">
               <div className="version-detail-top">
@@ -319,7 +314,7 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
                     className="version-parent-link"
                     onClick={() => setSelectedVersion(selected.parent)}
                   >
-                    {uiText(`親版: v${selected.parent}`, `Parent: v${selected.parent}`)}
+                    {uiText('ui.parent_v_0', selected.parent)}
                   </button>
                 </div>
               ) : null}
@@ -330,7 +325,7 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
                   disabled={busy}
                   onClick={() => void run(() => loadDiff(String(selected.version), 'working'))}
                 >
-                  {uiText('現在と比較', 'Compare with current')}
+                  {uiText('ui.compare_with_current')}
                 </button>
                 {selected.parent !== null ? (
                   <button
@@ -339,7 +334,7 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
                     disabled={busy}
                     onClick={() => void run(() => loadDiff(String(selected.parent), String(selected.version)))}
                   >
-                    {uiText(`v${selected.parent} と比較`, `Diff vs v${selected.parent}`)}
+                    {uiText('ui.diff_vs_v_0', selected.parent)}
                   </button>
                 ) : null}
                 <button
@@ -347,11 +342,11 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
                   className="version-btn"
                   disabled={busy}
                   aria-label={localApp
-                    ? uiText(`v${selected.version} を ZIP に書き出す`, `Export v${selected.version} as ZIP`)
-                    : uiText(`v${selected.version} をダウンロード`, `Download v${selected.version} ZIP`)}
+                    ? uiText('ui.export_v_0_as_zip', selected.version)
+                    : uiText('ui.download_v_0_zip', selected.version)}
                   onClick={() => void run(() => exportArchive(selected.version))}
                 >
-                  {localApp ? uiText('ZIP 書き出し', 'Export ZIP') : 'ZIP'}
+                  {localApp ? uiText('ui.export_zip') : 'ZIP'}
                 </button>
               </div>
             </section>
@@ -362,18 +357,18 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
               <div className="version-diff-header">
                 <div className="version-diff-title">
                   <h3>
-                    v{diff.from} → {diff.to === null ? uiText('現在の作業', 'Current work') : `v${diff.to}`}
+                    v{diff.from} → {diff.to === null ? uiText('ui.current_work') : `v${diff.to}`}
                   </h3>
                   <span className="version-count-pill">
-                    {diff.files.length} {uiText('ファイル変更', 'Changed files')}
+                    {diff.files.length} {uiText('ui.changed_files')}
                   </span>
                 </div>
                 <button type="button" className="version-btn" onClick={() => setDiff(null)}>
-                  {uiText('閉じる', 'Close')}
+                  {uiText('ui.close')}
                 </button>
               </div>
               {diff.files.length === 0 ? (
-                <p className="hint">{uiText('差分はありません。', 'No differences found.')}</p>
+                <p className="hint">{uiText('ui.no_differences_found')}</p>
               ) : (
                 <div className="version-diff-files">
                   {diff.files.map((f) => (
@@ -384,12 +379,12 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
                       </summary>
                       <div className="version-diff-columns">
                         <div>
-                          <h4>{uiText('比較元', 'Base version')}</h4>
-                          <pre>{f.before ?? uiText('（なし）', '(none)')}</pre>
+                          <h4>{uiText('ui.base_version')}</h4>
+                          <pre>{f.before ?? uiText('ui.none')}</pre>
                         </div>
                         <div>
-                          <h4>{uiText('比較先', 'Target')}</h4>
-                          <pre>{f.after ?? uiText('（なし）', '(none)')}</pre>
+                          <h4>{uiText('ui.target')}</h4>
+                          <pre>{f.after ?? uiText('ui.none')}</pre>
                         </div>
                       </div>
                     </details>
@@ -399,13 +394,10 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
               {!readOnly && diff.to === null ? (
                 <div className="version-restore">
                   <p>
-                    {uiText(
-                      `v${diff.from} を復元すると、現在の未保存の作業も自動で一版保存し、復元結果を新しい保存版として残します。`,
-                      `Restoring v${diff.from} automatically saves your current unsaved work first and records the restored state as a new version.`,
-                    )}
+                    {uiText('ui.restoring_v_0_automatically_saves_your_current', diff.from)}
                   </p>
                   <button type="button" className="version-btn" disabled={busy} onClick={() => void run(restore)}>
-                    {uiText(`v${diff.from} を復元して新しい版にする`, `Restore v${diff.from} as new version`)}
+                    {uiText('ui.restore_v_0_as_new_version', diff.from)}
                   </button>
                 </div>
               ) : null}
@@ -415,29 +407,29 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
           {versions.length >= 2 ? (
             <section className="version-card">
               <details className="version-compare-details">
-                <summary>{uiText('保存版どうしを比較', 'Compare two saved versions')}</summary>
+                <summary>{uiText('ui.compare_two_saved_versions')}</summary>
                 <div className="version-compare">
                   <label>
-                    <span>{uiText('比較元', 'Compare from')}</span>
+                    <span>{uiText('ui.compare_from')}</span>
                     <select
-                      aria-label={uiText('比較元', 'Compare from')}
+                      aria-label={uiText('ui.compare_from')}
                       value={from}
                       onChange={(e) => { setFrom(e.target.value); setDiff(null); }}
                     >
-                      <option value="">{uiText('バージョンを選択', 'Select a version')}</option>
+                      <option value="">{uiText('ui.select_a_version')}</option>
                       {versions.map((v) => (
                         <option key={v.version} value={v.version}>v{v.version} · {v.message}</option>
                       ))}
                     </select>
                   </label>
                   <label>
-                    <span>{uiText('比較先', 'Compare to')}</span>
+                    <span>{uiText('ui.compare_to')}</span>
                     <select
-                      aria-label={uiText('比較先', 'Compare to')}
+                      aria-label={uiText('ui.compare_to')}
                       value={to}
                       onChange={(e) => { setTo(e.target.value); setDiff(null); }}
                     >
-                      <option value="working">{uiText('現在の作業', 'Current work')}</option>
+                      <option value="working">{uiText('ui.current_work')}</option>
                       {versions.map((v) => (
                         <option key={v.version} value={v.version}>v{v.version} · {v.message}</option>
                       ))}
@@ -449,7 +441,7 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
                     disabled={busy || !from}
                     onClick={() => void run(() => loadDiff(from, to))}
                   >
-                    {uiText('差分を見る', 'View changes')}
+                    {uiText('ui.view_changes')}
                   </button>
                 </div>
               </details>
@@ -457,7 +449,7 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
           ) : null}
 
           <section className="version-card version-archive-section">
-            <h3>{localApp ? uiText('外部へ書き出し（ZIP）', 'Export archive (ZIP)') : uiText('プロジェクトのダウンロード', 'Download project')}</h3>
+            <h3>{localApp ? uiText('ui.export_archive_zip') : uiText('ui.download_project')}</h3>
             <div className="version-archive-actions">
               <button
                 type="button"
@@ -468,8 +460,8 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
                 <WorkspaceIcon name={localApp ? 'upload' : 'download'} size={15} />
                 <span>
                   {localApp
-                    ? uiText('現在のプロジェクトを ZIP に書き出す', 'Export current project as ZIP')
-                    : uiText('現在のプロジェクトをダウンロード (ZIP)', 'Download current project (ZIP)')}
+                    ? uiText('ui.export_current_project_as_zip')
+                    : uiText('ui.download_current_project_zip')}
                 </span>
               </button>
               <label className="version-archive-option">
@@ -478,19 +470,13 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
                   checked={includeHistory}
                   onChange={(e) => setIncludeHistory(e.target.checked)}
                 />
-                <span>{uiText('全バージョン履歴を同梱', 'Include full version history')}</span>
+                <span>{uiText('ui.include_full_version_history')}</span>
               </label>
             </div>
             <p className="hint">
               {localApp
-                ? uiText(
-                  'Git 管理や他環境への受け渡し用に ZIP ファイルへ書き出します。3Dモデルと出典資料の実ファイルは含まず、参照情報を保存します。',
-                  'Exports a ZIP archive for Git management or sharing with another environment. References to 3D models and source documents are included.',
-                )
-                : uiText(
-                  'PC アプリへの取り込みや Git 管理に使える ZIP をダウンロードします。3Dモデルと出典資料の実ファイルは含まず、参照情報を保存します。',
-                  'Downloads a ZIP archive for the desktop app or Git. References to 3D models and source documents are included.',
-                )}
+                ? uiText('ui.exports_a_zip_archive_for_git_management')
+                : uiText('ui.downloads_a_zip_archive_for_the_desktop')}
             </p>
           </section>
         </aside>

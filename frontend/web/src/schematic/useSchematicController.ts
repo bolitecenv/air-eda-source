@@ -1,3 +1,4 @@
+import { localized } from '../common/catalog';
 import { describeFailure } from '../common/messages';
 import type { LocalizedMessage } from '../common/language';
 import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -167,7 +168,7 @@ export function useSchematicController({
   // shown is the previous one — say so rather than letting it pass for current.
   useEffect(() => {
     if (sheet.staleError) {
-      setStatus({ ja: `図面を更新できませんでした (${sheet.staleError}) — 表示は最新ではありません`, en: `Could not refresh the schematic (${sheet.staleError}). The displayed version is out of date.` });
+      setStatus(localized('ui.could_not_refresh_the_schematic_0_the', sheet.staleError));
     }
   }, [sheet.staleError, setStatus]);
 
@@ -279,7 +280,7 @@ export function useSchematicController({
           setProject(updated);
         }
       } catch (error) {
-        setStatus({ ja: `回路の移動を保存できませんでした: ${describeFailure('ja', error)}`, en: `Could not save the move: ${describeFailure('en', error)}` });
+        setStatus(localized('ui.could_not_save_the_move_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
       }
     };
     const request = write();
@@ -295,7 +296,7 @@ export function useSchematicController({
   async function toggleNoConnect(pin: string) {
     const marked = (project?.schematic.layout?.no_connects ?? []).includes(pin);
     if (!marked && findNetNameForPin(pin)) {
-      setStatus({ ja: `${pin} は接続済みのため未接続マークを付けられません`, en: `Pin ${pin} is already connected. Disconnect it before marking it as unconnected.` });
+      setStatus(localized('ui.pin_0_is_already_connected_disconnect_it', pin));
       return;
     }
     const draft = changeSets.draft(
@@ -304,9 +305,9 @@ export function useSchematicController({
     );
     try {
       await changeSets.send(draft);
-      setStatus(marked ? { ja: `未接続マークを外しました: ${pin}`, en: `No-connect mark removed: ${pin}` } : { ja: `未接続マーク: ${pin}`, en: `No-connect mark added: ${pin}` });
+      setStatus(marked ? localized('ui.no_connect_mark_removed_0', pin) : localized('ui.no_connect_mark_added_0', pin));
     } catch (error) {
-      setStatus({ ja: `エラー: ${describeFailure('ja', error)}`, en: `Error: ${describeFailure('en', error)}` });
+      setStatus(localized('ui.error_0', (locale: import('../common/messages').Language) => [describeFailure(locale, error)]));
     }
   }
 

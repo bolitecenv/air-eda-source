@@ -34,9 +34,9 @@ export function usePcbTextTool({projectId, activeTool, setActiveTool, activeLaye
   useEffect(() => {
     setGeometry(null); setError('');
     if (!enabled) { setBusy(false); return; }
-    if (!settings.text.trim()) { setBusy(false); setError(uiText('テキストを入力してください。', 'Enter text.')); return; }
+    if (!settings.text.trim()) { setBusy(false); setError(uiText('ui.enter_text')); return; }
     if (settings.text.length>512 || settings.height<2 || settings.height>200 || settings.thickness<0.5 || settings.thickness>20 || settings.thickness>settings.height/2 || !Number.isFinite(settings.rotation)) {
-      setBusy(false); setError(uiText('文字高は0.2〜20 mm、線幅は0.05〜2 mmかつ文字高の半分以下にしてください。', 'Set text height to 0.2–20 mm and line width to 0.05–2 mm, up to half the text height.')); return;
+      setBusy(false); setError(uiText('ui.set_text_height_to_0_2_20')); return;
     }
     const abort = new AbortController();
     setBusy(true);

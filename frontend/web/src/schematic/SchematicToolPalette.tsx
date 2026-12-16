@@ -48,8 +48,8 @@ export function SchematicToolPalette({
     [
       {
         id: 'select',
-        caption: t('選択', 'Select'),
-        label: t('選択ツール', 'Select tool'),
+        caption: t('ui.select'),
+        label: t('ui.select_tool'),
         shortcut: 'Esc',
         icon: <path d="M5 4 L17 12 L11 13.5 L13 20 Z" fill="currentColor" />,
         active: toolMode === 'select',
@@ -57,8 +57,8 @@ export function SchematicToolPalette({
       },
       {
         id: 'move',
-        caption: t('移動', 'Move'),
-        label: t('移動ツール', 'Move tool'),
+        caption: t('ui.move'),
+        label: t('ui.move_tool'),
         shortcut: moveKey,
         icon: <path d="M12 3 L15 6 H13 V10 H17 V8 L20 11 L17 14 V12 H13 V16 H15 L12 19 L9 16 H11 V12 H7 V14 L4 11 L7 8 V10 H11 V6 H9 Z" fill="currentColor" />,
         active: toolMode === 'move',
@@ -67,8 +67,8 @@ export function SchematicToolPalette({
       },
       {
         id: 'delete',
-        caption: t('削除', 'Delete'),
-        label: t('削除ツール', 'Delete tool'),
+        caption: t('ui.delete'),
+        label: t('ui.delete_tool'),
         icon: <path d="M8 7h8l-1 12H9L8 7zm2-3h4l1 2h4v2H5V6h4l1-2z" fill="currentColor" />,
         active: toolMode === 'delete',
         disabled: !canEditCircuit,
@@ -78,8 +78,8 @@ export function SchematicToolPalette({
     [
       {
         id: 'add_parts',
-        caption: t('部品追加', 'Parts'),
-        label: t('部品を追加', 'Add parts'),
+        caption: t('ui.parts_3'),
+        label: t('ui.add_parts'),
         shortcut: addPartKey,
         icon: <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />,
         disabled: busy || !canEditCircuit,
@@ -87,8 +87,8 @@ export function SchematicToolPalette({
       },
       {
         id: 'wire',
-        caption: t('配線', 'Wire'),
-        label: t('配線ツール', 'Wire tool'),
+        caption: t('ui.wire'),
+        label: t('ui.wire_tool'),
         shortcut: wireKey,
         icon: (
           <>
@@ -103,8 +103,8 @@ export function SchematicToolPalette({
       },
       {
         id: 'label',
-        caption: t('ラベル', 'Label'),
-        label: t('ネットラベルツール', 'Net label tool'),
+        caption: t('ui.label'),
+        label: t('ui.net_label_tool'),
         shortcut: labelKey,
         icon: (
           <>
@@ -118,8 +118,8 @@ export function SchematicToolPalette({
       },
       {
         id: 'noconnect',
-        caption: t('未接続', 'No conn.'),
-        label: t('未接続ツール', 'No connect tool'),
+        caption: t('ui.no_conn'),
+        label: t('ui.no_connect_tool'),
         shortcut: noConnectKey,
         icon: (
           <>
@@ -135,8 +135,8 @@ export function SchematicToolPalette({
     [
       {
         id: 'module',
-        caption: t('モジュール', 'Module'),
-        label: t('モジュール枠を描く（ドラッグで新規作成）', 'Draw module box (drag to create)'),
+        caption: t('ui.module'),
+        label: t('ui.draw_module_box_drag_to_create'),
         icon: toolbarIcons.module,
         active: toolMode === 'module',
         disabled: !canEditCircuit,
@@ -144,8 +144,8 @@ export function SchematicToolPalette({
       },
       {
         id: 'hierlabel',
-        caption: t('ポート', 'Port'),
-        label: t('階層ラベルツール', 'Hierarchical label tool'),
+        caption: t('ui.port'),
+        label: t('ui.hierarchical_label_tool'),
         icon: (
           <>
             <rect x="3" y="7" width="6" height="10" fill="none" stroke="currentColor" strokeWidth="1.8" />
@@ -161,8 +161,8 @@ export function SchematicToolPalette({
     [
       {
         id: 'rect',
-        caption: t('矩形', 'Box'),
-        label: t('矩形ツール', 'Rectangle tool'),
+        caption: t('ui.box'),
+        label: t('ui.rectangle_tool'),
         icon: <rect x="4" y="6" width="16" height="12" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.8" />,
         active: toolMode === 'rect',
         disabled: !canEditLayout,
@@ -170,8 +170,8 @@ export function SchematicToolPalette({
       },
       {
         id: 'text',
-        caption: t('文字', 'Text'),
-        label: t('文字ツール', 'Text tool'),
+        caption: t('ui.text_2'),
+        label: t('ui.text_tool'),
         icon: <path d="M5 6h14M12 6v13M9 19h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />,
         active: toolMode === 'text',
         disabled: !canEditLayout,
@@ -184,16 +184,16 @@ export function SchematicToolPalette({
     [
       {
         id: 'selection_filter',
-        caption: t('フィルタ', 'Filter'),
-        label: t('選択フィルターパネルの表示切替', 'Toggle selection filter panel'),
+        caption: t('ui.filter'),
+        label: t('ui.toggle_selection_filter_panel'),
         icon: <path d="M4 5 H20 L14 12 V19 L10 17 V12 Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
         active: showSelectionFilter,
         onSelect: onToggleSelectionFilter,
       },
       {
         id: 'fit_view',
-        caption: t('全体', 'Fit'),
-        label: t('シート全体を表示', 'Fit sheet to view'),
+        caption: t('ui.fit'),
+        label: t('ui.fit_sheet_to_view'),
         shortcut: fitSheetKey,
         icon: <path d="M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
         onSelect: onFitView,
@@ -203,10 +203,10 @@ export function SchematicToolPalette({
 
   return (
     <ToolRail
-      label={t('回路図ツール', 'Schematic tools')}
+      label={t('ui.schematic_tools')}
       tabs={[
-        { id: 'edit', label: t('編集', 'Edit'), active: toolRailTab === 'edit', onSelect: () => setToolRailTab('edit') },
-        { id: 'view', label: t('表示', 'View'), active: toolRailTab === 'view', onSelect: () => setToolRailTab('view') },
+        { id: 'edit', label: t('ui.edit'), active: toolRailTab === 'edit', onSelect: () => setToolRailTab('edit') },
+        { id: 'view', label: t('ui.view'), active: toolRailTab === 'view', onSelect: () => setToolRailTab('view') },
       ]}
       groups={toolRailTab === 'edit' ? editGroups : viewGroups}
     />

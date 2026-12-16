@@ -36,7 +36,7 @@ export function Modal({ title, onClose, children, className, headerActions }: Pr
           <h3>{title}</h3>
           <div className="overlay-header-actions">
             {headerActions}
-            <button type="button" className="overlay-close" onClick={onClose} aria-label={uiText('閉じる', 'Close')}>✕</button>
+            <button type="button" className="overlay-close" onClick={onClose} aria-label={uiText('ui.close')}>✕</button>
           </div>
         </div>
         {children}
