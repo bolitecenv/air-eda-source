@@ -22,11 +22,22 @@ export function resolveInstancePortPlacement(
   offset: SchematicPoint,
   width: number,
   height: number,
-): { side: 'left' | 'right'; offsetY: number } {
-  const limit = Math.max(PORT_EDGE_MARGIN, height - PORT_EDGE_MARGIN);
+): { side: 'left' | 'right' | 'top' | 'bottom'; offsetX: number; offsetY: number } {
+  // Horizontal edges exclude corners so existing left/right offsets remain unambiguous.
+  const nearX = Math.min(Math.abs(offset.x), Math.abs(width - offset.x));
+  const top = offset.y <= height / 2;
+  if (nearX > Math.abs(offset.y - (top ? 0 : height)) && offset.x > 0 && offset.x < width) {
+    return {
+      side: top ? 'top' : 'bottom',
+      offsetX: Math.max(PORT_EDGE_MARGIN, Math.min(width - PORT_EDGE_MARGIN, snap(offset.x))),
+      offsetY: top ? 0 : height,
+    };
+  }
+  const left = offset.x <= width / 2;
   return {
-    side: offset.x <= width / 2 ? 'left' : 'right',
-    offsetY: snap(Math.min(Math.max(offset.y, PORT_EDGE_MARGIN), limit)),
+    side: left ? 'left' : 'right',
+    offsetX: left ? 0 : width,
+    offsetY: Math.max(PORT_EDGE_MARGIN, Math.min(height - PORT_EDGE_MARGIN, snap(offset.y))),
   };
 }
 
@@ -126,7 +137,7 @@ export function applyLiveInstancePositions(
     const y = snap(local.y);
     const ports = instance.ports.map((port) => ({
       ...port,
-      x: port.side === 'left' ? x : x + instance.width,
+      x: x + (port.x - instance.x),
       y: y + (port.y - instance.y),
     }));
     return { ...instance, x, y, ports };
@@ -156,8 +167,8 @@ export function applyLiveInstancePortPlacements(
       if (!local) {
         return port;
       }
-      const { side, offsetY } = resolveInstancePortPlacement(local, instance.width, instance.height);
-      const x = side === 'left' ? instance.x : instance.x + instance.width;
+      const { side, offsetX, offsetY } = resolveInstancePortPlacement(local, instance.width, instance.height);
+      const x = instance.x + offsetX;
       const y = instance.y + offsetY;
       if (x === port.x && y === port.y && side === port.side) {
         return port;

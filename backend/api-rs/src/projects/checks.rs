@@ -230,32 +230,7 @@ pub(crate) async fn run_module_design_check(
         prepare_sheet_for_review(&mut sheet, module, hierarchy.as_ref());
     }
 
-    // `build_module_sheet` projects the module into a flat view; the readability
-    // rules read the same view, so they see this module's parts and nets rather
-    // than the top module's.
-    let mut module_view = project.clone();
-    if let Some(module) = project.schematic.modules.get(&module_id) {
-        module_view.schematic.components = module.components.clone();
-        module_view.schematic.layout = module.layout.clone();
-        module_view.schematic.nets = module
-            .nets
-            .iter()
-            .map(|net| core_rs::Net {
-                name: net.name.clone(),
-                pins: net
-                    .endpoints
-                    .iter()
-                    .filter_map(|endpoint| match endpoint {
-                        core_rs::NetEndpoint::ComponentPin { component_id, pin } => {
-                            Some(format!("{component_id}:{pin}"))
-                        }
-                        _ => None,
-                    })
-                    .collect(),
-            })
-            .collect();
-    }
-
+    let module_view = module_view(&project, &module_id);
     let mut issues = run_sheet_check(&sheet);
     locate_issues(&sheet, &mut issues);
     issues.extend(run_readability_check(&module_view, &graphics, &sheet));
@@ -422,4 +397,34 @@ pub(crate) async fn run_project_validation(
 
     let report = project_validation_report(&state, project).await;
     (StatusCode::OK, Json(ValidationResponse { report })).into_response()
+}
+
+pub(super) fn module_view(project: &Project, module_id: &str) -> Project {
+    // `build_module_sheet` projects the module into a flat view; the readability
+    // rules read the same view, so they see this module's parts and nets rather
+    // than the top module's.
+    let mut module_view = project.clone();
+    if let Some(module) = project.schematic.modules.get(module_id) {
+        module_view.schematic.components = module.components.clone();
+        module_view.schematic.layout = module.layout.clone();
+        module_view.schematic.nets = module
+            .nets
+            .iter()
+            .map(|net| core_rs::Net {
+                name: net.name.clone(),
+                pins: net
+                    .endpoints
+                    .iter()
+                    .filter_map(|endpoint| match endpoint {
+                        core_rs::NetEndpoint::ComponentPin { component_id, pin } => {
+                            Some(format!("{component_id}:{pin}"))
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+            })
+            .collect();
+    }
+
+    module_view
 }

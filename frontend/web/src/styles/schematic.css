@@ -51,74 +51,38 @@
 .schematic-hierarchy {
   position: fixed;
   z-index: 30;
-  display: grid;
-  gap: 2px;
-  min-width: 200px;
-  max-width: min(320px, calc(100vw - 16px));
-  max-height: min(60vh, 480px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--panel);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
-  font-size: 12px;
+  display:flex;
+  flex-direction:column;
+  width:min(368px, calc(100vw - 16px));
+  max-height:min(720px, calc(100dvh - 90px));
+  padding:7px;
+  border:1px solid var(--line-strong);
+  border-radius:8px;
+  background:var(--panel);
+  box-shadow:0 8px 26px #081c1626;
+  font-size:13px;
+  color:var(--ink);
 }
-
-.schematic-hierarchy button {
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-  padding: 5px 8px;
-  font-family: var(--font-data);
-  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+.schematic-hierarchy .sheet-search input {
+  width:100%; min-height:32px; padding:6px 10px; font:inherit;
+  border:1px solid var(--line); border-radius:5px;
+  background:var(--raised); color:var(--ink);
 }
-.schematic-hierarchy .schematic-module-row > button:first-child:hover { background: var(--raised); }
-.schematic-hierarchy .schematic-module-active { background: var(--raised); color: var(--copper-bright); font-weight: 600; }
-
-/* Module row: name on the left, its delete button tucked to the right. */
-.schematic-module-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
-
-.schematic-hierarchy .schematic-module-row > button:first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.schematic-hierarchy .schematic-module-remove {
-  padding: 3px 7px;
-  color: var(--ink-muted);
-  font-size: 10px;
-  line-height: 1.4;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-
-.schematic-module-row:hover .schematic-module-remove,
-.schematic-hierarchy .schematic-module-remove:focus-visible {
-  opacity: 1;
-}
-
-.schematic-hierarchy .schematic-module-remove:hover:enabled {
-  color: #eb8f8f;
-}
-
-.schematic-hierarchy .schematic-module-remove:disabled {
-  cursor: not-allowed;
-}
-
-.schematic-module-row:hover .schematic-module-remove:disabled {
-  opacity: 0.4;
-}
+.schematic-hierarchy .sheet-root {margin-top:5px;padding-bottom:5px;border-bottom:1px solid var(--line)}
+.schematic-hierarchy .sheet-scroll {overflow:auto;overscroll-behavior:contain;padding:4px 0 0;}
+.schematic-hierarchy .sheet-branch {margin-left:16px;border-left:1px solid var(--line-strong);padding-left:11px}
+.schematic-hierarchy .schematic-module-row {display:flex;align-items:center;position:relative;border-radius:4px;}
+.schematic-hierarchy .sheet-node > .schematic-module-row::before {content:'';position:absolute;left:-12px;width:10px;top:50%;border-top:1px solid var(--line-strong)}
+.schematic-hierarchy .sheet-scroll > .sheet-node > .schematic-module-row::before {display:none}
+.schematic-hierarchy button {color:inherit;border:0;background:transparent;font:inherit;cursor:pointer;padding:5px 8px}
+.schematic-hierarchy .sheet-link {flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;min-height:32px}
+.schematic-hierarchy .sheet-link span {flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.schematic-hierarchy small {font:12px var(--font-data);color:var(--ink-muted);max-width:30%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.schematic-hierarchy .sheet-root .sheet-link {font-weight:600}
+.schematic-hierarchy .schematic-module-row:hover {background:var(--raised)}
+.schematic-hierarchy .schematic-module-row.is-current {color:var(--copper-bright);background:color-mix(in srgb,var(--copper-bright) 11%,var(--panel));font-weight:600}
+.schematic-hierarchy .sheet-unplaced {padding:9px;color:var(--ink-muted);font-size:12px}
+.schematic-hierarchy .schematic-module-remove:hover,.schematic-hierarchy strong {color:#c35530}
 
 /* Breadcrumb trigger at the toolbar's left end. */
 .schematic-crumb-path {

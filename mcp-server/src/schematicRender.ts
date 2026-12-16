@@ -111,12 +111,20 @@ export function schematicSvg(sheet: Sheet, module: Module, options: { max_dimens
     fragments.push('</g>'); transform=(x,y)=>[x,y];
   }
   for (const label of sheet.labels) { line(label.points); text(label.x+(label.dx<0?-5:5),label.y-5,label.net,14,label.dx<0?'end':'start'); }
-  const port = (p: Port) => { circle(p.x,p.y,3.2,p.connected); text(p.x+(p.side==='left'?12:-12),p.y-8,p.name+(p.width>1?`[${p.width}]`:''),14,p.side==='left'?'start':'end'); };
+  const lower = new Set<string>();
+  const port = (p: Port) => {
+    circle(p.x,p.y,3.2,p.connected);
+    const name=p.name+(p.width>1?`[${p.width}]`:'');
+    if(p.side==='top'||p.side==='bottom'){
+      if(p.side==='bottom')lower.add(`${p.x},${p.y}`);
+      text(p.x,p.y+(p.side==='top'?14:-12),name,12,'middle');
+    }else text(p.x+(p.side==='left'?12:-12),p.y-8,name,14,p.side==='left'?'start':'end');
+  };
   for (const instance of sheet.hierarchy?.instances??[]) {
-    rect(instance.x,instance.y,instance.width,instance.height); text(instance.x+12,instance.y+24,`${instance.refdes} / ${instance.name}`,15); instance.ports.forEach(port);
+    rect(instance.x,instance.y,instance.width,instance.height); text(instance.x+12,instance.y+(instance.ports.some(p=>p.side==="top")?36:20),`${instance.refdes} / ${instance.name}`,15); instance.ports.forEach(port);
   }
   for (const p of sheet.hierarchy?.terminals??[]) { port(p); if(p.net_name&&p.net_name!==p.name)text(p.x,p.y+16,p.net_name,12); }
-  for (const label of sheet.hierarchy?.net_labels??[]) { const mirror=module.layout.label_mirrors?.includes(label.key);circle(label.x,label.y,3,label.connected);text(label.x+(mirror?-6:6),label.y-6,label.net,14,mirror?'end':'start'); }
+  for (const label of sheet.hierarchy?.net_labels??[]) { const mirror=module.layout.label_mirrors?.includes(label.key);circle(label.x,label.y,3,label.connected);text(label.x+(mirror?-6:6),label.y+(lower.has(`${label.x},${label.y}`)?15:-6),label.net,14,mirror?'end':'start'); }
   for (const label of sheet.hierarchy?.pin_labels??[]) { if(label.connected)line([[label.pin_x,label.pin_y],[label.x,label.pin_y],[label.x,label.y]]);text(label.x,label.y-5,label.name,14,label.anchor==='end'?'end':'start'); }
   for (const annotation of Object.values(module.layout.annotations??{})) {
     if (annotation.kind==='text') {

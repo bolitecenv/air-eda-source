@@ -33,6 +33,7 @@ export function SchematicModuleInstances(props: Props) {
   } = props;
   return <>
     {instances.map((instance) => {
+      const headerY=instance.y+(instance.ports.some(p=>p.side==='top')?36:18);
       const moduleKey = `module-instance:${instance.id}`;
       return (
       <g
@@ -64,10 +65,10 @@ export function SchematicModuleInstances(props: Props) {
         onMouseDown={(event) => onStartDrag(moduleKey, event)}
       >
         <rect x={instance.x} y={instance.y} width={instance.width} height={instance.height} rx="4" />
-        <text x={instance.x + 10} y={instance.y + 18} className="module-instance-ref">
+        <text x={instance.x + 10} y={headerY} className="module-instance-ref">
           {truncateLabel(instance.refdes, 12)}
         </text>
-        <text x={instance.x + instance.width - 10} y={instance.y + 18} textAnchor="end" className="module-instance-name">
+        <text x={instance.x + instance.width - 10} y={headerY} textAnchor="end" className="module-instance-name">
           {truncateLabel(instance.name, 18)}
         </text>
         {instance.ports.map((port) => {
@@ -75,7 +76,8 @@ export function SchematicModuleInstances(props: Props) {
           // A port slid up to the top of the block would write its
           // name over the refdes and module name on the header row,
           // so up there it hangs its name below the marker instead.
-          const nameY = port.y - instance.y < 30 ? port.y + 16 : port.y - 8;
+          const vertical = port.side==='top'||port.side==='bottom';
+          const nameY = vertical ? port.y+(port.side==='top'?14:-12) : port.y - instance.y < 30 ? port.y + 16 : port.y - 8;
           return (
             <g
               key={port.id}
@@ -101,13 +103,14 @@ export function SchematicModuleInstances(props: Props) {
                   Kept to a short strip at the edge so the middle of
                   the block still picks up the block itself. */}
               <rect
-                x={port.side === 'left' ? port.x - 8 : port.x - 48}
+                x={vertical ? port.x - 28 : port.side === 'left' ? port.x - 8 : port.x - 48}
                 y={nameY < port.y ? port.y - 15 : port.y - 5}
                 width={56}
                 height={20}
                 className="schematic-label-hit-target"
               />
-              <path d={modulePortMarkerPath(port.x, port.y, port.side, port.direction)} className="module-port-direction" />
+              <path transform={vertical?`rotate(90 ${port.x} ${port.y})`:undefined}
+                d={modulePortMarkerPath(port.x, port.y, port.side==='top'?'left':port.side==='bottom'?'right':port.side, port.direction)} className="module-port-direction" />
               {/* Same connection dot the terminal inside the module
                   draws, so the point a wire meets is the same mark on
                   both sides of the hierarchy. */}
@@ -118,13 +121,13 @@ export function SchematicModuleInstances(props: Props) {
                 className={`module-port-anchor ${port.connected ? '' : 'module-port-anchor-open'}`}
               />
               <text
-                x={port.side === 'left' ? port.x + 14 : port.x - 14}
+                x={vertical ? port.x : port.side === 'left' ? port.x + 14 : port.x - 14}
                 y={nameY}
-                textAnchor={port.side === 'left' ? 'start' : 'end'}
+                textAnchor={vertical?'middle':port.side === 'left' ? 'start' : 'end'}
               >
-                {truncateLabel(`${port.name}[${port.width}]`, 14)}
+                {truncateLabel(port.width === 1 ? port.name : `${port.name}[${port.width}]`, 14)}
               </text>
-              <title>{port.direction} · {port.signal_type} · {port.width} bit</title>
+              <title>{port.name} · {port.direction} · {port.signal_type} · {port.width} bit</title>
             </g>
           );
         })}

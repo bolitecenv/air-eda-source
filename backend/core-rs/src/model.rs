@@ -511,8 +511,32 @@ pub struct HierarchicalNet {
     pub endpoints: Vec<NetEndpoint>,
 }
 
+/// Presentation only. Each entry references a definition, never an instance path.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SheetFolder {
+    pub name: String,
+    pub module_ids: Vec<String>,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SheetNavigation {
+    pub folders: Vec<SheetFolder>,
+    pub unfiled: Vec<String>,
+}
+
+impl SheetNavigation {
+    fn empty(&self) -> bool {
+        self.folders.is_empty() && self.unfiled.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SchematicLayout {
+    /// Stored on the top sheet. Empty for archives created before virtual folders.
+    #[serde(default, skip_serializing_if = "SheetNavigation::empty")]
+    pub sheet_navigation: SheetNavigation,
     /// Placed unit numbers from the component's pinned library symbol. Only
     /// placement is stored here: pin partitions, names and geometry live in the library.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -608,6 +632,7 @@ impl Default for SchematicLayout {
     /// to in the editor's page-size picker.
     fn default() -> Self {
         Self {
+            sheet_navigation: SheetNavigation::default(),
             symbol_units: BTreeMap::new(),
             components: BTreeMap::new(),
             instances: BTreeMap::new(),

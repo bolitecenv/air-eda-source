@@ -59,11 +59,11 @@ export function SchematicSymbols(props: Props) {
       const maxX = entry.layout.cx + effW / 2;
       const maxY = entry.layout.cy + effH / 2;
       const upright = !multiPin && effH > effW;
-      const textAnchor = upright || multiPin ? 'start' : 'middle';
-      const textX = multiPin ? maxX + 12 : upright ? maxX - 4 : entry.layout.cx;
-      const refY = multiPin ? minY + 12 : upright ? entry.layout.cy - 8 : quarterTurn ? minY + 3 : minY + 12;
-      const valueY = multiPin ? minY + 30 : upright ? entry.layout.cy + 8 : quarterTurn ? maxY + 6 : maxY - 6;
-      const nameY = multiPin ? minY + 48 : upright ? entry.layout.cy + 24 : quarterTurn ? maxY + 20 : maxY + 12;
+      const textAnchor = upright ? 'start' : 'middle';
+      const textX = upright ? maxX - 4 : entry.layout.cx;
+      const refY = multiPin ? minY - 22 : upright ? entry.layout.cy - 14 : quarterTurn ? minY + 3 : minY + 12;
+      const valueY = multiPin ? minY - 6 : upright ? entry.layout.cy + 1 : quarterTurn ? maxY + 6 : maxY - 6;
+      const nameY = multiPin ? minY - 36 : upright ? entry.layout.cy + 36 : quarterTurn ? maxY + 20 : maxY + 12;
       const typeLabel = componentTypeLabel(entry.component);
       return (
         <g

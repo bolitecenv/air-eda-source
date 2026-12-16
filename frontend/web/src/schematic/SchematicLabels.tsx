@@ -9,7 +9,7 @@ import type { useSheetSelection } from './useSheetSelection';
 import type { SchematicSelectionFilter, SchematicWorkspaceProps } from './workspaceTypes';
 
 type Props = Pick<SchematicWorkspaceProps, 'onSelectComponent' | 'onSelectComponents' | 'onSelectNetLine' | 'sheetLabels'> & {
-  hierarchyCanvas: Pick<HierarchyCanvasModel, 'terminals' | 'labels' | 'netLabels'>;
+  hierarchyCanvas: Pick<HierarchyCanvasModel, 'instances' | 'terminals' | 'labels' | 'netLabels'>;
   sheetSelection: Pick<ReturnType<typeof useSheetSelection>, 'isSelected' | 'select'>;
   heldConnection: Pick<ReturnType<typeof useHeldConnection>, 'heldPort' | 'heldPinLabel' | 'heldNetLabel'>;
   selectionFilter: Pick<SchematicSelectionFilter, 'labels'>;
@@ -17,6 +17,7 @@ type Props = Pick<SchematicWorkspaceProps, 'onSelectComponent' | 'onSelectCompon
   annotationConnectedLabels: Set<string>;
   labelMirrors: Set<string>;
   netLabelIsConnected: (label: HierarchyCanvasModel['netLabels'][number]) => boolean;
+  beginInstancePortDrag: ReturnType<typeof import('./useInstancePortPlacementDrag').useInstancePortPlacementDrag>['beginInstancePortDrag'];
   beginLabelDrag: (label: LabelDragTarget, event: MouseEvent<SVGTextElement | SVGGElement>) => void;
   beginPortConnection: (port: HierarchyCanvasModel['terminals'][number], event: MouseEvent<SVGGElement>) => void;
   beginNetLabelConnection: (label: HierarchyCanvasModel['netLabels'][number], event: MouseEvent<SVGGElement>) => void;
@@ -32,6 +33,9 @@ export function SchematicLabels(props: Props) {
     beginLabelDrag, beginPortConnection, beginNetLabelConnection, removeNetLabel,
     labelPositions,
   } = props;
+  const anchors = new Map(hierarchyCanvas.instances.flatMap(instance =>
+    instance.ports.map(port => [`${port.x},${port.y}`, { instance, port }] as const)
+  ));
   return <>
     {hierarchyCanvas.terminals.map((port) => (
       <g
@@ -157,6 +161,8 @@ export function SchematicLabels(props: Props) {
     {hierarchyCanvas.netLabels.map((label) => {
       const connected = netLabelIsConnected(label);
       const mirrored = labelMirrors.has(label.key);
+      const attached = anchors.get(`${label.x},${label.y}`);
+      const bottom = attached?.port.side === 'bottom';
       return <g
         key={label.key}
         className={`schematic-net-label-free ${sheetSelection.isSelected(label.key) ? 'schematic-net-label-free-selected' : ''} ${heldConnection.heldNetLabel?.key === label.key ? 'schematic-net-label-free-pending' : ''}`}
@@ -168,6 +174,12 @@ export function SchematicLabels(props: Props) {
             return;
           }
           if (toolMode === 'delete') {
+            return;
+          }
+          // The label paints over the port dot. Drag them together unless the
+          // operator explicitly holds Alt to detach the label.
+          if (attached && !event.altKey) {
+            props.beginInstancePortDrag(attached.instance, attached.port, event);
             return;
           }
           beginLabelDrag({ key: label.key, x: label.x, y: label.y }, event);
@@ -202,7 +214,7 @@ export function SchematicLabels(props: Props) {
         />
         <text
           x={label.x + (mirrored ? -10 : 10)}
-          y={label.y - 4}
+          y={label.y + (bottom ? 14 : -4)}
           textAnchor={mirrored ? 'end' : 'start'}
           className="net-label-free-text"
         >

@@ -106,3 +106,16 @@ When the schematic is ready for layout, continue with
 `skill://air-eda-manual-routing/SKILL.md`.
 
 Use list_sheet_annotations and edit_sheet_annotations for free text and grouping boxes. Preserve wire annotations. For pin, pad and primitive edits use get_editor_library and edit_library_items only after confirming library scope. See skill://air-eda-editor-operations/SKILL.md.
+
+## Organize and verify a schematic
+
+- After placing parts, before authoring local wires, inspect `check_schematic_quality`. For a large design use `group_interface_ports` first on the top module, then with an exact instance_id. DDR channels, SDIO, USB and other families are display groups. Check every link's net and peer, especially mixed groups. Grouping creates no electrical connection.
+- For an existing board, use a working copy and capture its schematic endpoints and board first. Call `preview_schematic_layout` with project_id for the whole hierarchy or add module_id for a single sheet and coordinates. Review the page size, occupied area, overlaps, outside, issues_before/after, changed_connections and skipped sheets. For authored orthogonal wires compare routing_before and routing_after (length, crossings and vertices). Inspect branch points, fixed annotations and all four instance edges, including the automatic top supply and bottom ground. Review skipped or diagonal routes manually. Never remove wires just to make packing possible.
+- Apply only a reviewed safe result. Pass preview_id as expected_preview to `arrange_schematic_smart` with identical scope, or to `compact_module` with the same module_id. Compact the parent to resize its child instance boxes. If stale, read the project again and preview again. Stop on any connectivity or PCB difference.
+- Inspect the editor at normal zoom and page fit. Check titles, pin names, passive values, label direction, rails, connector groupings and decoupling proximity. Run the whole schematic and per-module design checks, compare all endpoints and PCB to the baseline, and report any retained pages. A safe preview is not a manufacturing check.
+
+### Organizing large schematics
+
+Use `get_sheet_navigation` to read the root, current order and per-sheet hierarchy ERC counts. Inspect the relevant sheets with `get_module` and `render_schematic`. Treat `suggest_sheet_folders` as a name-based draft. Check functional intent and preserve manual groupings unless asked to reorganize them. Keep uncertain sheets unfiled.
+
+To save a requested organization, call `set_sheet_navigation` with project_id, expected_revision (the unchanged revision string) and navigation shaped as `{"folders":[{"name":"Power","module_ids":["pmic"]}],"unfiled":["misc"]}`. Include each non-root module definition once, irrespective of instance count. On conflict, read again and reconcile changes before writing. Verify the saved order. These folders change only navigation. Never edit electrical hierarchy or PCB placement to organize a list. Run full design checks separately.

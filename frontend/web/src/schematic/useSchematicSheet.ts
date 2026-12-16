@@ -99,7 +99,7 @@ export type SheetLabel = {
 export type HierarchyInstancePort = import('./types').ModulePortDto & {
   x: number;
   y: number;
-  side: 'left' | 'right';
+  side: 'left' | 'right' | 'top' | 'bottom';
   connected: boolean;
 };
 

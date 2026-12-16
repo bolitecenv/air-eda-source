@@ -1,0 +1,168 @@
+.smart-layout {
+  width: min(1140px, 94vw);
+  height: min(790px, 88vh);
+  padding: 0;
+  background: #fff;
+  color: #18352e;
+  border: 1px solid #aec0b7;
+  border-radius: 9px;
+  box-shadow: 0 16px 70px #00261938;
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+}
+.smart-layout[open] {
+  display: flex;
+  flex-direction: column;
+}
+.smart-layout::backdrop {
+  background: #11292455;
+}
+.smart-layout :is(header, footer) {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 20px;
+  border-bottom: 1px solid #cfdcd6;
+}
+.smart-layout header strong {
+  margin-right: auto;
+  font-size: 16px;
+}
+.smart-layout :is(button, select) {
+  border: 1px solid #bbccc3;
+  border-radius: 4px;
+  padding: 6px 10px;
+  cursor: pointer;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  max-width: 50%;
+}
+.smart-layout button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.smart-layout button:hover {
+  border-color: #136048;
+}
+.smart-layout main {
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  background: #f4f7f5;
+}
+.smart-layout .smart-plan {
+  flex: 1;
+  padding: 18px;
+  overflow: auto;
+}
+.smart-layout h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.smart-layout h3 span,
+.smart-layout small {
+  color: #547167;
+  font-weight: 400;
+}
+.smart-layout .smart-compare {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+}
+.smart-layout .smart-sheet-map {
+  border: 1px solid #ccdbd3;
+  display: block;
+  margin-bottom: 7px;
+}
+.smart-layout aside {
+  background: white;
+  border-left: 1px solid #cfdbd6;
+  padding: 18px;
+  overflow: auto;
+  width: min(29%, 320px);
+  overflow-wrap: anywhere;
+}
+.smart-layout details {
+  border-top: 1px solid #dae5df;
+  padding: 8px 0;
+}
+.smart-layout summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.smart-layout summary b {
+  float: right;
+  color: #216d58;
+}
+.smart-layout details div {
+  padding: 5px 12px;
+  font: 12px/1.5 monospace;
+  background: #f3f7f5;
+}
+.smart-layout details small {
+  display: block;
+  font: inherit;
+}
+.smart-layout .smart-blocks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 5px;
+}
+.smart-layout .smart-blocks button {
+  text-align: left;
+  max-width: 100%;
+  font-size: 12px;
+}
+.smart-layout .smart-blocks b {
+  display: inline-block;
+  min-width: 32px;
+}
+.smart-layout button[aria-pressed="true"],
+.smart-layout .smart-apply {
+  color: white;
+  background: #106248;
+  border-color: #106248;
+}
+.smart-layout footer {
+  border-top: 1px solid #cfdbd6;
+}
+.smart-layout footer span {
+  margin-right: auto;
+}
+.smart-layout > p {
+  padding: 20px;
+  flex: 1;
+}
+@media (max-width: 680px) {
+  .smart-layout main {
+    flex-direction: column;
+  }
+  .smart-layout aside {
+    max-height: 32%;
+    width: auto;
+  }
+  .smart-layout :is(header, footer) {
+    padding: 10px;
+    gap: 6px;
+  }
+}
+.smart-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.smart-layout .interface-map {
+  background: white;
+  border: 1px solid #d6e1dc;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}
+.smart-layout .interface-map header {
+  padding: 6px 0 12px;
+  font-size: 12px;
+}
+.smart-layout .interface-map summary {
+  color: #11664f;
+}

@@ -356,12 +356,38 @@ pub fn build_module_hierarchy_sheet(
                 DEFAULT_INSTANCE_WIDTH,
                 placement.map(|p| p.width).unwrap_or(DEFAULT_INSTANCE_WIDTH),
             ));
+            // A complete explicit port layout can use both edges even when
+            // the default direction would put every pin on the left.
+            let explicit: Option<Vec<_>> = ports
+                .iter()
+                .map(|p| label_placements.get(&format!("instance-port:{}:{}", instance.id, p.id)))
+                .collect();
+            // Offsets strictly between the corners at y=0 / saved height
+            // represent horizontal edges. Side offsets keep their legacy meaning.
+            let edge = |p: &WirePoint| {
+                if p.x >= PORT_EDGE_MARGIN && p.x <= width - PORT_EDGE_MARGIN {
+                    if p.y == 0.0 {
+                        return Some("top");
+                    }
+                    if placement
+                        .is_some_and(|b| b.height >= DEFAULT_INSTANCE_MIN_HEIGHT && p.y == b.height)
+                    {
+                        return Some("bottom");
+                    }
+                }
+                None
+            };
+            let required_height = match explicit {
+                Some(points) => points
+                    .iter()
+                    .filter(|p| edge(p).is_none())
+                    .map(|p| p.y + PORT_EDGE_MARGIN)
+                    .fold(0., f64::max),
+                None => (left_ports.len().max(right_ports.len()) + 2) as f64 * PORT_PITCH,
+            };
             let height = snap(f64::max(
                 DEFAULT_INSTANCE_MIN_HEIGHT,
-                f64::max(
-                    placement.map(|p| p.height).unwrap_or(0.0),
-                    (left_ports.len().max(right_ports.len()) + 2) as f64 * PORT_PITCH,
-                ),
+                f64::max(placement.map(|p| p.height).unwrap_or(0.0), required_height),
             ));
             let symbol_ports: Vec<HierarchyInstancePortDto> = ports
                 .iter()
@@ -372,6 +398,7 @@ pub fn build_module_hierarchy_sheet(
                     let moved =
                         label_placements.get(&format!("instance-port:{}:{}", instance.id, port.id));
                     let side = match moved {
+                        Some(offset) if edge(offset).is_some() => edge(offset).unwrap(),
                         Some(offset) if offset.x <= width / 2.0 => "left",
                         Some(_) => "right",
                         None => port_side(port),
@@ -385,8 +412,14 @@ pub fn build_module_hierarchy_sheet(
                         .iter()
                         .position(|candidate| candidate.id == port.id)
                         .unwrap_or(0);
-                    let port_x = if side == "left" { x } else { x + width };
+                    let port_x = match side {
+                        "left" => x,
+                        "right" => x + width,
+                        _ => x + snap(moved.unwrap().x),
+                    };
                     let port_y = match moved {
+                        _ if side == "top" => y,
+                        _ if side == "bottom" => y + height,
                         Some(offset) => {
                             y + snap(offset.y.clamp(
                                 PORT_EDGE_MARGIN,
@@ -787,6 +820,29 @@ mod tests {
         project
     }
 
+    #[test]
+    fn horizontal_ports_resolve_against_saved_edges_without_growing_the_block() {
+        let mut project = project_with_hierarchy();
+        let id = project.schematic.top_module_id.clone();
+        let parent = project.schematic.modules.get_mut(&id).unwrap();
+        for (name, y) in [("in", 0.), ("out", 120.)] {
+            parent.layout.labels.insert(
+                format!("instance-port:inst-1:{name}"),
+                WirePoint { x: 100., y },
+            );
+        }
+        let sheet = build_module_hierarchy_sheet(&project, &id, &HashMap::new(), 1600.).unwrap();
+        let b = &sheet.instances[0];
+        assert_eq!(b.height, 120.);
+        assert!(b
+            .ports
+            .iter()
+            .any(|p| p.side == "top" && p.x == b.x + 100. && p.y == b.y));
+        assert!(b
+            .ports
+            .iter()
+            .any(|p| p.side == "bottom" && p.x == b.x + 100. && p.y == b.y + b.height));
+    }
     #[test]
     fn builds_instances_terminals_routes_and_boxes() {
         let project = project_with_hierarchy();

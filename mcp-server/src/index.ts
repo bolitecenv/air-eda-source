@@ -1813,6 +1813,79 @@ server.registerTool(
 //  Hierarchical schematic tools
 // ════════════════════════════════════════════════════════════════════
 
+const navigationPath = (id:string) => `/api/v1/projects/${encodeURIComponent(id)}/schematic/navigation`;
+const sheetProject = z.object({ project_id: nonEmptyId });
+server.registerTool("get_sheet_navigation", {
+  description: "Read the System root, ordered virtual folders, unfiled sheets, revision and per-sheet hierarchy ERC counts with up to 10 issues each. Use render_schematic for a visual preview.",
+  inputSchema: sheetProject,
+}, tool(async ({project_id}) => ok(await get(navigationPath(project_id)))));
+server.registerTool("suggest_sheet_folders", {
+  description: "Preview functional folders inferred from sheet names and IDs without saving. Review against the circuit and preserve intentional manual groups before applying.",
+  inputSchema: sheetProject,
+}, tool(async ({project_id}) => {
+  const {revision, top_module_id, navigation, suggestion} = await get<Record<string,unknown>>(navigationPath(project_id));
+  return ok({revision, top_module_id, navigation, suggestion});
+}));
+server.registerTool("set_sheet_navigation", {
+  description: "Save only visual sheet grouping and order. Include every non-root module ID exactly once across folders and unfiled. Use the latest revision and review again on conflict. Does not reparent electrical modules.",
+  inputSchema: z.object({
+    project_id: nonEmptyId,
+    expected_revision: z.string().regex(/^\d+$/),
+    navigation: z.object({
+      folders: z.array(z.object({ name:z.string().trim().min(1).max(80), module_ids:z.array(nonEmptyId) }).strict()),
+      unfiled: z.array(nonEmptyId),
+    }).strict(),
+  }),
+}, tool(async ({project_id,...body}) => ok(await put(navigationPath(project_id),body))));
+
+const smartTarget = { project_id: nonEmptyId, module_id: nonEmptyId.optional() };
+type SmartTarget = { project_id: string; module_id?: string; expected_preview?: string };
+type SmartSheet = {
+  id:string; name:string; skipped?:string; interfaces:{id:string;name:string;groups:Record<string,unknown[]>}[];
+  before:{tiles:unknown[]}; after?:{tiles:unknown[]};
+};
+async function smartSheet({project_id,module_id,expected_preview}:SmartTarget) {
+  return post<{ sheets:SmartSheet[]; top:string; safe:boolean; preview_id:string }>(
+    `/api/v1/projects/${encodeURIComponent(project_id)}/schematic/smart-layout`,
+    {module_id,apply:!!expected_preview,expected_preview},
+  );
+}
+async function layoutReport(args:SmartTarget, geometry=false) {
+  const {sheets,...result}=await smartSheet(args);
+  return ok({...result,sheets:sheets.map(({interfaces,before,after,...sheet})=>({
+    ...sheet, before:{...before,tiles:geometry?before.tiles:undefined},
+    after:after && {...after,tiles:geometry?after.tiles:undefined},
+    interfaces:interfaces.length,
+  }))});
+}
+server.registerTool("check_schematic_quality", {
+  description:"Compare current vs proposed page size, occupied symbol area, box overlaps, page overflow and connectivity. Also run schematic design checks for detailed text and wire issues.",
+  inputSchema:z.object(smartTarget),
+},tool(async (args:SmartTarget)=>layoutReport(args)));
+server.registerTool("preview_schematic_layout", {
+  description:"Preview smart packing without saving. Returns a preview_id bound to this scope and revision. Supply module_id for coordinates of one sheet.",
+  inputSchema:z.object(smartTarget),
+},tool(async (args:SmartTarget)=>layoutReport(args,!!args.module_id)));
+server.registerTool("group_interface_ports", {
+  description:"Read expandable interface groups with individual port IDs, actual nets and peer IDs. These are visual groups only. Omit module_id for the root.",
+  inputSchema:z.object({...smartTarget,instance_id:nonEmptyId.optional()}),
+},tool(async ({instance_id,...args}:SmartTarget & {instance_id?:string})=>{
+  const r=await smartSheet(args);
+  const s=r.sheets.find(t=>t.id===(args.module_id??r.top));
+  if(!s)throw Error("Missing sheet");
+  return ok(s.interfaces.filter(i=>!instance_id||i.id===instance_id).map(i=>instance_id?i:{
+    id:i.id,name:i.name,groups:Object.fromEntries(Object.entries(i.groups).map(([k,v])=>[k,v.length])),
+  }));
+}));
+server.registerTool("compact_module", {
+  description:"Apply one reviewed module layout. Preview with the identical module_id first. Changes the placement of children on that sheet.",
+  inputSchema:z.object({...smartTarget,module_id:nonEmptyId,expected_preview:nonEmptyId}),
+},tool(async (args:SmartTarget)=>layoutReport(args)));
+server.registerTool("arrange_schematic_smart", {
+  description:"Apply a reviewed preview_schematic_layout using its preview_id as expected_preview. Keep the same module_id or omit for the whole hierarchy. Skips fixed wiring and annotations.",
+  inputSchema:z.object({...smartTarget,expected_preview:nonEmptyId}),
+},tool(async (args:SmartTarget)=>layoutReport(args)));
+
 server.registerTool(
   "get_hierarchy",
   {

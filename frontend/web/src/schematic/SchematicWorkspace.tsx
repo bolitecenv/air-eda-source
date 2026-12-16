@@ -1,3 +1,4 @@
+import { SmartLayout } from './SmartLayout';
 import { useText } from '../common/language';
 import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { svgPointAt } from '../common/canvas';
@@ -73,6 +74,8 @@ const ZOOM_WHEEL_SENSITIVITY = 0.0015;
 /// Compose sheet editing, persistence, tools, and the independently drawn layers.
 export function SchematicWorkspace(props: Props) {
   const uiText = useText();
+  const [sheetDock,setSheetDock]=useState<HTMLDivElement|null>(null);
+  const [smartOpen, setSmartOpen] = useState(false);
   const canvasRef = useRef<SVGSVGElement | null>(null);
   const { wireNameAtCursor, trackWireNameAtCursor, clearWireNameAtCursor } = useSchematicWireHover(rawCanvasPoint);
   const [groupPreview, setGroupPreview] = useState<SchematicGroupMove | null>(null);
@@ -121,6 +124,7 @@ export function SchematicWorkspace(props: Props) {
     endPan,
   } = useCanvasViewport({
     baseWidth: SCHEMATIC_WIDTH,
+    fitPage: props.project?.schematic.layout?.page,
     baseHeight: SCHEMATIC_HEIGHT,
     minZoom: MIN_CANVAS_ZOOM,
     maxZoom: MAX_CANVAS_ZOOM,
@@ -520,6 +524,8 @@ export function SchematicWorkspace(props: Props) {
     toolMode,
     rawCanvasPoint,
     instances: hierarchyCanvas.instances,
+    labels: hierarchyCanvas.netLabels,
+    wires: props.sheetWires,
     onBeginLayoutChange: props.onBeginLayoutChange,
     onSelectPort: (key) => {
       sheetSelection.select(key);
@@ -616,6 +622,17 @@ export function SchematicWorkspace(props: Props) {
     setActiveDesignIssue(null);
     void runDesignCheck();
   }, [showDesignCheck, runDesignCheck]);
+
+  // Fit once on opening a paper sheet. Leave ongoing drags, pans and
+  // cross-probe navigation alone when the live project is refreshed.
+  const fittedSheet = useRef('');
+  const sheetScope = JSON.stringify([props.projectId, props.activeModuleId]);
+  const hasPaper = !!props.project?.schematic.layout?.page;
+  useEffect(() => {
+    if (!hasPaper || fittedSheet.current === sheetScope) return;
+    fittedSheet.current = sheetScope;
+    if (!props.focusRequest) window.dispatchEvent(new CustomEvent('air-desktop:zoom', { detail: 'fit' }));
+  }, [hasPaper, sheetScope, props.focusRequest]);
 
   const crossProbeKey = useSchematicFocus(props, componentRenderEntries, setViewport);
 
@@ -807,6 +824,7 @@ export function SchematicWorkspace(props: Props) {
 
   return (
     <section className="schematic-panel">
+      {smartOpen && <SmartLayout key={props.projectId} {...props} close={()=>setSmartOpen(false)} />}
       <SchematicEditDialogs
         dialogs={dialogs}
         placementTools={placementTools}
@@ -838,6 +856,12 @@ export function SchematicWorkspace(props: Props) {
         <EditorToolbar label={uiText('回路図コマンド', 'Schematic toolbar')}>
           <ToolbarGroup>
             <ModuleSwitcher
+              key={props.projectId}
+              projectId={props.projectId}
+              project={props.project}
+              flush={props.onFlushForSymbolUnits}
+              canEditLayout={props.canEditLayout}
+              dock={sheetDock}
               hierarchy={props.hierarchy}
               activeModuleId={props.activeModuleId}
               canEditCircuit={props.canEditCircuit}
@@ -847,6 +871,9 @@ export function SchematicWorkspace(props: Props) {
             />
           </ToolbarGroup>
           <ToolbarGroup compact>
+            <ToolbarButton label={uiText('回路図を整理','Organize schematic')} icon={toolbarIcons.module}
+              title={uiText('配置の比較と信号グループの確認','Compare layouts and inspect interfaces')}
+              disabled={props.busy || !props.project} onClick={()=>setSmartOpen(true)} />
             <ToolbarButton label={uiText('ユニット分割', 'Split units')} title={uiText('選択した部品のライブラリーユニットを定義・配置', 'Define and place units of the selected part')}
               icon={toolbarIcons.module}
               disabled={props.busy || !props.canEditCircuit || !props.selectedComponentId || !props.project?.schematic.components.some(c=>c.id===physicalComponentId(props.selectedComponentId!))}
@@ -925,6 +952,8 @@ export function SchematicWorkspace(props: Props) {
             ) : null}
           </ToolbarGroup>
         </EditorToolbar>
+        <div className="schematic-content">
+        <div className="sheet-dock project-light" ref={setSheetDock} />
         <div className="schematic-stage">
           <SchematicToolPalette
             toolMode={toolMode}
@@ -1170,6 +1199,7 @@ export function SchematicWorkspace(props: Props) {
               />
 
               <SchematicLabels
+                beginInstancePortDrag={beginInstancePortDrag}
                 hierarchyCanvas={hierarchyCanvas}
                 sheetSelection={sheetSelection}
                 heldConnection={heldConnection}
@@ -1331,6 +1361,7 @@ export function SchematicWorkspace(props: Props) {
             onClose={() => setPendingModuleRect(null)}
           />
 
+        </div>
         </div>
       </div>
 

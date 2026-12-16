@@ -1,15 +1,15 @@
 # AIR-eda GUI と MCP の機能差分
 
-2026-12-16。公開版 v0.1.49 LTS の後の開発ソースを対象にした。PCB 文字 6 ツール、P0〜P2 の 18 ツール、並列設計の 5 ツールは LTS 配布済みバイナリには含まれない。
+2026-12-16。公開版 v0.1.49 LTS の後の開発ソースを対象にした。PCB 文字 6 ツール、P0〜P2 の 18 ツール、並列設計と回路図整理の各 5 ツール、シート整理の 3 ツールは LTS 配布済みバイナリには含まれない。
 
-[全ツール・操作モード・変更操作・HTTP ルートの一覧](gui-mcp-inventory.md)には stdio の公開ツール 223 件、エディター 3 種の操作モード 28 件、Rust の変更操作 68 種、設計・ローカルのパス 226 件を収録した。画面は frontend/web/src 以下、デスクトップは desktop、MCP の入力と実処理は mcp-server/src、保存の可否は backend/core-rs と backend/api-rs を照合した。画面上の操作目的でまとめ、同じ目的のショートカットやメニューは統合した。クラウド管理画面、外部サービス本体、個別の全ボタンの実機試験は対象外。
+[全ツール・操作モード・変更操作・HTTP ルートの一覧](gui-mcp-inventory.md)には stdio の公開ツール 231 件、エディター 3 種の操作モード 28 件、Rust の変更操作 68 種、設計・ローカルのパス 229 件を収録した。画面は frontend/web/src 以下、デスクトップは desktop、MCP の入力と実処理は mcp-server/src、保存の可否は backend/core-rs と backend/api-rs を照合した。画面上の操作目的でまとめ、同じ目的のショートカットやメニューは統合した。クラウド管理画面、外部サービス本体、個別の全ボタンの実機試験は対象外。
 
 - **対応** は目的に対応する公開ツールがある。画面の全オプションが等しいことまでは示さない。
 - **部分** は一部のみ、または別のワークフローで近い結果を得られる。
 - **汎用** は `apply_changeset` に低水準の操作を渡す経路がある。生成・プレビュー・競合保護は個別に確認が必要。全件置換を通常の編集手段にしない。
 - **不足** は GUI 相当の公開手段が見つからない。**画面** はローカルな表示・端末操作で、同等の自動操作は原則不要。
 
-63 項目の内訳は対応 40、部分 16、汎用 2、不足 2、画面 3。
+65 項目の内訳は対応 42、部分 16、汎用 2、不足 2、画面 3。
 
 ## プロジェクト・履歴・アプリ
 
@@ -36,6 +36,8 @@
 |---|---|---|
 | シート取得・描画、階層と展開部品 | 対応 | get_schematic_sheet / render_schematic / get_hierarchy / get_expanded_components |
 | 部品追加、削除、交換 | 対応 | add_component / remove_component / replace_part とモジュール版 |
+| シートの分類・表示順・階層ERC | 対応 | get_sheet_navigation / suggest_sheet_folders / set_sheet_navigation / render_schematic。左固定は端末設定。 |
+| [回路図の整理、接続図、配置比較](smart-schematic.md) | 対応 | compact_module / group_interface_ports / arrange_schematic_smart / check_schematic_quality / preview_schematic_layout |
 | 選択、移動、回転、整列、自動配置 | 部分 | patch_module_layout / arrange_schematic / arrange_module_schematic。マウス選択やスナップの再現なし |
 | 結線、ラベル、未接続マーク | 対応 | connect_net / connect_nets / set_net_style / set_no_connect / patch_module_layout |
 | 折れ線、頂点移動、線削除 | 汎用 | add_schematic_wire / update_schematic_wire / remove_schematic_wire。GUI の端点候補検索、正規化、確定の専用経路なし |

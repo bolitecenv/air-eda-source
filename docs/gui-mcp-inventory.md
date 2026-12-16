@@ -10,7 +10,7 @@
 - ToolMode (10) `select` · `move` · `wire` · `delete` · `label` · `hierlabel` · `noconnect` · `rect` · `text` · `module`
 - Tool (9) `select` · `move` · `pin` · `pad` · `line` · `rect` · `circle` · `polygon` · `delete`
 
-## MCP tools/list (223)
+## MCP tools/list (231)
 
 ビルド済みサーバーに stdio で接続し、全ページを列挙。
 
@@ -19,12 +19,13 @@
 - align (1) `align_parts`
 - analyze (2) `analyze_board_placement` · `analyze_dc_distribution`
 - apply (6) `apply_board_candidate` · `apply_board_outline` · `apply_changeset` · `apply_design_rules_preset` · `apply_project_working_copy` · `apply_symbol_units`
-- arrange (2) `arrange_module_schematic` · `arrange_schematic`
+- arrange (3) `arrange_module_schematic` · `arrange_schematic` · `arrange_schematic_smart`
 - auto (3) `auto_place_parts` · `auto_place_silkscreen` · `auto_route`
 - begin (1) `begin_project_activity`
 - bind (1) `bind_agent_project`
 - cancel (2) `cancel_analysis` · `cancel_autoroute`
-- check (2) `check_board_artwork` · `check_export_freshness`
+- check (3) `check_board_artwork` · `check_export_freshness` · `check_schematic_quality`
+- compact (1) `compact_module`
 - compare (3) `compare_jlcdfm` · `compare_parts` · `compare_project_version`
 - connect (4) `connect_module_component_pin` · `connect_module_endpoint` · `connect_net` · `connect_nets`
 - contribute (1) `contribute_footprint_model`
@@ -39,7 +40,8 @@
 - find (2) `find_artwork_space` · `find_board_text_space`
 - finish (1) `finish_project_activity`
 - fix (1) `fix_shorts`
-- get (34) `get_analysis_conditions` · `get_analysis_pc_app` · `get_analysis_pc_status` · `get_analysis_result` · `get_analysis_view` · `get_board` · `get_board_connectivity` · `get_board_outline` · `get_board_pads` · `get_board_routing_summary` · `get_circuit_simulation` · `get_dc_analysis_conditions` · `get_design_rules` · `get_design_rules_config` · `get_design_stage` · `get_edit_history` · `get_editor_library` · `get_expanded_components` · `get_footprint_geometry` · `get_hierarchy` · `get_library_part` · `get_manufacturing_status` · `get_module` · `get_part_evidence` · `get_pcb_territories` · `get_power_paths` · `get_project` · `get_project_info` · `get_project_sourcing` · `get_route_progress` · `get_schematic_sheet` · `get_selection` · `get_symbol_units` · `get_via_in_pad_processes`
+- get (35) `get_analysis_conditions` · `get_analysis_pc_app` · `get_analysis_pc_status` · `get_analysis_result` · `get_analysis_view` · `get_board` · `get_board_connectivity` · `get_board_outline` · `get_board_pads` · `get_board_routing_summary` · `get_circuit_simulation` · `get_dc_analysis_conditions` · `get_design_rules` · `get_design_rules_config` · `get_design_stage` · `get_edit_history` · `get_editor_library` · `get_expanded_components` · `get_footprint_geometry` · `get_hierarchy` · `get_library_part` · `get_manufacturing_status` · `get_module` · `get_part_evidence` · `get_pcb_territories` · `get_power_paths` · `get_project` · `get_project_info` · `get_project_sourcing` · `get_route_progress` · `get_schematic_sheet` · `get_selection` · `get_sheet_navigation` · `get_symbol_units` · `get_via_in_pad_processes`
+- group (1) `group_interface_ports`
 - hide (1) `hide_analysis_result`
 - import (2) `import_board_artwork` · `import_project_archive`
 - inspect (2) `inspect_board_region` · `inspect_length_tuning`
@@ -52,7 +54,7 @@
 - patch (1) `patch_module_layout`
 - place (2) `place_near_pin` · `place_part`
 - plan (1) `plan_bga_fanout`
-- preview (20) `preview_agent_changes` · `preview_board_artwork` · `preview_board_changeset` · `preview_board_outline` · `preview_board_text` · `preview_bus_route` · `preview_bus_vias` · `preview_connected_drag` · `preview_diff_pair_route` · `preview_footprint_model` · `preview_length_smoothing` · `preview_mechanical_constraints` · `preview_module_extraction` · `preview_neck_repair` · `preview_part_move` · `preview_placement_autoroute` · `preview_pour_island_stitches` · `preview_project_activity_restore` · `preview_project_changeset` · `preview_symbol_units`
+- preview (21) `preview_agent_changes` · `preview_board_artwork` · `preview_board_changeset` · `preview_board_outline` · `preview_board_text` · `preview_bus_route` · `preview_bus_vias` · `preview_connected_drag` · `preview_diff_pair_route` · `preview_footprint_model` · `preview_length_smoothing` · `preview_mechanical_constraints` · `preview_module_extraction` · `preview_neck_repair` · `preview_part_move` · `preview_placement_autoroute` · `preview_pour_island_stitches` · `preview_project_activity_restore` · `preview_project_changeset` · `preview_schematic_layout` · `preview_symbol_units`
 - probe (1) `probe_board_route_geometry`
 - read (1) `read_skill`
 - record (1) `record_part_evidence`
@@ -69,12 +71,13 @@
 - run (7) `run_analysis` · `run_board_design_check` · `run_board_integrity_check` · `run_circuit_simulation` · `run_design_check` · `run_pcba_check` · `run_validation`
 - save (2) `save_project` · `save_project_version`
 - search (3) `search_footprints` · `search_library` · `search_sourcing_candidates`
-- set (17) `set_analysis_conditions` · `set_board_keepout` · `set_board_layer_count` · `set_board_outline` · `set_circuit_simulation` · `set_component_provenance` · `set_dc_analysis_conditions` · `set_diff_pair_constraint` · `set_footprint_library_name` · `set_module_component_pin_net` · `set_net_setting` · `set_net_style` · `set_no_connect` · `set_part_lock` · `set_placement_group` · `set_power_path` · `set_project_sourcing`
+- set (18) `set_analysis_conditions` · `set_board_keepout` · `set_board_layer_count` · `set_board_outline` · `set_circuit_simulation` · `set_component_provenance` · `set_dc_analysis_conditions` · `set_diff_pair_constraint` · `set_footprint_library_name` · `set_module_component_pin_net` · `set_net_setting` · `set_net_style` · `set_no_connect` · `set_part_lock` · `set_placement_group` · `set_power_path` · `set_project_sourcing` · `set_sheet_navigation`
 - show (1) `show_analysis_result`
 - snap (1) `snap_to_edge`
 - stitch (1) `stitch_pour_vias`
 - stop (1) `stop_project_activity`
 - submit (1) `submit_feedback`
+- suggest (1) `suggest_sheet_folders`
 - sync (1) `sync_board_from_schematic`
 - tune (1) `tune_trace_span`
 - undo (1) `undo_project_edit`
@@ -103,7 +106,7 @@ Rust enum 由来。復元専用操作、全件置換、追加の検証が必要�
 
 パスは /api/v1 からの相対表記。同一パスの各 HTTP メソッドを併記。内部処理、ストリームや補助 API も含む。
 
-### design_routes (202)
+### design_routes (205)
 
 - `GET/PUT projects/:id/info`
 - `POST analysis/pc/start`
@@ -139,6 +142,8 @@ Rust enum 由来。復元専用操作、全件置換、追加の検証が必要�
 - `GET projects/:id/library/footprint`
 - `GET/DELETE projects/:id`
 - `GET projects/:id/hierarchy`
+- `GET/PUT projects/:id/schematic/navigation`
+- `GET projects/:id/modules/:module_id/thumbnail`
 - `GET projects/:id/expanded-components`
 - `GET projects/:id/modules/:module_id`
 - `GET projects/:id/modules/:module_id/validation`
@@ -178,6 +183,7 @@ Rust enum 由来。復元専用操作、全件置換、追加の検証が必要�
 - `GET projects/:id/pcb-territories`
 - `GET projects/:id/board/placement-analysis`
 - `POST projects/:id/schematic/layout`
+- `POST projects/:id/schematic/smart-layout`
 - `POST projects/:id/schematic/auto-layout`
 - `POST projects/:id/schematic/arrange`
 - `GET projects/:id/schematic/design-check`

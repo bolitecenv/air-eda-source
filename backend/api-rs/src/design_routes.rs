@@ -162,6 +162,14 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
         )
         .route("/api/v1/projects/:id/hierarchy", get(get_project_hierarchy))
         .route(
+            "/api/v1/projects/:id/schematic/navigation",
+            get(get_navigation).put(set_navigation),
+        )
+        .route(
+            "/api/v1/projects/:id/modules/:module_id/thumbnail",
+            get(navigation_thumbnail),
+        )
+        .route(
             "/api/v1/projects/:id/expanded-components",
             get(get_expanded_components),
         )
@@ -297,6 +305,10 @@ pub(crate) fn mount(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/v1/projects/:id/schematic/layout",
             post(set_schematic_layout),
+        )
+        .route(
+            "/api/v1/projects/:id/schematic/smart-layout",
+            post(smart_layout),
         )
         .route(
             "/api/v1/projects/:id/schematic/auto-layout",

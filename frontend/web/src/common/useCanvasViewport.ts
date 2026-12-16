@@ -24,6 +24,7 @@ export type CanvasViewportOptions = {
   /// shape is letterboxed: nothing is drawn, and nothing can be clicked, in
   /// the bands either side.
   fitElementAspect?: boolean;
+  fitPage?: { width_mm:number; height_mm:number } | null;
 };
 
 const DEFAULTS = {
@@ -47,6 +48,8 @@ export function useCanvasViewport(options: CanvasViewportOptions) {
     fitElementAspect = false,
   } = options;
 
+  const paperW = (options.fitPage?.width_mm ?? 0) * 20 / 2.54;
+  const paperH = (options.fitPage?.height_mm ?? 0) * 20 / 2.54;
   const [viewport, setViewport] = useState<Viewport>({
     x: 0,
     y: 0,
@@ -142,6 +145,10 @@ export function useCanvasViewport(options: CanvasViewportOptions) {
       if (action === 'fit') {
         setViewport((previous) => {
           const aspect = previous.width > 0 ? previous.height / previous.width : baseHeight / baseWidth;
+          if (paperW && paperH) {
+            const width = Math.max(paperW, paperH / aspect) * 1.06;
+            return {x:(paperW-width)/2,y:(paperH-width*aspect)/2,width,height:width*aspect};
+          }
           return { x: 0, y: 0, width: baseWidth, height: baseWidth * aspect };
         });
         return;
@@ -161,7 +168,7 @@ export function useCanvasViewport(options: CanvasViewportOptions) {
     };
     window.addEventListener('air-desktop:zoom', onDesktopZoom);
     return () => window.removeEventListener('air-desktop:zoom', onDesktopZoom);
-  }, [baseHeight, baseWidth, maxZoom, minZoom]);
+  }, [baseHeight, baseWidth, maxZoom, minZoom, paperW, paperH]);
 
   /// Start a pan if this is the middle button. Returns true when it took the
   /// event, so the caller can skip its own mouse-down handling.
