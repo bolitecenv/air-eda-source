@@ -12,6 +12,8 @@
 [![Built in Rust](https://img.shields.io/badge/built%20in-Rust%20%2B%20WASM-343e39?style=flat-square)](backend/Cargo.toml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-247452?style=flat-square)](LICENSE)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-bolitecenv-air-eda-source-af73ff87/badge.svg)](https://www.tensorblock.co/mcp/servers/github-bolitecenv-air-eda-source-af73ff87)
+
 **[QRB2210 SMARC Board のデモを見る](https://bolitecenv.github.io/air-eda-source/#hero-showcase)**
 
 <a href="https://bolitecenv.github.io/air-eda-source/#hero-showcase"><img src="site/public/images/qrb-board.webp" alt="AIR-eda で 8 層の QRB2210 SMARC Board を設計する動画" width="820" /></a>
