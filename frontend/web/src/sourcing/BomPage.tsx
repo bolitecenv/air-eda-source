@@ -50,7 +50,19 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return value as T;
 }
 
-export function BomPage({ projectId, exports, readOnly = false }: { projectId: string; exports: BomExport[]; readOnly?: boolean }) {
+export function BomPage({
+  projectId,
+  exports,
+  readOnly = false,
+  guest = false,
+  onRequireAuth,
+}: {
+  projectId: string;
+  exports: BomExport[];
+  readOnly?: boolean;
+  guest?: boolean;
+  onRequireAuth?: (opts?: { reason?: string; next?: string }) => void;
+}) {
   const labelText = useLabel();
   const uiText = useText();
   const describeError = useErrorText();
@@ -136,6 +148,10 @@ export function BomPage({ projectId, exports, readOnly = false }: { projectId: s
   }
 
   async function runExport(run: () => Promise<string>) {
+    if (guest && onRequireAuth) {
+      onRequireAuth({ reason: uiText('ui.sign_in_to_export') });
+      return;
+    }
     setBusy(true); setError(''); setMessage('');
     try { setMessage(await run()); }
     catch (e) { setError((e as Error).message); }

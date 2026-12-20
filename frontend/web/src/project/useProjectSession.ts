@@ -9,8 +9,9 @@ import { readProjectSnapshot } from './boardSnapshot';
 import { subscribeToProjectUpdates } from './projectSync';
 import { serveSimulationRun, watchSimulationRuns } from '../simulation/editorRuns';
 
-export function useProjectSession(projectId: string, refreshHierarchy: () => void) {
+export function useProjectSession(projectId: string, refreshHierarchy: () => void, liveSyncAllowed = true) {
   const [project, setProject] = useState<ProjectDto | null>(null);
+  const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
   const current = useRef(project);
   current.current = project;
   const [liveSync, setLiveSync] = useLiveSyncPreference();
@@ -21,16 +22,19 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
   // browser-side copy.
   useEffect(() => {
     let disposed = false;
+    setLoadErrorStatus(null);
 
     async function bootstrapProject() {
       try {
         const response = await fetch(`/api/v1/projects/${projectId}`);
         if (!response.ok) {
+          if (!disposed) setLoadErrorStatus(response.status);
           throw await apiError(response);
         }
         const data = await readProjectSnapshot(response);
         if (!disposed) {
           setProject(data);
+          setLoadErrorStatus(null);
           setStatus(localized('ui.loaded'));
         }
       } catch (error) {
@@ -48,20 +52,20 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
   }, [projectId]);
 
   useEffect(() => {
-    if (!liveSync) return;
+    if (!liveSync || !liveSyncAllowed) return;
     return subscribeToProjectUpdates(projectId, (data, sameGeometry) => {
       current.current = data;
       setProject(data);
       if (!sameGeometry) refreshHierarchy();
       setStatus(localized('ui.syncedMcp'));
     }, () => current.current);
-  }, [projectId, liveSync, refreshHierarchy]);
+  }, [projectId, liveSync, liveSyncAllowed, refreshHierarchy]);
 
   // Circuit simulations an agent asked for run in this tab while sync is on.
   useEffect(() => {
-    if (!liveSync) return;
+    if (!liveSync || !liveSyncAllowed) return;
     return watchSimulationRuns(projectId, (runId) => void serveSimulationRun(projectId, runId));
-  }, [projectId, liveSync]);
+  }, [projectId, liveSync, liveSyncAllowed]);
 
   async function ensureProjectExists(): Promise<ProjectDto> {
     const response = await fetch(`/api/v1/projects/${projectId}/ensure`, {
@@ -85,11 +89,13 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
       const response = await fetch(`/api/v1/projects/${projectId}`);
 
       if (!response.ok) {
+        setLoadErrorStatus(response.status);
         throw await apiError(response);
       }
 
       const data = await readProjectSnapshot(response);
       setProject(data);
+      setLoadErrorStatus(null);
       refreshHierarchy();
       setStatus(localized('ui.reloaded'));
     } catch (error) {
@@ -99,5 +105,5 @@ export function useProjectSession(projectId: string, refreshHierarchy: () => voi
     }
   }
 
-  return { project, setProject, liveSync, setLiveSync, status, setStatus, busy, setBusy, ensureProjectExists, reloadProject };
+  return { project, setProject, liveSync, setLiveSync, status, setStatus, busy, setBusy, loadErrorStatus, ensureProjectExists, reloadProject };
 }

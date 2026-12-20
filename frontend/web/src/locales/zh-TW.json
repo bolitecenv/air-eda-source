@@ -3422,5 +3422,8 @@
   "description.BOARD_COLOR_SILK": "暫停提交。嘉立創僅支援 EasyEDA Pro 彩色檔案，已停用一般 Gerber 和生產壓縮檔匯出。",
   "ui.3d_mode_studio": "攝影棚",
   "ui.3d_mode_standard": "標準",
-  "ui.3d_dof": "景深"
+  "ui.3d_dof": "景深",
+  "ui.project_not_found_or_login_required": "找不到此專案，或需要登入後才能檢視。",
+  "ui.sign_in": "登入",
+  "ui.sign_in_to_export": "登入後即可下載或匯出設計檔案。"
 }

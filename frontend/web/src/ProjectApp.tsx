@@ -1,5 +1,8 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { ProjectWorkspace } from './project/ProjectWorkspace';
+import type { ProjectSummary } from './project/workspaceApi';
+
+export type RequireAuthOptions = { reason?: string; next?: string };
 
 /// Which project the URL points at, so the open project survives a reload and
 /// can be linked to directly.
@@ -8,7 +11,19 @@ function projectIdFromUrl(): string | null {
   return id && id.trim() ? id.trim() : null;
 }
 
-export function ProjectApp({ Dashboard, accountAction }: { Dashboard: ComponentType<{ onOpen: (id: string) => void }>; accountAction?: ReactNode }) {
+export function ProjectApp({
+  Dashboard,
+  accountAction,
+  guest = false,
+  onRequireAuth,
+  readOnlyAction,
+}: {
+  Dashboard: ComponentType<{ onOpen: (id: string) => void }>;
+  accountAction?: ReactNode;
+  guest?: boolean;
+  onRequireAuth?: (opts?: RequireAuthOptions) => void;
+  readOnlyAction?: (projectId: string, summary: ProjectSummary | null) => ReactNode;
+}) {
   const [openProjectId, setOpenProjectId] = useState<string | null>(() => projectIdFromUrl());
 
   // Keep the view in step with browser navigation (back/forward) and desktop menu actions.
@@ -48,5 +63,15 @@ export function ProjectApp({ Dashboard, accountAction }: { Dashboard: ComponentT
   if (!openProjectId) {
     return <Dashboard onOpen={openProject} />;
   }
-  return <ProjectWorkspace key={openProjectId} projectId={openProjectId} onExit={exitProject} accountAction={accountAction} />;
+  return (
+    <ProjectWorkspace
+      key={openProjectId}
+      projectId={openProjectId}
+      onExit={exitProject}
+      accountAction={accountAction}
+      guest={guest}
+      onRequireAuth={onRequireAuth}
+      readOnlyAction={readOnlyAction}
+    />
+  );
 }

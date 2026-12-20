@@ -3422,5 +3422,8 @@
   "description.BOARD_COLOR_SILK": "Submission on hold. JLCPCB only supports EasyEDA Pro color files. Standard Gerber and production ZIP are blocked.",
   "ui.3d_mode_studio": "Studio",
   "ui.3d_mode_standard": "Standard",
-  "ui.3d_dof": "DoF"
+  "ui.3d_dof": "DoF",
+  "ui.project_not_found_or_login_required": "This project was not found, or sign-in is required to view it.",
+  "ui.sign_in": "Sign in",
+  "ui.sign_in_to_export": "Sign in to download or export design files."
 }

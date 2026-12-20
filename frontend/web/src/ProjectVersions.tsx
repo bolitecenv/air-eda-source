@@ -30,7 +30,17 @@ function diffKindLabel(kind: string, uiText: TextLookup): string {
   }
 }
 
-export function ProjectVersions({ projectId, readOnly = false }: { projectId: string; readOnly?: boolean }) {
+export function ProjectVersions({
+  projectId,
+  readOnly = false,
+  guest = false,
+  onRequireAuth,
+}: {
+  projectId: string;
+  readOnly?: boolean;
+  guest?: boolean;
+  onRequireAuth?: (opts?: { reason?: string; next?: string }) => void;
+}) {
   const uiText = useText();
   const localApp = isLocalRuntime();
   const [history, setHistory] = useState<History | null>(null);
@@ -129,6 +139,10 @@ export function ProjectVersions({ projectId, readOnly = false }: { projectId: st
   }
 
   async function exportArchive(version?: number) {
+    if (guest && onRequireAuth) {
+      onRequireAuth({ reason: uiText('ui.sign_in_to_export') });
+      return;
+    }
     const result = await downloadProject(projectId, version, version === undefined ? includeHistory : false);
     if (!result.saved) return;
     if (localApp) {

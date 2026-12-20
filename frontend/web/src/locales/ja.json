@@ -3422,5 +3422,8 @@
   "description.BOARD_COLOR_SILK": "入稿保留。JLCPCBの公式対応はEasyEDA Pro出力のみです。通常のGerber・製造ZIPは出力できません。",
   "ui.3d_mode_studio": "スタジオ",
   "ui.3d_mode_standard": "通常",
-  "ui.3d_dof": "被写界深度"
+  "ui.3d_dof": "被写界深度",
+  "ui.project_not_found_or_login_required": "プロジェクトが見つからないか、閲覧にはログインが必要です。",
+  "ui.sign_in": "ログイン",
+  "ui.sign_in_to_export": "設計ファイルのダウンロード・出力にはログインが必要です。"
 }

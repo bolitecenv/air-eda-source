@@ -892,7 +892,13 @@ export function PcbWorkspace(props: Props) {
         ) : null}
         <ToolbarSpacer />
         <ToolbarGroup label={labelText('view')}>
-          <ToolbarButton label={uiText('ui.manufacturing_outputs')} icon={toolbarIcons.netlist} onClick={() => setShowManufacturing(true)} />
+          <ToolbarButton label={uiText('ui.manufacturing_outputs')} icon={toolbarIcons.netlist} onClick={() => {
+            if (props.guest && props.onRequireAuth) {
+              props.onRequireAuth({ reason: uiText('ui.sign_in_to_export') });
+              return;
+            }
+            setShowManufacturing(true);
+          }} />
           <ToolbarButton label="2D" icon={toolbarIcons.view2d} active={viewMode === 'layout_2d'} onClick={() => setViewMode('layout_2d')} />
           <ToolbarButton label="3D" icon={toolbarIcons.cube} active={viewMode === 'view_3d'} onClick={() => setViewMode('view_3d')} />
         </ToolbarGroup>

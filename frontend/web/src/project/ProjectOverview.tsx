@@ -6,9 +6,10 @@ import type { ProjectSummary } from './workspaceApi';
 import { WorkspaceIcon, type IconName } from './WorkspaceIcon';
 import { ProjectFolderPanel } from './ProjectFolderPanel';
 
-export function ProjectOverview({ onInfo,project, projectId, summary, summaryError, liveSync, status, busy, onLiveSync, onReload, onSelectPage, children }: {
+export function ProjectOverview({ onInfo, project, projectId, summary, summaryError, liveSync, status, busy, onLiveSync, onReload, onSelectPage, guest = false, headerAction, children }: {
   onInfo:()=>void; project: ProjectDto | null; projectId: string; summary: ProjectSummary | null; summaryError: string;
-  liveSync: boolean; status: string; busy: boolean; onLiveSync: (value: boolean) => void; onReload: () => void; onSelectPage: (page: NavPage) => void; children?: ReactNode;
+  liveSync: boolean; status: string; busy: boolean; onLiveSync: (value: boolean) => void; onReload: () => void; onSelectPage: (page: NavPage) => void;
+  guest?: boolean; headerAction?: ReactNode; children?: ReactNode;
 }) {
   const uiText = useText();
   const current = summary?.id === projectId ? summary : null;
@@ -37,7 +38,7 @@ export function ProjectOverview({ onInfo,project, projectId, summary, summaryErr
         <p>{summary?.description || uiText('ui.open_a_design_file_to_continue_working')}</p>
         <div className="pi-meta">{[project?.info?.product_number,project?.info?.revision,project?.info?.stage,project?.info?.organization,project?.info?.author,...(project?.info?.tags??[])].filter(Boolean).map((v,i)=><span key={i}>{v}</span>)}</div>
       </div>
-      {summary?.can_edit && <button className="pi-edit" onClick={onInfo}>{uiText('ui.edit')}</button>}
+      {summary?.can_edit ? <button className="pi-edit" onClick={onInfo}>{uiText('ui.edit')}</button> : headerAction}
     </div>
     <div className="project-overview-columns">
       <div className="project-design-section">
@@ -52,22 +53,24 @@ export function ProjectOverview({ onInfo,project, projectId, summary, summaryErr
         </section>
         <section className="project-save-link"><WorkspaceIcon name="history" size={22} /><div><h3>{uiText('ui.save_a_design_milestone')}</h3><p>{(typeof window !== 'undefined' && Boolean((window as Window & { airDesktop?: unknown }).airDesktop)) || import.meta.env.MODE === 'oss' ? uiText('ui.create_versions_compare_changes_and_export_a') : uiText('ui.create_versions_compare_changes_and_download_a')}</p></div><button type="button" onClick={() => onSelectPage('versions')}>{uiText('ui.open_versions')}<WorkspaceIcon name="chevron" size={14} /></button></section>
         <ProjectFolderPanel projectId={projectId} readOnly={summary?.can_edit !== true} onSynced={onReload} />
-        <section className="project-sync-section" aria-labelledby="project-sync-title">
-          <div>
-            <h3 id="project-sync-title">{uiText('ui.sync_changes')}</h3>
-            <label><input type="checkbox" checked={liveSync} onChange={(event) => onLiveSync(event.target.checked)} />{uiText('ui.automatically_load_changes_from_other_sessions')}</label>
-          </div>
-          <p role="status">{status}</p>
-          {!liveSync ? (
-            <div className="project-sync-paused-row">
-              <p className="project-sync-paused">{uiText('ui.automatic_sync_is_paused_reload_to_see')}</p>
-              <button type="button" className="project-inline-reload" disabled={busy} onClick={onReload}>
-                <WorkspaceIcon name="refresh" size={14} />
-                <span>{uiText('ui.reload_now')}</span>
-              </button>
+        {!guest ? (
+          <section className="project-sync-section" aria-labelledby="project-sync-title">
+            <div>
+              <h3 id="project-sync-title">{uiText('ui.sync_changes')}</h3>
+              <label><input type="checkbox" checked={liveSync} onChange={(event) => onLiveSync(event.target.checked)} />{uiText('ui.automatically_load_changes_from_other_sessions')}</label>
             </div>
-          ) : null}
-        </section>
+            <p role="status">{status}</p>
+            {!liveSync ? (
+              <div className="project-sync-paused-row">
+                <p className="project-sync-paused">{uiText('ui.automatic_sync_is_paused_reload_to_see')}</p>
+                <button type="button" className="project-inline-reload" disabled={busy} onClick={onReload}>
+                  <WorkspaceIcon name="refresh" size={14} />
+                  <span>{uiText('ui.reload_now')}</span>
+                </button>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
         {children}
       </div>
       <aside className="project-information" aria-labelledby="project-information-title">

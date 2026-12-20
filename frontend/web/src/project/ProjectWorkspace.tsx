@@ -38,20 +38,33 @@ import { useCloudProjectSync } from './useCloudProjectSync';
 import { useProjectSummary } from './useProjectSummary';
 import '../styles/project-workspace.css';
 
+import type { ProjectSummary } from './workspaceApi';
+import type { RequireAuthOptions } from '../ProjectApp';
+
 type ProjectWorkspaceProps = {
   accountAction?: ReactNode;
   projectId: string;
   onExit: () => void;
+  guest?: boolean;
+  onRequireAuth?: (opts?: RequireAuthOptions) => void;
+  readOnlyAction?: (projectId: string, summary: ProjectSummary | null) => ReactNode;
 };
 
-export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWorkspaceProps) {
+export function ProjectWorkspace({
+  projectId,
+  onExit,
+  accountAction,
+  guest = false,
+  onRequireAuth,
+  readOnlyAction,
+}: ProjectWorkspaceProps) {
   useWorkspaceTheme();
   const describeError = useErrorText();
   const uiText = useText();
   const hierarchyNavigation = useHierarchyNavigation(projectId);
-  const { project, setProject, liveSync, setLiveSync, status, setStatus, busy, setBusy, ensureProjectExists, reloadProject } = useProjectSession(projectId, hierarchyNavigation.refresh);
   const { summary, error: summaryError, reload: reloadSummary } = useProjectSummary(projectId);
   const readOnly = summary?.can_edit !== true;
+  const { project, setProject, liveSync, setLiveSync, status, setStatus, busy, setBusy, loadErrorStatus, ensureProjectExists, reloadProject } = useProjectSession(projectId, hierarchyNavigation.refresh, summary?.can_edit === true);
   const [infoOpen,setInfoOpen]=useState(false);
   function infoSaved(result:Identity){
     setInfoOpen(false);
@@ -72,7 +85,7 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
     window.history.replaceState(null, '', url);
   }, [activePage]);
   const editingPage = activePage === 'analysis' || activePage === 'symbol-library' || activePage === 'footprint-library';
-  const analysisView = useAnalysisViewRequest(projectId);
+  const analysisView = useAnalysisViewRequest(projectId, !readOnly);
   useEffect(() => { if (analysisView.request && !readOnly) setActivePage('analysis'); }, [analysisView.request?.id, readOnly]);
   const pcbDeleteHandlerRef = useRef<(() => void) | null>(null);
   const schematicDeleteHandlerRef = useRef<(() => boolean) | null>(null);
@@ -380,22 +393,53 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
         cloudSyncSlot={cloudSyncSlot}
         onExit={handleExit} onOpenSettings={() => setShowSettings(true)}>
         <p className="project-view-mode" role="status">{summary ? readOnly ? uiText('ui.read_only') : uiText('ui.editable') : summaryError ? uiText('ui.access_could_not_be_verified_read_only') : uiText('ui.checking_access')}</p>
+        {readOnly ? readOnlyAction?.(projectId, summary) : null}
         {agentSimulations > 0 ? <p className="project-view-mode" role="status">{uiText('ui.running_ai_circuit_simulation_here')}</p> : null}
         <ProjectNavigation readOnly={readOnly} activePage={activePage} onSelectPage={setActivePage} />
       </ProjectSidebar>
       <section className={`main-area ${fullHeightEditorActive ? 'main-area-schematic' : ''} ${libraryEditorActive ? 'main-area-library' : ''}`}>
         <div className={`main-content ${fullHeightEditorActive ? 'main-content-schematic' : ''} ${libraryEditorActive ? 'main-content-library' : ''}`}>
+          {guest && !project && (loadErrorStatus === 404 || loadErrorStatus === 401) ? (
+            <section className="panel" role="alert">
+              <p>{uiText('ui.project_not_found_or_login_required')}</p>
+              <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                <button
+                  type="button"
+                  onClick={() => onRequireAuth?.({ next: `${window.location.pathname}${window.location.search}` })}
+                >
+                  {uiText('ui.sign_in')}
+                </button>
+                <button type="button" onClick={handleExit}>{uiText('ui.back_to_projects')}</button>
+              </div>
+            </section>
+          ) : null}
           {readOnly && editingPage ? <p className="panel">{uiText('ui.edit_access_is_required_for_this_view')}</p> : null}
           {activePage === 'main' ? (
-            <ProjectOverview onInfo={()=>setInfoOpen(true)} project={project} projectId={projectId} summary={summary} summaryError={summaryError} liveSync={liveSync} status={status} busy={busy} onLiveSync={setLiveSync} onReload={handleReloadAll} onSelectPage={setActivePage}>
+            <ProjectOverview
+              onInfo={() => setInfoOpen(true)}
+              project={project}
+              projectId={projectId}
+              summary={summary}
+              summaryError={summaryError}
+              liveSync={liveSync}
+              status={status}
+              busy={busy}
+              onLiveSync={setLiveSync}
+              onReload={handleReloadAll}
+              onSelectPage={setActivePage}
+              guest={guest}
+              headerAction={readOnly && summary?.visibility === 'public' ? readOnlyAction?.(projectId, summary) : null}
+            >
               {project?.import_report ? <ImportReport report={project.import_report} projectId={readOnly ? undefined : projectId} onUpdated={reloadProject} artwork={{ texts: project.board.texts?.length ?? 0, maskGraphics: project.board.mask_graphics?.length ?? 0, zones: project.board.imported_zone_fills?.zones.length ?? 0, holes: project.board.imported_zone_fills?.zones.reduce((n,z)=>n+z.regions.reduce((m,r)=>m+r.holes.length,0),0) ?? 0 }} zoneSettings={project.board.imported_zone_fills?.zones.map((zone)=>{const placed=project.board.zones?.find((z)=>z.id===zone.zone_id);return {id:zone.zone_id,net:placed?.net_name??'',layer:placed?.layer??'',priority:zone.priority,connection:zone.pad_connection,gap:zone.thermal_gap,spoke:zone.spoke_width,minimum:zone.min_thickness};})} /> : null}
             </ProjectOverview>
           ) : null}
-          {activePage === 'versions' ? <div className="project-version-page project-light"><ProjectVersions readOnly={readOnly} projectId={projectId} /></div> : null}
+          {activePage === 'versions' ? <div className="project-version-page project-light"><ProjectVersions readOnly={readOnly} guest={guest} onRequireAuth={onRequireAuth} projectId={projectId} /></div> : null}
 
           {activePage === 'bom' ? (
             <BomPage
               readOnly={readOnly}
+              guest={guest}
+              onRequireAuth={onRequireAuth}
               key={projectId}
               projectId={projectId}
               exports={[
@@ -517,6 +561,8 @@ export function ProjectWorkspace({ projectId, onExit, accountAction }: ProjectWo
           {activePage === 'pcb' || (activePage === 'analysis' && !readOnly) ? (
             <PcbWorkspace
               readOnly={readOnly}
+              guest={guest}
+              onRequireAuth={onRequireAuth}
               mode={activePage === 'analysis' ? 'analysis' : 'edit'}
               analysisViewRequest={analysisView.request}
               onAnalysisViewHandled={analysisView.handled}

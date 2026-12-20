@@ -4,6 +4,8 @@ import type { SharedSelectionItem } from '../common/sharedSelection';
 
 export type PcbWorkspaceProps = PcbControllerParams & {
   readOnly?: boolean;
+  guest?: boolean;
+  onRequireAuth?: (opts?: { reason?: string; next?: string }) => void;
   mode?: 'edit' | 'analysis';
   analysisViewRequest?: AnalysisViewRequest | null;
   onAnalysisViewHandled?: (id: string) => void;
