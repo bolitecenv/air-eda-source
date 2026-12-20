@@ -3419,5 +3419,8 @@
   "silk.original": "元の色を保持",
   "silk.invalid": "印刷色の設定が不正です",
   "label.BOARD_COLOR_SILK": "カラーシルク印刷",
-  "description.BOARD_COLOR_SILK": "入稿保留。JLCPCBの公式対応はEasyEDA Pro出力のみです。通常のGerber・製造ZIPは出力できません。"
+  "description.BOARD_COLOR_SILK": "入稿保留。JLCPCBの公式対応はEasyEDA Pro出力のみです。通常のGerber・製造ZIPは出力できません。",
+  "ui.3d_mode_studio": "スタジオ",
+  "ui.3d_mode_standard": "通常",
+  "ui.3d_dof": "被写界深度"
 }

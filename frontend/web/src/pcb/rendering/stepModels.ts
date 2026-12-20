@@ -61,23 +61,64 @@ async function fetchModel(footprintRef: string, imported?: ImportedModel3d): Pro
   return { object, offset: imported?.offset ?? meta.offset, scale: imported?.scale ?? meta.scale, rotate: imported?.rotate ?? meta.rotate };
 }
 
+let cachedEpoxyGrain: THREE.DataTexture | null = null;
+
+function getEpoxyGrainTexture(): THREE.DataTexture {
+  if (cachedEpoxyGrain) return cachedEpoxyGrain;
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // Deterministic tileable micro-grain for molded IC epoxy packages.
+      const n1 = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+      const n2 = Math.sin((x + 17) * 39.3468 + (y + 31) * 11.135) * 24634.6345;
+      const v = Math.round((((n1 - Math.floor(n1)) + (n2 - Math.floor(n2))) * 0.5) * 255);
+      const o = (y * size + x) * 4;
+      data[o] = v;
+      data[o + 1] = v;
+      data[o + 2] = v;
+      data[o + 3] = 255;
+    }
+  }
+  cachedEpoxyGrain = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  cachedEpoxyGrain.wrapS = THREE.RepeatWrapping;
+  cachedEpoxyGrain.wrapT = THREE.RepeatWrapping;
+  cachedEpoxyGrain.minFilter = THREE.LinearMipmapLinearFilter;
+  cachedEpoxyGrain.magFilter = THREE.LinearFilter;
+  cachedEpoxyGrain.generateMipmaps = true;
+  cachedEpoxyGrain.repeat.set(3, 3);
+  cachedEpoxyGrain.userData.shared = true;
+  cachedEpoxyGrain.needsUpdate = true;
+  return cachedEpoxyGrain;
+}
+
 /** Derive PBR metalness/roughness from STEP linear surface colour. */
 export function stepMaterialParams(color: THREE.Color): { metalness: number; roughness: number } {
   const hsl = color.getHSL({ h: 0, s: 0, l: 0 });
-  // Desaturated light surfaces (silver/steel leads, cans, shields).
+  // Desaturated light surfaces (silver/steel/tin leads, cans, shields).
+  // Keep upper l bound at 0.74 so white ceramic / resistor tops remain non-metallic.
   if (hsl.s < 0.22 && hsl.l >= 0.42 && hsl.l <= 0.74) {
-    return { metalness: 0.65, roughness: 0.32 };
+    return { metalness: 0.9, roughness: 0.22 };
   }
   // Warm gold/brass contacts (distinctly darker/warmer than saturated yellow LEDs).
-  if (hsl.h >= 0.09 && hsl.h <= 0.14 && hsl.s >= 0.5 && hsl.l >= 0.35 && hsl.l <= 0.44) {
-    return { metalness: 0.55, roughness: 0.3 };
+  if (hsl.h >= 0.08 && hsl.h <= 0.14 && hsl.s >= 0.5 && hsl.l >= 0.34 && hsl.l <= 0.45) {
+    return { metalness: 0.9, roughness: 0.24 };
   }
-  return { metalness: 0.1, roughness: 0.45 };
+  // Dark molded epoxy IC / connector housings.
+  if (hsl.l < 0.18 && hsl.s < 0.25) {
+    return { metalness: 0.04, roughness: 0.56 };
+  }
+  // Warm brown MLCC ceramic bodies.
+  if (hsl.h >= 0.04 && hsl.h <= 0.12 && hsl.s >= 0.25 && hsl.l >= 0.18 && hsl.l <= 0.55) {
+    return { metalness: 0.05, roughness: 0.28 };
+  }
+  return { metalness: 0.06, roughness: 0.42 };
 }
 
 // Group triangles by colour, not by STEP face (each face used to cost a draw call).
 export function modelObject(result: OcctResult): THREE.Group {
   const object = new THREE.Group();
+  const grain = getEpoxyGrainTexture();
   for (const mesh of result.meshes) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(mesh.attributes.position.array, 3));
@@ -91,13 +132,28 @@ export function modelObject(result: OcctResult): THREE.Group {
     const baseColor = mesh.color
       ? new THREE.Color(mesh.color[0], mesh.color[1], mesh.color[2])
       : new THREE.Color(0x9aa6b2);
-    const makeMaterial = (color: THREE.Color) =>
-      new THREE.MeshStandardMaterial({
+    const makeMaterial = (color: THREE.Color): THREE.MeshStandardMaterial => {
+      const params = stepMaterialParams(color);
+      const hsl = color.getHSL({ h: 0, s: 0, l: 0 });
+      const isDarkEpoxy = hsl.l < 0.18 && hsl.s < 0.25;
+      if (isDarkEpoxy) {
+        return new THREE.MeshPhysicalMaterial({
+          color,
+          ...params,
+          clearcoat: 0.08,
+          clearcoatRoughness: 0.58,
+          bumpMap: grain,
+          bumpScale: 0.012,
+        });
+      }
+      return new THREE.MeshStandardMaterial({
         color,
-        ...stepMaterialParams(color),
+        ...params,
       });
+    };
 
     const faces = (mesh.brep_faces ?? []).filter((face) => face.color);
+    let created: THREE.Mesh;
     if (faces.length > 0) {
       const materials: THREE.Material[] = [makeMaterial(baseColor)];
       const byColor = new Map<string, number>();
@@ -124,10 +180,13 @@ export function modelObject(result: OcctResult): THREE.Group {
         for (const index of buckets[slot]) indices.push(index);
       }
       geometry.setIndex(indices);
-      object.add(new THREE.Mesh(geometry, materials));
+      created = new THREE.Mesh(geometry, materials);
     } else {
-      object.add(new THREE.Mesh(geometry, makeMaterial(baseColor)));
+      created = new THREE.Mesh(geometry, makeMaterial(baseColor));
     }
+    created.castShadow = true;
+    created.receiveShadow = true;
+    object.add(created);
   }
 
   return object;

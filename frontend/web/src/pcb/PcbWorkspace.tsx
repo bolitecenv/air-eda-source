@@ -98,6 +98,16 @@ export function PcbWorkspace(props: Props) {
   const controller = usePcbController({ ...props, autoSyncEnabled: !viewOnly });
   const reviewCounts = useMemo(() => drcReviewCounts(groupDrcIssues(controller.drcIssues)), [controller.drcIssues]);
   const rendered3dTraces = useMemo(() => [...controller.traces, ...controller.copperGraphicsLive], [controller.traces, controller.copperGraphicsLive]);
+  const partValues = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const comp of props.project?.schematic?.components ?? []) {
+      const value = comp.value?.trim() ?? '';
+      if (!value) continue;
+      map[comp.id] = value;
+      if (comp.refdes) map[comp.refdes] = value;
+    }
+    return map;
+  }, [props.project?.schematic?.components]);
   const lastAnalysisKey = useRef('');
   const dcDesignKey = useMemo(() => {
     if (analysis) {
@@ -2052,6 +2062,7 @@ export function PcbWorkspace(props: Props) {
           <div className="pcb-editor-canvas-wrap pcb-editor-canvas-wrap-3d">
             <Pcb3dPanel
               parts={controller.parts}
+              partValues={partValues}
               traces={rendered3dTraces}
               drawings={controller.drawings}
               profilePolygon={controller.boardOutline}

@@ -3419,5 +3419,8 @@
   "silk.original": "Keep original colors",
   "silk.invalid": "Invalid color settings",
   "label.BOARD_COLOR_SILK": "Color silkscreen",
-  "description.BOARD_COLOR_SILK": "Submission on hold. JLCPCB only supports EasyEDA Pro color files. Standard Gerber and production ZIP are blocked."
+  "description.BOARD_COLOR_SILK": "Submission on hold. JLCPCB only supports EasyEDA Pro color files. Standard Gerber and production ZIP are blocked.",
+  "ui.3d_mode_studio": "Studio",
+  "ui.3d_mode_standard": "Standard",
+  "ui.3d_dof": "DoF"
 }

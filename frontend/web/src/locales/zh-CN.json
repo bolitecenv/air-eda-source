@@ -3419,5 +3419,8 @@
   "silk.original": "保留原色",
   "silk.invalid": "印刷颜色设置无效",
   "label.BOARD_COLOR_SILK": "彩色丝印",
-  "description.BOARD_COLOR_SILK": "暂停提交。嘉立创仅支持 EasyEDA Pro 彩色文件，已禁用普通 Gerber 和生产压缩包导出。"
+  "description.BOARD_COLOR_SILK": "暂停提交。嘉立创仅支持 EasyEDA Pro 彩色文件，已禁用普通 Gerber 和生产压缩包导出。",
+  "ui.3d_mode_studio": "影棚",
+  "ui.3d_mode_standard": "标准",
+  "ui.3d_dof": "景深"
 }

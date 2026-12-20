@@ -326,7 +326,7 @@ export type PcbProjectInput = {
   info?: import('../project/ProjectSettings').ProjectInfo;
   library?: { footprints?: Record<string, FootprintGeometryResponse> };
   schematic: {
-    components: Array<{ id: string; refdes: string; footprint_ref: string | null; symbol_ref?: string | null }>;
+    components: Array<{ id: string; refdes: string; value?: string; footprint_ref: string | null; symbol_ref?: string | null }>;
     nets: Array<{ name: string; pins: string[] }>;
   };
   // Server-side PCB layout (core-rs Board). Present when loaded from the API;
