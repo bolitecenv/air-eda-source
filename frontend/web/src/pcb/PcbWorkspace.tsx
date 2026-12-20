@@ -1847,7 +1847,7 @@ export function PcbWorkspace(props: Props) {
               ) : null}
             </div>
 
-            {props.readOnly && <aside className="pcb-right-nav" aria-label={uiText('ui.visible_layers')}><PcbLayerPanel focus={focusLayer} onFocusLayer={setFocusLayer} layers={controller.layers} activeLayer={controller.activeLayer} onSelect={controller.selectLayer} onToggle={controller.toggleLayer} /></aside>}
+            {props.readOnly && <aside className="pcb-right-nav pcb-inspector project-light" aria-label={uiText('ui.visible_layers')}><div className="pcb-inspector-content"><PcbLayerPanel focus={focusLayer} onFocusLayer={setFocusLayer} layers={controller.layers} activeLayer={controller.activeLayer} onSelect={controller.selectLayer} onToggle={controller.toggleLayer} /></div></aside>}
             {!viewOnly && <PcbInspector
               activeTool={controller.activeTool}
               contextKey={controller.activeTool !== 'move' ? controller.activeTool : controller.textTool.editingText?.id ?? controller.zoneTool.editingZoneId ?? controller.selectedPart?.id ?? ''}
