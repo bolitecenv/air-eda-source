@@ -211,6 +211,14 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
   }, [base]);
 
   useEffect(() => {
+    if (readOnly) {
+      if (!expanded) return;
+      const controller = new AbortController();
+      void load(controller.signal).catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); });
+      return () => {
+        controller.abort();
+      };
+    }
     if (!expanded && !follow) return;
     const controller = new AbortController();
     let timer: number | null = null;
@@ -246,7 +254,7 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
       if (openTimer !== null) window.clearTimeout(openTimer);
       if (fallback !== null) window.clearInterval(fallback);
     };
-  }, [projectId, load, expanded, follow]);
+  }, [projectId, load, expanded, follow, readOnly]);
 
   // Close the timeline detail popover when clicking outside or pressing Escape.
   useEffect(() => {
@@ -382,12 +390,14 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
       {expanded ? (
         <>
           <div className="activity-bar-left">
-            <span
-              className={`activity-sync-dot ${running.length ? 'is-running' : connected ? 'is-connected' : polling ? 'is-polling' : 'is-reconnecting'}`}
-              title={syncStatusLabel}
-              role="status"
-              aria-label={syncStatusLabel}
-            />
+            {!readOnly ? (
+              <span
+                className={`activity-sync-dot ${running.length ? 'is-running' : connected ? 'is-connected' : polling ? 'is-polling' : 'is-reconnecting'}`}
+                title={syncStatusLabel}
+                role="status"
+                aria-label={syncStatusLabel}
+              />
+            ) : null}
             <span className="activity-bar-title">{uiText('ui.history')}</span>
             <span className="activity-bar-count">{timelineItems.length}</span>
             {ledger?.next_before ? (
@@ -458,19 +468,21 @@ export function ProjectActivity({ projectId, onProjectChanged, onFocus, expanded
           <div className="activity-bar-right">
             {error ? <span className="activity-bar-msg activity-bar-error" role="alert" title={error}>{error}</span> : null}
             {!error && notice ? <span className="activity-bar-msg activity-bar-notice" role="status" title={notice}>{notice}</span> : null}
-            <button
-              type="button"
-              className={`activity-icon-btn ${follow ? 'is-active' : ''}`}
-              aria-pressed={follow}
-              title={follow ? uiText('ui.following_ai_changes_click_to_stop') : uiText('ui.follow_ai_changes')}
-              onClick={() => setFollow((v) => !v)}
-            >
-              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                <circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                <circle cx="8" cy="8" r="1.8" fill="currentColor" />
-              </svg>
-              <span>{uiText('ui.follow')}</span>
-            </button>
+            {!readOnly ? (
+              <button
+                type="button"
+                className={`activity-icon-btn ${follow ? 'is-active' : ''}`}
+                aria-pressed={follow}
+                title={follow ? uiText('ui.following_ai_changes_click_to_stop') : uiText('ui.follow_ai_changes')}
+                onClick={() => setFollow((v) => !v)}
+              >
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                  <circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                  <circle cx="8" cy="8" r="1.8" fill="currentColor" />
+                </svg>
+                <span>{uiText('ui.follow')}</span>
+              </button>
+            ) : null}
             <button
               type="button"
               className="activity-icon-btn activity-close-btn"
