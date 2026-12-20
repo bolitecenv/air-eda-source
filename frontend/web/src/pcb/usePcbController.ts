@@ -243,6 +243,7 @@ export function usePcbController({ projectId, project, libraryParts, setProject,
     persistCurrentBoard,
     applyServerBoard,
     setStatus,
+    enabled: autoSyncEnabled,
   });
   const unroutedNets = useMemo(
     () => connection.netProgress.filter((n) => n.required_segments > n.connected_segments).map((n) => n.net_name),

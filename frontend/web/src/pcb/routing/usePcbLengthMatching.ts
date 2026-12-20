@@ -26,6 +26,7 @@ export function usePcbLengthMatching({
   persistCurrentBoard,
   applyServerBoard,
   setStatus,
+  enabled = true,
 }: {
   projectId: string;
   /** Changes when the server-owned board/schematic mirror changes. */
@@ -33,6 +34,7 @@ export function usePcbLengthMatching({
   persistCurrentBoard(): Promise<BoardDto>;
   applyServerBoard: (board: BoardDto, status: string, recordHistory?: boolean) => void;
   setStatus: (status: string) => void;
+  enabled?: boolean;
 }) {
   const uiText = useText();
   const compute = useRef(new LocalBoardCompute());
@@ -55,13 +57,17 @@ export function usePcbLengthMatching({
   const [routingSummary, setRoutingSummary] = useState<RoutingSummary>({ nets: [], lengths: {}, diff_pairs: [] });
 
   useEffect(() => {
+    if (!enabled) {
+      setRoutingSummary({ nets: [], lengths: {}, diff_pairs: [] });
+      return;
+    }
     let cancelled = false;
     void fetch(`/api/v1/projects/${projectId}/board/routing-summary`)
       .then((response) => response.ok ? response.json() : Promise.reject(new Error(`${response.status}`)))
       .then((summary: RoutingSummary) => { if (!cancelled) setRoutingSummary(summary); })
       .catch(() => { if (!cancelled) setRoutingSummary({ nets: [], lengths: {}, diff_pairs: [] }); });
     return () => { cancelled = true; };
-  }, [projectId, routingRevision]);
+  }, [projectId, routingRevision, enabled]);
   const availableNets = routingSummary.nets;
 
   const cancelLengthMatching = () => {
