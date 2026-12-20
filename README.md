@@ -22,7 +22,7 @@
 
 AIR-eda brings schematic capture, PCB layout, 3D inspection and manufacturing exports into one local app. Run SPICE, DC, thermal and 3D FDTD simulations offline. Your projects and edit history stay on your machine.
 
-> **v0.2.0** — Features and file formats may evolve. macOS packages are Developer ID signed and notarized; Windows installers are not yet publisher-signed.
+> **v0.2.1** — Features and file formats may evolve. macOS packages are Developer ID signed and notarized; Windows installers are not yet publisher-signed.
 
 ## QRB2210 SMARC Board walkthrough
 

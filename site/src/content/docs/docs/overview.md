@@ -6,7 +6,7 @@ description: Rust 製ローカル EDA「AIR-eda」の概要と主な機能。
 AIR-eda は、回路図・PCB レイアウト・3D 表示・回路シミュレーション・基板の物理解析・製造検証を単体で動かすローカル EDA です。プロジェクトと保存履歴は自分の PC に残ります。
 
 :::note[安定版とソースの利用条件]
-現在の安定版は `v0.2.0`、長期サポート版は `v0.1.50 LTS` です。現行ソースは MIT または Apache-2.0 で企業も商用利用できます。公開済みの両版には旧条件が適用されます。詳細は [LTS とライセンス](/air-eda-source/docs/license/) を参照してください。
+現在の安定版は `v0.2.1`、長期サポート版は `v0.1.50 LTS` です。現行ソースは MIT または Apache-2.0 で企業も商用利用できます。v0.2.0 と v0.1.50 LTS には各版の同梱条件が適用されます。詳細は [LTS とライセンス](/air-eda-source/docs/license/) を参照してください。
 :::
 
 ![AIR-eda の PCB レイアウト画面](/air-eda-source/images/hero-pcb-2d.webp)

@@ -6,7 +6,7 @@ description: What AIR-eda is and what it includes.
 AIR-eda is a local-first EDA that bundles schematic capture, multi-layer PCB layout, 3D viewing, SPICE simulation, board physics solvers, and manufacturing verification in a single application. Projects and revision history stay on your computer.
 
 :::note[Stable releases and source licensing]
-The current stable release is `v0.2.0`. The long-term support release is `v0.1.50 LTS`. The current source permits commercial use under MIT or Apache-2.0. Both existing releases retain their original terms. See [LTS & License](/air-eda-source/en/docs/license/).
+The current stable release is `v0.2.1`. The long-term support release is `v0.1.50 LTS`. The current source permits commercial use under MIT or Apache-2.0. Versions v0.2.0 and v0.1.50 LTS retain their original terms. See [LTS & License](/air-eda-source/en/docs/license/).
 :::
 
 ![AIR-eda PCB layout editor](/air-eda-source/images/hero-pcb-2d.webp)
