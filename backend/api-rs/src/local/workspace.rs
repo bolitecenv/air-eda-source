@@ -93,6 +93,7 @@ pub(crate) async fn list_projects(
             Json(ErrorResponse { error }),
         )
     })?;
+    let database_path = state.project_db.file_path();
     let folders = state.project_db.all_folders().map_err(|error| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -112,6 +113,7 @@ pub(crate) async fn list_projects(
             "id": project.id, "name": project.name,
             "component_count": project.schematic.components.len(), "net_count": project.schematic.nets.len(),
             "board_part_count": project.board.parts.len(), "updated_at": updated.get(&project.id).copied().unwrap_or(0),
+            "database_path": database_path,
             "folder_path": folders.get(&project.id).map(|link| link.folder_path.as_str()),
             "owner_id": state.workspace.account.id, "owner_name": state.workspace.account.name,
             "visibility": "private", "team_id": null, "team_name": null, "description": project.info.description, "info": project.info,

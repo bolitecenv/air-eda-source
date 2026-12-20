@@ -9,6 +9,7 @@ export type ProjectSummary = {
   board_part_count: number;
   updated_at: number;
   folder_path?: string | null;
+  database_path?: string | null;
   owner_id: string;
   owner_name: string;
   visibility: Visibility;

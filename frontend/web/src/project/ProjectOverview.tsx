@@ -11,6 +11,7 @@ export function ProjectOverview({ onInfo,project, projectId, summary, summaryErr
   liveSync: boolean; status: string; busy: boolean; onLiveSync: (value: boolean) => void; onReload: () => void; onSelectPage: (page: NavPage) => void; children?: ReactNode;
 }) {
   const uiText = useText();
+  const current = summary?.id === projectId ? summary : null;
   const components = project?.schematic.components.length ?? 0;
   const nets = project?.schematic.nets.length ?? 0;
   const parts = project?.board.parts?.length ?? project?.board.footprints.length ?? 0;
@@ -20,7 +21,24 @@ export function ProjectOverview({ onInfo,project, projectId, summary, summaryErr
     { page: 'bom', icon: 'list', title: uiText('ui.bill_of_materials'), description: uiText('ui.source_parts_and_export_manufacturing_files'), detail: uiText('ui.0_parts', components) },
   ];
   return <div className="project-overview project-light">
-    <div className="project-overview-heading"><div><h2>{uiText('ui.project_overview')}</h2><p>{summary?.description || uiText('ui.open_a_design_file_to_continue_working')}</p><div className="pi-meta">{[project?.info?.product_number,project?.info?.revision,project?.info?.stage,project?.info?.organization,project?.info?.author,...(project?.info?.tags??[])].filter(Boolean).map((v,i)=><span key={i}>{v}</span>)}</div></div>{summary?.can_edit&&<button className="pi-edit" onClick={onInfo}>{uiText('ui.edit')}</button>}</div>
+    <div className="project-overview-heading">
+      <div>
+        <h2>{uiText('ui.project_overview')}</h2>
+        {current && (
+          <dl className="project-overview-location">
+            <dt>{uiText('ui.project_name')}</dt>
+            <dd>{current.name}</dd>
+            {current.folder_path !== undefined && <>
+              <dt>{current.folder_path ? uiText('ui.project_folder') : uiText('ui.project_database')}</dt>
+              <dd>{current.folder_path || current.database_path || uiText('ui.project_internal_storage')}</dd>
+            </>}
+          </dl>
+        )}
+        <p>{summary?.description || uiText('ui.open_a_design_file_to_continue_working')}</p>
+        <div className="pi-meta">{[project?.info?.product_number,project?.info?.revision,project?.info?.stage,project?.info?.organization,project?.info?.author,...(project?.info?.tags??[])].filter(Boolean).map((v,i)=><span key={i}>{v}</span>)}</div>
+      </div>
+      {summary?.can_edit && <button className="pi-edit" onClick={onInfo}>{uiText('ui.edit')}</button>}
+    </div>
     <div className="project-overview-columns">
       <div className="project-design-section">
         <section className="project-design-documents" aria-labelledby="project-design-title">

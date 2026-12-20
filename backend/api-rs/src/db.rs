@@ -32,6 +32,11 @@ pub(crate) fn now_secs() -> i64 {
 }
 
 impl ProjectDb {
+    pub(crate) fn file_path(&self) -> Option<String> {
+        let conn = self.conn.lock().ok()?;
+        conn.path().filter(|path| !path.is_empty()).map(str::to_owned)
+    }
+
     pub fn open(path: &Path) -> Result<Self, String> {
         let conn = Connection::open(path).map_err(|error| error.to_string())?;
         crate::edition::check_database(&conn)?;
@@ -382,6 +387,9 @@ mod tests {
             .as_nanos();
         let path = std::env::temp_dir().join(format!("air-eda-project-db-{suffix}.sqlite"));
         let db = ProjectDb::open(&path).unwrap();
+        let db_path = db.file_path().unwrap();
+        assert!(Path::new(&db_path).is_absolute());
+        assert_eq!(std::fs::canonicalize(db_path).unwrap(), path.canonicalize().unwrap());
         let mut project = Project {
             id: "project-persist".to_string(),
             name: "Persist".to_string(),
