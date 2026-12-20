@@ -70,6 +70,13 @@ pub async fn get_kicad_footprint_model(
                 .into_response(),
         };
     }
+    if state.auth.is_some() {
+        return (
+            StatusCode::NOT_FOUND,
+            "no bundled 3D model for this footprint",
+        )
+            .into_response();
+    }
     let root_path = match params.root_path.as_deref() {
         Some(raw) => normalize_kicad_root_path(raw),
         None => state.kicad_root_path.read().await.clone(),
@@ -117,6 +124,13 @@ pub async fn get_kicad_footprint_model_file(
                 .into_response(),
             None => (StatusCode::NOT_FOUND, "model not found").into_response(),
         };
+    }
+    if state.auth.is_some() {
+        return (
+            StatusCode::NOT_FOUND,
+            "no bundled 3D model for this footprint",
+        )
+            .into_response();
     }
     let root_path = match params.root_path.as_deref() {
         Some(raw) => normalize_kicad_root_path(raw),

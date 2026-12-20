@@ -586,7 +586,9 @@ export function ProjectWorkspace({
         </div>
       </section>
 
-      <ProjectActivity readOnly={readOnly} projectId={projectId} onProjectChanged={reloadProject} onFocus={focusActivity} expanded={activityExpanded} onExpandedChange={setActivityExpanded} />
+      {!guest ? (
+        <ProjectActivity readOnly={readOnly} projectId={projectId} onProjectChanged={reloadProject} onFocus={focusActivity} expanded={activityExpanded} onExpandedChange={setActivityExpanded} />
+      ) : null}
       {showSettings ? (
         <EditorSettingsModal
           projectSync={{ status, busy, onReload: handleReloadAll }}
