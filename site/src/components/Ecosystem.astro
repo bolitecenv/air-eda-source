@@ -1,13 +1,15 @@
 ---
 const {lang} = Astro.props;
 const root = 'https://air-base-hub.com/ecosystem/' + lang + '/';
+const product = (host: string) => 'https://' + host + '.air-base-hub.com/' + lang + '/';
 ---
 <nav aria-label="AIR ecosystem">
   <a href={root}>AIR BASE ↗</a>
-  <a href={'https://bolitecenv.github.io/air-base-source/'+lang+'/'}>Desktop</a>
-  <a href={root+'cad/'}>SolidCraft</a>
-  <a href={root+'vp/'}>Virtual Platform</a>
-  <a href={'https://bolitecenv.github.io/air-sdk/'+lang+'/'}>SDK</a>
+  <a href={product('base')}>Desktop</a>
+  <a href={product('cad')}>SolidCraft</a>
+  <a href={product('vp')}>Virtual Platform</a>
+  <a href={product('sdk')}>SDK</a>
+  <a href={root+'laser/'}>Laser CNC</a>
   <a href={root+'mcp/'}>DEV MCP</a>
   <a href="https://air-base-hub.com/">HUB</a>
 </nav>
