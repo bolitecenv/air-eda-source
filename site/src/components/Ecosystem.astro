@@ -1,0 +1,18 @@
+---
+const {lang} = Astro.props;
+const root = 'https://air-base-hub.com/ecosystem/' + lang + '/';
+---
+<nav aria-label="AIR ecosystem">
+  <a href={root}>AIR BASE ↗</a>
+  <a href={'https://bolitecenv.github.io/air-base-source/'+lang+'/'}>Desktop</a>
+  <a href={root+'cad/'}>SolidCraft</a>
+  <a href={root+'vp/'}>Virtual Platform</a>
+  <a href={'https://bolitecenv.github.io/air-sdk/'+lang+'/'}>SDK</a>
+  <a href={root+'mcp/'}>DEV MCP</a>
+  <a href="https://air-base-hub.com/">HUB</a>
+</nav>
+<style>
+  nav {display:flex;flex-wrap:wrap;gap:6px 20px;justify-content:center;padding:8px 12px;background:#152725}
+  nav a {color:#fff;font:13px/1.5 system-ui}
+  nav a:hover {text-decoration:underline}
+</style>
