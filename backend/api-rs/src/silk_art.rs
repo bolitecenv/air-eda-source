@@ -442,7 +442,7 @@ fn transfer_polygons(
             .sum::<i128>();
     let mut area = 0;
     let mut result = Vec::new();
-    for t in indices.chunks_exact(3) {
+    for t in indices.as_chunks::<3>().0 {
         let triangle = [points[t[0]], points[t[1]], points[t[2]]];
         let size = contour_area2(&triangle).abs();
         if size > 0 {

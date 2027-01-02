@@ -438,10 +438,8 @@ pub(crate) fn probe(snapshot: &Snapshot, request: &Request) -> Result<Value, Str
         }
         for (index, v) in snapshot.vias.iter().enumerate() {
             let same = same_net(v.net_name.as_deref(), Some(net));
-            if !via {
-                if same || !layer.is_some_and(|l| v.connects_layer(l)) {
-                    continue;
-                }
+            if !via && (same || !layer.is_some_and(|l| v.connects_layer(l))) {
+                continue;
             }
             let via_diam = layer.map_or_else(|| v.max_diameter(), |l| v.diameter_on(l));
             if via_diam <= 0.0 {

@@ -172,6 +172,7 @@ impl ServerLoad {
         }
     }
 
+    #[cfg(air_eda_local)]
     pub(crate) fn capacity(&self) -> serde_json::Value {
         serde_json::json!({"limit":self.slot_count,"free":self.slots.as_ref().map(|s|s.available_permits())})
     }

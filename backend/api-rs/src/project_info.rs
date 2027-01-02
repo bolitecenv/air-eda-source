@@ -216,8 +216,10 @@ mod tests {
     }
     #[test]
     fn expansion_is_literal_and_nonrecursive() {
-        let mut info = ProjectInfo::default();
-        info.revision = "A".into();
+        let mut info = ProjectInfo {
+            revision: "A".into(),
+            ..Default::default()
+        };
         assert_eq!(
             info.expand("test ${REVISION}", "${PROJECT_NAME} ${OTHER}"),
             "test ${REVISION} ${OTHER}"

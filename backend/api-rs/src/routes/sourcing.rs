@@ -1036,7 +1036,7 @@ mod tests {
         assert_eq!(lines.len(), 2, "header + 1 merged BOM line: {content}");
         assert!(lines[1].contains("SW1,SW2"), "{content}");
         assert!(lines[1].contains(&item.id), "{content}");
-        let mut sorted_vals = vec![item.values[0].as_str(), item.values[1].as_str()];
+        let mut sorted_vals = [item.values[0].as_str(), item.values[1].as_str()];
         sorted_vals.sort();
         assert!(
             lines[1].contains(&format!("{}/{}", sorted_vals[0], sorted_vals[1])),

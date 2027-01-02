@@ -44,189 +44,6 @@ struct NativeText {
     error: Option<String>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The KiCad SDK's reading of the same file: the reference the file
-    /// reader is compared with. Test-only.
-    fn sdk_convert(content: &str) -> Result<NativeResult, String> {
-        serde_json::from_slice(&run_native(
-            content,
-            include_str!("../scripts/kicad_text_geometry.py"),
-        )?)
-        .map_err(|e| format!("Invalid KiCad text result: {e}"))
-    }
-
-    #[test]
-    fn board_text_is_read_without_kicad_and_reported_as_redrawn() {
-        let project =
-            crate::kicad_import::read_with_text(include_str!("../fixtures/docker-smoke.kicad_pcb"))
-                .unwrap();
-        let text = project
-            .board
-            .texts
-            .iter()
-            .find(|t| t.text == "AIR-eda")
-            .unwrap();
-        assert!(!text.strokes.is_empty());
-        assert_eq!(text.geometry_engine, stroke_text_rs::ENGINE);
-        let findings = &project.import_report.as_ref().unwrap().findings;
-        let redrawn = findings
-            .iter()
-            .find(|f| f.code == "TEXT_FONT_SUBSTITUTED")
-            .unwrap();
-        assert!(!redrawn.blocks_fabrication);
-        assert!(
-            !findings
-                .iter()
-                .any(|f| f.code.starts_with("TEXT_") && f.blocks_fabrication),
-            "{findings:?}"
-        );
-    }
-
-    #[test]
-    fn footprint_fields_resolve_variables_turn_upright_and_skip_plain_properties() {
-        let board = r#"(kicad_pcb (version 20260206) (generator "test")
-          (title_block (title "Demo") (rev "B"))
-          (gr_text "${TITLE} rev ${REVISION} ${PROJECTNAME}" (at 10 20 360) (layer "F.SilkS")
-            (effects (font (size 1 1) (thickness 0.15))))
-          (footprint "Lib:Part" (layer "F.Cu") (at 50 40 180)
-            (property "Reference" "U7" (at 1 2 180) (layer "F.SilkS")
-              (effects (font (size 1 1) (thickness 0.15))))
-            (property "Value" "LM317" (at 0 -2 180) (unlocked yes) (layer "F.Fab")
-              (effects (font (size 1 1) (thickness 0.15))))
-            (property ki_fp_filters "R_*")
-            (fp_text user "${REFERENCE}:${VALUE} ~{EN}" (at 0 0 270) (layer "F.Fab")
-              (effects (font (size 1 1) (thickness 0.15)) (justify left mirror)))))"#;
-        let mut shortfalls = Shortfalls::default();
-        let texts = read_texts(board, &mut shortfalls).unwrap().texts;
-        assert_eq!(texts.len(), 4);
-        assert_eq!(texts[0].shown_text, "Demo rev B ${PROJECTNAME}");
-        assert_eq!(texts[0].rotation, 0.);
-        assert_eq!(shortfalls.unresolved_variables, 1);
-        // Reference: offset (1, 2) turned 180° about the footprint, upright.
-        assert_eq!(texts[1].role, "reference");
-        assert_eq!(texts[1].position, [490., 380.]);
-        assert_eq!(texts[1].rotation, 0.);
-        // Unlocked text keeps its angle.
-        assert_eq!(texts[2].role, "value");
-        assert_eq!(texts[2].rotation, 180.);
-        assert_eq!(texts[3].shown_text, "U7:LM317 ~{EN}");
-        assert_eq!(texts[3].rotation, 90.);
-        assert!(texts[3].mirrored);
-        assert_eq!(texts[3].horizontal_justify, -1);
-        assert!(texts.iter().all(|t| !t.strokes.is_empty()));
-    }
-
-    /// Save the KiCad SDK's text records of every board in KICAD_TEXT_CORPUS
-    /// as `<board>.texts.json` in KICAD_TEXT_ORACLE.
-    #[test]
-    #[ignore = "needs the KiCad SDK; set KICAD_TEXT_CORPUS and KICAD_TEXT_ORACLE"]
-    fn dump_sdk_texts() {
-        let dir = std::path::PathBuf::from(std::env::var("KICAD_TEXT_CORPUS").unwrap());
-        let out = std::path::PathBuf::from(std::env::var("KICAD_TEXT_ORACLE").unwrap());
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e != "kicad_pcb") {
-                continue;
-            }
-            let content = std::fs::read_to_string(&path).unwrap();
-            let bytes =
-                run_native(&content, include_str!("../scripts/kicad_text_geometry.py")).unwrap();
-            let name = path.file_stem().unwrap().to_string_lossy().to_string();
-            std::fs::write(out.join(format!("{name}.texts.json")), bytes).unwrap();
-        }
-    }
-
-    /// Compare every text attribute the reader produces with the KiCad SDK on
-    /// each board of a corpus. Only the strokes may differ (other font).
-    #[test]
-    #[ignore = "needs the KiCad SDK; set KICAD_TEXT_CORPUS to a directory of .kicad_pcb files"]
-    fn the_file_reader_matches_the_kicad_sdk_text_attributes_on_a_corpus() {
-        let dir = std::path::PathBuf::from(std::env::var("KICAD_TEXT_CORPUS").unwrap());
-        let mut boards: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|e| e == "kicad_pcb"))
-            .collect();
-        boards.sort();
-        let canonical = |layer: &str| mapped_layer(layer).unwrap_or_else(|| layer.to_owned());
-        let mut failures = Vec::new();
-        let (mut total, mut outline_fonts) = (0, 0);
-        for path in boards {
-            let name = path.file_name().unwrap().to_string_lossy().to_string();
-            let content = std::fs::read_to_string(&path).unwrap();
-            let sdk = sdk_convert(&content).unwrap();
-            let file = read_texts(&content, &mut Shortfalls::default()).unwrap();
-            if sdk.texts.len() != file.texts.len() {
-                failures.push(format!(
-                    "{name}: {} SDK texts, {} read",
-                    sdk.texts.len(),
-                    file.texts.len()
-                ));
-                continue;
-            }
-            for (i, (a, b)) in sdk.texts.iter().zip(&file.texts).enumerate() {
-                let close = |x: f64, y: f64| (x - y).abs() < 1e-9;
-                let same = a.text == b.text
-                    && a.shown_text == b.shown_text
-                    && canonical(&a.layer) == canonical(&b.layer)
-                    && close(a.position[0], b.position[0])
-                    && close(a.position[1], b.position[1])
-                    && close(a.rotation, b.rotation)
-                    && close(a.size[0], b.size[0])
-                    && close(a.size[1], b.size[1])
-                    && close(a.thickness, b.thickness)
-                    && (a.mirrored, a.bold, a.italic, a.hidden) == (b.mirrored, b.bold, b.italic, b.hidden)
-                    && (a.horizontal_justify, a.vertical_justify) == (b.horizontal_justify, b.vertical_justify)
-                    && a.role == b.role
-                    && a.owner.as_ref().map(|o| (&o.refdes, o.position)) == b.owner.as_ref().map(|o| (&o.refdes, o.position))
-                    // KiCad's SDK cannot stroke outline (TrueType) fonts and
-                    // reports an error; the reader draws them with the stroke font.
-                    && (a.error.is_some() || a.strokes.is_empty() == b.strokes.is_empty());
-                if a.error.is_some() {
-                    outline_fonts += 1;
-                }
-                if !same {
-                    let show = |t: &NativeText| {
-                        format!(
-                            "{:?} {:?} {} {:?} {} {:?} {} m{} b{} i{} h{} j{},{} {} {:?}",
-                            t.text,
-                            t.shown_text,
-                            canonical(&t.layer),
-                            t.position,
-                            t.rotation,
-                            t.size,
-                            t.thickness,
-                            t.mirrored,
-                            t.bold,
-                            t.italic,
-                            t.hidden,
-                            t.horizontal_justify,
-                            t.vertical_justify,
-                            t.role,
-                            t.owner.as_ref().map(|o| (&o.refdes, o.position))
-                        )
-                    };
-                    failures.push(format!(
-                        "{name} #{i}:\n  sdk  {}\n  file {}",
-                        show(a),
-                        show(b)
-                    ));
-                }
-            }
-            total += file.texts.len();
-            eprintln!("{name}: {} texts match the SDK", file.texts.len());
-        }
-        assert!(
-            failures.is_empty(),
-            "{}",
-            failures[..failures.len().min(20)].join("\n")
-        );
-        eprintln!("{total} texts compared; {outline_fonts} outline-font texts the SDK could not stroke are drawn");
-    }
-}
 #[derive(Deserialize)]
 struct NativeResult {
     engine: String,
@@ -879,5 +696,189 @@ pub(super) fn enrich(project: &mut Project, content: &str) {
                 message: "一部の文字を取り込めませんでした（未対応の層など）。".into(),
                 blocks_fabrication: true,
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The KiCad SDK's reading of the same file: the reference the file
+    /// reader is compared with. Test-only.
+    fn sdk_convert(content: &str) -> Result<NativeResult, String> {
+        serde_json::from_slice(&run_native(
+            content,
+            include_str!("../scripts/kicad_text_geometry.py"),
+        )?)
+        .map_err(|e| format!("Invalid KiCad text result: {e}"))
+    }
+
+    #[test]
+    fn board_text_is_read_without_kicad_and_reported_as_redrawn() {
+        let project =
+            crate::kicad_import::read_with_text(include_str!("../fixtures/docker-smoke.kicad_pcb"))
+                .unwrap();
+        let text = project
+            .board
+            .texts
+            .iter()
+            .find(|t| t.text == "AIR-eda")
+            .unwrap();
+        assert!(!text.strokes.is_empty());
+        assert_eq!(text.geometry_engine, stroke_text_rs::ENGINE);
+        let findings = &project.import_report.as_ref().unwrap().findings;
+        let redrawn = findings
+            .iter()
+            .find(|f| f.code == "TEXT_FONT_SUBSTITUTED")
+            .unwrap();
+        assert!(!redrawn.blocks_fabrication);
+        assert!(
+            !findings
+                .iter()
+                .any(|f| f.code.starts_with("TEXT_") && f.blocks_fabrication),
+            "{findings:?}"
+        );
+    }
+
+    #[test]
+    fn footprint_fields_resolve_variables_turn_upright_and_skip_plain_properties() {
+        let board = r#"(kicad_pcb (version 20260206) (generator "test")
+          (title_block (title "Demo") (rev "B"))
+          (gr_text "${TITLE} rev ${REVISION} ${PROJECTNAME}" (at 10 20 360) (layer "F.SilkS")
+            (effects (font (size 1 1) (thickness 0.15))))
+          (footprint "Lib:Part" (layer "F.Cu") (at 50 40 180)
+            (property "Reference" "U7" (at 1 2 180) (layer "F.SilkS")
+              (effects (font (size 1 1) (thickness 0.15))))
+            (property "Value" "LM317" (at 0 -2 180) (unlocked yes) (layer "F.Fab")
+              (effects (font (size 1 1) (thickness 0.15))))
+            (property ki_fp_filters "R_*")
+            (fp_text user "${REFERENCE}:${VALUE} ~{EN}" (at 0 0 270) (layer "F.Fab")
+              (effects (font (size 1 1) (thickness 0.15)) (justify left mirror)))))"#;
+        let mut shortfalls = Shortfalls::default();
+        let texts = read_texts(board, &mut shortfalls).unwrap().texts;
+        assert_eq!(texts.len(), 4);
+        assert_eq!(texts[0].shown_text, "Demo rev B ${PROJECTNAME}");
+        assert_eq!(texts[0].rotation, 0.);
+        assert_eq!(shortfalls.unresolved_variables, 1);
+        // Reference: offset (1, 2) turned 180° about the footprint, upright.
+        assert_eq!(texts[1].role, "reference");
+        assert_eq!(texts[1].position, [490., 380.]);
+        assert_eq!(texts[1].rotation, 0.);
+        // Unlocked text keeps its angle.
+        assert_eq!(texts[2].role, "value");
+        assert_eq!(texts[2].rotation, 180.);
+        assert_eq!(texts[3].shown_text, "U7:LM317 ~{EN}");
+        assert_eq!(texts[3].rotation, 90.);
+        assert!(texts[3].mirrored);
+        assert_eq!(texts[3].horizontal_justify, -1);
+        assert!(texts.iter().all(|t| !t.strokes.is_empty()));
+    }
+
+    /// Save the KiCad SDK's text records of every board in KICAD_TEXT_CORPUS
+    /// as `<board>.texts.json` in KICAD_TEXT_ORACLE.
+    #[test]
+    #[ignore = "needs the KiCad SDK; set KICAD_TEXT_CORPUS and KICAD_TEXT_ORACLE"]
+    fn dump_sdk_texts() {
+        let dir = std::path::PathBuf::from(std::env::var("KICAD_TEXT_CORPUS").unwrap());
+        let out = std::path::PathBuf::from(std::env::var("KICAD_TEXT_ORACLE").unwrap());
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "kicad_pcb") {
+                continue;
+            }
+            let content = std::fs::read_to_string(&path).unwrap();
+            let bytes =
+                run_native(&content, include_str!("../scripts/kicad_text_geometry.py")).unwrap();
+            let name = path.file_stem().unwrap().to_string_lossy().to_string();
+            std::fs::write(out.join(format!("{name}.texts.json")), bytes).unwrap();
+        }
+    }
+
+    /// Compare every text attribute the reader produces with the KiCad SDK on
+    /// each board of a corpus. Only the strokes may differ (other font).
+    #[test]
+    #[ignore = "needs the KiCad SDK; set KICAD_TEXT_CORPUS to a directory of .kicad_pcb files"]
+    fn the_file_reader_matches_the_kicad_sdk_text_attributes_on_a_corpus() {
+        let dir = std::path::PathBuf::from(std::env::var("KICAD_TEXT_CORPUS").unwrap());
+        let mut boards: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "kicad_pcb"))
+            .collect();
+        boards.sort();
+        let canonical = |layer: &str| mapped_layer(layer).unwrap_or_else(|| layer.to_owned());
+        let mut failures = Vec::new();
+        let (mut total, mut outline_fonts) = (0, 0);
+        for path in boards {
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            let content = std::fs::read_to_string(&path).unwrap();
+            let sdk = sdk_convert(&content).unwrap();
+            let file = read_texts(&content, &mut Shortfalls::default()).unwrap();
+            if sdk.texts.len() != file.texts.len() {
+                failures.push(format!(
+                    "{name}: {} SDK texts, {} read",
+                    sdk.texts.len(),
+                    file.texts.len()
+                ));
+                continue;
+            }
+            for (i, (a, b)) in sdk.texts.iter().zip(&file.texts).enumerate() {
+                let close = |x: f64, y: f64| (x - y).abs() < 1e-9;
+                let same = a.text == b.text
+                    && a.shown_text == b.shown_text
+                    && canonical(&a.layer) == canonical(&b.layer)
+                    && close(a.position[0], b.position[0])
+                    && close(a.position[1], b.position[1])
+                    && close(a.rotation, b.rotation)
+                    && close(a.size[0], b.size[0])
+                    && close(a.size[1], b.size[1])
+                    && close(a.thickness, b.thickness)
+                    && (a.mirrored, a.bold, a.italic, a.hidden) == (b.mirrored, b.bold, b.italic, b.hidden)
+                    && (a.horizontal_justify, a.vertical_justify) == (b.horizontal_justify, b.vertical_justify)
+                    && a.role == b.role
+                    && a.owner.as_ref().map(|o| (&o.refdes, o.position)) == b.owner.as_ref().map(|o| (&o.refdes, o.position))
+                    // KiCad's SDK cannot stroke outline (TrueType) fonts and
+                    // reports an error; the reader draws them with the stroke font.
+                    && (a.error.is_some() || a.strokes.is_empty() == b.strokes.is_empty());
+                if a.error.is_some() {
+                    outline_fonts += 1;
+                }
+                if !same {
+                    let show = |t: &NativeText| {
+                        format!(
+                            "{:?} {:?} {} {:?} {} {:?} {} m{} b{} i{} h{} j{},{} {} {:?}",
+                            t.text,
+                            t.shown_text,
+                            canonical(&t.layer),
+                            t.position,
+                            t.rotation,
+                            t.size,
+                            t.thickness,
+                            t.mirrored,
+                            t.bold,
+                            t.italic,
+                            t.hidden,
+                            t.horizontal_justify,
+                            t.vertical_justify,
+                            t.role,
+                            t.owner.as_ref().map(|o| (&o.refdes, o.position))
+                        )
+                    };
+                    failures.push(format!(
+                        "{name} #{i}:\n  sdk  {}\n  file {}",
+                        show(a),
+                        show(b)
+                    ));
+                }
+            }
+            total += file.texts.len();
+            eprintln!("{name}: {} texts match the SDK", file.texts.len());
+        }
+        assert!(
+            failures.is_empty(),
+            "{}",
+            failures[..failures.len().min(20)].join("\n")
+        );
+        eprintln!("{total} texts compared; {outline_fonts} outline-font texts the SDK could not stroke are drawn");
     }
 }

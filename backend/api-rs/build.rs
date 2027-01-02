@@ -19,6 +19,8 @@ mod compute_fingerprint;
 #[path = "../api-rs/archive_fingerprint.rs"]
 mod archive_fingerprint;
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(air_eda_local)");
+    println!("cargo:rustc-cfg=air_eda_local");
     archive_fingerprint::emit(Path::new(".."));
     if std::env::var_os("CARGO_FEATURE_LOCAL_WEB").is_some() {
         println!("cargo:rerun-if-changed=../../frontend/web/dist-oss");

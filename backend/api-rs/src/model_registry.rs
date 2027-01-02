@@ -2,17 +2,21 @@
 use crate::routes::components::atomic_write;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+#[cfg(any(air_eda_local, test))]
+use std::{collections::BTreeSet, io::Cursor};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
-    io::{Cursor, Read},
+    io::Read,
     path::{Path, PathBuf},
     sync::OnceLock,
     time::Duration,
 };
 
+#[cfg(any(air_eda_local, test))]
 const DEFAULT_RELEASES: &str = "https://github.com/bolitecenv/air-eda-3d-models/releases";
 const DEFAULT_RAW_BASE: &str = "https://raw.githubusercontent.com/bolitecenv/air-eda-3d-models";
+#[cfg(any(air_eda_local, test))]
 const MAX_CATALOG_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_MODEL_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_PACK_BYTES: u64 = 128 * 1024 * 1024;
@@ -68,6 +72,7 @@ pub(crate) struct ResolvedRegistryModel {
     pub rotate: [f64; 3],
 }
 
+#[cfg(any(air_eda_local, test))]
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct PackStatus {
     pub name: String,
@@ -79,6 +84,7 @@ pub(crate) struct PackStatus {
     pub installed: bool,
 }
 
+#[cfg(any(air_eda_local, test))]
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct RegistryStatus {
     pub version: String,
@@ -88,6 +94,7 @@ pub(crate) struct RegistryStatus {
     pub packs: Vec<PackStatus>,
 }
 
+#[cfg(any(air_eda_local, test))]
 fn releases_base() -> String {
     std::env::var("AIR_EDA_3D_MODELS_RELEASES")
         .ok()
@@ -224,6 +231,7 @@ fn download(url: &str, max: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+#[cfg(any(air_eda_local, test))]
 pub(crate) fn refresh(dir: &Path) -> Result<ModelCatalog, String> {
     let url = format!("{}/latest/download/catalog.json", releases_base());
     let bytes = download(&url, MAX_CATALOG_BYTES)?;
@@ -265,6 +273,7 @@ fn model_path(dir: &Path, sha256: &str) -> PathBuf {
     dir.join("models").join(format!("{sha256}.step"))
 }
 
+#[cfg(any(air_eda_local, test))]
 fn pack_marker(dir: &Path, pack_name: &str) -> PathBuf {
     dir.join("packs").join(format!("{pack_name}.installed"))
 }
@@ -324,6 +333,7 @@ pub(crate) fn fetch_and_cache_model(dir: &Path, sha256: &str) -> Result<Vec<u8>,
     Ok(bytes)
 }
 
+#[cfg(any(air_eda_local, test))]
 pub(crate) fn install_pack_bytes(
     dir: &Path,
     cat: &ModelCatalog,
@@ -375,6 +385,7 @@ pub(crate) fn install_pack_bytes(
     Ok(installed_shas.len())
 }
 
+#[cfg(any(air_eda_local, test))]
 pub(crate) fn install_pack(dir: &Path, pack_name: &str) -> Result<usize, String> {
     let cat = current(dir);
     let pack = cat
@@ -386,6 +397,7 @@ pub(crate) fn install_pack(dir: &Path, pack_name: &str) -> Result<usize, String>
     install_pack_bytes(dir, &cat, pack_name, &zip_bytes)
 }
 
+#[cfg(any(air_eda_local, test))]
 pub(crate) fn status(dir: &Path) -> RegistryStatus {
     let cat = current(dir);
     let cached_models = cat

@@ -491,7 +491,7 @@ pub(crate) fn match_pad_clouds(
         if cathode_count != 1 || anode_count != 1 {
             return None;
         }
-        for (pad, role) in easy_pads.iter_mut().zip(roles.into_iter()) {
+        for (pad, role) in easy_pads.iter_mut().zip(roles) {
             let role = role?;
             pad.pin = match (kind, role) {
                 (TwoPinPolarity::Diode, PolarityRole::Cathode) => "1".to_string(),

@@ -205,15 +205,28 @@ fn strokes_world_bbox(strokes: &[core_rs::ArtworkStroke]) -> Option<[f64; 4]> {
     seen.then_some([x0, y0, x1, y1])
 }
 
+struct RefdesStyle {
+    size: f64,
+    thickness: f64,
+    visible: bool,
+}
+
+struct PlacementCandidate {
+    penalty: f64,
+    clear_ok: bool,
+    pos: [f64; 2],
+    rot: f64,
+    txt: BoardText,
+    wb: [f64; 4],
+}
+
 fn build_refdes_board_text(
     part: &BoardPart,
     geom: Option<&board_engine_rs::common::footprint::ResolvedGeom>,
     existing: Option<&BoardText>,
     world_center: [f64; 2],
     world_rot: f64,
-    size: f64,
-    thickness: f64,
-    visible: bool,
+    RefdesStyle { size, thickness, visible }: RefdesStyle,
 ) -> Result<(BoardText, [f64; 4]), String> {
     let back = part.layer == "back" || part.flipped;
     let mut text = author_text(&part.refdes, size, thickness, world_rot, back)?;
@@ -378,9 +391,7 @@ pub(crate) async fn move_refdes(
         existing.as_ref(),
         [target_x, target_y],
         world_rot,
-        size,
-        thickness,
-        visible,
+        RefdesStyle { size, thickness, visible },
     ) {
         Ok(v) => v,
         Err(error) => {
@@ -520,7 +531,7 @@ pub(crate) async fn auto_place_silkscreen(
             .find(|t| t.owner_part_id.as_deref() == Some(part.id.as_str()) && t.role == "reference")
             .cloned();
 
-        let mut best: Option<(f64, bool, [f64; 2], f64, BoardText, [f64; 4])> = None;
+        let mut best: Option<PlacementCandidate> = None;
         for rot in [0.0, 90.0] {
             let probe = match author_text(&part.refdes, size, thickness, rot, side == "back") {
                 Ok(p) => p,
@@ -599,23 +610,28 @@ pub(crate) async fn auto_place_silkscreen(
                         penalty += 60.0;
                     }
                 }
-                if best.as_ref().is_none_or(|cur| penalty < cur.0) {
+                if best.as_ref().is_none_or(|cur| penalty < cur.penalty) {
                     if let Ok((txt, wb)) = build_refdes_board_text(
                         part,
                         geom.as_ref(),
                         existing.as_ref(),
                         cand,
                         rot,
-                        size,
-                        thickness,
-                        true,
+                        RefdesStyle { size, thickness, visible: true },
                     ) {
-                        best = Some((penalty, clear_ok, cand, rot, txt, wb));
+                        best = Some(PlacementCandidate {
+                            penalty,
+                            clear_ok,
+                            pos: cand,
+                            rot,
+                            txt,
+                            wb,
+                        });
                     }
                 }
             }
         }
-        let Some((_, clear_ok, pos, rot, txt, wb)) = best else {
+        let Some(PlacementCandidate { clear_ok, pos, rot, txt, wb, .. }) = best else {
             continue;
         };
         if !clear_ok {

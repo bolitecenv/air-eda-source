@@ -289,6 +289,37 @@ pub(crate) async fn set_navigation(
     Json(summary(&saved)).into_response()
 }
 
+// Hover is read-only, including on legacy sheets whose editor endpoint would
+// otherwise migrate wires. Resolve only the requested sheet.
+pub(crate) async fn navigation_thumbnail(
+    Path((id, module_id)): Path<(String, String)>,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    let Some(project) = state.projects.read().await.get(&id).cloned() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        let p = synchronized_hierarchy_view(&project);
+        let graphics = project_symbol_graphics(&state, &p);
+        let sheet = build_module_sheet(&p, &module_id, &graphics)?;
+        let hierarchy = build_module_hierarchy_sheet(&p, &module_id, &graphics, SCHEMATIC_WIDTH);
+        let module = p.schematic.modules.get(&module_id)?;
+        let geometry = crate::sheet::sheet_response_dto(&sheet, hierarchy);
+        Some(json!({
+            "components": module.layout.components,
+            "symbols": geometry.symbols,
+            "wires": geometry.wires,
+            "hierarchy": geometry.hierarchy,
+        }))
+    })
+    .await;
+    match result {
+        Ok(Some(data)) => Json(data).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,36 +360,5 @@ mod tests {
         n.unfiled.push(last.clone());
         n.unfiled.push(last);
         assert!(validate(&n, &s).is_err());
-    }
-}
-
-// Hover is read-only, including on legacy sheets whose editor endpoint would
-// otherwise migrate wires. Resolve only the requested sheet.
-pub(crate) async fn navigation_thumbnail(
-    Path((id, module_id)): Path<(String, String)>,
-    State(state): State<AppState>,
-) -> impl IntoResponse {
-    let Some(project) = state.projects.read().await.get(&id).cloned() else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let result = tokio::task::spawn_blocking(move || {
-        let p = synchronized_hierarchy_view(&project);
-        let graphics = project_symbol_graphics(&state, &p);
-        let sheet = build_module_sheet(&p, &module_id, &graphics)?;
-        let hierarchy = build_module_hierarchy_sheet(&p, &module_id, &graphics, SCHEMATIC_WIDTH);
-        let module = p.schematic.modules.get(&module_id)?;
-        let geometry = crate::sheet::sheet_response_dto(&sheet, hierarchy);
-        Some(json!({
-            "components": module.layout.components,
-            "symbols": geometry.symbols,
-            "wires": geometry.wires,
-            "hierarchy": geometry.hierarchy,
-        }))
-    })
-    .await;
-    match result {
-        Ok(Some(data)) => Json(data).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

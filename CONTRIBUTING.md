@@ -23,6 +23,20 @@ Desktop and local-server releases use a version tag (`vMAJOR.MINOR.PATCH`) on
 the main branch's history. Ordinary source commits run CI independently of
 installer publication.
 
+## Shared API build modes
+
+The public API build script sets `air_eda_local` for the local server and the
+desktop edition. The `local-web` feature controls embedding the Web UI. Keep
+these settings independent so the CLI server can still manage local models.
+The shared model catalog reader is available in both editions. Pack installation
+and registry refresh are compiled for local builds and contract tests.
+The compute capacity endpoint is specific to the local server.
+
+Run the engine and editor checks after changing shared modules. In particular,
+exercise reference designator placement, solder paste checks, and model-pack
+validation. Keep unordered pad pair traversal in input order and compare every
+pair exactly once. Preserve tests when relocating test modules.
+
 ## Licensing contributions
 
 Submit original code, documentation and Skills under both the MIT and

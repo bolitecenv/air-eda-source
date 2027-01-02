@@ -560,7 +560,7 @@ pub(crate) fn run_pcba_check(
                 let Some(path_str) = flash.component_path.as_deref() else {
                     continue;
                 };
-                if is_edge_mounted(&flash.refdes, &part_by_path.get(path_str).map(|p| p.footprint_ref.as_str()).unwrap_or("")) {
+                if is_edge_mounted(&flash.refdes, part_by_path.get(path_str).map(|p| p.footprint_ref.as_str()).unwrap_or("")) {
                     continue;
                 }
                 let land = Land::from_pad(flash);
@@ -634,8 +634,7 @@ pub(crate) fn run_pcba_check(
         let exp_a = part_mask_expansion(&project.board, a.component_path.as_deref());
         let land_a = Land::from_pad(a);
         let ext_a = land_a.world_half_extents();
-        for j in (i + 1)..smd_flashes.len() {
-            let (b, back_b) = smd_flashes[j];
+        for &(b, back_b) in &smd_flashes[i + 1..] {
             if back_a != back_b {
                 continue;
             }
@@ -1216,8 +1215,7 @@ pub(crate) fn run_pcba_check(
     let max_stencil_reach = rules.min_stencil_web_mm * 10.0 + 0.5;
     for i in 0..emitted_paste.len() {
         let a = &emitted_paste[i];
-        for j in (i + 1)..emitted_paste.len() {
-            let b = &emitted_paste[j];
+        for b in &emitted_paste[i + 1..] {
             if a.is_back != b.is_back {
                 continue;
             }

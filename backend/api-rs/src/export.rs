@@ -704,13 +704,7 @@ pub(crate) fn generate_assembly_svg(
                         let ry_mm = vx * s + vy * c;
                         Some((part.x + bcx + rx_mm * 10.0, part.y + bcy - ry_mm * 10.0))
                     })
-                    .or_else(|| {
-                        if orient.verified {
-                            Some((board_p1x, board_p1y))
-                        } else {
-                            None
-                        }
-                    });
+                    .or(orient.verified.then_some((board_p1x, board_p1y)));
                 if let Some((jx, jy)) = predicted_jlc {
                     if (jx - board_p1x).hypot(jy - board_p1y) > 2.0 {
                         pin1_overlay.push_str(&format!(

@@ -32,6 +32,7 @@ pub(crate) fn now_secs() -> i64 {
 }
 
 impl ProjectDb {
+    #[cfg(any(air_eda_local, test))]
     pub(crate) fn file_path(&self) -> Option<String> {
         let conn = self.conn.lock().ok()?;
         conn.path().filter(|path| !path.is_empty()).map(str::to_owned)

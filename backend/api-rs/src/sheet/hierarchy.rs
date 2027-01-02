@@ -340,7 +340,7 @@ fn drawing_ports(
             if let Some(point) = module.layout.labels.get(&placement) {
                 let key = format!("{placement}{}", taps.keys().next().unwrap());
                 if !placements.contains_key(&key) {
-                    placements.to_mut().insert(key, point.clone());
+                    placements.to_mut().insert(key, *point);
                 }
             }
         }
