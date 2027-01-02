@@ -25,6 +25,9 @@ installer publication.
 
 ## Shared API build modes
 
+See the [route-preview-rs 0.2 migration guide](docs/route-preview-0.2.md) for Rust clearance API changes.
+
+
 The public API build script sets `air_eda_local` for the local server and the
 desktop edition. The `local-web` feature controls embedding the Web UI. Keep
 these settings independent so the CLI server can still manage local models.

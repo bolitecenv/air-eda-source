@@ -16,7 +16,7 @@ pub(super) fn run(
     nv: usize,
     progress: &ProgressReporter,
 ) {
-    simplify(p, lib, routes, fixed, nt, nv, progress, false)
+    simplify(p, lib, routes, fixed, (nt, nv), progress, false)
 }
 
 pub(super) fn simplify(
@@ -24,8 +24,7 @@ pub(super) fn simplify(
     lib: &HashMap<String, ComponentFootprint>,
     routes: &[NetRoute],
     fixed: &BTreeSet<String>,
-    nt: usize,
-    nv: usize,
+    (nt, nv): (usize, usize),
     progress: &ProgressReporter,
     terminals: bool,
 ) {

@@ -759,8 +759,7 @@ fn recover(
     sites: &[Site],
     graph: &Graph,
     original: &Domains,
-    selected: &mut BTreeSet<usize>,
-    choice: &mut [Option<Exit>],
+    (selected, choice): (&mut BTreeSet<usize>, &mut [Option<Exit>]),
     nt: usize,
 ) {
     let layers = copper_layers(project.board.layer_count);
@@ -981,8 +980,8 @@ fn solve_launches(
         }
         for (anchor, land, hole) in poses {
             for depth in 0..=2 {
-                if depth > 0 {
-                    if a.land().point_sdf(anchor.0, anchor.1) > -land / 2. + EPS
+                if depth > 0
+                    && (a.land().point_sdf(anchor.0, anchor.1) > -land / 2. + EPS
                         || no_drill(base, anchor, land / 2.)
                         || build_via_clearance_scene(
                             base,
@@ -996,10 +995,9 @@ fn solve_launches(
                             ),
                         )
                         .check(anchor.0, anchor.1, Some(&outline))
-                        .is_some()
-                    {
-                        break;
-                    }
+                        .is_some())
+                {
+                    break;
                 }
                 if depth == 1 && s.pair.is_some() || depth == 0 && land < 2.5 {
                     continue;
@@ -1130,8 +1128,7 @@ fn solve_launches(
                     &sites,
                     &graph,
                     &initial_domains,
-                    &mut selected,
-                    &mut choice,
+                    (&mut selected, &mut choice),
                     nt,
                 );
             }

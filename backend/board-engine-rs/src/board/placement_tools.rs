@@ -933,7 +933,8 @@ pub fn plan_reflow_into_outline(
     centroid_x /= poly.len() as f64;
     centroid_y /= poly.len() as f64;
 
-    let mut placed_courtyards: Vec<(String, String, bool, [(f64, f64); 4])> = Vec::new();
+    type PlacedCourtyard = (String, String, bool, [(f64, f64); 4]);
+    let mut placed_courtyards: Vec<PlacedCourtyard> = Vec::new();
     for p in &project.board.parts {
         if let Some(g) = resolve_part_geometry(&p.footprint_ref, library) {
             let through = g.pads.iter().any(|pad| pad.plated);
@@ -994,7 +995,8 @@ pub fn plan_reflow_into_outline(
         let uy = dy / dist;
         let part_through = geom.pads.iter().any(|pad| pad.plated);
 
-        let mut chosen: Option<(f64, f64, [(f64, f64); 4])> = None;
+        type Placement = (f64, f64, [(f64, f64); 4]);
+        let mut chosen: Option<Placement> = None;
         let steps = ((dist / 2.5).ceil() as usize).max(1);
         for step in 1..=steps {
             let t = (step as f64) * 2.5;

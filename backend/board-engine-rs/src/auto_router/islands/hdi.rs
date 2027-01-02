@@ -1030,8 +1030,7 @@ fn route_once(
             lib,
             &routes,
             &fixed,
-            start_traces,
-            start_vias,
+            (start_traces, start_vias),
             progress,
             corridors,
         );
@@ -1065,8 +1064,7 @@ fn route_once(
             lib,
             &routes,
             &fixed,
-            start_traces,
-            start_vias,
+            (start_traces, start_vias),
             progress,
             corridors,
         );
@@ -1226,7 +1224,7 @@ pub(in crate::auto_router) fn resume_complete(
 ) {
     let (mut routes, _, _) = collect_net_routes(p, lib, None);
     apply_widths(p, &mut routes);
-    complete::execute(p, lib, &routes, &BTreeSet::new(), nt, nv, progress, start);
+    complete::execute(p, lib, &routes, &BTreeSet::new(), (nt, nv), progress, start);
 }
 
 #[cfg(test)]
@@ -2714,9 +2712,9 @@ mod tests {
         });
         let progress = ProgressReporter::new(None, String::new());
         let fixed = BTreeSet::new();
-        reduce::reduce(&mut p, &lib, &routes, &fixed, 0, 1, &progress, &[]);
+        reduce::reduce(&mut p, &lib, &routes, &fixed, (0, 1), &progress, &[]);
         assert_eq!(p.board.vias.len(), 2);
-        reduce::reduce(&mut p, &lib, &routes, &fixed, 0, 0, &progress, &[]);
+        reduce::reduce(&mut p, &lib, &routes, &fixed, (0, 0), &progress, &[]);
         assert!(p.board.vias.is_empty());
         assert_eq!(p.board.traces[0].layer, "front_copper");
         assert!(board_connectivity(&p, &lib).open_connections.is_empty());
@@ -2781,8 +2779,7 @@ mod tests {
             &lib,
             &routes,
             &BTreeSet::new(),
-            0,
-            0,
+            (0, 0),
             &ProgressReporter::new(None, String::new()),
             &[],
         );
@@ -2988,8 +2985,7 @@ mod tests {
             &lib,
             &routes,
             &fixed,
-            0,
-            0,
+            (0, 0),
             &ProgressReporter::new(None, String::new()),
             &[],
         );

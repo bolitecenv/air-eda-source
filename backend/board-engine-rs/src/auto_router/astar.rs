@@ -761,7 +761,7 @@ pub fn best_steiner_attempt(
     conn_net: &[i32],
     via_keepout: &[(f64, f64, f64)],
     via: ViaSpec,
-    path_is_clear: &(dyn Fn(PathEndpoint, PathEndpoint, &[(f64, f64)], &CellPath) -> bool + Sync),
+    path_is_clear: &PathClearance<'_>,
 ) -> Option<SteinerCandidate> {
     steiner_search(
         grid,
@@ -778,6 +778,9 @@ pub fn best_steiner_attempt(
     )
 }
 
+type PathClearance<'a> =
+    dyn Fn(PathEndpoint, PathEndpoint, &[(f64, f64)], &CellPath) -> bool + Sync + 'a;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn steiner_search(
     grid: &LayerGrid,
@@ -789,7 +792,7 @@ pub(super) fn steiner_search(
     conn_net: &[i32],
     via_keepout: &[(f64, f64, f64)],
     via: ViaSpec,
-    path_is_clear: &(dyn Fn(PathEndpoint, PathEndpoint, &[(f64, f64)], &CellPath) -> bool + Sync),
+    path_is_clear: &PathClearance<'_>,
     probe_limit: Option<usize>,
 ) -> Option<SteinerCandidate> {
     if grid.is_cancelled() || (comp_a_copper.is_empty() && comp_b_copper.is_empty()) {

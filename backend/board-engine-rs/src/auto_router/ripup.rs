@@ -4509,8 +4509,8 @@ mod tests {
                 trial.rollback(&mut routed, &mut grid);
                 assert_eq!(grid.own, before);
                 assert!(routed[0].is_none());
-                for i in 1..=3 {
-                    assert_eq!(routed[i].as_ref().unwrap().wirelength, (i * 5) as f64);
+                for (offset, route) in routed[1..=3].iter().enumerate() {
+                    assert_eq!(route.as_ref().unwrap().wirelength, ((offset + 1) * 5) as f64);
                 }
             }
         }

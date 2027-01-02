@@ -561,8 +561,7 @@ pub(super) fn integrate(
             fixed,
             nt,
             progress,
-            Some((window, 0.2)),
-            false,
+            (Some((window, 0.2)), false),
         );
     }
     // Retry the package around surviving foreign copper, then prioritize

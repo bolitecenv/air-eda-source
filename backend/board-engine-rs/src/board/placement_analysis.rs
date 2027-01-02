@@ -344,7 +344,8 @@ pub fn analyze_board_placement(
     let mut total_hpwl_mm = 0.0_f64;
     let mut signal_hpwl_mm = 0.0_f64;
     let mut net_metrics: Vec<NetHpwlMetric> = Vec::new();
-    let mut signal_edges: Vec<(String, (f64, f64), (f64, f64))> = Vec::new();
+    type SignalEdge = (String, (f64, f64), (f64, f64));
+    let mut signal_edges: Vec<SignalEdge> = Vec::new();
 
     for (net, net_pads) in &pads_by_net {
         if net_pads.len() < 2 {
@@ -750,7 +751,8 @@ pub fn analyze_board_placement(
     }
 
     // 6. Tight courtyard spacing (< 0.30 mm) and board outline / chamfer clearance checks (< 0.50 mm)
-    let resolved_courtyards: Vec<(&core_rs::BoardPart, bool, [(f64, f64); 4], (f64, f64, f64, f64))> =
+    type ResolvedCourtyard<'a> = (&'a core_rs::BoardPart, bool, [(f64, f64); 4], (f64, f64, f64, f64));
+    let resolved_courtyards: Vec<ResolvedCourtyard<'_>> =
         project
             .board
             .parts
@@ -869,7 +871,8 @@ pub fn analyze_board_placement(
             continue;
         }
 
-        let mut pin_targets: Vec<(String, String, Vec<(f64, f64)>)> = Vec::new();
+        type PinTargets = (String, String, Vec<(f64, f64)>);
+        let mut pin_targets: Vec<PinTargets> = Vec::new();
         let mut owned_nets: BTreeSet<String> = BTreeSet::new();
         for p in owner_pads {
             let Some(net) = &p.net else { continue };

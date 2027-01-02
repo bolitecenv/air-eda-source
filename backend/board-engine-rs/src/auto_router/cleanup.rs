@@ -295,8 +295,8 @@ fn chamfer_right_angles(
                         let rem2 = (next.0 - q2.0).hypot(next.1 - q2.1);
                         // Avoid introducing new sub-0.3 mm segments (DFM_SHORT_SEGMENT)
                         // unless collapsing an already-short two-leg V-notch.
-                        if (rem1 >= EPS && rem1 < 3.0 - EPS)
-                            || (rem2 >= EPS && rem2 < 3.0 - EPS)
+                        if (EPS..3.0 - EPS).contains(&rem1)
+                            || (EPS..3.0 - EPS).contains(&rem2)
                             || (bevel_len < 3.0 - EPS
                                 && !(rem1 < EPS && rem2 < EPS && lu < 3.0 - EPS && lv < 3.0 - EPS))
                         {
@@ -790,7 +790,7 @@ fn cleanup_impl(
         let t = &original[start];
         let clear = |a: Point, b: Point| {
             segment_clears_board(
-                &project,
+                project,
                 &pads,
                 &traces,
                 &graphics,
@@ -1029,10 +1029,10 @@ fn cleanup_impl(
         };
 
         let clean_span = |sub: &[Point]| -> Vec<Point> {
-            let pulled = pull(sub, &clear);
-            let chamfered = chamfer_right_angles(&pulled, t.width, &clear);
+            let pulled = pull(sub, clear);
+            let chamfered = chamfer_right_angles(&pulled, t.width, clear);
             if chamfered != pulled {
-                pull(&chamfered, &clear)
+                pull(&chamfered, clear)
             } else {
                 chamfered
             }

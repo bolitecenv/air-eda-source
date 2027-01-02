@@ -711,8 +711,7 @@ pub(super) fn run(
         lib,
         routes,
         fixed,
-        nt,
-        nv,
+        (nt, nv),
         progress,
         RecoveryStage::Local,
     )
@@ -722,8 +721,7 @@ pub(super) fn execute(
     lib: &Lib,
     routes: &[NetRoute],
     fixed: &BTreeSet<String>,
-    nt: usize,
-    nv: usize,
+    (nt, nv): (usize, usize),
     progress: &ProgressReporter,
     start: RecoveryStage,
 ) {
@@ -861,7 +859,7 @@ impl Search<'_> {
             }
             let old = cluster::jogs(p);
             let mut clean = p.clone();
-            chains::simplify(&mut clean, lib, routes, fixed, nt, nv, progress, true);
+            chains::simplify(&mut clean, lib, routes, fixed, (nt, nv), progress, true);
             if cluster::jogs(&clean) >= old
                 || reservation::gaps(&clean) > reservation::gaps(p)
                 || !reservation::supported(&clean, lib, 0)

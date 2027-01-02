@@ -8,8 +8,7 @@ pub(super) fn reduce(
     lib: &HashMap<String, ComponentFootprint>,
     routes: &[NetRoute],
     fixed: &BTreeSet<String>,
-    nt: usize,
-    nv: usize,
+    (nt, nv): (usize, usize),
     progress: &ProgressReporter,
     corridors: &[reservation::Corridor],
 ) {

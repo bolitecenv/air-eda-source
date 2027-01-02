@@ -243,7 +243,7 @@ mod tests {
         ];
         let result = fillet(&path, 1.6, |_, _| true);
         let pts = &result.0;
-        assert!((polyline_len(&path) - polyline_len(&pts)).abs() < 1e-6);
+        assert!((polyline_len(&path) - polyline_len(pts)).abs() < 1e-6);
         for w in pts.windows(2) {
             for z in pts.windows(2) {
                 if dot(unit(sub(w[1], w[0])), unit(sub(z[1], z[0]))) < -0.5 {

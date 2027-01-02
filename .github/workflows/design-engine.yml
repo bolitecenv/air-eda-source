@@ -15,3 +15,16 @@ jobs:
         with:
           workspaces: backend
       - run: cargo test --locked -p api-rs -p core-rs -p board-engine-rs -p emc-fdtd-rs -p stroke-text-rs
+      - run: cargo test --locked -p route-preview-rs
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+        working-directory: backend

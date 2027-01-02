@@ -12,7 +12,7 @@ fn meeting(a: Point, x: Point, b: Point, y: Point, reach: f64) -> Option<Point> 
     let cross = |a: Point, b: Point| a.0 * b.1 - a.1 * b.0;
     let unit = |p: Point| {
         let d = p.0.hypot(p.1);
-        (d > EPS).then(|| (p.0 / d, p.1 / d))
+        if d > EPS { Some((p.0 / d, p.1 / d)) } else { None }
     };
     let u = unit(sub(x, a))?;
     let v = unit(sub(y, b))?;

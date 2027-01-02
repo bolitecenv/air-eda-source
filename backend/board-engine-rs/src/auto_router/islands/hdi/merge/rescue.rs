@@ -9,7 +9,7 @@ pub(in crate::auto_router::islands::hdi) fn run(
     nv: usize,
     progress: &ProgressReporter,
 ) {
-    reach(p, lib, routes, fixed, nt, progress, None, false);
+    reach(p, lib, routes, fixed, nt, progress, (None, false));
 
     let corridors = reservation::corridors(p, &copper_layers(p.board.layer_count));
     // Give blocked arrays first choice of escape vias before rebuilding
@@ -138,6 +138,8 @@ pub(in crate::auto_router::islands::hdi) fn polish(
     }
 }
 
+type SearchArea = ((P, P), f64);
+
 // Use actual poured copper as an A* goal. Each sample belongs to its
 // electrical component, not to every disconnected island of that net.
 pub(super) fn reach(
@@ -147,8 +149,7 @@ pub(super) fn reach(
     fixed: &BTreeSet<String>,
     nt: usize,
     progress: &ProgressReporter,
-    area: Option<((P, P), f64)>,
-    fine: bool,
+    (area, fine): (Option<SearchArea>, bool),
 ) {
     if routes.len() >= BLOCK as usize - 1 {
         return;
@@ -336,7 +337,7 @@ pub(in crate::auto_router::islands::hdi) fn ground(
             }
             let (x, y) = (a.x, a.y);
             let area = Some((((x - 60., y - 70.), (x + 60., y + 70.)), cell));
-            reach(p, lib, routes, fixed, nt, progress, area, true);
+            reach(p, lib, routes, fixed, nt, progress, (area, true));
         }
     }
 }

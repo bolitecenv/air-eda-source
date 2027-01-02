@@ -185,7 +185,7 @@ fn main() {
         json!({
             "required": required,
             "connected": connected,
-            "completion_percent": (required > 0).then(|| 100. * connected as f64 / required as f64),
+            "completion_percent": if required > 0 { Some(100. * connected as f64 / required as f64) } else { None },
             "nets": nets,
             "complete_nets": nets - missing.len(),
             "missing": missing,

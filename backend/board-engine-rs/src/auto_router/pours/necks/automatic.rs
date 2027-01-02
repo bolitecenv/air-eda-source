@@ -611,7 +611,7 @@ fn coupled_bend(p: &mut Project, g: &Gap, arc: usize, line: usize) -> Option<()>
     }
     let share = need.min(w * 0.36);
     let radius = share / (2f64.sqrt() - 1.);
-    for k in 0..2 {
+    for (k, &end) in a.iter().enumerate() {
         let (j, u) = joint(p, nose, k)?;
         if (p.board.traces[j].sweep().abs() - std::f64::consts::FRAC_PI_4).abs() > 1e-5 {
             return None;
@@ -621,8 +621,8 @@ fn coupled_bend(p: &mut Project, g: &Gap, arc: usize, line: usize) -> Option<()>
         let x = leg[b] + (leg[1 - b] - leg[b]).unit() * radius;
         set(&mut p.board.traces[h], b, x);
         set(&mut p.board.traces[j], 1 - u, x);
-        set(&mut p.board.traces[j], u, a[k] - dir * share);
-        set(&mut p.board.traces[nose], k, a[k] - dir * share)
+        set(&mut p.board.traces[j], u, end - dir * share);
+        set(&mut p.board.traces[nose], k, end - dir * share)
     }
     let edit = stretch(p, line, dir)?;
     translate(p, &edit, need - share);

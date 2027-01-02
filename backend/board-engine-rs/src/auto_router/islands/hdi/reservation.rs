@@ -258,8 +258,7 @@ pub(super) fn join_stubs(
         if len > 1.5 * a.width || len < 1e-6 || !bridge::unconstrained(p, net, fixed) {
             continue;
         }
-        for bidx in start..i {
-            let b = &ts[bidx];
+        for (bidx, b) in ts.iter().enumerate().take(i).skip(start) {
             if a.net_name != b.net_name || a.layer != b.layer || a.width != b.width {
                 continue;
             }

@@ -319,8 +319,7 @@ fn can_merge_at_target(
     layer: &str,
     target: (f64, f64),
     legs: [((f64, f64), f64); 2],
-    c0: &[InteractiveRouteSegment],
-    c1: &[InteractiveRouteSegment],
+    [c0, c1]: [&[InteractiveRouteSegment]; 2],
 ) -> bool {
     let [(start0, w0), (start1, w1)] = legs;
     if (w0 - w1).abs() >= 1e-6 {
@@ -472,7 +471,7 @@ fn evaluate_pair(
     c1: &[InteractiveRouteSegment],
 ) -> Option<DualLegKey> {
     let [(start0, w0), (start1, w1)] = legs;
-    let merged = can_merge_at_target(working, terminals, net, layer, target, legs, c0, c1);
+    let merged = can_merge_at_target(working, terminals, net, layer, target, legs, [c0, c1]);
     let (spacing_bad, acute_target, target_90) =
         pair_conflicts_with(working, terminals, w0, c0, w1, c1, merged);
     if spacing_bad || acute_target {
@@ -910,7 +909,8 @@ pub(super) fn endpoint_drag(
         if let Some(selected_legs) = winner {
             selected_legs
         } else {
-            let mut best_seq: Option<((usize, usize), Vec<(f64, Vec<InteractiveRouteSegment>)>)> =
+            type RankedRoute = ((usize, usize), Vec<(f64, Vec<InteractiveRouteSegment>)>);
+            let mut best_seq: Option<RankedRoute> =
                 None;
             let mut last_err: Option<String> = None;
             for order in [[0usize, 1usize], [1usize, 0usize]] {
@@ -990,8 +990,7 @@ pub(super) fn endpoint_drag(
                         &trace.layer,
                         target,
                         legs,
-                        &s0,
-                        &s1,
+                        [&s0, &s1],
                     );
                     let (spacing_bad, acute_target, _) =
                         pair_conflicts_with(&working, &terminals, w0, &s0, w1, &s1, merged);
@@ -1068,8 +1067,7 @@ pub(super) fn endpoint_drag(
             &trace.layer,
             target,
             legs,
-            &chosen[0].1,
-            &chosen[1].1,
+            [&chosen[0].1, &chosen[1].1],
         );
         assemble_with_merge(chosen[0].0, &chosen[0].1, chosen[1].0, &chosen[1].1, merged)
     } else {

@@ -437,8 +437,10 @@ mod tests {
 
     #[test]
     fn hdi_short_elbow_preserves_fixed_and_shared_endpoints() {
-        let mut p = Project::default();
-        p.design_rules = core_rs::DesignRulesConfig::jlcpcb_hdi(2);
+        let mut p = Project {
+            design_rules: core_rs::DesignRulesConfig::jlcpcb_hdi(2),
+            ..Default::default()
+        };
         let a = trace("ar-a", (5., 5.), (5.5, 5.5));
         let b = trace("ar-b", (5.5, 5.5), (6., 5.5));
         p.board.traces = vec![a.clone(), b.clone()];

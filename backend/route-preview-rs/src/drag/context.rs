@@ -157,12 +157,14 @@ impl<'a> TerminalCopper<'a> {
     }
 }
 
+type KeepoutEntry = ((String, String, u64), Vec<(CopperShape, f64)>);
+
 /// Foreign-copper keepouts are invariant under same-net trace edits because
 /// `copper::collect` skips all same-net pads, traces, and vias. Caching by
 /// `(net, layer, width)` avoids rebuilding full-board keepouts during drags.
 #[derive(Default)]
 pub(super) struct KeepoutCache {
-    entries: Vec<((String, String, u64), Vec<(CopperShape, f64)>)>,
+    entries: Vec<KeepoutEntry>,
 }
 
 impl KeepoutCache {
@@ -212,7 +214,7 @@ pub(super) fn board_outline_polygon(b: &Board) -> Option<Vec<[f64; 2]>> {
 
 pub(super) fn unit_vec(dx: f64, dy: f64) -> Option<(f64, f64)> {
     let len = dx.hypot(dy);
-    (len > 1e-9).then(|| (dx / len, dy / len))
+    if len > 1e-9 { Some((dx / len, dy / len)) } else { None }
 }
 
 pub(super) fn outside_short_segments(

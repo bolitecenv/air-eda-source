@@ -43,8 +43,7 @@ fn take_up(
     p: &Project,
     chain: &[BoardTrace],
     reversed: &BTreeSet<String>,
-    pick: &BoardTrace,
-    amount: f64,
+    (pick, amount): (&BoardTrace, f64),
     same: &[&BoardTrace],
     terms: &TerminalCopper,
     obs: &[(crate::CopperShape, f64)],
@@ -269,7 +268,7 @@ pub(super) fn drag(
         }
         let extra = parts.iter().map(BoardTrace::length).sum::<f64>() - len;
         if tuned {
-            let Some(comp) = take_up(p, &chain, &reversed, pick, extra, &same, &terms, obs) else {
+            let Some(comp) = take_up(p, &chain, &reversed, (pick, extra), &same, &terms, obs) else {
                 continue;
             };
             parts.extend(comp);

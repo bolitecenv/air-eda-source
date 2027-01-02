@@ -470,13 +470,9 @@ fn board_copper_drc_with_limit(
             }
             let via_diam = via.diameter_on(&trace.layer);
             if let Some((kind, gap)) = check_via_vs_track(
-                via.x,
-                via.y,
+                [via.x, via.y],
                 via_diam,
-                trace.x1,
-                trace.y1,
-                trace.x2,
-                trace.y2,
+                [[trace.x1, trace.y1], [trace.x2, trace.y2]],
                 trace.width,
                 via_track_clr,
                 false,
@@ -675,11 +671,9 @@ fn board_copper_drc_with_limit(
                     .unwrap_or((v1.diameter, v2.diameter))
             };
             if let Some((kind, gap)) = check_via_vs_via(
-                v1.x,
-                v1.y,
+                [v1.x, v1.y],
                 d1,
-                v2.x,
-                v2.y,
+                [v2.x, v2.y],
                 d2,
                 via_clearance,
                 GEOMETRY_EPSILON,
@@ -1544,11 +1538,9 @@ fn board_manufacturing_drc_impl(
                 second.net_name.as_deref(),
             ));
             let Some((_, gap)) = check_via_vs_via_drill(
-                first.x,
-                first.y,
+                [first.x, first.y],
                 first.drill,
-                second.x,
-                second.y,
+                [second.x, second.y],
                 second.drill,
                 hole_clearance,
                 GEOMETRY_EPSILON,

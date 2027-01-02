@@ -378,24 +378,12 @@ pub fn assembly_dfm_issues(
         (String, String),
         (f64, IssueObject, Option<IssueLocation>),
     > = std::collections::BTreeMap::new();
-    let mut clearance_findings: std::collections::BTreeMap<
-        (
-            &'static str,
-            String,
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-        ),
-        (
-            f64,
-            &'static str,
-            IssueObject,
-            IssueObject,
-            Option<IssueLocation>,
-        ),
-    > = std::collections::BTreeMap::new();
+    type ClearanceKey = (
+        &'static str, String, String, String, Option<String>, Option<String>, Option<String>,
+    );
+    type ClearanceFinding = (f64, &'static str, IssueObject, IssueObject, Option<IssueLocation>);
+    let mut clearance_findings: std::collections::BTreeMap<ClearanceKey, ClearanceFinding> =
+        std::collections::BTreeMap::new();
     for s in crate::board::build_board_silk(project, library, &resolved) {
         let obj = IssueObject {
             kind: "silkscreen".into(),
