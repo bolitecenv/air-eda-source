@@ -1,3 +1,4 @@
+import {usePublicReview} from '../project/PublicReview';
 import type { MouseEvent } from 'react';
 import { MovableRouteLabel } from './SheetNetLabels';
 import type { SchematicNetLine, SchematicPoint } from './types';
@@ -24,6 +25,7 @@ type Props = Pick<SchematicWorkspaceProps, 'selectedNetLineKey' | 'canEditCircui
 };
 
 export function SchematicWires(props: Props) {
+  const review=usePublicReview();
   const {
     netRoutes, labelPositions, toolMode, selectionFilter, sheetSelection, onRouteHandleMouseDown,
     trackWireNameAtCursor, clearWireNameAtCursor, handleWireClick, addAuthoredWireDetour, beginLabelDrag,
@@ -31,7 +33,7 @@ export function SchematicWires(props: Props) {
   } = props;
   return <>
     {netRoutes.map(({ line, route }) => {
-      const selectedWire = props.selectedNetLineKey === line.key || props.selectedWireKeys.includes(`wire:${line.key}`);
+      const selectedWire = review ? !!review.net && review.net === line.name : props.selectedNetLineKey === line.key || props.selectedWireKeys.includes(`wire:${line.key}`);
       const handleA = route.points[1];
       const handleB = route.points[2];
       // The common L-shaped authored line has three points. Its
@@ -46,7 +48,7 @@ export function SchematicWires(props: Props) {
       return (
         <g
           key={line.key}
-          data-route-key={line.key}
+          data-route-key={line.key} data-net={review?line.name:undefined}
           // The class reveals this wire's name in place while it
           // is the selection; under the pointer it is drawn at
           // the cursor instead, which is what these track.
@@ -58,7 +60,7 @@ export function SchematicWires(props: Props) {
           <path
             d={route.d}
             className="schematic-wire-hit"
-            onClick={(event) => handleWireClick(line, event)}
+            onClick={(event) => review?review.selectNet(line.name || null):handleWireClick(line, event)}
             onDoubleClick={(event) => addAuthoredWireDetour(line, event)}
             pointerEvents={selectionFilter.wires ? 'stroke' : 'none'}
           />
@@ -81,7 +83,7 @@ export function SchematicWires(props: Props) {
             // whose handler clears the selection the press just
             // made. Taking the click here is what makes selecting
             // the middle of a wire stick.
-            onClick={(event) => handleWireClick(line, event)}
+            onClick={(event) => review?review.selectNet(line.name || null):handleWireClick(line, event)}
           /> : null}
           <MovableRouteLabel
             line={line}

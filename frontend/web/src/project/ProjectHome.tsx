@@ -7,7 +7,7 @@ import './project-home.css';
 export function ProjectBrand() {
   const t = useText();
   return <a className="ws-brand" href="/" aria-label={t('ui.air_eda_home')}>
-    <span className="ws-brand-mark"><Icon name="board" size={23} /></span>AIR<span className="ws-brand-suffix">eda</span>
+    <span className="ws-brand-mark" aria-hidden="true" />AIR<span className="ws-brand-suffix">EDA</span>
   </a>;
 }
 

@@ -1,3 +1,4 @@
+import {usePublicReview} from '../project/PublicReview';
 import { diagnosticMessage } from '../common/diagnostics';
 import { useLabel } from '../common/labels';
 import { CopperView, CopperPlane } from './rendering/CopperPlane';
@@ -95,7 +96,9 @@ export function PcbWorkspace(props: Props) {
   const [analysisOpacity, setAnalysisOpacity] = useState(.85);
   const [radiationVisible, setRadiationVisible] = useState(false);
   const analysisPan = useRef<{ x: number; y: number; moved: boolean; part: string | null } | null>(null);
-  const controller = usePcbController({ ...props, autoSyncEnabled: !viewOnly });
+  const review=usePublicReview();
+  const baseController = usePcbController({ ...props, autoSyncEnabled: !viewOnly });
+  const controller=review?.net ? {...baseController,routingNetName:review.net}:baseController;
   const reviewCounts = useMemo(() => drcReviewCounts(groupDrcIssues(controller.drcIssues)), [controller.drcIssues]);
   const rendered3dTraces = useMemo(() => [...controller.traces, ...controller.copperGraphicsLive], [controller.traces, controller.copperGraphicsLive]);
   const partValues = useMemo(() => {
@@ -796,7 +799,14 @@ export function PcbWorkspace(props: Props) {
   const noneSelectable = selectionFilterValues.every((value) => !value);
 
   return (
-    <section className={`pcb-editor-shell ${viewOnly ? 'pcb-analysis-mode' : ''}`}>
+    <section onClickCapture={review ? event=>{
+      const el=(event.target as Element).closest('[data-trace-id],[data-via-id]');
+      if(!el)return;
+      const net=el.hasAttribute('data-trace-id')?
+        controller.traces.find(t=>t.id===el.getAttribute('data-trace-id'))?.netName:
+        controller.shownVias.find(v=>v.id===el.getAttribute('data-via-id'))?.netName;
+      if(net)review.selectNet(net);
+    }:undefined} className={`pcb-editor-shell ${viewOnly ? 'pcb-analysis-mode' : ''}`}>
       {props.readOnly ? <EditorToolbar label={uiText('ui.pcb_viewer_toolbar')}>
         <ToolbarGroup><strong>{uiText('ui.read_only')}</strong><ToolbarButton label={uiText('ui.fit_to_view_2')} icon={toolbarIcons.preview} onClick={fitBoard} /></ToolbarGroup>
         <ToolbarSpacer /><ToolbarGroup><ToolbarButton label="2D" icon={toolbarIcons.view2d} active={viewMode === 'layout_2d'} onClick={() => setViewMode('layout_2d')} /><ToolbarButton label="3D" icon={toolbarIcons.cube} active={viewMode === 'view_3d'} onClick={() => setViewMode('view_3d')} /></ToolbarGroup>

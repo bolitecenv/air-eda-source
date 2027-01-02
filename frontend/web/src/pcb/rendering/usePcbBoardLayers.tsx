@@ -403,7 +403,7 @@ export function usePcbBoardLayers({ palette, controller, project, partText, acti
                             strokeWidth={item.width}
                             strokeLinecap="round"
                             opacity={traceOpacity(item)}
-                            data-trace-id={item.id}
+                            data-trace-id={item.id} data-net={item.netName} data-net-active={routingHighlightActive && item.netName===routingNetName || undefined}
                             data-selected={isItemSelected('trace', item.id) || undefined}
                             className={isItemSelected('trace', item.id) ? 'pcb-segment-selected pcb-trace-selected' : undefined}
                           />

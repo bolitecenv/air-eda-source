@@ -1,3 +1,4 @@
+import {usePublicReview} from '../project/PublicReview';
 import { useText } from '../common/language';
 import type { MouseEvent } from 'react';
 import { portCaption, type HierarchyCanvasModel } from './hierarchyCanvas';
@@ -29,6 +30,7 @@ type Props = Pick<SchematicWorkspaceProps, 'onSelectComponent' | 'onSelectCompon
 /** Label paint order and hit targets, independent of persistence and circuit commands. */
 export function SchematicLabels(props: Props) {
   const t = useText();
+  const review=usePublicReview();
   const {
     hierarchyCanvas, sheetSelection, heldConnection, selectionFilter,
     toolMode, annotationConnectedLabels, labelMirrors, netLabelIsConnected,
@@ -112,6 +114,9 @@ export function SchematicLabels(props: Props) {
     {hierarchyCanvas.labels.map((label) => (
       <g
         key={label.key}
+        data-net={review?label.name:undefined}
+        data-review-selected={review?.net===label.name||undefined}
+        onClickCapture={review?e=>{e.stopPropagation();review.selectNet(label.name);}:undefined}
         className={`schematic-module-label-group ${sheetSelection.isSelected(label.key) ? 'schematic-module-label-group-selected' : ''} ${heldConnection.heldPinLabel?.key === label.key ? 'schematic-module-label-group-pending' : ''}`}
         pointerEvents={selectionFilter.labels ? 'auto' : 'none'}
         onMouseDown={(event) => beginLabelDrag(label, event)}
@@ -168,6 +173,9 @@ export function SchematicLabels(props: Props) {
       const bottom = attached?.port.side === 'bottom';
       return <g
         key={label.key}
+        data-net={review?label.net:undefined}
+        data-review-selected={review?.net===label.net||undefined}
+        onClickCapture={review?e=>{e.stopPropagation();review.selectNet(label.net);}:undefined}
         className={`schematic-net-label-free ${sheetSelection.isSelected(label.key) ? 'schematic-net-label-free-selected' : ''} ${heldConnection.heldNetLabel?.key === label.key ? 'schematic-net-label-free-pending' : ''}`}
         pointerEvents={selectionFilter.labels ? 'auto' : 'none'}
         aria-label={t('schematic.label', label.net)}

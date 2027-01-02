@@ -1,12 +1,13 @@
+@import '../styles/air-theme.css';
 /* A document browser, separate from the dark circuit/PCB workbench. */
 .project-dashboard {
-  --ws-bg: #f5f6f8;
+  --ws-bg: var(--air-paper);
   --ws-paper: #fff;
-  --ws-line: #e1e5eb;
-  --ws-ink: #263345;
-  --ws-muted: #66758a;
-  --ws-blue: #245dbe;
-  --ws-blue-tint: #eaf1fc;
+  --ws-line: var(--air-line);
+  --ws-ink: var(--air-ink);
+  --ws-muted: var(--air-muted);
+  --ws-blue: var(--air-copper);
+  --ws-blue-tint: var(--air-tint);
   color-scheme: light;
   background: var(--ws-bg);
   color: var(--ws-ink);
@@ -72,7 +73,7 @@
 .ws-brand {
   display: flex;
   align-items: center;
-  color: #25394e;
+  color: var(--air-ink);
   font-size: 23px;
   font-weight: 750;
   letter-spacing: -0.8px;
@@ -159,7 +160,7 @@
 }
 .ws-sidebar nav > button.active {
   background: var(--ws-blue-tint);
-  color: #2458a7;
+  color: var(--air-copper);
   font-weight: 600;
 }
 .ws-sidebar nav > button:hover:not(.active),
@@ -297,3 +298,11 @@
 .home-preview img {display:block;width:100%;height:100%;position:absolute;inset:0;object-fit:contain;padding:10px;box-sizing:border-box}
 .ws-project-collection.grid .home-preview {width:100%}
 .home-preview.pcb-preview {background:#0b0f14;color:#94b5ad}
+
+.project-dashboard { font-family: var(--air-font); }
+.ws-brand-mark {
+  background: var(--air-mark) center/contain no-repeat;
+  border-radius: 0;
+}
+.ws-brand-suffix { margin-left: .23em; font-weight: inherit; }
+.ws-sidebar nav > button.active { box-shadow: inset 3px 0 var(--air-copper); }

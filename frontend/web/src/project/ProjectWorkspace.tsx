@@ -1,3 +1,4 @@
+import {usePublicReview} from './PublicReview';
 import { useErrorText } from '../common/language';
 import { useText } from '../common/language';
 import { useActivityTimelinePreference, useWorkspaceTheme } from '../common/workspaceTheme';
@@ -63,8 +64,9 @@ export function ProjectWorkspace({
   const uiText = useText();
   const hierarchyNavigation = useHierarchyNavigation(projectId);
   const { summary, error: summaryError, reload: reloadSummary } = useProjectSummary(projectId);
-  const readOnly = summary?.can_edit !== true;
-  const { project, setProject, liveSync, setLiveSync, status, setStatus, busy, setBusy, loadErrorStatus, ensureProjectExists, reloadProject } = useProjectSession(projectId, hierarchyNavigation.refresh, summary?.can_edit === true);
+  const review=usePublicReview();
+  const readOnly = !!review || summary?.can_edit !== true;
+  const { project, setProject, liveSync, setLiveSync, status, setStatus, busy, setBusy, loadErrorStatus, ensureProjectExists, reloadProject } = useProjectSession(projectId, hierarchyNavigation.refresh, !readOnly);
   const [infoOpen,setInfoOpen]=useState(false);
   function infoSaved(result:Identity){
     setInfoOpen(false);
@@ -76,6 +78,7 @@ export function ProjectWorkspace({
   const [activityExpanded, setActivityExpanded] = useActivityTimelinePreference();
   const [activePage, setActivePage] = useState<NavPage>(() => {
     const view = new URLSearchParams(window.location.search).get('view');
+    if(review)return view==='pcb'?'pcb':'schematic';
     return view && Object.prototype.hasOwnProperty.call(PAGE_TITLES, view) ? view as NavPage : 'main';
   });
   useEffect(() => {
@@ -133,6 +136,16 @@ export function ProjectWorkspace({
   // Cross-probe, schematic → PCB: every placed part drawn by the selected
   // components on this sheet (a module placed twice has two of each).
   const [pcbFocus, setPcbFocus] = useState<{ partIds: string[]; items?: Array<{ kind: 'trace' | 'via'; id: string }>; nonce: number } | null>(null);
+  const reviewFocus=review?.focus;
+  const switchModule=hierarchyNavigation.setActiveModuleId;
+  useEffect(()=>{
+    if(!reviewFocus||!project||!hierarchyNavigation.hierarchy)return;
+    const {moduleId,componentId,partId,nonce}=reviewFocus;
+    if(activePage==='schematic'){
+      switchModule(moduleId);
+      if(componentId)setSchematicFocus({moduleId,componentId,nonce});
+    }else if(activePage==='pcb'&&partId)setPcbFocus({partIds:[partId],nonce});
+  },[reviewFocus,activePage,project?.id,hierarchyNavigation.hierarchy,switchModule]);
   function focusActivity(targets: ActivityTarget[]) {
     const board = targets.filter((t) => ['part', 'trace', 'via'].includes(t.kind));
     if (board.length) {
@@ -395,7 +408,11 @@ export function ProjectWorkspace({
         <p className="project-view-mode" role="status">{summary ? readOnly ? uiText('ui.read_only') : uiText('ui.editable') : summaryError ? uiText('ui.access_could_not_be_verified_read_only') : uiText('ui.checking_access')}</p>
         {readOnly ? readOnlyAction?.(projectId, summary) : null}
         {agentSimulations > 0 ? <p className="project-view-mode" role="status">{uiText('ui.running_ai_circuit_simulation_here')}</p> : null}
-        <ProjectNavigation readOnly={readOnly} activePage={activePage} onSelectPage={setActivePage} />
+        {review ? <nav className="project-page-nav project-light" aria-label={uiText('ui.pages')}>
+          {(['schematic','pcb'] as const).map(page=><button key={page} type="button"
+            aria-current={page===activePage?'page':undefined} className={'project-page-link '+(page===activePage?'is-active':'')}
+            onClick={()=>setActivePage(page)}>{page==='pcb'?'PCB':uiText('ui.schematic')}</button>)}
+        </nav>:<ProjectNavigation readOnly={readOnly} activePage={activePage} onSelectPage={setActivePage} />}
       </ProjectSidebar>
       <section className={`main-area ${fullHeightEditorActive ? 'main-area-schematic' : ''} ${libraryEditorActive ? 'main-area-library' : ''}`}>
         <div className={`main-content ${fullHeightEditorActive ? 'main-content-schematic' : ''} ${libraryEditorActive ? 'main-content-library' : ''}`}>

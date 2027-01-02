@@ -449,7 +449,7 @@ async function openEditor(origin) {
     if (new URL(url).origin !== origin) event.preventDefault();
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (new URL(url).protocol === 'https:') {
+    if (new URL(url).protocol === 'https:' || /^airbase:\/\/eda\/\?folder=[^&]+$/.test(url)) {
       shell.openExternal(url).catch(console.error);
     }
     return { action: 'deny' };

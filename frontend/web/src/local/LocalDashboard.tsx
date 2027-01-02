@@ -20,7 +20,6 @@ import { FolderBrowserDialog } from './FolderBrowserDialog';
 import { createProjectInFolder, formatShortFolderPath, openProjectFolder } from './projectFolders';
 import sampleZip from '../../../../docs/samples/rc-low-pass.air-eda.zip?url';
 import samplePreview from './rc-preview.svg?url';
-import appMark from './desktop-mark.svg?url';
 import './local-projects.css';
 
 
@@ -327,7 +326,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       <div className="home-drop-card"><Icon name="upload" size={28} /><strong>{t('ui.drop_a_project_zip_to_import')}</strong></div>
     </div>}
     <aside className="ws-sidebar">
-      <a className="desktop-brand" href="/" aria-label={labelText('aIREdaHome')}><img src={appMark} alt="" />AIR<span>eda</span></a>
+      <a className="desktop-brand" href="/" aria-label={labelText('aIREdaHome')}>AIR EDA</a>
       <nav aria-label={labelText('projectLocation')}>
         {(Object.keys(sections) as Section[]).filter(s => desktop || s === 'local' || s === 'library').map(s =>
           <button key={s} disabled={busy} aria-current={s === section ? 'page' : undefined} className={s === section ? 'active' : ''}
@@ -456,6 +455,7 @@ export function LocalDashboard({ onOpen }: { onOpen: (id: string) => void }) {
                   }} onKeyDown={e=>{if(e.key==='Escape')e.currentTarget.open=false}}>
                     <summary aria-label={title+' · '+t('ui.actions')}>•••</summary>
                     <div onClick={e=>{e.currentTarget.closest('details')!.open=false}}>
+                      {p.folder_path && <button type="button" disabled={busy} onClick={() => window.open('airbase://eda/?folder=' + encodeURIComponent(p.folder_path!), '_blank', 'noopener')}>AIR BASE</button>}
                       {(['name','settings','duplicate','archive'] as const).map((mode,i)=>
                         <button key={mode} disabled={busy} onClick={()=>setEdit({id:p.id,mode})}>
                           {[t('ui.rename'),t('ui.project_settings'),t('ui.duplicate'),
