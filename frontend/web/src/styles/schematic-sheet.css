@@ -299,7 +299,7 @@
 }
 
 .schematic-net-line-selected {
-  stroke: #f59e0b;
+  stroke: var(--air-wire-focus);
   stroke-width: 3;
 }
 

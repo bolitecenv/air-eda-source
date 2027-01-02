@@ -406,13 +406,9 @@ export function ProjectWorkspace({
         cloudSyncSlot={cloudSyncSlot}
         onExit={handleExit} onOpenSettings={() => setShowSettings(true)}>
         <p className="project-view-mode" role="status">{summary ? readOnly ? uiText('ui.read_only') : uiText('ui.editable') : summaryError ? uiText('ui.access_could_not_be_verified_read_only') : uiText('ui.checking_access')}</p>
-        {readOnly ? readOnlyAction?.(projectId, summary) : null}
         {agentSimulations > 0 ? <p className="project-view-mode" role="status">{uiText('ui.running_ai_circuit_simulation_here')}</p> : null}
-        {review ? <nav className="project-page-nav project-light" aria-label={uiText('ui.pages')}>
-          {(['schematic','pcb'] as const).map(page=><button key={page} type="button"
-            aria-current={page===activePage?'page':undefined} className={'project-page-link '+(page===activePage?'is-active':'')}
-            onClick={()=>setActivePage(page)}>{page==='pcb'?'PCB':uiText('ui.schematic')}</button>)}
-        </nav>:<ProjectNavigation readOnly={readOnly} activePage={activePage} onSelectPage={setActivePage} />}
+        <ProjectNavigation designOnly={!!review} readOnly={readOnly} activePage={activePage} onSelectPage={setActivePage} />
+        {readOnly ? readOnlyAction?.(projectId, summary) : null}
       </ProjectSidebar>
       <section className={`main-area ${fullHeightEditorActive ? 'main-area-schematic' : ''} ${libraryEditorActive ? 'main-area-library' : ''}`}>
         <div className={`main-content ${fullHeightEditorActive ? 'main-content-schematic' : ''} ${libraryEditorActive ? 'main-content-library' : ''}`}>

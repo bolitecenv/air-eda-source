@@ -8,7 +8,8 @@ export const PAGE_TITLES: Record<NavPage, string> = {
   'symbol-library': 'Symbols', 'footprint-library': 'Footprints',
 };
 
-export function ProjectNavigation({ activePage, onSelectPage, readOnly = false }: {
+export function ProjectNavigation({ activePage, onSelectPage, readOnly = false, designOnly = false }: {
+  designOnly?: boolean;
   readOnly?: boolean;
   activePage: NavPage;
   onSelectPage: (page: NavPage) => void;
@@ -36,7 +37,7 @@ export function ProjectNavigation({ activePage, onSelectPage, readOnly = false }
     'footprint-library': uiText('ui.footprints'),
   };
   return <nav className="project-page-nav project-light" aria-label={uiText('ui.pages')}>
-    {links.map(({ page, icon, description }) => <button
+    {links.filter(({ page }) => !designOnly || page === 'schematic' || page === 'pcb').map(({ page, icon, description }) => <button
       key={page} type="button" className={`project-page-link ${activePage === page ? 'is-active' : ''} ${page === 'symbol-library' ? 'project-library-start' : ''}`}
       aria-current={activePage === page ? 'page' : undefined} aria-label={titles[page]} title={`${titles[page]}: ${description}`}
       disabled={readOnly && ['analysis', 'symbol-library', 'footprint-library'].includes(page)}

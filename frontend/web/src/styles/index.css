@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;500;600&display=swap');
 
 /* One file per area of the app. The order below is the cascade: later files
    win ties, so keep shared tokens and shell first and the editors after. */

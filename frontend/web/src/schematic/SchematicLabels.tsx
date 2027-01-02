@@ -117,7 +117,7 @@ export function SchematicLabels(props: Props) {
         data-net={review?label.name:undefined}
         data-review-selected={review?.net===label.name||undefined}
         onClickCapture={review?e=>{e.stopPropagation();review.selectNet(label.name);}:undefined}
-        className={`schematic-module-label-group ${sheetSelection.isSelected(label.key) ? 'schematic-module-label-group-selected' : ''} ${heldConnection.heldPinLabel?.key === label.key ? 'schematic-module-label-group-pending' : ''}`}
+        className={`schematic-module-label-group ${(review ? review.net === label.name : sheetSelection.isSelected(label.key)) ? 'schematic-module-label-group-selected' : ''} ${heldConnection.heldPinLabel?.key === label.key ? 'schematic-module-label-group-pending' : ''}`}
         pointerEvents={selectionFilter.labels ? 'auto' : 'none'}
         onMouseDown={(event) => beginLabelDrag(label, event)}
         onClick={(event) => {
@@ -176,7 +176,7 @@ export function SchematicLabels(props: Props) {
         data-net={review?label.net:undefined}
         data-review-selected={review?.net===label.net||undefined}
         onClickCapture={review?e=>{e.stopPropagation();review.selectNet(label.net);}:undefined}
-        className={`schematic-net-label-free ${sheetSelection.isSelected(label.key) ? 'schematic-net-label-free-selected' : ''} ${heldConnection.heldNetLabel?.key === label.key ? 'schematic-net-label-free-pending' : ''}`}
+        className={`schematic-net-label-free ${(review ? review.net === label.net : sheetSelection.isSelected(label.key)) ? 'schematic-net-label-free-selected' : ''} ${heldConnection.heldNetLabel?.key === label.key ? 'schematic-net-label-free-pending' : ''}`}
         pointerEvents={selectionFilter.labels ? 'auto' : 'none'}
         aria-label={t('schematic.label', label.net)}
         onMouseDown={(event) => {
